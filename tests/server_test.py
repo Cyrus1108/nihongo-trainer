@@ -105,6 +105,14 @@ def main():
         finally:
             p.kill(); p.wait()
 
+    # 用哪个浏览器打开：纯函数，不真的打开窗口
+    edge_x86, edge_64 = server.EDGE_PATHS
+    check("配置写 edge 而且装了 Edge：用 Edge 打开", server.browser_command("edge", lambda p: p == edge_64) == edge_64
+          and server.browser_command(" Edge ", lambda p: True) == edge_x86)
+    check("没装 Edge，或配置写 default、空着、别的值：用系统默认浏览器", server.browser_command("edge", lambda p: False) is None
+          and all(server.browser_command(v, lambda p: True) is None for v in ("default", "", None, "chrome")))
+    check("不写配置时默认优先 Edge", server.DEFAULT_CONFIG["browser"] == "edge")
+
     # 备份放哪：纯函数，不碰真正的文件夹
     with tempfile.TemporaryDirectory() as tmp:
         home, b, c = Path(tmp) / "home", Path(tmp) / "b", Path(tmp) / "c"

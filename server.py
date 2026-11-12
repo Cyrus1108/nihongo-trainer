@@ -11,6 +11,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -24,7 +25,8 @@ ROOT = Path(__file__).resolve().parent
 APP = ROOT / "app"
 CONTENT = ROOT / "content"
 CONFIG = ROOT / "config.json"
-DEFAULT_CONFIG = {"newPerDay": 20, "reviewCap": 80, "focus": 3, "examDate": "2027-12-05", "examDateTentative": True}
+DEFAULT_CONFIG = {"newPerDay": 20, "reviewCap": 80, "focus": 3, "examDate": "2027-12-05", "examDateTentative": True, "browser": "edge"}
+EDGE_PATHS = (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe")
 MIME = {
     ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
     ".json": "application/json; charset=utf-8", ".mp3": "audio/mpeg", ".svg": "image/svg+xml", ".png": "image/png",
@@ -52,6 +54,28 @@ def main_checkout(root: Path) -> Path:
             if "/.git/worktrees/" in p:
                 return Path(p.split("/.git/worktrees/")[0])
     return root
+
+
+def browser_command(prefer, exists=os.path.isfile, paths=EDGE_PATHS):
+    """用哪个浏览器打开页面：返回 Edge 的路径；返回 None 表示用系统默认的浏览器。
+    听力用的是浏览器自带的日语语音，Edge 里的自然得多，所以默认优先用它（config.json 的 browser，写 default 就不挑）。"""
+    if str(prefer or "").strip().lower() != "edge":
+        return None
+    for p in paths:
+        if exists(p):
+            return p
+    return None
+
+
+def open_page(url: str, prefer) -> None:
+    edge = browser_command(prefer)
+    if edge:
+        try:
+            subprocess.Popen([edge, url])
+            return
+        except OSError:
+            pass
+    webbrowser.open(url)
 
 
 def read_json(path: Path):
@@ -375,7 +399,9 @@ def main():
         print(f"网盘备份在  {st['mirror']}（最近一份 {st['mirrorLast']}）", flush=True)
     print("关掉这个窗口就会停止。", flush=True)
     if not args.no_open:
-        threading.Timer(0.4, lambda: webbrowser.open(url)).start()
+        if browser_command(cfg.get("browser")):
+            print("用 Edge 打开，听力的声音更自然。想用默认浏览器，把 config.json 里的 browser 改成 default。", flush=True)
+        threading.Timer(0.4, lambda: open_page(url, cfg.get("browser"))).start()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

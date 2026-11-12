@@ -87,7 +87,8 @@ function setToggle(b, name, v) { b.setAttribute('aria-pressed', v); b.textConten
 function pickVoice() {
   try {
     const js = speechSynthesis.getVoices().filter(v => /^ja/i.test(v.lang));
-    jaVoice = js.find(v => /natural/i.test(v.name)) || js.find(v => /online/i.test(v.name)) || js[0] || null;
+    // 先挑听起来自然的：Edge 的 Natural，其次带 Online 的，再其次 Chrome 的 Google 语音，最后才是系统自带的旧语音
+    jaVoice = js.find(v => /natural/i.test(v.name)) || js.find(v => /online/i.test(v.name)) || js.find(v => /google/i.test(v.name)) || js[0] || null;
   } catch (e) { jaVoice = null; }
   if (jaVoice || hasClips) { tVoice.disabled = false; setToggle(tVoice, '语音', on(tVoice)); }
   else { tVoice.disabled = true; tVoice.textContent = '没有日语语音'; }
@@ -621,6 +622,7 @@ async function boot() {
   canListen = !!jaVoice || stubVoice;
   const notes = [];
   if (!canListen && content.items.some(i => i.skill === 'listening')) notes.push('这个浏览器没有日语语音，今天不出听力题。用 Edge 打开通常会有。');
+  if (jaVoice && !/natural|online/i.test(jaVoice.name)) notes.push('现在用的日语语音比较生硬。双击「启动.bat」会用 Edge 打开，声音自然得多。');
   if (data.backup && data.backup.mirrorError) notes.push(data.backup.mirrorError);
   if (notes.length) { noteEl.textContent = notes.join(' '); noteEl.hidden = false; }
   recompute(); ready = true;
