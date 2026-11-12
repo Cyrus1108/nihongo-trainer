@@ -18,7 +18,8 @@ const vDone = $('vDone'), barDone = $('barDone'), vCombo = $('vCombo'), vStreak 
       plate = $('plate'), edge = $('edge'), bTitle = $('bTitle'), bJa = $('bJa'), bTag = $('bTag'), seal = $('seal'),
       stage = document.querySelector('#viewTrain .stage'),
       voiceName = $('voiceName'), noteEl = $('note'), listenEl = $('listen'), playBtn = $('play'), slowBtn = $('slow'), qScript = $('qScript'),
-      planBox = $('planBox'), planSum = $('planSum'), planNote = $('planNote');
+      planBox = $('planBox'), planSum = $('planSum'), planNote = $('planNote'),
+      nDone = $('nDone'), nTotal = $('nTotal'), nCombo = $('nCombo'), dDone = $('dDone'), dCombo = $('dCombo');
 
 /* ---------- 台词 ---------- */
 const LINES = {
@@ -142,7 +143,7 @@ function speakQ(rate) {
 /* ---------- 事件横幅：进场、停留、退场，任何输入都能跳过 ---------- */
 let bAnims = [], bTimers = [];
 function skipBanner() { bTimers.forEach(clearTimeout); bTimers = []; bAnims.forEach(a => a.cancel()); bAnims = []; }
-// e：{t 标题, ja, zh, acc 'hot'|'ok', tag 读数, seal 四字印章, short 短横幅, clip 配音名, chime 是否响升级音}
+// e：{t 标题, ja, zh, acc 'hot'|'ok', tag 读数, roll 会变的读数 [前缀, 旧值, 新值, 后缀], seal 四字印章, short 短横幅, clip 配音名, chime 是否响升级音}
 function fire(e) {
   skipBanner();
   const acc = e.acc || 'hot';
@@ -150,7 +151,17 @@ function fire(e) {
   banner.style.setProperty('--acc', `var(--${acc})`);
   banner.style.setProperty('--acc2', `var(--${acc}2)`);
   banner.style.setProperty('--on', `var(--on-${acc})`);
-  bTitle.textContent = e.t; bJa.textContent = e.ja; bTag.textContent = e.tag || '';
+  bTitle.textContent = e.t; bJa.textContent = e.ja;
+  if (e.roll && String(e.roll[1]) !== String(e.roll[2])) {   // 读数先显示旧值，落定约 0.35 秒后当面变成新值
+    const [pre, from, to, post] = e.roll, n = document.createElement('b');
+    n.className = 'n'; n.textContent = from;
+    bTag.textContent = pre; bTag.append(n, post);
+    bTimers.push(setTimeout(() => {
+      roll(n, to); sfx.tick();
+      // 读数很小又在角上，变的那一下放大一次。有印章的横幅不放大，会钻到印章底下
+      if (!RM && !e.seal) bTag.animate([{transform: 'scale(1)'}, {transform: 'scale(1.7)', offset: .3, easing: SPRING}, {transform: 'scale(1.7)', offset: .62, easing: EASE}, {transform: 'scale(1)'}], {duration: 560});
+    }, T * .3 + (RM ? 0 : 350)));
+  } else bTag.textContent = e.roll ? e.roll[0] + e.roll[2] + e.roll[3] : (e.tag || '');
   seal.hidden = !e.seal; seal.innerHTML = e.seal ? [...e.seal].map(c => `<b>${esc(c)}</b>`).join('') : '';
   const A = (node, kf) => bAnims.push(node.animate(kf, {duration: T, fill: 'both', easing: 'linear'}));
   A(flash, [{opacity: 0}, {opacity: .12, offset: .04}, {opacity: 0, offset: .2}, {opacity: 0}]);
@@ -182,11 +193,38 @@ function burst(node) {
       {duration: 520 + Math.random() * 280, easing: EASE}).onfinish = () => p.remove();
   }
 }
-function floater(text) {
-  const r = vCombo.getBoundingClientRect(), s = document.createElement('span');
-  s.className = 'float'; s.textContent = text; s.style.cssText = `left:${r.right + 6}px;top:${r.top}px`;
-  fx.appendChild(s);
-  s.animate([{transform: 'translateY(6px)', opacity: 0}, {transform: 'translateY(-6px)', opacity: 1, offset: .3}, {transform: 'translateY(-30px)', opacity: 0}], {duration: 700, easing: EASE}).onfinish = () => s.remove();
+// 数字当面变化：旧数字向上滑走，新数字从下面弹进来，一共约 0.22 秒。
+// 换数字用定时器，不等动画结束的通知（自检快进时间时动画不前进）。
+function put(n, v) { n._k = (n._k || 0) + 1; n._v = String(v); n.textContent = v; }
+function roll(n, v) {
+  if (RM) return put(n, v);
+  const k = (n._k = (n._k || 0) + 1);
+  n._v = String(v);   // 记住最终要显示的值：上一次还没滚完又来一次时，按这个比较
+  n.animate([{transform: 'translateY(0)', opacity: 1}, {transform: 'translateY(-70%)', opacity: 0}], {duration: 70, easing: 'cubic-bezier(.5,0,1,.6)', fill: 'forwards'});
+  setTimeout(() => {
+    if (n._k !== k) return;
+    n.getAnimations().forEach(a => a.cancel());
+    n.textContent = v;
+    n.animate([{transform: 'translateY(70%)', opacity: 0}, {transform: 'translateY(0)', opacity: 1}], {duration: 150, easing: SPRING});
+  }, 70);
+}
+function setNum(n, v) { v = String(v); if ((n._v === undefined ? n.textContent : n._v) === v) return; roll(n, v); }
+// 数字旁的增减量：贴在数字右边，弹出来以后停 2.4 秒再淡掉；期间又有变化就原地换成新的
+const dState = new WeakMap();
+function hideDelta(chip) { const s = dState.get(chip); if (s) { clearTimeout(s.t); if (s.fade) s.fade.cancel(); } chip.hidden = true; }
+function delta(chip, n) {
+  if (!n) return;
+  hideDelta(chip);
+  chip.textContent = (n > 0 ? '+' : '-') + Math.abs(n);
+  chip.className = `delta ${n > 0 ? 'up' : 'down'}`; chip.hidden = false;
+  if (!RM) chip.animate([{transform: 'translateX(-8px) scale(.6)', opacity: 0}, {transform: 'none', opacity: 1}], {duration: 180, easing: SPRING});
+  const s = {fade: null, t: 0};
+  s.t = setTimeout(() => {
+    if (RM) { chip.hidden = true; return; }
+    s.fade = chip.animate([{opacity: 1}, {opacity: 0}], {duration: 220, easing: 'ease-in', fill: 'forwards'});
+    s.t = setTimeout(() => { s.fade.cancel(); chip.hidden = true; }, 220);
+  }, 2400);
+  dState.set(chip, s);
 }
 function shake() {
   if (RM) return;
@@ -232,10 +270,11 @@ function save(rec) { pending.push(rec); flush(); }
 addEventListener('beforeunload', e => { if (pending.length) { e.preventDefault(); e.returnValue = ''; } });
 
 /* ---------- 顶栏和阶段条 ---------- */
-function renderTop() {
-  vDone.textContent = `${sess.cleared}/${sess.total}`;
+function renderTop(live) {   // live：这次变化是刚答的一题引起的，数字滚动；打开页面、加练时直接写上
+  const set = live ? setNum : put;
+  set(nDone, sess.cleared); put(nTotal, sess.total);
   barDone.style.transform = `scaleX(${sess.total ? sess.cleared / sess.total : 0})`;
-  vCombo.textContent = sess.combo; vCombo.classList.toggle('lit', sess.combo > 0);
+  set(nCombo, sess.combo); vCombo.classList.toggle('lit', sess.combo > 0);
   vStreak.textContent = Core.streak(log, today);
   vDays.textContent = Math.max(0, Core.dayDiff(today, cfg.examDate));
   kDays.textContent = cfg.examDateTentative ? '距离考试（暂定）' : '距离考试';
@@ -300,7 +339,7 @@ function levelUpCard(id) {
 
 /* ---------- 题目面板 ---------- */
 function clearPanel() {
-  clearTimeout(advT);
+  clearTimeout(advT); stopCount();
   for (const n of [qTag, listenEl, opts, inForm, sumEl, weakEl, qScript, qWhy, moreBtn, toMapBtn, nextBtn]) n.hidden = true;
   qNo.textContent = ''; qHint.textContent = ''; qWhy.className = 'q-why';
 }
@@ -319,7 +358,8 @@ function showCurrent() {
   const ph = sess.phases[sess.cur], it = ph.queue[0];
   if (lastPhase !== null && lastPhase !== ph.key) {
     const l = LINES.phase[ph.key];
-    fire({t: ph.name, ja: l.ja, zh: l.zh, acc: 'hot', tag: `${sess.cur + 1}/${plan.phases.length + 1}`, short: true});
+    const was = sess.phases.findIndex(x => x.key === lastPhase) + 1 || sess.cur + 1;   // 上一个阶段是第几个；找不到就不滚
+    fire({t: ph.name, ja: l.ja, zh: l.zh, acc: 'hot', roll: ['', was, sess.cur + 1, `/${plan.phases.length + 1}`], short: true});
   }
   lastPhase = ph.key;
   const tries = log.filter(r => r.d === today && r.item === it.id).length;
@@ -351,10 +391,13 @@ function answer(given) {
   locked = true;
   const it = cur.item, ok = Core.checkAnswer(it, given);
   const before = it.points.map(pid => (stats.get(pid) ? stats.get(pid).level : 1));
+  const cleared0 = sess.cleared, combo0 = sess.combo;
   const rec = {t: Date.now(), d: today, item: it.id, ok, ans: String(given).slice(0, 200), ms: Date.now() - cur.shownAt};
   if (it.skill === 'listening') { rec.plays = cur.plays; rec.slow = cur.slow; }
   log.push(rec); save(rec);
-  recompute(); renderTop();
+  recompute(); renderTop(true);
+  delta(dDone, sess.cleared - cleared0);                         // 今日进度旁边的 +1
+  if (sess.combo < combo0) delta(dCombo, sess.combo - combo0);   // 连对断了：红色的 -N
 
   let target = qBox;
   if (it.type === 'choice') {
@@ -368,7 +411,7 @@ function answer(given) {
     inBox.readOnly = true; inBox.classList.add(ok ? 'ok' : 'no'); $('inGo').hidden = true; target = inBox;
   }
   if (ok) {
-    sfx.ok(); burst(target); floater('+1');
+    sfx.ok(); burst(target);
     vCombo.animate([{transform: 'scale(1)'}, {transform: 'scale(1.5)', easing: SPRING}, {transform: 'scale(1)'}], {duration: 360});
   } else {
     sfx.no(); shake();
@@ -386,13 +429,13 @@ function answer(given) {
       if (!leveled) {
         leveled = true;
         const p = pointById.get(pid);
-        fire({t: `${p.name} 晋升`, ja: LINES.levelup.ja, zh: LINES.levelup.zh, acc: 'hot', tag: `L${before[i]} / L${s.level}`, chime: true});
+        fire({t: `${p.name} 晋升`, ja: LINES.levelup.ja, zh: LINES.levelup.zh, acc: 'hot', roll: ['L', before[i], s.level, ''], chime: true});
       }
     } else if (ok) feedCard(pid); else setCard(pid);
   });
   if (ok && !leveled && LINES.streak[sess.combo]) {
     const l = LINES.streak[sess.combo];
-    fire({t: l.t, ja: l.ja, zh: l.zh, acc: 'hot', tag: `x${sess.combo}`, chime: true});
+    fire({t: l.t, ja: l.ja, zh: l.zh, acc: 'hot', roll: ['x', sess.combo - 1, sess.combo, ''], chime: true});
   }
   if (it.skill === 'listening') {
     qScript.innerHTML = `<b lang="ja">${esc(it.script)}</b>${esc(it.zh || '')}`; qScript.hidden = false;
@@ -420,18 +463,36 @@ function showSummary() {
     [dueTomorrow, '道题明天到期', ''],
   ];
   const pi = planInfo(); if (pi) rows.push(pi.row);
+  const justDone = !summaryFired && sess.answered > 0 && answeredThisVisit;   // 刚做完最后一题才数数字；回头再看时直接显示
   sumEl.innerHTML = rows.map(([n, t, c]) => `<li><span class="n ${c}">${n}</span><span>${t}</span></li>`).join('');
   sumEl.hidden = false;
   const byId = new Map(content.items.map(i => [i.id, i]));
   const weak = [...new Set(sess.wrongItems.map(id => byId.get(id)).filter(Boolean).map(i => (pointById.get(i.points[0]) || {}).name).filter(Boolean))];
   if (weak.length) { weakEl.textContent = `今天答错过 · ${weak.join(' · ')}`; weakEl.hidden = false; }
   moreBtn.hidden = plan.moreNew <= 0; toMapBtn.hidden = false;
-  enter([qText, sumEl]);
-  if (!summaryFired && sess.answered > 0 && answeredThisVisit) {
+  if (justDone && !RM) { enter([qText]); countRows(rows); } else enter([qText, sumEl]);
+  if (justDone) {
     summaryFired = true;
     const l = sess.wrongItems.length === 0 ? LINES.perfect : LINES.done;
-    fire({t: l.t, ja: l.ja, zh: l.zh, acc: l.acc, seal: l.seal, clip: l.clip, tag: `${sess.cleared}/${sess.total}`});
+    fire({t: l.t, ja: l.ja, zh: l.zh, acc: l.acc, seal: l.seal, clip: l.clip, roll: ['', sess.cleared - 1, sess.cleared, `/${sess.total}`]});
   }
+}
+// 结算的数字一行一行出来，每行从 0 数到结果。只有整数和百分比会数，「–」这类原样显示。
+let sumT = [];
+function stopCount() { sumT.forEach(clearTimeout); sumT = []; }
+function countRows(rows) {
+  stopCount();
+  [...sumEl.children].forEach((li, i) => {
+    const n = li.firstChild, at = i * 380, m = /^(\d+)(%?)$/.exec(String(rows[i][0]));
+    li.animate([{opacity: 0, transform: 'translateY(14px)'}, {opacity: 1, transform: 'none'}], {duration: 320, delay: at, easing: EASE, fill: 'backwards'});
+    if (!m) return;
+    const to = +m[1], unit = m[2], steps = Math.min(to, 8);
+    n.textContent = `0${unit}`;
+    for (let k = 1; k <= steps; k++) sumT.push(setTimeout(() => {
+      n.textContent = `${Math.round(to * k / steps)}${unit}`;
+      if (k === steps) n.animate([{transform: 'scale(1)'}, {transform: 'scale(1.18)', easing: SPRING}, {transform: 'scale(1)'}], {duration: 240});
+    }, at + 200 + k * 45));
+  });
 }
 let answeredThisVisit = false;
 
@@ -558,9 +619,10 @@ async function boot() {
   await voicesReady;
   stubVoice = !!data.testMode && (params.has('selftest') || params.has('fakevoice'));   // 测试用的浏览器没有语音，假装有一个
   canListen = !!jaVoice || stubVoice;
-  if (!canListen && content.items.some(i => i.skill === 'listening')) {
-    noteEl.textContent = '这个浏览器没有日语语音，今天不出听力题。用 Edge 打开通常会有。'; noteEl.hidden = false;
-  }
+  const notes = [];
+  if (!canListen && content.items.some(i => i.skill === 'listening')) notes.push('这个浏览器没有日语语音，今天不出听力题。用 Edge 打开通常会有。');
+  if (data.backup && data.backup.mirrorError) notes.push(data.backup.mirrorError);
+  if (notes.length) { noteEl.textContent = notes.join(' '); noteEl.hidden = false; }
   recompute(); ready = true;
   renderTop(); showCurrent();
   if (params.get('view') === 'map') setView('map');
@@ -581,7 +643,7 @@ async function selfTest() {
   const settle = async () => { for (let i = 0; i < 100 && (pending.length || flushing); i++) await tick(50); };
   try {
     out.total = plan.total; out.cards = cardsEl.children.length;
-    const used = {click: 0, key: 0, form: 0, nextBtn: 0, enter: 0, listen: 0, slow: 0};
+    const used = {click: 0, key: 0, form: 0, nextBtn: 0, enter: 0, listen: 0, slow: 0, down: 0};
     let n = 0, wrongChoice = false, wrongTyped = false, digitIgnored = null, saveFail = null, slowItem = null;
     const step = async () => {
       const it = cur.item, before = log.length;
@@ -595,8 +657,10 @@ async function selfTest() {
       if (it.type === 'choice') {
         const btns = $$('.opt'), right = btns.findIndex(b => b.dataset.v === it.answer);
         if (!wrongChoice && n >= 2) {
+          const combo0 = sess.combo;
           wrongChoice = true; click(btns.find(b => b.dataset.v !== it.answer));
           if (qWhy.hidden) throw new Error('选择题答错后没显示解释');
+          if (combo0 > 0) { if (dCombo.hidden || dCombo.textContent !== `-${combo0}`) throw new Error('连对断了，旁边没有显示减了多少'); used.down++; }
         } else if (saveFail === null && n >= 4) {
           await settle();
           const real = window.fetch;
@@ -606,7 +670,10 @@ async function selfTest() {
           window.fetch = real; click(alertBtn); await settle();
           saveFail = shown && alertEl.hidden && pending.length === 0;
         } else if (n % 2) { press(String(right + 1)); used.key++; }
-        else { click(btns[right]); used.click++; }
+        else {
+          click(btns[right]); used.click++;
+          if (dDone.hidden || dDone.textContent !== '+1') throw new Error('答对后今日进度旁边没有 +1');
+        }
       } else {
         if (digitIgnored === null) { press('1', inBox); digitIgnored = log.length === before && !locked; }
         if (!wrongTyped) {
@@ -626,6 +693,10 @@ async function selfTest() {
     out.firstRound = sess.cleared;
     for (let r = 0; r < 12 && (!used.form || !used.listen || saveFail === null) && plan.moreNew > 0; r++) { click(moreBtn); await run(); }   // 加练到输入题、听力题和存档失败都测到
     await settle();
+    await tick(900);   // 等最后一次数字滚动和结算计数走完
+    // 顶栏显示的数和实际的一样；结算第一行数到了做完的题数
+    out.topOk = vDone.textContent === `${sess.cleared}/${sess.total}` && nCombo.textContent === String(sess.combo);
+    out.sumOk = !sumEl.hidden && sumEl.firstChild.firstChild.textContent === String(sess.distinct);
     const disk = await (await fetch('/api/state')).json();
     // 存进文件的听力记录要带播放次数；点过慢速的那一题要带慢速次数；别的题不带这两个字段
     const lisIds = new Set(content.items.filter(i => i.skill === 'listening').map(i => i.id));
@@ -637,7 +708,7 @@ async function selfTest() {
     Object.assign(out, {done: sess.done, cleared: sess.cleared, planned: plan.total, answered: sess.answered, wrong: sess.wrongItems.length, pending: pending.length, used,
       wrongChoice, wrongTyped, digitIgnored, saveFail, onDisk: disk.log.length === log.length, mapShown: view === 'map' && !$('viewMap').hidden,
       mapCards: mapGroups.querySelectorAll('.card').length, summary: !sumEl.hidden, clips: loaded.every(Boolean), alert: alertEl.hidden ? '' : alertText.textContent});
-    out.ok = out.done && out.cleared === out.planned && out.firstRound === out.total && used.click > 0 && used.key > 0 && used.form > 0 && used.nextBtn > 0 && used.enter > 0 && used.listen > 0 && out.listenLogged && !planBox.hidden &&
+    out.ok = out.done && out.cleared === out.planned && out.firstRound === out.total && used.click > 0 && used.key > 0 && used.form > 0 && used.nextBtn > 0 && used.enter > 0 && used.listen > 0 && out.listenLogged && out.topOk && out.sumOk && used.down > 0 && !planBox.hidden &&
       wrongChoice && wrongTyped && digitIgnored === true && saveFail === true && out.onDisk && out.pending === 0 && out.wrong === 2 && out.mapShown &&
       out.mapCards === content.points.length && out.summary && out.clips && !out.alert;
   } catch (e) { out.ok = false; out.error = e.message; }

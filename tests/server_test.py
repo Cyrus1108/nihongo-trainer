@@ -17,10 +17,12 @@ sys.path.insert(0, str(ROOT))
 import server  # noqa: E402  只用里面的函数，不启动真正的服务
 
 
-def start(data_dir, backup_dir=None):
+def start(data_dir, backup_dir=None, mirror_dir=None):
     cmd = [sys.executable, str(ROOT / "server.py"), "--port", str(PORT), "--data", data_dir, "--no-open"]
     if backup_dir:
         cmd += ["--backup", backup_dir]
+    if mirror_dir:
+        cmd += ["--mirror", mirror_dir]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     for _ in range(50):
         try:
@@ -64,7 +66,7 @@ def main():
             st = json.loads(body)
             check("读状态成功，题库至少一个，日志为空", code == 200 and len(st["packs"]) >= 1 and st["log"] == [] and st["errors"] == [])
             check("进度文件夹是测试指定的临时文件夹，并标明是测试模式", Path(st["progressDir"]).resolve() == Path(tmp).resolve() and st["testMode"] is True)
-            check("测试进度没指定备份位置时不备份", st["backup"] == {"dir": None, "last": None, "error": None})
+            check("测试进度没指定备份位置时不备份，也不往网盘放", all(v is None for v in st["backup"].values()) and "mirror" in st["backup"])
             check("首页能打开", get("/")[0] == 200 and b"<title>" in get("/")[1])
             check("脚本和音频能取到", get("/core.js")[0] == 200 and get("/audio/perfect.mp3")[0] == 200)
             check("程序文件夹以外的文件取不到", get("/../server.py")[0] == 404 and get("/%2e%2e/server.py")[0] == 404 and get("/..%5cserver.py")[0] == 404)
@@ -110,6 +112,10 @@ def main():
         check("明确指定的备份位置优先", server.backup_dir_for("x", str(b), {"backupDir": str(c)}, home) == b.resolve())
         check("平时默认放在文档下的「日语训练台备份」", server.backup_dir_for(None, None, {}, home) == home / "Documents" / "日语训练台备份")
         check("config.json 的 backupDir 可以改位置", server.backup_dir_for(None, None, {"backupDir": str(c)}, home) == c.resolve())
+        check("网盘位置：测试进度不指定就不放，指定的优先，平时用 config.json 的 backupMirror，没写就不放",
+              server.mirror_dir_for("x", None, {"backupMirror": str(c)}) is None and server.mirror_dir_for("x", str(b), {}) == b.resolve()
+              and server.mirror_dir_for(None, None, {"backupMirror": str(c)}) == c and server.mirror_dir_for(None, None, {}) is None)
+        check("只指定网盘、没有本机备份位置时不放网盘", server.Backup(Path(tmp), None, c).status["mirror"] is None)
 
     # 备份本身：一天一份，记录变短、被改写或不见了就不动旧备份
     with tempfile.TemporaryDirectory() as tmp:
@@ -158,6 +164,73 @@ def main():
         bad = server.Backup(prog, blocked)
         bad.ensure("2026-11-21")
         check("备份文件夹写不进去：只报告，不抛出", str(bad.status["error"]).startswith("进度备份失败"))
+
+    # 第二份备份（网盘）：没连上先跳过，连上后自动补；本机那份不受影响
+    with tempfile.TemporaryDirectory() as tmp:
+        prog, dest, drive = Path(tmp) / "p", Path(tmp) / "b", Path(tmp) / "网盘"
+        mirror = drive / "日语训练台备份"
+        prog.mkdir()
+        log = prog / "reviews.jsonl"
+        log.write_bytes(b'{"a":1}\n')
+        retry, server.MIRROR_RETRY = server.MIRROR_RETRY, 3600
+        bk = server.Backup(prog, dest, mirror)
+        bk.ensure("2026-11-13")
+        st = bk.status
+        check("网盘没连上：本机照常备份，网盘那份报告出来，不新建上层文件夹",
+              (dest / "reviews-2026-11-13.jsonl").exists() and st["error"] is None and bool(st["mirrorError"]) and st["mirrorLast"] is None and not drive.exists())
+        drive.mkdir()
+        bk.ensure("2026-11-13")
+        check("刚试过不会马上再试", not mirror.exists() and bool(bk.status["mirrorError"]))
+        server.MIRROR_RETRY = 0
+        bk.ensure("2026-11-13")
+        check("网盘连上后同一天内自动补上，提示消失", (mirror / "reviews-2026-11-13.jsonl").read_bytes() == b'{"a":1}\n'
+              and bk.status["mirrorError"] is None and bk.status["mirrorLast"] == "2026-11-13" and not list(mirror.glob("*.tmp")))
+        with log.open("ab") as fh:
+            fh.write(b'{"a":2}\n')
+        bk.ensure("2026-11-14")
+        check("第二天两边都有新的一份", (mirror / "reviews-2026-11-14.jsonl").read_bytes() == (dest / "reviews-2026-11-14.jsonl").read_bytes() == b'{"a":1}\n{"a":2}\n'
+              and (mirror / "reviews-2026-11-13.jsonl").read_bytes() == b'{"a":1}\n')
+        again = server.Backup(prog, dest, mirror)   # 相当于同一天重启服务
+        with log.open("ab") as fh:
+            fh.write(b'{"a":3}\n')
+        again.ensure("2026-11-14")
+        check("同一天重启：两边当天的那份都换成更长的", (mirror / "reviews-2026-11-14.jsonl").read_bytes() == log.read_bytes() == (dest / "reviews-2026-11-14.jsonl").read_bytes())
+        (mirror / "reviews-2026-11-15.jsonl").write_bytes(log.read_bytes() + b'{"a":99}\n')
+        bk.ensure("2026-11-15")
+        check("网盘上同名的那份更长：不覆盖并报告", bool(bk.status["mirrorError"]) and (mirror / "reviews-2026-11-15.jsonl").read_bytes().endswith(b'{"a":99}\n') and bk.status["error"] is None)
+        (mirror / "reviews-2026-11-15.jsonl").unlink()
+        for i in range(1, 21):
+            (mirror / f"reviews-2026-10-{i:02d}.jsonl").write_bytes(b"")
+        (mirror / "别的文件.txt").write_text("x", encoding="utf-8")
+        bk.ensure("2026-11-16")
+        kept = sorted(f.name for f in mirror.iterdir() if server.BACKUP_NAME.match(f.name))
+        check("网盘那边也只留最近 14 份，别的文件不碰", len(kept) == server.KEEP_BACKUPS and kept[-1] == "reviews-2026-11-16.jsonl" and (mirror / "别的文件.txt").exists()
+              and bk.status["mirrorError"] is None)
+        server.MIRROR_RETRY = retry
+
+    # 整条路：带 --backup 和 --mirror 启动
+    with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as bdir, tempfile.TemporaryDirectory() as mroot:
+        mdir = Path(mroot) / "m"
+        p = start(tmp, bdir, str(mdir))
+        try:
+            post("/api/review", {"t": 1794480000000, "d": "2026-11-12", "item": "te-01", "ok": True, "ans": "買って", "ms": 900})
+        finally:
+            p.kill(); p.wait()
+        p = start(tmp, bdir, str(mdir))
+        try:
+            st = json.loads(get("/api/state")[1])
+            local, cloud = sorted(Path(bdir).glob("reviews-*.jsonl")), sorted(mdir.glob("reviews-*.jsonl"))
+            check("带网盘位置启动：两边各有一份，内容和进度记录一样", len(local) == 1 and len(cloud) == 1 and cloud[0].name == local[0].name
+                  and cloud[0].read_bytes() == (Path(tmp) / "reviews.jsonl").read_bytes() and st["backup"]["mirrorError"] is None and st["backup"]["mirrorLast"] == st["backup"]["last"])
+        finally:
+            p.kill(); p.wait()
+        p = start(tmp, bdir, str(Path(mroot) / "没有这个盘" / "m"))
+        try:
+            st = json.loads(get("/api/state")[1])
+            code = post("/api/review", {"t": 1794480000001, "d": "2026-11-12", "item": "te-02", "ok": False})[0]
+            check("网盘位置连不上时启动：页面能拿到说明，本机备份没报错，答题照常能存", bool(st["backup"]["mirrorError"]) and st["backup"]["error"] is None and code == 200)
+        finally:
+            p.kill(); p.wait()
 
     # 整条路：带 --backup 启动
     with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as bdir:

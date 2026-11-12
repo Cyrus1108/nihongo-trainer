@@ -13,6 +13,7 @@ import re
 import shutil
 import sys
 import threading
+import time
 import webbrowser
 from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -34,6 +35,7 @@ LOG_NAME = "reviews.jsonl"
 BACKUP_NAME = re.compile(r"^reviews-\d{4}-\d{2}-\d{2}\.jsonl$")
 BACKUP_FOLDER = "日语训练台备份"
 KEEP_BACKUPS = 14
+MIRROR_RETRY = 60            # 网盘那份没放成时，至少隔这么多秒再试
 COUNTS = ("plays", "slow")   # 听力题：答题前播放了几次、其中慢速几次
 
 
@@ -84,6 +86,18 @@ def backup_dir_for(data, backup_arg, config, home: Path):
     return home / "Documents" / BACKUP_FOLDER
 
 
+def mirror_dir_for(data, mirror_arg, config):
+    """第二份备份放哪（网盘的同步文件夹）；返回 None 表示不放。测试进度不明确指定就不放。"""
+    if mirror_arg:
+        return Path(mirror_arg).resolve()
+    if data:
+        return None
+    custom = config.get("backupMirror") if isinstance(config, dict) else None
+    if isinstance(custom, str) and custom.strip():
+        return Path(custom.strip()).expanduser()
+    return None
+
+
 def continues(src: Path, old: Path) -> bool:
     """进度记录只追加，所以现在的文件应该以旧备份的内容开头。"""
     if src.stat().st_size < old.stat().st_size:
@@ -98,26 +112,69 @@ def continues(src: Path, old: Path) -> bool:
 
 
 class Backup:
-    """一天一份的进度备份。调用 ensure 时要拿着 LOCK。出错只记下来给页面显示，不能影响答题。"""
+    """一天一份的进度备份。调用 ensure 时要拿着 LOCK。出错只记下来给页面显示，不能影响答题。
+    本机一份（dest）；还可以在网盘的同步文件夹再放一份（mirror），网盘没开就先跳过，之后自动补。"""
 
-    def __init__(self, progress: Path, dest):
+    def __init__(self, progress: Path, dest, mirror=None):
         self.progress, self.dest, self.day = progress, dest, None
-        self.status = {"dir": str(dest) if dest else None, "last": None, "error": None}
+        self.mirror = mirror if dest else None
+        self.mirror_due, self.mirror_tried = False, 0.0
+        self.status = {"dir": str(dest) if dest else None, "last": None, "error": None,
+                       "mirror": str(self.mirror) if self.mirror else None, "mirrorLast": None, "mirrorError": None}
+
+    @staticmethod
+    def listing(folder: Path):
+        if not folder.is_dir():
+            return []
+        return sorted((f for f in folder.iterdir() if f.is_file() and BACKUP_NAME.match(f.name)), key=lambda f: f.name)
 
     def snapshots(self):
-        if not self.dest.is_dir():
-            return []
-        return sorted((f for f in self.dest.iterdir() if f.is_file() and BACKUP_NAME.match(f.name)), key=lambda f: f.name)
+        return self.listing(self.dest)
 
     def ensure(self, today=None):
         today = today or date.today().isoformat()
-        if self.dest is None or today == self.day:
+        if self.dest is None:
             return
-        self.day = today
-        try:
-            self.status["error"] = self.run(today)
-        except Exception as e:   # 备份坏了也要让答题继续
-            self.status["error"] = f"进度备份失败：{e}"
+        if today != self.day:
+            self.day = today
+            try:
+                self.status["error"] = self.run(today)
+            except Exception as e:   # 备份坏了也要让答题继续
+                self.status["error"] = f"进度备份失败：{e}"
+            self.mirror_due, self.mirror_tried = self.mirror is not None, 0.0
+        if self.mirror_due and (not self.mirror_tried or time.monotonic() - self.mirror_tried >= MIRROR_RETRY):
+            self.mirror_tried = time.monotonic()
+            try:
+                self.status["mirrorError"] = self.run_mirror()
+            except Exception as e:
+                self.status["mirrorError"] = f"网盘里的备份没更新：{e}。本机的备份正常。"
+            self.mirror_due = self.status["mirrorError"] is not None
+
+    def run_mirror(self):
+        """把本机最新的一份备份再放一份到网盘文件夹。返回出错说明，成功返回 None。"""
+        snaps = self.snapshots()
+        if not snaps:
+            return None
+        newest = snaps[-1]
+        if not self.mirror.parent.is_dir():   # 只建最后一层文件夹，上一层不在就当网盘没开
+            return f"网盘里的备份没更新，找不到 {self.mirror.parent}，网盘可能没打开。本机的备份正常，网盘打开后会自动补上。"
+        self.mirror.mkdir(exist_ok=True)
+        target = self.mirror / newest.name
+        size = newest.stat().st_size
+        have = target.stat().st_size if target.is_file() else -1
+        if have > size:
+            return f"网盘里的 {newest.name} 比本机的长，没有覆盖。请检查 {self.mirror}。"
+        if have != size:
+            tmp = self.mirror / (newest.name + ".tmp")
+            shutil.copyfile(newest, tmp)
+            os.replace(tmp, target)
+        self.status["mirrorLast"] = newest.name[8:18]
+        for old in self.listing(self.mirror)[:-KEEP_BACKUPS]:
+            try:
+                old.unlink()
+            except OSError:
+                pass
+        return None
 
     def run(self, today: str):
         src = self.progress / LOG_NAME
@@ -238,6 +295,9 @@ def make_handler(progress: Path, test_mode: bool = False, backup=None):
         def do_GET(self):
             path = urlparse(self.path).path
             if path == "/api/state":
+                if backup:
+                    with LOCK:
+                        backup.ensure()   # 打开页面时顺便看一眼：过了一天要备份，网盘那份没放成要再试
                 return self.send_json(200, load_state(progress, test_mode, backup))
             rel = "index.html" if path in ("", "/") else path.lstrip("/")
             target = (APP / rel).resolve()
@@ -280,12 +340,14 @@ def main():
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--data", help="进度记录放哪个文件夹（默认是主文件夹的 progress）")
     ap.add_argument("--backup", help="进度备份放哪个文件夹（默认在「文档」下；用了 --data 时不指定就不备份）")
+    ap.add_argument("--mirror", help="第二份备份放哪个文件夹（网盘的同步文件夹；用了 --data 时不指定就不放）")
     ap.add_argument("--no-open", action="store_true", help="不自动打开浏览器")
     args = ap.parse_args()
 
     data = args.data or os.environ.get("NIHONGO_DATA")
     progress = Path(data).resolve() if data else main_checkout(ROOT) / "progress"
-    backup = Backup(progress, backup_dir_for(data, args.backup, read_config(), Path.home()))
+    cfg = read_config()
+    backup = Backup(progress, backup_dir_for(data, args.backup, cfg, Path.home()), mirror_dir_for(data, args.mirror, cfg))
     with LOCK:
         backup.ensure()
 
@@ -307,6 +369,10 @@ def main():
         print(f"备份有问题  {st['error']}", flush=True)
     elif st["dir"]:
         print(f"进度备份在  {st['dir']}" + (f"（最近一份 {st['last']}）" if st["last"] else "（还没有记录可备份）"), flush=True)
+    if st["mirrorError"]:
+        print(f"网盘备份    {st['mirrorError']}", flush=True)
+    elif st["mirror"] and st["mirrorLast"]:
+        print(f"网盘备份在  {st['mirror']}（最近一份 {st['mirrorLast']}）", flush=True)
     print("关掉这个窗口就会停止。", flush=True)
     if not args.no_open:
         threading.Timer(0.4, lambda: webbrowser.open(url)).start()

@@ -46,7 +46,7 @@ ol{list-style:none}
 .app{max-width:1180px;margin:0 auto;padding:20px 16px 28px;display:grid;gap:18px}
 
 /* 顶栏 */
-.top{display:flex;flex-wrap:wrap;gap:12px 30px;align-items:flex-end}
+.top{display:flex;flex-wrap:wrap;gap:12px 46px;align-items:flex-end}
 .head{display:grid;gap:2px;margin-right:8px}
 .head h1{font:700 var(--fs-body)/1.5 var(--zh)}
 .stat{position:relative;display:grid;gap:2px;min-width:88px}
@@ -71,9 +71,11 @@ ol{list-style:none}
 .phases li::before{content:"";width:7px;height:7px;background:var(--line);transform:rotate(45deg)}
 .phases li.done{color:var(--ink)}
 .phases li.done::before{background:var(--ok)}
-.phases li.cur{color:var(--on-fill);font-weight:700}
-.phases li.cur::before{background:var(--on-fill)}
-.ind{position:absolute;left:0;top:0;bottom:0;width:1px;background:var(--hot);transform-origin:left;transition:transform .45s var(--ease)}
+.phases li.cur{color:var(--pon,var(--on-fill));font-weight:700}
+.phases li.cur::before{background:var(--pon,var(--on-fill))}
+/* 试验中：当前阶段后面的进度。宽度先留好，数字变的时候指示块不用跟着动 */
+.phases .pc{display:inline-block;text-align:left;color:inherit;font-weight:700}
+.ind{position:absolute;left:0;top:0;bottom:0;width:1px;background:var(--pc,var(--hot));transform-origin:left;transition:transform .45s var(--ease)}
 
 /* 主区 */
 .main{display:grid;grid-template-columns:minmax(0,1fr) 220px;gap:18px}
@@ -81,7 +83,7 @@ ol{list-style:none}
 .q{background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--paper);padding:22px;min-height:310px;display:grid;gap:14px;align-content:start;
   clip-path:polygon(0 0,calc(100% - 18px) 0,100% 18px,100% 100%,0 100%)}
 .q-meta{display:flex;justify-content:space-between;align-items:center}
-.tag{font:700 var(--fs-read)/1.4 var(--zh);color:var(--on-fill);background:var(--hot);padding:3px 12px}
+.tag{font:700 var(--fs-read)/1.4 var(--zh);color:var(--pon,var(--on-fill));background:var(--pc,var(--hot));padding:3px 12px}
 .q-text{font:600 var(--fs-title)/1.5 var(--ja)}
 .q-hint{color:var(--dim)}
 .opts{display:grid;grid-template-columns:1fr 1fr;gap:12px}
@@ -147,16 +149,25 @@ ol{list-style:none}
 .b-txt{position:relative;margin-left:min(24vw,250px);margin-right:calc(var(--fs-title)*2.8 + 12vw)}
 .b-title{font:900 var(--fs-title)/1.25 var(--zh);color:var(--on);opacity:0}
 .b-ja{font:500 var(--fs-body)/1.75 var(--ja);color:#fff;background:var(--on-fill);padding:1px 12px;margin-top:6px;width:fit-content;max-width:100%;opacity:0}
-.b-tag{position:absolute;right:max(20px,5vw);top:12px;color:var(--acc);background:var(--on-fill);padding:2px 10px;opacity:0}
+.b-tag{position:absolute;right:max(20px,5vw);top:12px;color:var(--acc);background:var(--on-fill);padding:2px 10px;opacity:0;transform-origin:right top}
 .seal{position:absolute;right:max(20px,9vw);top:50%;width:calc(var(--fs-title)*2.6);height:calc(var(--fs-title)*2.6);margin-top:calc(var(--fs-title)*-1.3);
   display:grid;grid-template-columns:1fr 1fr;place-items:center;background:var(--paper);border:3px solid var(--on-fill);border-radius:10px;color:var(--on-fill);
   box-shadow:6px 6px 0 rgba(0,0,0,.4);font:900 var(--fs-title)/1 var(--ja);opacity:0}
 .seal b{font-weight:900}
 
-/* 粒子与浮字 */
+/* 粒子 */
 .fx{position:fixed;inset:0;pointer-events:none;z-index:15}
 .pt{position:absolute;width:9px;height:9px}
-.float{position:absolute;font:600 var(--fs-title)/1 var(--mono);color:var(--ok)}
+
+/* 数字当面变化、数字旁的增减量（2026-11-13 确认） */
+.n{display:inline-block;font-weight:inherit}
+.vrow{position:relative;display:inline-block;justify-self:start}
+.delta{position:absolute;left:calc(100% + 6px);top:3px;padding:0 7px;white-space:nowrap;font:700 var(--fs-read)/1.5 var(--mono);font-variant-numeric:tabular-nums}
+.delta.up{background:var(--ok);color:var(--on-ok)}
+.delta.down{background:var(--no);color:#fff}
+.sum{display:grid;gap:4px}
+.sum li{display:flex;align-items:baseline;gap:14px}
+.sum .n{min-width:3.4em;text-align:right;color:var(--ok);font:600 var(--fs-title)/1.25 var(--mono);font-variant-numeric:tabular-nums;transform-origin:right bottom}
 
 @media (max-width:820px){
   .main{grid-template-columns:1fr}
@@ -174,8 +185,8 @@ ol{list-style:none}
 <div class="app">
   <header class="top">
     <div class="head"><h1>今日训练</h1><span class="read" id="today"></span></div>
-    <div class="stat"><span class="k">今日进度</span><span class="v" id="vDone">12/40</span><i class="bar"><b id="barDone"></b></i></div>
-    <div class="stat"><span class="k">连对</span><span class="v" id="vCombo">0</span></div>
+    <div class="stat"><span class="k">今日进度</span><span class="vrow"><span class="v" id="vDone"><b class="n" id="nDone">12</b>/40</span><span class="delta" id="dDone" hidden></span></span><i class="bar"><b id="barDone"></b></i></div>
+    <div class="stat"><span class="k">连对</span><span class="vrow"><span class="v" id="vCombo"><b class="n" id="nCombo">0</b></span><span class="delta" id="dCombo" hidden></span></span></div>
     <div class="stat"><span class="k">连续天数</span><span class="v">23</span></div>
     <div class="stat"><span class="k">距离考试</span><span class="v" id="vDays"></span></div>
     <div class="tools">
@@ -197,6 +208,7 @@ ol{list-style:none}
         <div class="q-meta"><span class="tag" id="qTag"></span><span class="read" id="qNo"></span></div>
         <p class="q-text" id="qText" lang="ja"></p>
         <p class="q-hint" id="qHint"></p>
+        <ol class="sum" id="sum" hidden></ol>
         <div class="opts" id="opts"></div>
         <p class="q-why" id="qWhy" hidden></p>
         <div class="q-foot"><button class="btn" id="next" hidden>下一题</button></div>
@@ -217,6 +229,12 @@ ol{list-style:none}
         <button class="btn" data-ev="wrong">答错</button>
         <button class="btn" data-ev="perfect">全对</button>
         <button class="btn" data-ev="done">今日完成</button>
+      </div>
+      <h2>试验中</h2>
+      <div class="rp">
+        <button class="btn" id="tChip" aria-pressed="true">阶段进度 开</button>
+        <button class="btn" id="tHue" aria-pressed="true">阶段颜色 开</button>
+        <button class="btn" id="tFlex" aria-pressed="true">阶段伸缩 开</button>
       </div>
     </aside>
   </div>
@@ -245,9 +263,9 @@ const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const EASE = 'cubic-bezier(.2,.8,.2,1)', SPRING = 'cubic-bezier(.3,1.6,.5,1)', OUT = 'cubic-bezier(.6,0,.9,.3)';
 const el = id => document.getElementById(id);
 const [vDone, barDone, vCombo, vDays, today, tSfx, tVoice, phases, ind, stage, qBox, qTag, qNo, qText, qHint, opts, qWhy, nextBtn,
-       voice, vJa, vZh, cards, fx, banner, flash, plate, edge, bTitle, bJa, bTag, seal] =
+       voice, vJa, vZh, cards, fx, banner, flash, plate, edge, bTitle, bJa, bTag, seal, nDone, nCombo, dDone, dCombo, tChip, tHue, tFlex, sum] =
   ['vDone','barDone','vCombo','vDays','today','tSfx','tVoice','phases','ind','stage','q','qTag','qNo','qText','qHint','opts','qWhy','next',
-   'voice','vJa','vZh','cards','fx','banner','flash','plate','edge','bTitle','bJa','bTag','seal'].map(el);
+   'voice','vJa','vZh','cards','fx','banner','flash','plate','edge','bTitle','bJa','bTag','seal','nDone','nCombo','dDone','dCombo','tChip','tHue','tFlex','sum'].map(el);
 
 /* ---------- 数据 ---------- */
 const TOTAL = 40, EXAM = new Date(2027, 11, 5);
@@ -268,12 +286,13 @@ const pad = n => String(n).padStart(2, '0');
 const now = new Date(), todayStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 const EV = {
   start:  {t:'开局',     ja:'今日も始めましょう。',                         zh:'今天也开始吧。',                 acc:'hot', tag:todayStr},
-  phase:  {t:'文法',     ja:'次は文法です。',                               zh:'接下来是文法。',                 acc:'hot', tag:'3/6', short:true},
-  streak: {t:'连对三题', ja:'三問連続で正解。その調子です。',               zh:'连续答对三题，保持这个状态。',   acc:'hot', tag:'x3'},
-  levelup:{t:'卡牌晋升', ja:'「自他動詞」がレベルアップしました。',         zh:'「自他动词」升级了。',           acc:'hot', tag:'L2 / L3'},
-  perfect:{t:'全对',     ja:'全問正解です。お見事！その調子で、次も頑張りましょう。', zh:'全部答对，漂亮！保持这个状态，下一组也加油。', acc:'ok', tag:'4/4', seal:'全問正解'},
-  done:   {t:'今日完成', ja:'今日の分は終わりです。お疲れさまでした。',     zh:'今天的份做完了，辛苦了。',       acc:'ok',  tag:'40/40', seal:'本日完了'},
+  phase:  {t:'文法',     ja:'次は文法です。',                               zh:'接下来是文法。',                 acc:'hot', roll:'{2>3}/6', short:true},
+  streak: {t:'连对三题', ja:'三問連続で正解。その調子です。',               zh:'连续答对三题，保持这个状态。',   acc:'hot', roll:'x{2>3}'},
+  levelup:{t:'卡牌晋升', ja:'「自他動詞」がレベルアップしました。',         zh:'「自他动词」升级了。',           acc:'hot', roll:'L{2>3}'},
+  perfect:{t:'全对',     ja:'全問正解です。お見事！その調子で、次も頑張りましょう。', zh:'全部答对，漂亮！保持这个状态，下一组也加油。', acc:'ok', roll:'{3>4}/4', seal:'全問正解'},
+  done:   {t:'今日完成', ja:'今日の分は終わりです。お疲れさまでした。',     zh:'今天的份做完了，辛苦了。',       acc:'ok',  roll:'{39>40}/40', seal:'本日完了'},
 };
+// tag 是不变的读数；roll 是会当面变化的读数，{旧>新} 是变的那一段
 const WRONG = {ja:'惜しい。もう一度見てみましょう。', zh:'可惜，再看一遍。'};
 
 /* ---------- 音效（合成音，不用任何素材） ---------- */
@@ -364,7 +383,17 @@ function fire(name) {
   banner.style.setProperty('--acc', `var(--${e.acc})`);
   banner.style.setProperty('--acc2', `var(--${e.acc}2)`);
   banner.style.setProperty('--on', `var(--on-${e.acc})`);
-  bTitle.textContent = e.t; bJa.textContent = e.ja; bTag.textContent = e.tag || '';
+  bTitle.textContent = e.t; bJa.textContent = e.ja;
+  const rl = e.roll && e.roll.match(/^(.*)\{(.+)>(.+)\}(.*)$/);
+  if (rl) {   // 读数先显示旧值，落定约 0.35 秒后当面变成新值
+    const n = document.createElement('b'); n.className = 'n'; n.textContent = rl[2];
+    bTag.textContent = rl[1]; bTag.append(n, rl[4]);
+    bTimers.push(setTimeout(() => {
+      roll(n, rl[3]); sfx.tick();
+      // 读数很小又在角上，变的那一下放大一次，不然看不到它变了。有印章的横幅不放大，会钻到印章底下
+      if (!RM && !e.seal) bTag.animate([{transform:'scale(1)'}, {transform:'scale(1.7)', offset:.3, easing:SPRING}, {transform:'scale(1.7)', offset:.62, easing:EASE}, {transform:'scale(1)'}], {duration:560});
+    }, T * .3 + (RM ? 0 : 350)));
+  } else bTag.textContent = e.tag || '';
   seal.hidden = !e.seal; seal.innerHTML = e.seal ? [...e.seal].map(c => `<b>${c}</b>`).join('') : '';
   const A = (node, kf) => bAnims.push(node.animate(kf, {duration:T, fill:'both', easing:'linear'}));
   A(flash, [{opacity:0}, {opacity:.12, offset:.04}, {opacity:0, offset:.2}, {opacity:0}]);
@@ -411,23 +440,17 @@ function levelUp(id) {
 
 /* ---------- 小反馈 ---------- */
 const BURST = ['var(--hot)', 'var(--ok)', 'var(--cool)', 'var(--paper)'];
-function burst(node) {
+function burst(node, count = 14, colors = BURST) {
   if (RM) return;
   const r = node.getBoundingClientRect(), cx = r.left + r.width / 2 - 4, cy = r.top + r.height / 2 - 4;
-  for (let i = 0; i < 14; i++) {
+  for (let i = 0; i < count; i++) {
     const p = document.createElement('i'); p.className = 'pt';
-    p.style.cssText = `left:${cx}px;top:${cy}px;background:${BURST[i % BURST.length]}`;
+    p.style.cssText = `left:${cx}px;top:${cy}px;background:${colors[i % colors.length]}`;
     fx.appendChild(p);
     const ang = Math.random() * Math.PI * 2, d = 60 + Math.random() * 100;
     p.animate([{transform:'translate(0,0) scale(1) rotate(0deg)', opacity:1}, {transform:`translate(${Math.cos(ang) * d}px,${Math.sin(ang) * d}px) scale(0) rotate(200deg)`, opacity:0}],
       {duration:520 + Math.random() * 280, easing:EASE}).onfinish = () => p.remove();
   }
-}
-function floater(text) {
-  const r = vCombo.getBoundingClientRect(), s = document.createElement('span');
-  s.className = 'float'; s.textContent = text; s.style.cssText = `left:${r.right + 6}px;top:${r.top}px`;
-  fx.appendChild(s);
-  s.animate([{transform:'translateY(6px)', opacity:0}, {transform:'translateY(-6px)', opacity:1, offset:.3}, {transform:'translateY(-30px)', opacity:0}], {duration:700, easing:EASE}).onfinish = () => s.remove();
 }
 function shake() {
   if (RM) return;
@@ -435,25 +458,157 @@ function shake() {
 }
 function wrongDemo() { sfx.no(); shake(); say(WRONG.ja, WRONG.zh, 'wrong'); }
 
-/* ---------- 阶段条 ---------- */
-let phaseIdx = -1;
-function setPhase(i) {
-  phaseIdx = i;
-  [...phases.children].forEach((li, k) => { li.classList.toggle('done', k < i); li.classList.toggle('cur', k === i); });
-  const li = phases.children[i];
-  ind.style.transform = `translateX(${li.offsetLeft}px) scaleX(${li.offsetWidth})`;
+/* ---------- 数字当面变化（2026-11-13 确认） ---------- */
+// 旧数字向上滑走，新数字从下面弹进来，一共约 0.22 秒。只动会变的那一段。
+function put(n, v) { n._k = (n._k || 0) + 1; n._v = String(v); n.textContent = v; }
+function roll(n, v) {
+  if (RM) return put(n, v);
+  const k = (n._k = (n._k || 0) + 1);
+  n._v = String(v);   // 记住最终要显示的值：上一次还没滚完又来一次时，按这个比较
+  n.animate([{transform:'translateY(0)', opacity:1}, {transform:'translateY(-70%)', opacity:0}], {duration:70, easing:'cubic-bezier(.5,0,1,.6)', fill:'forwards'});
+  setTimeout(() => {   // 用定时器换数字，不等动画结束的通知：页面在后台时动画不走，数字也要照常更新
+    if (n._k !== k) return;
+    n.getAnimations().forEach(a => a.cancel());
+    n.textContent = v;
+    n.animate([{transform:'translateY(70%)', opacity:0}, {transform:'translateY(0)', opacity:1}], {duration:150, easing:SPRING});
+  }, 70);
 }
-addEventListener('resize', () => phaseIdx >= 0 && setPhase(phaseIdx));
+function setNum(n, v) { v = String(v); if ((n._v === undefined ? n.textContent : n._v) === v) return; roll(n, v); }
+// 小结：一行一行出来，每行的数字从 0 数到结果
+let sumT = [];
+function hideSum() { sumT.forEach(clearTimeout); sumT = []; sum.hidden = true; sum.innerHTML = ''; }
+function showSum(rows) {
+  hideSum();
+  sum.innerHTML = rows.map(([, t]) => `<li><span class="n"></span><span>${t}</span></li>`).join(''); sum.hidden = false;
+  [...sum.children].forEach((li, i) => {
+    const [to, , unit] = rows[i], n = li.firstChild, at = i * 380;
+    if (RM) { n.textContent = `${to}${unit}`; return; }
+    n.textContent = `0${unit}`;
+    li.animate([{opacity:0, transform:'translateY(14px)'}, {opacity:1, transform:'none'}], {duration:320, delay:at, easing:EASE, fill:'backwards'});
+    const steps = Math.min(to, 8);
+    for (let s = 1; s <= steps; s++) sumT.push(setTimeout(() => {
+      n.textContent = `${Math.round(to * s / steps)}${unit}`;
+      if (s === steps) n.animate([{transform:'scale(1)'}, {transform:'scale(1.18)', easing:SPRING}, {transform:'scale(1)'}], {duration:240});
+    }, at + 200 + s * 45));
+  });
+}
+
+/* ---------- 数字旁的增减量（2026-11-13 确认） ---------- */
+// 贴在数字右边，弹出来以后停 2.4 秒再淡掉；期间又有变化就原地换成新的
+const dState = new WeakMap();
+function hideDelta(chip) { const s = dState.get(chip); if (s) { clearTimeout(s.t); if (s.fade) s.fade.cancel(); } chip.hidden = true; }
+function delta(chip, n) {
+  if (!n) return;
+  hideDelta(chip);
+  chip.textContent = (n > 0 ? '+' : '-') + Math.abs(n);
+  chip.className = `delta ${n > 0 ? 'up' : 'down'}`; chip.hidden = false;
+  if (!RM) chip.animate([{transform:'translateX(-8px) scale(.6)', opacity:0}, {transform:'none', opacity:1}], {duration:180, easing:SPRING});
+  const s = {fade:null, t:0};
+  s.t = setTimeout(() => {
+    if (RM) { chip.hidden = true; return; }
+    s.fade = chip.animate([{opacity:1}, {opacity:0}], {duration:220, easing:'ease-in', fill:'forwards'});
+    s.t = setTimeout(() => { s.fade.cancel(); chip.hidden = true; }, 220);
+  }, 2400);
+  dState.set(chip, s);
+}
+
+/* ---------- 阶段条 ---------- */
+// 试验中，各带一个开关，都关掉时和已确认的版本一样：
+//   阶段进度：当前阶段后面带「做了几题/共几题」，换阶段时先原地显示「开始」再变成 0/N；题目卡上的题号让位给它。
+//   阶段颜色：每个阶段一个颜色，指示块和题目标签跟着换。绿色和橙红留给对错，不用在这里。
+//   阶段伸缩（要先开着「阶段进度」）：换阶段时色块先滑到位、只有名字；再伸长，宣布「共 N 题」；停一下，缩回成进度。
+//     时长是我定的，他还没确认：滑到位 450（沿用指示块原来的），伸长 300 带回弹，停 900，缩回 260。
+const HUES = [['var(--lv3)', 'var(--on-fill)'], ['var(--hot)', 'var(--on-fill)'], ['var(--hot2)', '#fff'], ['var(--cool)', 'var(--on-fill)'], ['var(--cool)', 'var(--on-fill)'], ['var(--paper)', 'var(--on-fill)']];
+const NAMES = [...phases.children].map(li => li.textContent);
+const phaseTotal = i => QS.filter(q => q.phase === i).length;
+const cleared = new Set();   // 答对过的题
+const phaseDone = i => QS.filter((q, k) => q.phase === i && cleared.has(k)).length;
+let phaseIdx = -1, annT = [], announcing = false;
+function stopAnnounce() { annT.forEach(clearTimeout); annT = []; announcing = false; }
+// 当前阶段后面那一格。kind：'progress' 进度（宽度按最长的写法留好）、'start' 原地的「开始」、'count' 伸长时的「共 N 题」
+function chip(li, k, kind) {
+  const old = li.querySelector('.pc'); if (old) old.remove();
+  const pc = document.createElement('span'), n = document.createElement('b'), rest = document.createElement('span');
+  pc.className = 'pc read'; n.className = 'n';
+  if (kind === 'count') n.textContent = `共 ${phaseTotal(k)} 题`;
+  else {
+    pc.style.minWidth = `max(2.4em, ${String(phaseTotal(k)).length * 2 + 1.2}ch)`;
+    if (kind === 'start') put(n, '开始'); else { put(n, phaseDone(k)); rest.textContent = `/${phaseTotal(k)}`; }
+  }
+  pc.append(n, rest); li.append(pc);
+  return pc;
+}
+// 把指示块对到某个阶段上。不给时长就用它原来的过渡（0.45 秒），给了就按这个时长和曲线走
+function placeInd(li, dur, easing) {
+  if (!li) return;
+  const to = `translateX(${li.offsetLeft}px) scaleX(${li.offsetWidth})`;
+  if (dur && !RM) {
+    const from = getComputedStyle(ind).transform;
+    ind.style.transition = 'none'; ind.style.transform = to;
+    ind.animate([{transform: from}, {transform: to}], {duration: dur, easing});
+  } else { ind.style.transition = ''; ind.style.transform = to; }
+}
+// 改动会让后面的阶段换位置：先记下原来的位置，改完以后让它们从原位滑到新位，不去动宽度
+function flip(mutate, dur, easing = EASE) {
+  const items = [...phases.children], before = items.map(li => li.offsetLeft);
+  mutate();
+  if (RM) return;
+  items.forEach((li, k) => { const d = before[k] - li.offsetLeft; if (d) li.animate([{transform: `translateX(${d}px)`}, {transform: 'none'}], {duration: dur, easing}); });
+}
+function drawBar(bare) {   // 按开关重画每个阶段的文字，再把指示块对到当前阶段上。bare：当前阶段先只写名字
+  [...phases.children].forEach((li, k) => {
+    li.classList.toggle('done', k < phaseIdx); li.classList.toggle('cur', k === phaseIdx);
+    li.textContent = NAMES[k];
+    if (!bare && on(tChip) && k === phaseIdx && phaseTotal(k)) chip(li, k, 'progress');
+  });
+  const hue = on(tHue) && HUES[phaseIdx];
+  for (const [k, v] of [['--pc', hue && hue[0]], ['--pon', hue && hue[1]]]) v ? document.body.style.setProperty(k, v) : document.body.style.removeProperty(k);
+  placeInd(phases.children[phaseIdx]);
+}
+function setPhase(i) {
+  const changed = i !== phaseIdx && phaseIdx >= 0;
+  stopAnnounce();
+  if (!changed || !on(tChip) || !phaseTotal(i)) { phaseIdx = i; drawBar(); return; }
+  const li = phases.children[i], sparks = on(tHue) ? [HUES[i][0], 'var(--paper)'] : BURST;
+  announcing = true;
+  if (!on(tFlex)) {   // 不伸缩：原地显示「开始」，0.9 秒后变成进度
+    phaseIdx = i; drawBar();
+    const [n, rest] = chip(li, i, 'start').children;
+    placeInd(li); burst(li, 8, sparks);
+    annT.push(setTimeout(() => { announcing = false; roll(n, phaseDone(i)); annT.push(setTimeout(() => { rest.textContent = `/${phaseTotal(i)}`; }, 70)); }, RM ? 0 : 900));
+    return;
+  }
+  // 伸缩，分三步，一步做完再做下一步，不然滑动和伸长会糊成一个动作
+  flip(() => { phaseIdx = i; drawBar(true); }, 450);                      // 一、色块滑到位，只有名字；上一个阶段同时缩回只剩名字
+  annT.push(setTimeout(() => {                                             // 二、伸长，宣布这个阶段有几题
+    let pc;
+    flip(() => { pc = chip(li, i, 'count'); placeInd(li, 300, SPRING); }, 300);
+    if (!RM) pc.animate([{opacity: 0, transform: 'translateX(-8px)'}, {opacity: 1, transform: 'none'}], {duration: 180, easing: EASE});
+    burst(li, 8, sparks);
+  }, RM ? 0 : 450));
+  annT.push(setTimeout(() => {                                             // 三、缩回成进度
+    let pc;
+    flip(() => { pc = chip(li, i, 'progress'); placeInd(li, 260, EASE); }, 260);
+    if (!RM) pc.animate([{opacity: 0, transform: 'translateY(4px)'}, {opacity: 1, transform: 'none'}], {duration: 160, easing: EASE});
+    announcing = false;
+  }, RM ? 0 : 450 + 900));
+}
+function tickPhase() {   // 答对一题：当前阶段的进度加一。正在宣布时不动，宣布完会按最新的数显示
+  const n = phases.children[phaseIdx] && phases.children[phaseIdx].querySelector('.pc .n');
+  if (n && !announcing) setNum(n, phaseDone(phaseIdx));
+}
+function syncBar() { stopAnnounce(); if (phaseIdx >= 0) drawBar(); if (!ended) qNo.textContent = on(tChip) ? '' : `${qi + 1}/${QS.length}`; }
+addEventListener('resize', () => { if (phaseIdx >= 0) { stopAnnounce(); drawBar(); } });
 
 /* ---------- 答题流程 ---------- */
 let qi = 0, combo = 0, done = 12, right = 0, locked = false, ended = false, advT = 0;
 function update() {
-  vDone.textContent = `${done}/${TOTAL}`; barDone.style.transform = `scaleX(${done / TOTAL})`;
-  vCombo.textContent = combo; vCombo.classList.toggle('lit', combo > 0);
+  setNum(nDone, done); barDone.style.transform = `scaleX(${done / TOTAL})`;
+  setNum(nCombo, combo); vCombo.classList.toggle('lit', combo > 0);
 }
 function render() {
   const q = QS[qi];
-  qTag.textContent = q.tag; qNo.textContent = `${qi + 1}/${QS.length}`;
+  qTag.textContent = q.tag; qNo.textContent = on(tChip) ? '' : `${qi + 1}/${QS.length}`;
   qText.lang = 'ja'; qText.textContent = q.text; qHint.textContent = q.hint;
   opts.innerHTML = q.opts.map((o, i) => `<button class="opt" lang="ja" data-i="${i}"><span class="read">${i + 1}</span><span>${o}</span></button>`).join('');
   qWhy.hidden = true; nextBtn.hidden = true; nextBtn.textContent = '下一题';
@@ -467,13 +622,15 @@ function answer(i) {
   btns.forEach((b, k) => { b.disabled = true; b.classList.add(k === q.a ? 'ok' : k === i ? 'no' : 'dim'); });
   nextBtn.hidden = false;
   if (ok) {
-    right++; combo++; done++;
-    sfx.ok(); burst(btns[i]); floater('+1');
+    right++; combo++; done++; cleared.add(qi); tickPhase();
+    sfx.ok(); burst(btns[i]);
+    delta(dDone, 1);
     vCombo.animate([{transform:'scale(1)'}, {transform:'scale(1.5)', easing:SPRING}, {transform:'scale(1)'}], {duration:360});
     if (q.card === 'jita' && +cardOf('jita').dataset.lv === 2) { levelUp('jita'); fire('levelup'); }
     else { if (q.card) feed(q.card); if (combo === 3) fire('streak'); }
     advT = setTimeout(next, RM ? 500 : 1000);
   } else {
+    delta(dCombo, -combo);
     combo = 0; wrongDemo();
     qWhy.textContent = q.why; qWhy.hidden = false;
     qWhy.animate([{opacity:0, transform:'translateY(8px)'}, {opacity:1, transform:'none'}], {duration:280, easing:EASE});
@@ -492,13 +649,17 @@ function next() {
 function finish() {
   ended = true;
   qTag.textContent = '小结'; qNo.textContent = `${right}/${QS.length}`;
-  qText.lang = 'zh-Hans'; qText.textContent = '这一段做完了'; qHint.textContent = `答对 ${right} 题，共 ${QS.length} 题`;
+  qText.lang = 'zh-Hans'; qText.textContent = '这一段做完了';
+  const up = CARDS.filter(c => +cardOf(c.id).dataset.lv > c.lv).length;
+  qHint.textContent = '';
+  showSum([[QS.length, '道题做完', ''], [Math.round(100 * right / QS.length), '第一次就答对', '%'], [up, '个知识点晋升', '']]);
   opts.innerHTML = ''; qWhy.hidden = true; nextBtn.hidden = false; nextBtn.textContent = '重来';
   if (right === QS.length) fire('perfect');
 }
 function reset() {
   clearTimeout(advT);
-  qi = 0; combo = 0; done = 12; right = 0; locked = false; ended = false;
+  qi = 0; combo = 0; done = 12; right = 0; locked = false; ended = false; cleared.clear(); stopAnnounce(); phaseIdx = -1;
+  hideSum(); hideDelta(dDone); hideDelta(dCombo); put(nDone, done); put(nCombo, combo);
   drawCards(); update(); render(); fire('start');
 }
 
@@ -511,6 +672,9 @@ opts.addEventListener('click', e => { const b = e.target.closest('.opt'); if (b)
 nextBtn.addEventListener('click', () => { sfx.tick(); next(); });
 tSfx.addEventListener('click', () => { setToggle(tSfx, '音效', !on(tSfx)); sfx.tick(); });
 tVoice.addEventListener('click', () => { setToggle(tVoice, '语音', !on(tVoice)); if (!on(tVoice)) hush(); });
+tChip.addEventListener('click', () => { setToggle(tChip, '阶段进度', !on(tChip)); sfx.tick(); syncBar(); });
+tHue.addEventListener('click', () => { setToggle(tHue, '阶段颜色', !on(tHue)); sfx.tick(); syncBar(); });
+tFlex.addEventListener('click', () => { setToggle(tFlex, '阶段伸缩', !on(tFlex)); sfx.tick(); syncBar(); });
 $$('[data-ev]').forEach(b => b.addEventListener('click', () => {
   const ev = b.dataset.ev; sfx.tick();
   if (ev === 'wrong') return wrongDemo();
@@ -531,17 +695,34 @@ reset();
 if (/selftest/.test(location.search)) {
   try {
     gesture = true;
-    Object.keys(EV).forEach(fire); wrongDemo(); floater('+1'); burst(qBox);
+    Object.keys(EV).forEach(fire); wrongDemo(); burst(qBox);
     for (let k = 0; k < QS.length; k++) { answer(QS[qi].a); next(); }
     const perfect = ended && right === QS.length;
+    const sumRows = !sum.hidden && sum.children.length === 3;
     const wait = new Promise(res => setTimeout(res, 600));
     Promise.all([clipsReady, wait]).then(([loaded]) => {
       try {
         const lv3 = cardOf('jita').dataset.lv === '3';
-        next(); answer(1 - QS[qi].a);
+        const counted = sumRows && sum.firstChild.firstChild.textContent === String(QS.length);   // 小结第一行数到了 4
+        next();                                              // 重来
+        answer(QS[qi].a);                                    // 答对一题：今日进度旁边出现 +1
+        const up = !dDone.hidden && dDone.textContent === '+1' && dDone.classList.contains('up');
+        next(); answer(1 - QS[qi].a);                        // 再答错：连对旁边出现 -1
         const wrongShown = !qWhy.hidden && combo === 0;
+        const down = !dCombo.hidden && dCombo.textContent === '-1' && dCombo.classList.contains('down');
+        fire('levelup');
+        const tagOld = bTag.textContent === 'L2';            // 横幅读数先显示旧值
         const clipsOk = loaded.every(Boolean);
-        document.body.dataset.selftest = perfect && lv3 && wrongShown && clipsOk ? 'ok' : `fail perfect=${perfect} lv3=${lv3} wrong=${wrongShown} clips=${clipsOk}`;
+        setTimeout(() => {
+          const rolled = nDone.textContent === '13' && nCombo.textContent === '0' && bTag.textContent === 'L3';   // 之后都变成了新值
+          // 阶段条：现在在「文法」，还没答对过这个阶段的题，应该显示 文法0/3，颜色是紫色，题目卡上不再显示题号
+          const cur = phases.querySelector('li.cur');
+          const chip = cur.textContent === '文法0/3' && qNo.textContent === '' && document.body.style.getPropertyValue('--pc') === 'var(--hot2)';
+          tChip.click(); tHue.click(); tFlex.click();
+          const off = cur.textContent === '文法' && qNo.textContent === '2/4' && !document.body.style.getPropertyValue('--pc') && !phases.querySelector('.pc');   // 三个开关都关掉时和已确认的一样
+          const pass = perfect && lv3 && wrongShown && clipsOk && counted && up && down && tagOld && rolled && chip && off;
+          document.body.dataset.selftest = pass ? 'ok' : `fail perfect=${perfect} lv3=${lv3} wrong=${wrongShown} clips=${clipsOk} counted=${counted} up=${up} down=${down} tagOld=${tagOld} rolled=${rolled} chip=${chip} off=${off}`;
+        }, 1500);
       } catch (e) { document.body.dataset.selftest = 'fail ' + e.message; }
     });
   } catch (e) { document.body.dataset.selftest = 'fail ' + e.message; }
