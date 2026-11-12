@@ -19,24 +19,47 @@
   const parts = day => day.split('-').map(Number);
   function addDays(day, n) { const [y, m, d] = parts(day); return localDay(new Date(y, m - 1, d + n)); }
   function dayDiff(a, b) { const u = s => { const [y, m, d] = parts(s); return Date.UTC(y, m - 1, d); }; return Math.round((u(b) - u(a)) / 864e5); }
+  const cmpStr = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  function cmpList(a, b) { for (let i = 0; i < Math.max(a.length, b.length); i++) { const c = cmpStr(a[i] ?? 0, b[i] ?? 0); if (c) return c; } return 0; }
 
   /* ---------- 排程 ---------- */
   function nextInterval(cur) { for (const v of INTERVALS) if (v > cur) return v; return INTERVALS[INTERVALS.length - 1]; }
 
-  // 从日志重算每道题的状态。同一天里只有第一次作答会改排程，之后的重做只记次数。
-  // beforeDay 给了的话，只算这一天之前的记录（用来得到“今天开始时”的状态）。
-  function replay(log, beforeDay) {
-    const st = new Map();
-    for (const r of log) {
-      if (beforeDay && r.d >= beforeDay) continue;
-      let s = st.get(r.item);
+  // 加练（只练弱项的额外一组）的记录带 drill: 1。用整数是为了服务端照 plays、slow 的办法收下它。
+  const isDrill = r => !!(r && r.drill);
+  // 加练记录怎么算，由 cfg.engine.drill 定：
+  //   'stats'（默认）：只计入统计，不动排程。
+  //   'schedule'：当成正式复习。答错照常归零；到期了答对照常升级；没到期就答对不升级，
+  //               免得提前做一次就把间隔从 16 天推到 35 天。
+  const drillMode = eng => (eng && eng.drill === 'schedule' ? 'schedule' : 'stats');
+
+  // 一条记录对排程的作用。改了排程返回 true。
+  function step(st, r, sched) {
+    let s = st.get(r.item);
+    if (isDrill(r)) {
+      if (!s) return false;   // 没正式学过的题不该出现在加练里，出现了也不算
+      s.tries++;
+      if (!sched || s.lastDay === r.d || (r.ok && s.due > r.d)) return false;
+    } else {
       if (!s) st.set(r.item, s = {interval: 0, due: null, reps: 0, lapses: 0, lastDay: null, tries: 0});
       s.tries++;
-      if (s.lastDay === r.d) continue;
-      s.lastDay = r.d;
-      if (r.ok) { s.interval = nextInterval(s.interval); s.reps++; }
-      else { s.interval = 0; s.lapses++; }
-      s.due = addDays(r.d, Math.max(1, s.interval));
+      if (s.lastDay === r.d) return false;
+    }
+    s.lastDay = r.d;
+    if (r.ok) { s.interval = nextInterval(s.interval); s.reps++; }
+    else { s.interval = 0; s.lapses++; }
+    s.due = addDays(r.d, Math.max(1, s.interval));
+    return true;
+  }
+
+  // 从日志重算每道题的状态。同一天里只有第一次作答会改排程，之后的重做只记次数。
+  // beforeDay 给了的话，只算这一天之前的记录（用来得到“今天开始时”的状态）。
+  // eng 是 cfg.engine，只用来决定加练记录怎么算；没有加练记录时给不给都一样。
+  function replay(log, beforeDay, eng) {
+    const st = new Map(), sched = drillMode(eng) === 'schedule';
+    for (const r of log) {
+      if (beforeDay && r.d >= beforeDay) continue;
+      step(st, r, sched);
     }
     return st;
   }
@@ -73,10 +96,17 @@
   /* ---------- 每日课表 ---------- */
   // 新题的出场顺序：按第一个知识点分组，同时只打开 width 个知识点轮流出题，
   // 一个知识点出完了才打开下一个。这样一个知识点几天内就能学完，不会每个知识点只碰一题。
-  function focusOrder(list, width) {
+  // rank 给了的话，知识点按 rank(知识点 id, 这组题) 的结果从小到大开（结果是数组，逐位比），一样的保持原来的先后。
+  function focusOrder(list, width, rank) {
     const map = new Map();
     for (const it of list) { const k = it.points[0]; if (!map.has(k)) map.set(k, []); map.get(k).push(it); }
-    const waiting = [...map.values()], active = waiting.splice(0, Math.max(1, width)), out = [];
+    let waiting = [...map.values()];
+    if (rank) {
+      const keyed = waiting.map((g, i) => ({g, i, k: rank(g[0].points[0], g)}));
+      keyed.sort((a, b) => cmpList(a.k, b.k) || a.i - b.i);
+      waiting = keyed.map(x => x.g);
+    }
+    const active = waiting.splice(0, Math.max(1, width)), out = [];
     while (active.length) {
       for (let i = 0; i < active.length;) {
         const g = active[i];
@@ -91,12 +121,20 @@
 
   // 今天的课表只看“今天开始时”的状态，所以同一天里怎么刷新都是同一份。
   // extra 是「再来一组」多加的新题数。
+  // cfg.engine 是学习引擎的开关（见下面「学习引擎」一节），不给就和加引擎之前一模一样。
   function buildPlan(items, log, today, cfg, extra) {
-    const before = replay(log, today);
-    const tried = new Set(); for (const r of log) if (r.d === today) tried.add(r.item);
+    const eng = cfg.engine || null;
+    const before = replay(log, today, eng);
+    const tried = new Set(); for (const r of log) if (r.d === today && !isDrill(r)) tried.add(r.item);
+    const pri = priorities(items, log, today, eng);   // 开关都关着、或者还没有能用的依据时是 null
 
     const due = items.filter(i => { const s = before.get(i.id); return s && s.due <= today; });
-    due.sort((a, b) => (before.get(a.id).due < before.get(b.id).due ? -1 : before.get(a.id).due > before.get(b.id).due ? 1 : 0));
+    if (pri) {
+      // 复习超过上限时先保哪些：弱项和本周课堂的题当作早几天到期，所以排得更前；
+      // 最多只提前 9 天，拖得够久的题照样排到前面，不会一直出不来。
+      const eff = new Map(due.map(i => [i.id, addDays(before.get(i.id).due, -pri.shift(i))]));
+      due.sort((a, b) => cmpStr(eff.get(a.id), eff.get(b.id)) || cmpStr(before.get(a.id).due, before.get(b.id).due));
+    } else due.sort((a, b) => (before.get(a.id).due < before.get(b.id).due ? -1 : before.get(a.id).due > before.get(b.id).due ? 1 : 0));
     const review = due.slice(0, cfg.reviewCap);
     for (const i of due.slice(cfg.reviewCap)) if (tried.has(i.id)) review.push(i);
 
@@ -104,7 +142,7 @@
     const target = Math.max(0, cfg.newPerDay + (extra || 0));
     const width = cfg.focus || 3;
     // 新题按技能分配：单词约三成、听力约四分之一，其余给文法；哪一类不够，名额让给别的类。
-    const pools = {}; for (const k of SKILLS) pools[k] = focusOrder(unseen.filter(i => i.skill === k), width);
+    const pools = {}; for (const k of SKILLS) pools[k] = focusOrder(unseen.filter(i => i.skill === k), width, pri ? pri.rank(k) : undefined);
     const share = Object.assign({vocab: 0.3, listening: 0.25}, cfg.share || {});
     const want = {vocab: Math.round(target * share.vocab), listening: Math.round(target * share.listening)};
     want.grammar = Math.max(0, target - want.vocab - want.listening);
@@ -126,8 +164,11 @@
   }
 
   // 课表加上今天的作答记录，得到现在做到哪里。答错的题排到本阶段最后，答对一次才算过。
+  // 加练的记录不算进正式课表的进度；加练自己的进度用 drillState。
   function sessionState(plan, log, today) {
-    const todays = log.filter(r => r.d === today);
+    return sessionOf(plan, log.filter(r => r.d === today && !isDrill(r)));
+  }
+  function sessionOf(plan, todays) {
     const seen = new Map();
     todays.forEach((r, idx) => {
       const p = seen.get(r.item) || {cleared: false, lastIdx: -1};
@@ -308,7 +349,298 @@
     };
   }
 
+  /* ---------- 学习引擎 ----------
+     弱项、反复答错的题、各种统计只读日志，不改任何东西。
+     会改变他第二天做到什么题的，都放在 cfg.engine 里，默认全关；不给 cfg.engine 时 buildPlan 和以前一模一样：
+       engine.weak       true：按弱项排先后（复习超过上限时先保弱项；文法和听力的新题先开弱的知识点）
+       engine.lessons    本周课堂：[{points: [知识点 id], from: 'YYYY-MM-DD', until: 'YYYY-MM-DD'}]，期内这些知识点优先
+       engine.drill      加练记录怎么算：'stats'（默认，只计入统计）或 'schedule'（当成正式复习），见 drillMode
+       engine.drillSize  加练一组几题，默认 10 */
+  const HALF_LIFE = 14;               // 14 天前的作答，分量减半
+  const FRESH_WEIGHT = 0.5;           // 第一次见就答错，多半是还没学，分量减半
+  const LAPSE_COST = 1.3;             // 答对过又答错，比一般的错更说明没记牢
+  const SOFT_COST = 0.3;              // 答对了但明显偏慢，或听力要重播、放慢
+  const PRIOR = 2;                    // 作答少的知识点往他的整体水平拉，拉的分量相当于 2 次作答
+  const MIN_ANSWERS = 5, MIN_REPEAT = 3;   // 至少答过 5 次、其中 3 次是往日见过的题，才看得出来
+  const WEAK = 0.35, WATCH = 0.2;     // 分数到这两条线，算弱项、要留意
+  const MS_AWAY = 120000;             // 一题超过两分钟多半是走开了，不拿来判快慢
+  const MS_CAP = 60000;               // 算每天用时，一题最多算一分钟
+  const MIN_SPEED = 8, SPEED_KEEP = 200;   // 同类题至少有 8 次答对的用时才判快慢；常态只看最近 200 次
+  const WINDOWS = [7, 30, Infinity];
+
+  // 把日志从头过一遍。每道题每天的第一次正式作答记成一条「事件」，带上当时的情况：
+  //   fresh 这题第一次见；lapse 上一次（往日的第一次作答）答对、这次答错；wasDue 当时已经到期。
+  // 当天的重做不算事件（刚看过答案）；加练也不算（是练习不是测验，不该把分数洗好），另外放进 drills。
+  // lastDay 给了的话，这一天之后的记录不看。
+  function scan(log, eng, lastDay) {
+    const sched = drillMode(eng) === 'schedule', st = new Map(), last = new Map(), events = [], drills = [];
+    for (const r of log) {
+      if (lastDay && r.d > lastDay) continue;
+      const s0 = st.get(r.item), wasDue = !!(s0 && s0.due && s0.due <= r.d);
+      step(st, r, sched);
+      if (isDrill(r)) { drills.push(r); continue; }
+      const h = last.get(r.item);
+      if (h && h.d === r.d) continue;
+      events.push({r, d: r.d, item: r.item, ok: !!r.ok, fresh: !h, lapse: !!(h && h.ok && !r.ok), wasDue});
+      last.set(r.item, {d: r.d, ok: !!r.ok});
+    }
+    return {events, drills, state: st};
+  }
+
+  /* 快慢：和他自己同类题（技能、模式、题型都一样）答对时的常态比 */
+  const goodMs = ms => typeof ms === 'number' && ms > 0 && ms <= MS_AWAY;
+  const kindOf = it => `${it.skill}/${it.mode}/${it.type}`;
+  function median(a) { const s = a.slice().sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; }
+  function speedNorms(events, byId) {
+    const pool = new Map();
+    for (const e of events) {
+      const it = byId.get(e.item);
+      if (!it || !e.ok || !goodMs(e.r.ms)) continue;
+      const k = kindOf(it); if (!pool.has(k)) pool.set(k, []); pool.get(k).push(e.r.ms);
+    }
+    const out = new Map();
+    for (const [k, a] of pool) if (a.length >= MIN_SPEED) out.set(k, median(a.slice(-SPEED_KEEP)));
+    return out;
+  }
+  // 明显偏慢：超过常态的两倍，而且至少多 3 秒。不知道常态、或者用时不可信时返回 null（不知道）。
+  function slowness(norms, it, ms) {
+    const m = norms.get(kindOf(it));
+    if (m == null || !goodMs(ms)) return null;
+    return ms > Math.max(2 * m, m + 3000);
+  }
+  // 听力要帮忙：听了三遍以上（自动播放也算一遍），或者用过慢速。旧记录没有这两个字段，返回 null（不知道，不是 0）。
+  function needHelp(it, r) {
+    if (it.skill !== 'listening' || typeof r.plays !== 'number') return null;
+    return r.plays >= 3 || (typeof r.slow === 'number' && r.slow >= 1);
+  }
+
+  /* 弱项评分。每次作答按「出了多少问题」记一个数：答错 1，答对过又答错 1.3，答对但偏慢或听力要帮忙 0.3，其余 0。
+     近的分量大（14 天减半），第一次见的题分量减半；再往他的整体水平拉一点，免得两三次作答就定论。
+     分数到 0.35 算弱项，0.2 算要留意。作答太少（不到 5 次，或往日见过的题不到 3 次）一律「还看不出来」。
+     返回每个知识点一项，弱的排前面，看不出来的排最后：
+       {id, status: 'weak'|'watch'|'solid'|'unknown', score, n, wrong, repeat, lapses, slow, slowOf, help, helpOf,
+        lastDay, idle, reason（一句中文原因）, parts（原因拆开的几段）}
+     n、wrong 等都按「每题每天第一次正式作答」数，同一天的重做和加练不算。 */
+  function weakness(items, log, today) {
+    const byId = new Map(items.map(i => [i.id, i]));
+    const {events} = scan(log, null, today);
+    const norms = speedNorms(events, byId);
+    const win = () => ({n: 0, wrong: 0, lapses: 0, slow: 0, slowOf: 0, help: 0, helpOf: 0, recog: [0, 0], prod: [0, 0]});
+    const acc = new Map();
+    for (const it of items) for (const pid of it.points) if (!acc.has(pid)) acc.set(pid, {id: pid, w: 0, t: 0, n: 0, repeat: 0, lastDay: null, win: WINDOWS.map(win)});
+    let gw = 0, gt = 0;
+    for (const e of events) {
+      const it = byId.get(e.item); if (!it) continue;   // 题库里已经没有的题
+      const age = dayDiff(e.d, today);
+      const w = Math.pow(0.5, age / HALF_LIFE) * (e.fresh ? FRESH_WEIGHT : 1);
+      const slow = e.ok ? slowness(norms, it, e.r.ms) : null, help = needHelp(it, e.r);
+      const cost = !e.ok ? (e.lapse ? LAPSE_COST : 1) : (slow || help ? SOFT_COST : 0);
+      gw += w; gt += w * cost;
+      for (const pid of it.points) {
+        const a = acc.get(pid);
+        a.w += w; a.t += w * cost; a.n++; if (!e.fresh) a.repeat++;
+        if (!a.lastDay || e.d > a.lastDay) a.lastDay = e.d;
+        WINDOWS.forEach((lim, i) => {
+          if (age >= lim) return;
+          const x = a.win[i];
+          x.n++; if (!e.ok) x.wrong++; if (e.lapse) x.lapses++;
+          if (slow !== null) { x.slowOf++; if (slow) x.slow++; }
+          if (help !== null) { x.helpOf++; if (help) x.help++; }
+          const m = it.mode === 'prod' ? x.prod : x.recog; m[0]++; if (!e.ok) m[1]++;
+        });
+      }
+    }
+    const mean = gw ? gt / gw : WATCH;
+    const out = [...acc.values()].map(a => {
+      const score = Math.min(1, (a.t + PRIOR * mean) / (a.w + PRIOR));
+      const known = a.n >= MIN_ANSWERS && a.repeat >= MIN_REPEAT;
+      const status = !known ? 'unknown' : score >= WEAK ? 'weak' : score >= WATCH ? 'watch' : 'solid';
+      const idle = a.lastDay ? dayDiff(a.lastDay, today) : null;
+      const parts = reasonParts(a, known, idle), all = a.win[2];
+      return {id: a.id, status, score, n: a.n, wrong: all.wrong, repeat: a.repeat, lapses: all.lapses,
+              slow: all.slow, slowOf: all.slowOf, help: all.help, helpOf: all.helpOf, lastDay: a.lastDay, idle, reason: parts.join('，'), parts};
+    });
+    out.sort((x, y) => (x.status === 'unknown') - (y.status === 'unknown') || (x.status === 'unknown' ? 0 : y.score - x.score));
+    return out;
+  }
+  // 原因：近 7 天够 5 次就说近 7 天，不够说近 30 天，再不够说一共。
+  function reasonParts(a, known, idle) {
+    if (!a.n) return ['还没练过'];
+    if (!known) return [a.n < MIN_ANSWERS ? `才答了 ${a.n} 次，还看不出来` : `复习只答过 ${a.repeat} 次，还看不出来`];
+    const i = a.win.findIndex(x => x.n >= MIN_ANSWERS), x = a.win[i], label = ['近 7 天', '近 30 天', '一共'][i];
+    const parts = [x.wrong ? `${label} ${x.n} 次里错 ${x.wrong} 次` : `${label} ${x.n} 次全对`];
+    if (x.lapses >= 2) parts.push(`有 ${x.lapses} 次是答对过又错`);
+    const [rn, rw] = x.recog, [pn, pw] = x.prod;
+    if (rn >= 3 && pn >= 3 && pw / pn >= rw / rn + 0.25) parts.push('错的多在写得出的题');
+    else if (rn >= 3 && pn >= 3 && rw / rn >= pw / pn + 0.25) parts.push('错的多在看得懂的题');
+    if (x.slowOf >= 4 && x.slow * 10 >= x.slowOf * 4) parts.push(`答对的 ${x.slowOf} 次里 ${x.slow} 次明显偏慢`);
+    if (x.helpOf >= 3 && x.help * 10 >= x.helpOf * 4) parts.push(`听力 ${x.helpOf} 次里 ${x.help} 次要重播或放慢`);
+    if (idle >= 14) parts.push(`已经 ${idle} 天没练`);
+    return parts;
+  }
+
+  // 本周课堂里今天还在有效期内的知识点。until 没写就按 from 起算一周；两个都没写的不算，免得忘了关。
+  function activeLessons(eng, today) {
+    const set = new Set(), list = eng && Array.isArray(eng.lessons) ? eng.lessons : [];
+    for (const l of list) {
+      if (!l || !Array.isArray(l.points)) continue;
+      const until = l.until || (l.from ? addDays(l.from, 6) : null);
+      if (!until || today > until || (l.from && today < l.from)) continue;
+      for (const p of l.points) set.add(p);
+    }
+    return set;
+  }
+  // 弱项和本周课堂对排课的影响。只看今天之前的记录，所以同一天里课表不变。
+  function priorities(items, log, today, eng) {
+    if (!eng) return null;
+    const lesson = activeLessons(eng, today), score = new Map();
+    if (eng.weak) for (const w of weakness(items, log.filter(r => r.d < today), today)) if (w.status !== 'unknown') score.set(w.id, w.score);
+    if (!lesson.size && !score.size) return null;
+    // 分数每比「要留意」那条线高 0.1，到期日就当早一天，最多 6 天；本周课堂的再早 3 天。
+    const days = pid => (lesson.has(pid) ? 3 : 0) + (score.has(pid) ? Math.max(0, Math.min(6, Math.round((score.get(pid) - WATCH) * 10))) : 0);
+    return {
+      shift: it => Math.max(...it.points.map(days)),
+      // 新题先开哪些知识点：本周课堂的最先；文法和听力里偏弱的接着开，越弱越先；其余照原来的先后。
+      // 单词的知识点是按出处分的（一份笔记一个），弱说明那些词难记，不代表该多出同一份笔记的新词，所以单词只看课堂。
+      rank: skill => (pid, group) => {
+        if (group.some(i => i.points.some(p => lesson.has(p)))) return [0];
+        const s = score.get(pid);
+        if (skill !== 'vocab' && s !== undefined && s >= WATCH) return [1, -s];
+        return [2];
+      },
+    };
+  }
+
+  /* 加练：只练弱项的额外一组题。返回的形状和 buildPlan 一样（一个 key 为 drill 的阶段），另有 note（挑不出题时的说明）。
+     挑的是做过的题里：反复答错的、今天第一次就答错的、弱项和要留意的知识点里的；按知识点轮流排，不扎堆。
+     今天到期还没做的题不挑，留给正式课表，免得先在加练里看过答案。
+     挑题只看今天加练以前的记录，所以做到一半刷新还是同一组。opts.round 是今天第几组（从 0 起），opts.size 一组几题。
+     页面存记录时要加 drill: 1；进度用 drillState。 */
+  function buildDrill(items, log, today, cfg, opts) {
+    const o = opts || {}, eng = (cfg && cfg.engine) || null;
+    const size = Math.max(1, o.size || (eng && eng.drillSize) || 10), round = Math.max(0, o.round || 0);
+    const base = log.filter(r => r.d <= today && !(isDrill(r) && r.d === today));
+    const st = replay(base, undefined, eng);
+    const weak = new Map(); for (const w of weakness(items, base, today)) if (w.status === 'weak' || w.status === 'watch') weak.set(w.id, w.score);
+    const hard = new Set(leeches(items, base, today).map(x => x.id));
+    const wrongToday = new Set(), seen = new Set();
+    for (const r of base) if (r.d === today && !isDrill(r) && !seen.has(r.item)) { seen.add(r.item); if (!r.ok) wrongToday.add(r.item); }
+    const cand = [];
+    for (const it of items) {
+      const s = st.get(it.id); if (!s || s.due <= today) continue;
+      const pw = Math.max(-1, ...it.points.map(p => (weak.has(p) ? weak.get(p) : -1)));
+      const pri = (hard.has(it.id) ? 3 : 0) + (wrongToday.has(it.id) ? 2 : 0) + (pw >= 0 ? 1 + pw : 0);
+      if (pri) cand.push({it, pri, lapses: s.lapses});
+    }
+    cand.sort((a, b) => b.pri - a.pri || b.lapses - a.lapses);
+    const ordered = focusOrder(cand.map(c => c.it), Infinity);
+    let pick = ordered;
+    if (ordered.length > size) {
+      const start = (round * size) % ordered.length;
+      pick = ordered.slice(start, start + size);
+      if (pick.length < size) pick = pick.concat(ordered.slice(0, size - pick.length));
+    }
+    return {
+      phases: pick.length ? [{key: 'drill', name: '加练', items: pick}] : [], total: pick.length, moreNew: 0,
+      note: pick.length ? '' : '还没有看得出来的弱项，也没有反复答错的题', points: [...weak.keys()],
+    };
+  }
+  function drillState(drill, log, today) { return sessionOf(drill, log.filter(r => r.d === today && isDrill(r))); }
+
+  /* 反复答错的题：答对过又答错至少 3 次；或者往日第一次作答错了至少 3 次、而且错的占四成以上。
+     （门槛定在 3 次：一道平时九成能答对的题，一个月里碰巧忘两次并不少见，2 次会把正常的题也列进来。）
+     最近连续 3 天第一次就答对，算已经记住，默认不列（opts.all 时也列，带 recovered: true，排在最后）。只找出来，不动排程。
+     返回 [{id, item, n, misses, lapses, lastDay, recovered, recent: 最近 5 次 [{d, ok, ans}], common: 最常答错成什么 {ans, n} 或 null}]，
+     答对又错多的排前面。都按每天第一次正式作答数。 */
+  function leeches(items, log, today, opts) {
+    const byId = new Map(items.map(i => [i.id, i]));
+    const per = new Map();
+    for (const e of scan(log, null, today).events) {
+      const it = byId.get(e.item); if (!it) continue;
+      let p = per.get(e.item);
+      if (!p) per.set(e.item, p = {id: e.item, item: it, n: 0, misses: 0, lapses: 0, run: 0, lastDay: null, recent: [], wrongs: new Map()});
+      p.n++; p.lastDay = e.d;
+      if (e.lapse) p.lapses++;
+      if (e.ok) p.run++;
+      else {
+        p.run = 0; p.misses++;
+        if (typeof e.r.ans === 'string' && e.r.ans.trim()) {
+          const k = norm(e.r.ans), w = p.wrongs.get(k) || {ans: e.r.ans, n: 0};
+          w.n++; w.ans = e.r.ans; p.wrongs.set(k, w);
+        }
+      }
+      p.recent.push({d: e.d, ok: e.ok, ans: typeof e.r.ans === 'string' ? e.r.ans : null});
+      if (p.recent.length > 5) p.recent.shift();
+    }
+    const out = [];
+    for (const p of per.values()) {
+      if (!(p.lapses >= 3 || (p.misses >= 3 && p.misses * 5 >= p.n * 2))) continue;
+      const recovered = p.run >= 3;
+      if (recovered && !(opts && opts.all)) continue;
+      let common = null;
+      for (const w of p.wrongs.values()) if (w.n >= 2 && (!common || w.n > common.n)) common = {ans: w.ans, n: w.n};
+      out.push({id: p.id, item: p.item, n: p.n, misses: p.misses, lapses: p.lapses, lastDay: p.lastDay, recovered, recent: p.recent, common});
+    }
+    out.sort((a, b) => a.recovered - b.recovered || b.lapses - a.lapses || b.misses - a.misses || cmpStr(b.lastDay, a.lastDay));
+    return out;
+  }
+
+  /* 留存：到期复习时，当天第一次作答就答对的比例。分技能（vocab、grammar、listening）和合计 all，
+     各有近 7 天 d7、近 30 天 d30：{n, ok, rate}，没有到期复习时 rate 是 null。没到期就提前做的、新题、加练都不算。 */
+  function retention(items, log, today, eng) {
+    const byId = new Map(items.map(i => [i.id, i]));
+    const blank = () => ({d7: {n: 0, ok: 0, rate: null}, d30: {n: 0, ok: 0, rate: null}});
+    const out = {all: blank()}; for (const k of SKILLS) out[k] = blank();
+    for (const e of scan(log, eng, today).events) {
+      const it = byId.get(e.item); if (!it || !e.wasDue || !out[it.skill]) continue;
+      const age = dayDiff(e.d, today);
+      for (const [key, lim] of [['d7', 7], ['d30', 30]]) {
+        if (age >= lim) continue;
+        for (const k of [it.skill, 'all']) { const x = out[k][key]; x.n++; if (e.ok) x.ok++; }
+      }
+    }
+    for (const k in out) for (const key of ['d7', 'd30']) { const x = out[k][key]; x.rate = x.n ? x.ok / x.n : null; }
+    return out;
+  }
+
+  // 未来几天（默认 14 天）每天有多少题到期，只算题库里有的题，不管复习上限。
+  // 返回 {today: 今天还没做的到期题（包括拖下来的）, days: [{d, n}]，从明天起}。
+  function forecast(items, log, today, days, eng) {
+    const n = days || 14, st = replay(log.filter(r => r.d <= today), undefined, eng);
+    const out = Array.from({length: n}, (_, i) => ({d: addDays(today, i + 1), n: 0}));
+    let now = 0;
+    for (const it of items) {
+      const s = st.get(it.id); if (!s || !s.due) continue;
+      if (s.due <= today) now++;
+      else { const k = dayDiff(today, s.due); if (k <= n) out[k - 1].n++; }
+    }
+    return {today: now, days: out};
+  }
+
+  // 每天的量，按日期排：{d, answers 作答次数, drill 其中加练, ms 用时（每题最多算一分钟）, untimed 没记用时的条数,
+  //   fresh 新学几题, review 复习几题（往日见过的题）, distinct 正式做了几题, firstOk 其中第一次就答对的}。
+  function dailyStats(log) {
+    const days = new Map(), first = new Map();
+    for (const r of log) {
+      let D = days.get(r.d);
+      if (!D) days.set(r.d, D = {d: r.d, answers: 0, drill: 0, ms: 0, untimed: 0, fresh: new Set(), review: new Set(), done: new Set(), firstOk: 0});
+      D.answers++;
+      if (typeof r.ms === 'number' && r.ms >= 0) D.ms += Math.min(r.ms, MS_CAP); else D.untimed++;
+      if (isDrill(r)) { D.drill++; continue; }
+      if (!first.has(r.item)) { first.set(r.item, r.d); D.fresh.add(r.item); }
+      else if (first.get(r.item) < r.d) D.review.add(r.item);
+      if (!D.done.has(r.item)) { D.done.add(r.item); if (r.ok) D.firstOk++; }
+    }
+    return [...days.values()].sort((a, b) => cmpStr(a.d, b.d)).map(D => ({
+      d: D.d, answers: D.answers, drill: D.drill, ms: D.ms, untimed: D.untimed,
+      fresh: D.fresh.size, review: D.review.size, distinct: D.done.size, firstOk: D.firstOk,
+    }));
+  }
+
+  const ENGINE = {HALF_LIFE, FRESH_WEIGHT, LAPSE_COST, SOFT_COST, PRIOR, MIN_ANSWERS, MIN_REPEAT, WEAK, WATCH, MS_AWAY, MS_CAP, MIN_SPEED};
+
   return {LEARNED_AT, wordStats, planValue, planDayFor, planStatus, planReport,
           INTERVALS, MATURE, LEVELS, localDay, addDays, dayDiff, nextInterval, replay, itemMastery, levelOf, levelProgress,
-          pointStats, focusOrder, buildPlan, sessionState, streak, norm, checkAnswer, seededShuffle, mergePacks, validateContent};
+          pointStats, focusOrder, buildPlan, sessionState, streak, norm, checkAnswer, seededShuffle, mergePacks, validateContent,
+          ENGINE, isDrill, drillMode, weakness, activeLessons, buildDrill, drillState, leeches, retention, forecast, dailyStats};
 });
