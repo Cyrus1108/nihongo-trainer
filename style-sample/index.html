@@ -1,0 +1,552 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>动效样张</title>
+<style>
+:root{
+  --bg:#08080a; --panel:#131316; --panel2:#1d1d22; --line:#3a3a44;
+  --ink:#f6f6f8; --dim:#9c9ca8; --paper:#f4f4f6; --on-fill:#0b0b0f;
+  --hot:#ff2e93; --hot2:#7b3dff; --on-hot:#ffffff;
+  --ok:#1ef2c4;  --ok2:#19a8ff;  --on-ok:#06121a;
+  --no:#ff5226;  --cool:#2ea6ff;
+  --lv2:#1ef2c4; --lv3:#ffd400; --lv4:#ff2e93;
+  --fs-title:clamp(24px,3.2vw,38px); --fs-body:16px; --fs-read:13px;
+  --zh:"Noto Sans SC","Microsoft YaHei UI","Microsoft YaHei","PingFang SC",sans-serif;
+  --ja:"Yu Gothic UI","Yu Gothic","Meiryo","Hiragino Sans","Noto Sans JP",sans-serif;
+  --mono:"Cascadia Mono","Consolas","SF Mono",ui-monospace,monospace;
+  --ease:cubic-bezier(.2,.8,.2,1);
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:var(--fs-body)/1.75 var(--zh);min-height:100vh;overflow-x:hidden}
+[lang=ja]{font-family:var(--ja)}
+p,h1,h2,ol{margin:0;padding:0}
+ol{list-style:none}
+.read{font:var(--fs-read)/1.4 var(--mono);font-variant-numeric:tabular-nums;color:var(--dim)}
+.k{font:var(--fs-read)/1.4 var(--zh);color:var(--dim)}
+
+/* 背景 */
+.bg{position:fixed;inset:0;z-index:-1;overflow:hidden;background:
+  radial-gradient(900px 520px at 88% -12%,color-mix(in srgb,var(--hot) 16%,transparent),transparent 62%),
+  radial-gradient(800px 480px at -6% 112%,color-mix(in srgb,var(--cool) 14%,transparent),transparent 62%),
+  var(--bg)}
+.bg::before{content:"";position:absolute;inset:0;
+  background-image:linear-gradient(rgba(255,255,255,.04) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.04) 1px,transparent 1px);
+  background-size:48px 48px;
+  -webkit-mask-image:radial-gradient(ellipse at 50% 40%,#000 30%,transparent 80%);
+          mask-image:radial-gradient(ellipse at 50% 40%,#000 30%,transparent 80%)}
+.bg::after{content:"";position:absolute;top:-50%;left:-30%;width:40%;height:200%;
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.05),transparent);
+  transform:rotate(18deg) translateX(-100%);animation:sweep 14s linear infinite}
+@keyframes sweep{to{transform:rotate(18deg) translateX(500%)}}
+
+.app{max-width:1180px;margin:0 auto;padding:20px 16px 28px;display:grid;gap:18px}
+
+/* 顶栏 */
+.top{display:flex;flex-wrap:wrap;gap:12px 30px;align-items:flex-end}
+.head{display:grid;gap:2px;margin-right:8px}
+.head h1{font:700 var(--fs-body)/1.5 var(--zh)}
+.stat{position:relative;display:grid;gap:2px;min-width:88px}
+.stat .v{font:600 var(--fs-title)/1.1 var(--mono);font-variant-numeric:tabular-nums;display:inline-block;transform-origin:left bottom}
+.stat .v.lit{color:var(--hot)}
+.bar{display:block;height:6px;background:var(--line);overflow:hidden}
+.bar b{display:block;height:100%;background:linear-gradient(90deg,var(--ok),var(--ok2));transform-origin:left;transform:scaleX(0);transition:transform .5s var(--ease)}
+.tools{margin-left:auto;display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center}
+.grp{display:flex;gap:8px;align-items:center}
+.btn{background:transparent;border:1px solid var(--line);color:var(--ink);padding:7px 14px;font:var(--fs-body)/1.5 var(--zh);cursor:pointer;transition:transform .12s var(--ease);display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.btn:hover{border-color:var(--paper);transform:translateY(-1px)}
+.btn:active{transform:scale(.96)}
+.btn[aria-pressed=true]{background:var(--paper);border-color:var(--paper);color:var(--on-fill)}
+.btn[aria-pressed=false],.btn:disabled{color:var(--dim)}
+.btn:disabled{cursor:default;transform:none;border-color:var(--line)}
+:focus-visible{outline:2px solid var(--paper);outline-offset:2px}
+
+/* 阶段条 */
+.phases{position:relative;border-bottom:2px solid var(--line);overflow-x:auto}
+.phases ol{display:flex;gap:6px;min-width:max-content}
+.phases li{position:relative;z-index:1;padding:8px 18px 10px;color:var(--dim);display:flex;align-items:center;gap:8px;white-space:nowrap;transition:color 0s .16s}
+.phases li::before{content:"";width:7px;height:7px;background:var(--line);transform:rotate(45deg)}
+.phases li.done{color:var(--ink)}
+.phases li.done::before{background:var(--ok)}
+.phases li.cur{color:var(--on-fill);font-weight:700}
+.phases li.cur::before{background:var(--on-fill)}
+.ind{position:absolute;left:0;top:0;bottom:0;width:1px;background:var(--hot);transform-origin:left;transition:transform .45s var(--ease)}
+
+/* 主区 */
+.main{display:grid;grid-template-columns:minmax(0,1fr) 220px;gap:18px}
+.stage{display:grid;gap:14px;align-content:start}
+.q{background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--paper);padding:22px;min-height:310px;display:grid;gap:14px;align-content:start;
+  clip-path:polygon(0 0,calc(100% - 18px) 0,100% 18px,100% 100%,0 100%)}
+.q-meta{display:flex;justify-content:space-between;align-items:center}
+.tag{font:700 var(--fs-read)/1.4 var(--zh);color:var(--on-fill);background:var(--hot);padding:3px 12px}
+.q-text{font:600 var(--fs-title)/1.5 var(--ja)}
+.q-hint{color:var(--dim)}
+.opts{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.opt{position:relative;overflow:hidden;display:flex;align-items:baseline;gap:12px;padding:14px 2.4em 14px 16px;background:var(--panel2);border:2px solid var(--line);color:var(--ink);font:500 var(--fs-title)/1.3 var(--ja);text-align:left;cursor:pointer;transition:transform .12s var(--ease)}
+.opt::before{content:"";position:absolute;inset:0;background:var(--c,var(--ok));transform:scaleX(0);transform-origin:left;transition:transform .28s var(--ease)}
+.opt::after{position:absolute;right:16px;top:50%;transform:translateY(-50%);font:700 var(--fs-title)/1 var(--ja)}
+.opt>*{position:relative}
+.opt:hover{transform:translateY(-2px);border-color:var(--paper)}
+.opt:active{transform:scale(.97)}
+.opt:disabled{cursor:default;transform:none}
+.opt.ok{--c:var(--ok);border-color:var(--ok);color:var(--on-ok);transition:transform .12s var(--ease),color 0s .1s}
+.opt.no{--c:var(--no);border-color:var(--no);color:#fff}
+.opt.ok::before,.opt.no::before{transform:scaleX(1)}
+.opt.ok::after{content:"〇"}
+.opt.no::after{content:"✕"}
+.opt.ok .read,.opt.no .read{color:inherit}
+.opt.dim{opacity:.4;border-color:var(--line)}
+.q-why{max-width:40em;border-left:4px solid var(--no);padding-left:12px}
+.q-foot{display:flex;justify-content:flex-end;min-height:40px}
+
+/* 语音字幕 */
+.voice{display:flex;align-items:stretch;background:var(--panel);min-height:80px}
+.bars{display:flex;gap:3px;align-items:center;flex:none;padding:0 18px;background:var(--hot)}
+.bars i{width:3px;height:28px;background:var(--on-fill);transform:scaleY(.2)}
+.voice.on .bars i{animation:bar .45s ease-in-out infinite alternate}
+.bars i:nth-child(2){animation-delay:-.15s}
+.bars i:nth-child(3){animation-delay:-.3s}
+.bars i:nth-child(4){animation-delay:-.05s}
+@keyframes bar{from{transform:scaleY(.2)}to{transform:scaleY(1)}}
+.voice .lines{padding:12px 16px;align-self:center}
+.voice .zh{color:var(--dim)}
+
+/* 效果回放 */
+.replay{background:var(--panel);border:1px solid var(--line);padding:16px;align-self:start;display:grid;gap:12px}
+.replay h2{font:700 var(--fs-body)/1.5 var(--zh)}
+.rp{display:grid;gap:8px}
+
+/* 卡牌 */
+.cards{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(150px,1fr);gap:12px;overflow-x:auto;padding:18px 14px 8px;margin:0 -14px}
+.card{--c:#2b2b33;--on:var(--ink);position:relative;overflow:hidden;background:var(--c);color:var(--on);padding:12px 14px 14px;display:grid;gap:8px;
+  clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,0 100%)}
+.card.lv2{--c:var(--lv2);--on:var(--on-fill)}
+.card.lv3{--c:var(--lv3);--on:var(--on-fill)}
+.card.lv4{--c:var(--lv4);--on:var(--on-fill)}
+.card .lv{font:700 var(--fs-read)/1.4 var(--mono);background:var(--on);color:var(--c);padding:1px 8px;justify-self:start}
+.card strong{font:700 var(--fs-body)/1.5 var(--zh)}
+.card .bar{height:5px;background:rgba(0,0,0,.28)}
+.card.lv1 .bar{background:rgba(255,255,255,.14)}
+.card .bar b{background:var(--on)}
+.card .shine{position:absolute;top:0;bottom:0;left:0;width:45%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.6),transparent);transform:translateX(-130%) skewX(-20deg);pointer-events:none}
+.card .glow{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
+
+/* 事件横幅 */
+.banner{position:fixed;inset:0;pointer-events:none;z-index:20;--acc:var(--hot);--acc2:var(--hot2);--on:var(--on-hot)}
+.flash{position:absolute;inset:0;background:var(--acc);opacity:0}
+.band{position:absolute;left:0;right:0;top:30%;height:140px;display:flex;align-items:center}
+.plate{position:absolute;inset:0;transform:scaleY(0);background:linear-gradient(100deg,var(--acc),var(--acc2));box-shadow:0 0 70px -4px var(--acc)}
+.plate::after{content:"";position:absolute;inset:0;
+  background-image:radial-gradient(rgba(0,0,0,.4) 1.5px,transparent 1.7px);background-size:12px 12px;
+  -webkit-mask-image:linear-gradient(90deg,transparent 50%,#000);mask-image:linear-gradient(90deg,transparent 50%,#000)}
+.edge{position:absolute;left:0;top:0;bottom:0;width:min(20vw,210px);background:var(--on-fill);transform:translateX(-100%);
+  clip-path:polygon(0 0,100% 0,calc(100% - 46px) 100%,0 100%)}
+.b-txt{position:relative;margin-left:min(24vw,250px);margin-right:calc(var(--fs-title)*2.8 + 12vw)}
+.b-title{font:900 var(--fs-title)/1.25 var(--zh);color:var(--on);opacity:0}
+.b-ja{font:500 var(--fs-body)/1.75 var(--ja);color:#fff;background:var(--on-fill);padding:1px 12px;margin-top:6px;width:fit-content;max-width:100%;opacity:0}
+.b-tag{position:absolute;right:max(20px,5vw);top:12px;color:var(--acc);background:var(--on-fill);padding:2px 10px;opacity:0}
+.seal{position:absolute;right:max(20px,9vw);top:50%;width:calc(var(--fs-title)*2.6);height:calc(var(--fs-title)*2.6);margin-top:calc(var(--fs-title)*-1.3);
+  display:grid;grid-template-columns:1fr 1fr;place-items:center;background:var(--paper);border:3px solid var(--on-fill);border-radius:10px;color:var(--on-fill);
+  box-shadow:6px 6px 0 rgba(0,0,0,.4);font:900 var(--fs-title)/1 var(--ja);opacity:0}
+.seal b{font-weight:900}
+
+/* 粒子与浮字 */
+.fx{position:fixed;inset:0;pointer-events:none;z-index:15}
+.pt{position:absolute;width:9px;height:9px}
+.float{position:absolute;font:600 var(--fs-title)/1 var(--mono);color:var(--ok)}
+
+@media (max-width:820px){
+  .main{grid-template-columns:1fr}
+  .rp{grid-template-columns:1fr 1fr}
+  .tools{margin-left:0}
+  .band{height:124px}
+}
+@media (max-width:520px){.opts{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){.bg::after{animation:none}}
+</style>
+</head>
+<body>
+<div class="bg" aria-hidden="true"></div>
+
+<div class="app">
+  <header class="top">
+    <div class="head"><h1>今日训练</h1><span class="read" id="today"></span></div>
+    <div class="stat"><span class="k">今日进度</span><span class="v" id="vDone">12/40</span><i class="bar"><b id="barDone"></b></i></div>
+    <div class="stat"><span class="k">连对</span><span class="v" id="vCombo">0</span></div>
+    <div class="stat"><span class="k">连续天数</span><span class="v">23</span></div>
+    <div class="stat"><span class="k">距离考试</span><span class="v" id="vDays"></span></div>
+    <div class="tools">
+      <div class="grp">
+        <button class="btn" id="tSfx" aria-pressed="true">音效 开</button>
+        <button class="btn" id="tVoice" aria-pressed="true">语音 开</button>
+      </div>
+    </div>
+  </header>
+
+  <nav class="phases" aria-label="今日阶段">
+    <ol id="phases"><li>热身</li><li>单词</li><li>文法</li><li>听力</li><li>口说</li><li>结算</li></ol>
+    <i class="ind" id="ind"></i>
+  </nav>
+
+  <div class="main">
+    <section class="stage" id="stage">
+      <div class="q" id="q">
+        <div class="q-meta"><span class="tag" id="qTag"></span><span class="read" id="qNo"></span></div>
+        <p class="q-text" id="qText" lang="ja"></p>
+        <p class="q-hint" id="qHint"></p>
+        <div class="opts" id="opts"></div>
+        <p class="q-why" id="qWhy" hidden></p>
+        <div class="q-foot"><button class="btn" id="next" hidden>下一题</button></div>
+      </div>
+      <aside class="voice" id="voice" aria-live="polite">
+        <span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <div class="lines"><p class="ja" lang="ja" id="vJa"></p><p class="zh" id="vZh"></p></div>
+      </aside>
+    </section>
+
+    <aside class="replay">
+      <h2>效果回放</h2>
+      <div class="rp">
+        <button class="btn" data-ev="start">开局</button>
+        <button class="btn" data-ev="phase">阶段切换</button>
+        <button class="btn" data-ev="streak">连对</button>
+        <button class="btn" data-ev="levelup">卡牌晋升</button>
+        <button class="btn" data-ev="wrong">答错</button>
+        <button class="btn" data-ev="perfect">全对</button>
+        <button class="btn" data-ev="done">今日完成</button>
+      </div>
+    </aside>
+  </div>
+
+  <section class="cards" id="cards" aria-label="知识点卡牌"></section>
+</div>
+
+<div class="fx" id="fx" aria-hidden="true"></div>
+<div class="banner" id="banner" aria-hidden="true">
+  <i class="flash" id="flash"></i>
+  <div class="band">
+    <i class="plate" id="plate"></i><i class="edge" id="edge"></i>
+    <div class="b-txt"><p class="b-title" id="bTitle"></p><p class="b-ja" id="bJa" lang="ja"></p></div>
+    <span class="b-tag read" id="bTag"></span>
+    <span class="seal" id="seal" lang="ja"></span>
+  </div>
+</div>
+
+<script>
+(() => {
+'use strict';
+window.addEventListener('error', e => { document.body.dataset.err = (document.body.dataset.err || '') + e.message + ';'; });
+
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const EASE = 'cubic-bezier(.2,.8,.2,1)', SPRING = 'cubic-bezier(.3,1.6,.5,1)', OUT = 'cubic-bezier(.6,0,.9,.3)';
+const el = id => document.getElementById(id);
+const [vDone, barDone, vCombo, vDays, today, tSfx, tVoice, phases, ind, stage, qBox, qTag, qNo, qText, qHint, opts, qWhy, nextBtn,
+       voice, vJa, vZh, cards, fx, banner, flash, plate, edge, bTitle, bJa, bTag, seal] =
+  ['vDone','barDone','vCombo','vDays','today','tSfx','tVoice','phases','ind','stage','q','qTag','qNo','qText','qHint','opts','qWhy','next',
+   'voice','vJa','vZh','cards','fx','banner','flash','plate','edge','bTitle','bJa','bTag','seal'].map(el);
+
+/* ---------- 数据 ---------- */
+const TOTAL = 40, EXAM = new Date(2027, 11, 5);
+const QS = [
+  {phase:1, tag:'单词',     card:null,    text:'経験',                             hint:'读法',               opts:['けいけん','きょうけん'], a:0, why:'「経」在这里读「けい」，「験」读「けん」。'},
+  {phase:2, tag:'自他动词', card:'jita',  text:'窓が（　）います。',               hint:'窗户开着',           opts:['開いて','開けて'],       a:0, why:'主语是「窓が」，窗自己开着，用自动词「開く」。'},
+  {phase:2, tag:'助词',     card:'part',  text:'図書館（　）勉強します。',         hint:'在图书馆学习',       opts:['に','で'],               a:1, why:'动作发生的场所用「で」。'},
+  {phase:2, tag:'普通体',   card:'plain', text:'鈴木さんは真面目（　）と思います。', hint:'我觉得铃木很认真',   opts:['です','だ'],             a:1, why:'「と思います」前面接普通体，な形容词接「だ」。'},
+];
+const CARDS = [
+  {id:'verb',  name:'动词变化',     lv:3, p:.55},
+  {id:'part',  name:'助词 で に を', lv:1, p:.7},
+  {id:'wa',    name:'は与が',       lv:4, p:.35},
+  {id:'plain', name:'普通体',       lv:2, p:.2},
+  {id:'jita',  name:'自他动词',     lv:2, p:.9},
+];
+const pad = n => String(n).padStart(2, '0');
+const now = new Date(), todayStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+const EV = {
+  start:  {t:'开局',     ja:'今日も始めましょう。',                         zh:'今天也开始吧。',                 acc:'hot', tag:todayStr},
+  phase:  {t:'文法',     ja:'次は文法です。',                               zh:'接下来是文法。',                 acc:'hot', tag:'3/6', short:true},
+  streak: {t:'连对三题', ja:'三問連続で正解。その調子です。',               zh:'连续答对三题，保持这个状态。',   acc:'hot', tag:'x3'},
+  levelup:{t:'卡牌晋升', ja:'「自他動詞」がレベルアップしました。',         zh:'「自他动词」升级了。',           acc:'hot', tag:'L2 / L3'},
+  perfect:{t:'全对',     ja:'全問正解です。お見事！その調子で、次も頑張りましょう。', zh:'全部答对，漂亮！保持这个状态，下一组也加油。', acc:'ok', tag:'4/4', seal:'全問正解'},
+  done:   {t:'今日完成', ja:'今日の分は終わりです。お疲れさまでした。',     zh:'今天的份做完了，辛苦了。',       acc:'ok',  tag:'40/40', seal:'本日完了'},
+};
+const WRONG = {ja:'惜しい。もう一度見てみましょう。', zh:'可惜，再看一遍。'};
+
+/* ---------- 音效（合成音，不用任何素材） ---------- */
+let gesture = false, ac = null;
+const on = b => b.getAttribute('aria-pressed') === 'true';
+function ctx() {
+  if (!gesture || !on(tSfx)) return null;
+  try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); } catch (e) { return null; }
+  return ac;
+}
+function tone(f, t0, d, type = 'triangle', g = .06, f2) {
+  const a = ctx(); if (!a) return;
+  const o = a.createOscillator(), v = a.createGain(), t = a.currentTime + t0;
+  o.type = type; o.frequency.setValueAtTime(f, t);
+  if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + d);
+  v.gain.setValueAtTime(0, t); v.gain.linearRampToValueAtTime(g, t + .008); v.gain.exponentialRampToValueAtTime(.0001, t + d);
+  o.connect(v).connect(a.destination); o.start(t); o.stop(t + d + .02);
+}
+function noise(d, g, f1, f2) {
+  const a = ctx(); if (!a) return;
+  const n = Math.max(1, a.sampleRate * d | 0), buf = a.createBuffer(1, n, a.sampleRate), ch = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) ch[i] = Math.random() * 2 - 1;
+  const s = a.createBufferSource(), flt = a.createBiquadFilter(), v = a.createGain(), t = a.currentTime;
+  s.buffer = buf; flt.type = 'bandpass'; flt.frequency.setValueAtTime(f1, t); flt.frequency.exponentialRampToValueAtTime(f2, t + d);
+  v.gain.setValueAtTime(g, t); v.gain.exponentialRampToValueAtTime(.0001, t + d);
+  s.connect(flt).connect(v).connect(a.destination); s.start(t);
+}
+const sfx = {
+  tick()  { tone(1400, 0, .04, 'square', .02); },
+  ok()    { tone(660, 0, .12); tone(990, .08, .2); },
+  no()    { tone(180, 0, .2, 'sawtooth', .05, 90); },
+  whoosh(){ noise(.28, .05, 300, 5000); },
+  stamp() { tone(120, 0, .18, 'sine', .14, 50); noise(.06, .08, 1500, 700); },
+  up()    { [523, 659, 784, 1047].forEach((f, i) => tone(f, i * .07, .22)); },
+};
+
+/* ---------- 语音与字幕：先放录好的配音，没有就用浏览器日语语音，再没有就只出字幕 ---------- */
+/* 已定配音：ElevenLabs 声音「amuro」(voice_id 9wuWjGIR6FYAWDzxx9um)，模型 eleven_v4，台词前加 [calm] [softly]。
+   生成时一次只发一句，等完成再发下一句。目前只有「全对」一句，其余事件走后备语音。 */
+const CLIPS = {perfect:'../app/audio/perfect.mp3'};
+const clips = {};
+const clipsReady = Promise.all(Object.entries(CLIPS).map(([k, src]) => new Promise(res => {
+  const a = new Audio(); a.preload = 'auto';
+  a.addEventListener('loadeddata', () => { clips[k] = a; res(true); }, {once:true});
+  a.addEventListener('error', () => res(false), {once:true});
+  a.src = src;
+})));
+const hasClips = Object.keys(CLIPS).length > 0;
+let jaVoice = null, voiceT = 0, playing = null;
+function pickVoice() {
+  try {
+    const js = speechSynthesis.getVoices().filter(v => /^ja/i.test(v.lang));
+    jaVoice = js.find(v => /natural/i.test(v.name)) || js.find(v => /online/i.test(v.name)) || js[0] || null;
+  } catch (e) { jaVoice = null; }
+  if (jaVoice || hasClips) { tVoice.disabled = false; setToggle(tVoice, '语音', on(tVoice)); }
+  else { tVoice.disabled = true; tVoice.textContent = '没有日语语音'; }
+}
+if ('speechSynthesis' in window) {
+  pickVoice();
+  if (speechSynthesis.addEventListener) speechSynthesis.addEventListener('voiceschanged', pickVoice);
+} else if (!hasClips) { tVoice.disabled = true; tVoice.textContent = '没有日语语音'; }
+function hush() {
+  if (playing) { playing.pause(); playing = null; }
+  if ('speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch (e) {} }
+}
+function say(ja, zh, key) {
+  vJa.textContent = ja; vZh.textContent = zh;
+  [vJa, vZh].forEach((n, i) => n.animate([{opacity:0, transform:'translateY(6px)'}, {opacity:1, transform:'none'}], {duration:260, delay:i * 60, easing:EASE, fill:'backwards'}));
+  const clip = clips[key];
+  const dur = clip && isFinite(clip.duration) ? clip.duration * 1000 : Math.min(4200, Math.max(1300, ja.length * 150));
+  voice.classList.add('on'); clearTimeout(voiceT);
+  voiceT = setTimeout(() => voice.classList.remove('on'), dur);
+  hush();
+  if (!gesture || !on(tVoice)) return;
+  if (clip) { clip.currentTime = 0; clip.play().catch(() => {}); playing = clip; return; }
+  if (jaVoice) {
+    try { const u = new SpeechSynthesisUtterance(ja); u.voice = jaVoice; u.lang = jaVoice.lang; speechSynthesis.speak(u); } catch (e) {}
+  }
+}
+
+/* ---------- 事件横幅：进场、停留、退场，任何输入都能跳过 ---------- */
+let bAnims = [], bTimers = [];
+function skipBanner() { bTimers.forEach(clearTimeout); bTimers = []; bAnims.forEach(a => a.cancel()); bAnims = []; }
+function fire(name) {
+  const e = EV[name]; if (!e) return;
+  skipBanner();
+  const T = RM ? 1000 : (e.short ? 1500 : 2100);
+  banner.style.setProperty('--acc', `var(--${e.acc})`);
+  banner.style.setProperty('--acc2', `var(--${e.acc}2)`);
+  banner.style.setProperty('--on', `var(--on-${e.acc})`);
+  bTitle.textContent = e.t; bJa.textContent = e.ja; bTag.textContent = e.tag || '';
+  seal.hidden = !e.seal; seal.innerHTML = e.seal ? [...e.seal].map(c => `<b>${c}</b>`).join('') : '';
+  const A = (node, kf) => bAnims.push(node.animate(kf, {duration:T, fill:'both', easing:'linear'}));
+  A(flash, [{opacity:0}, {opacity:.12, offset:.04}, {opacity:0, offset:.2}, {opacity:0}]);
+  A(plate, [{transform:'scaleY(0)', easing:EASE}, {transform:'scaleY(1)', offset:.14}, {transform:'scaleY(1)', offset:.86, easing:OUT}, {transform:'scaleY(0)'}]);
+  A(edge,  [{transform:'translateX(-100%)', easing:EASE}, {transform:'translateX(-100%)', offset:.04, easing:EASE}, {transform:'translateX(0)', offset:.2}, {transform:'translateX(0)', offset:.84, easing:OUT}, {transform:'translateX(-100%)'}]);
+  A(bTitle,[{opacity:0, transform:'translateX(-56px)'}, {opacity:0, transform:'translateX(-56px)', offset:.07, easing:EASE}, {opacity:1, transform:'translateX(0)', offset:.24}, {opacity:1, transform:'translateX(8px)', offset:.82, easing:OUT}, {opacity:0, transform:'translateX(72px)', offset:.94}, {opacity:0, transform:'translateX(72px)'}]);
+  A(bJa,   [{opacity:0, transform:'translateX(-40px)'}, {opacity:0, transform:'translateX(-40px)', offset:.12, easing:EASE}, {opacity:1, transform:'translateX(0)', offset:.3}, {opacity:1, transform:'translateX(5px)', offset:.82, easing:OUT}, {opacity:0, transform:'translateX(56px)', offset:.94}, {opacity:0, transform:'translateX(56px)'}]);
+  A(bTag,  [{opacity:0, transform:'translateX(30px)'}, {opacity:0, transform:'translateX(30px)', offset:.16, easing:EASE}, {opacity:1, transform:'translateX(0)', offset:.3}, {opacity:1, transform:'translateX(0)', offset:.84}, {opacity:0, transform:'translateX(0)'}]);
+  if (e.seal) {
+    A(seal, [{opacity:0, transform:'scale(2.6) rotate(-26deg)'}, {opacity:0, transform:'scale(2.6) rotate(-26deg)', offset:.26, easing:'cubic-bezier(.5,0,.9,.4)'}, {opacity:1, transform:'scale(.94) rotate(-9deg)', offset:.34, easing:SPRING}, {opacity:1, transform:'scale(1) rotate(-9deg)', offset:.42}, {opacity:1, transform:'scale(1) rotate(-9deg)', offset:.86}, {opacity:0, transform:'scale(.9) rotate(-9deg)'}]);
+    bTimers.push(setTimeout(() => { sfx.stamp(); if (!RM) stage.animate([{transform:'translateY(0)'}, {transform:'translateY(3px)'}, {transform:'translateY(0)'}], {duration:160}); }, T * .33));
+  }
+  sfx.whoosh();
+  if (name === 'streak' || name === 'levelup') sfx.up();
+  say(e.ja, e.zh, name);
+}
+
+/* ---------- 卡牌 ---------- */
+function drawCards() {
+  cards.innerHTML = CARDS.map(c => `<article class="card lv${c.lv}" data-id="${c.id}" data-lv="${c.lv}">
+    <span class="lv">L${c.lv}</span><strong>${c.name}</strong><i class="bar"><b style="transform:scaleX(${c.p})" data-p="${c.p}"></b></i>
+    <i class="glow"></i><i class="shine"></i></article>`).join('');
+}
+const cardOf = id => cards.querySelector(`[data-id="${id}"]`);
+function feed(id, add = .15) {
+  const c = cardOf(id); if (!c) return;
+  const b = c.querySelector('.bar b'), p = Math.min(1, +b.dataset.p + add);
+  b.dataset.p = p; b.style.transform = `scaleX(${p})`;
+  c.animate([{transform:'scale(1)'}, {transform:'scale(1.04)', easing:SPRING}, {transform:'scale(1)'}], {duration:320});
+}
+function levelUp(id) {
+  const c = cardOf(id); if (!c) return;
+  const lv = c.querySelector('.lv'), b = c.querySelector('.bar b'), to = Math.min(+c.dataset.lv + 1, 4);
+  b.dataset.p = 1; b.style.transform = 'scaleX(1)';
+  c.animate([{transform:'translateY(0) scale(1)', easing:SPRING}, {transform:'translateY(-14px) scale(1.07)', offset:.3}, {transform:'translateY(-14px) scale(1.07)', offset:.72, easing:EASE}, {transform:'translateY(0) scale(1)'}], {duration:RM ? 400 : 1150});
+  c.querySelector('.glow').animate([{opacity:0}, {opacity:.45, offset:.3}, {opacity:0}], {duration:900});
+  c.querySelector('.shine').animate([{transform:'translateX(-130%) skewX(-20deg)'}, {transform:'translateX(330%) skewX(-20deg)'}], {duration:700, delay:260, easing:EASE});
+  setTimeout(() => {
+    c.dataset.lv = to; c.className = `card lv${to}`; lv.textContent = `L${to}`;
+    lv.animate([{transform:'translateY(100%)', opacity:0}, {transform:'translateY(0)', opacity:1}], {duration:320, easing:SPRING});
+    b.dataset.p = .08; b.style.transform = 'scaleX(.08)';
+  }, 340);
+}
+
+/* ---------- 小反馈 ---------- */
+const BURST = ['var(--hot)', 'var(--ok)', 'var(--cool)', 'var(--paper)'];
+function burst(node) {
+  if (RM) return;
+  const r = node.getBoundingClientRect(), cx = r.left + r.width / 2 - 4, cy = r.top + r.height / 2 - 4;
+  for (let i = 0; i < 14; i++) {
+    const p = document.createElement('i'); p.className = 'pt';
+    p.style.cssText = `left:${cx}px;top:${cy}px;background:${BURST[i % BURST.length]}`;
+    fx.appendChild(p);
+    const ang = Math.random() * Math.PI * 2, d = 60 + Math.random() * 100;
+    p.animate([{transform:'translate(0,0) scale(1) rotate(0deg)', opacity:1}, {transform:`translate(${Math.cos(ang) * d}px,${Math.sin(ang) * d}px) scale(0) rotate(200deg)`, opacity:0}],
+      {duration:520 + Math.random() * 280, easing:EASE}).onfinish = () => p.remove();
+  }
+}
+function floater(text) {
+  const r = vCombo.getBoundingClientRect(), s = document.createElement('span');
+  s.className = 'float'; s.textContent = text; s.style.cssText = `left:${r.right + 6}px;top:${r.top}px`;
+  fx.appendChild(s);
+  s.animate([{transform:'translateY(6px)', opacity:0}, {transform:'translateY(-6px)', opacity:1, offset:.3}, {transform:'translateY(-30px)', opacity:0}], {duration:700, easing:EASE}).onfinish = () => s.remove();
+}
+function shake() {
+  if (RM) return;
+  qBox.animate([0, -10, 9, -7, 5, -3, 0].map(x => ({transform:`translateX(${x}px)`})), {duration:380, easing:'ease-out'});
+}
+function wrongDemo() { sfx.no(); shake(); say(WRONG.ja, WRONG.zh, 'wrong'); }
+
+/* ---------- 阶段条 ---------- */
+let phaseIdx = -1;
+function setPhase(i) {
+  phaseIdx = i;
+  [...phases.children].forEach((li, k) => { li.classList.toggle('done', k < i); li.classList.toggle('cur', k === i); });
+  const li = phases.children[i];
+  ind.style.transform = `translateX(${li.offsetLeft}px) scaleX(${li.offsetWidth})`;
+}
+addEventListener('resize', () => phaseIdx >= 0 && setPhase(phaseIdx));
+
+/* ---------- 答题流程 ---------- */
+let qi = 0, combo = 0, done = 12, right = 0, locked = false, ended = false, advT = 0;
+function update() {
+  vDone.textContent = `${done}/${TOTAL}`; barDone.style.transform = `scaleX(${done / TOTAL})`;
+  vCombo.textContent = combo; vCombo.classList.toggle('lit', combo > 0);
+}
+function render() {
+  const q = QS[qi];
+  qTag.textContent = q.tag; qNo.textContent = `${qi + 1}/${QS.length}`;
+  qText.lang = 'ja'; qText.textContent = q.text; qHint.textContent = q.hint;
+  opts.innerHTML = q.opts.map((o, i) => `<button class="opt" lang="ja" data-i="${i}"><span class="read">${i + 1}</span><span>${o}</span></button>`).join('');
+  qWhy.hidden = true; nextBtn.hidden = true; nextBtn.textContent = '下一题';
+  setPhase(q.phase);
+  [qText, qHint, opts].forEach((n, i) => n.animate([{opacity:0, transform:'translateY(14px)'}, {opacity:1, transform:'none'}], {duration:RM ? 1 : 320, delay:i * 50, easing:EASE, fill:'backwards'}));
+}
+function answer(i) {
+  if (locked || ended) return;
+  locked = true;
+  const q = QS[qi], btns = $$('.opt'), ok = i === q.a;
+  btns.forEach((b, k) => { b.disabled = true; b.classList.add(k === q.a ? 'ok' : k === i ? 'no' : 'dim'); });
+  nextBtn.hidden = false;
+  if (ok) {
+    right++; combo++; done++;
+    sfx.ok(); burst(btns[i]); floater('+1');
+    vCombo.animate([{transform:'scale(1)'}, {transform:'scale(1.5)', easing:SPRING}, {transform:'scale(1)'}], {duration:360});
+    if (q.card === 'jita' && +cardOf('jita').dataset.lv === 2) { levelUp('jita'); fire('levelup'); }
+    else { if (q.card) feed(q.card); if (combo === 3) fire('streak'); }
+    advT = setTimeout(next, RM ? 500 : 1000);
+  } else {
+    combo = 0; wrongDemo();
+    qWhy.textContent = q.why; qWhy.hidden = false;
+    qWhy.animate([{opacity:0, transform:'translateY(8px)'}, {opacity:1, transform:'none'}], {duration:280, easing:EASE});
+  }
+  update();
+}
+function next() {
+  clearTimeout(advT);
+  if (ended) return reset();
+  if (!locked) return;
+  locked = false; qi++;
+  if (qi >= QS.length) return finish();
+  if (QS[qi].phase !== QS[qi - 1].phase) fire('phase');
+  render();
+}
+function finish() {
+  ended = true;
+  qTag.textContent = '小结'; qNo.textContent = `${right}/${QS.length}`;
+  qText.lang = 'zh-Hans'; qText.textContent = '这一段做完了'; qHint.textContent = `答对 ${right} 题，共 ${QS.length} 题`;
+  opts.innerHTML = ''; qWhy.hidden = true; nextBtn.hidden = false; nextBtn.textContent = '重来';
+  if (right === QS.length) fire('perfect');
+}
+function reset() {
+  clearTimeout(advT);
+  qi = 0; combo = 0; done = 12; right = 0; locked = false; ended = false;
+  drawCards(); update(); render(); fire('start');
+}
+
+/* ---------- 输入 ---------- */
+function setToggle(b, name, v) { b.setAttribute('aria-pressed', v); b.textContent = `${name} ${v ? '开' : '关'}`; }
+const firstInput = () => { gesture = true; skipBanner(); };
+addEventListener('pointerdown', firstInput, true);
+addEventListener('keydown', firstInput, true);
+opts.addEventListener('click', e => { const b = e.target.closest('.opt'); if (b) answer(+b.dataset.i); });
+nextBtn.addEventListener('click', () => { sfx.tick(); next(); });
+tSfx.addEventListener('click', () => { setToggle(tSfx, '音效', !on(tSfx)); sfx.tick(); });
+tVoice.addEventListener('click', () => { setToggle(tVoice, '语音', !on(tVoice)); if (!on(tVoice)) hush(); });
+$$('[data-ev]').forEach(b => b.addEventListener('click', () => {
+  const ev = b.dataset.ev; sfx.tick();
+  if (ev === 'wrong') return wrongDemo();
+  if (ev === 'levelup') { const c = cardOf('jita'); c.dataset.lv = 2; c.className = 'card lv2'; c.querySelector('.lv').textContent = 'L2'; levelUp('jita'); }
+  fire(ev);
+}));
+addEventListener('keydown', e => {
+  if (e.target.closest && e.target.closest('button') && (e.key === 'Enter' || e.key === ' ')) return;
+  if (e.key === '1' || e.key === '2') answer(+e.key - 1);
+  else if ((e.key === 'Enter' || e.key === ' ') && !nextBtn.hidden) { e.preventDefault(); next(); }
+});
+
+/* ---------- 启动 ---------- */
+today.textContent = todayStr;
+vDays.textContent = Math.max(0, Math.ceil((EXAM - now) / 864e5));
+reset();
+
+if (/selftest/.test(location.search)) {
+  try {
+    gesture = true;
+    Object.keys(EV).forEach(fire); wrongDemo(); floater('+1'); burst(qBox);
+    for (let k = 0; k < QS.length; k++) { answer(QS[qi].a); next(); }
+    const perfect = ended && right === QS.length;
+    const wait = new Promise(res => setTimeout(res, 600));
+    Promise.all([clipsReady, wait]).then(([loaded]) => {
+      try {
+        const lv3 = cardOf('jita').dataset.lv === '3';
+        next(); answer(1 - QS[qi].a);
+        const wrongShown = !qWhy.hidden && combo === 0;
+        const clipsOk = loaded.every(Boolean);
+        document.body.dataset.selftest = perfect && lv3 && wrongShown && clipsOk ? 'ok' : `fail perfect=${perfect} lv3=${lv3} wrong=${wrongShown} clips=${clipsOk}`;
+      } catch (e) { document.body.dataset.selftest = 'fail ' + e.message; }
+    });
+  } catch (e) { document.body.dataset.selftest = 'fail ' + e.message; }
+}
+})();
+</script>
+</body>
+</html>

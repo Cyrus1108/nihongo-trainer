@@ -1,0 +1,556 @@
+// 页面：读题库和作答记录，出今天的课表，答题，存记录，画知识点地图。
+// 排程和统计全在 core.js；这里的动效时长和关键帧照搬已确认的样张，不要改。
+(() => {
+'use strict';
+window.addEventListener('error', e => { document.body.dataset.err = (document.body.dataset.err || '') + e.message + ';'; });
+
+const $ = id => document.getElementById(id), $$ = s => [...document.querySelectorAll(s)];
+const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const EASE = 'cubic-bezier(.2,.8,.2,1)', SPRING = 'cubic-bezier(.3,1.6,.5,1)', OUT = 'cubic-bezier(.6,0,.9,.3)';
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+
+const vDone = $('vDone'), barDone = $('barDone'), vCombo = $('vCombo'), vStreak = $('vStreak'), vDays = $('vDays'), kDays = $('kDays'),
+      todayEl = $('today'), tSfx = $('tSfx'), tVoice = $('tVoice'), alertEl = $('alert'), alertText = $('alertText'), alertBtn = $('alertBtn'),
+      phasesEl = $('phases'), ind = $('ind'), qBox = $('q'), qTag = $('qTag'), qNo = $('qNo'), qText = $('qText'), qHint = $('qHint'),
+      opts = $('opts'), inForm = $('inForm'), inBox = $('inBox'), sumEl = $('sum'), weakEl = $('weak'), qWhy = $('qWhy'),
+      moreBtn = $('more'), toMapBtn = $('toMap'), nextBtn = $('next'), voice = $('voice'), vJa = $('vJa'), vZh = $('vZh'),
+      cardsEl = $('cards'), mapSum = $('mapSum'), mapGroups = $('mapGroups'), fx = $('fx'), banner = $('banner'), flash = $('flash'),
+      plate = $('plate'), edge = $('edge'), bTitle = $('bTitle'), bJa = $('bJa'), bTag = $('bTag'), seal = $('seal'),
+      stage = document.querySelector('#viewTrain .stage');
+
+/* ---------- 台词 ---------- */
+const LINES = {
+  start:   {t: '开局', ja: '今日も始めましょう。', zh: '今天也开始吧。', acc: 'hot'},
+  phase:   {review: {ja: 'まずは復習です。', zh: '先复习。'}, vocab: {ja: '次は単語です。', zh: '接下来是单词。'}, grammar: {ja: '次は文法です。', zh: '接下来是文法。'}},
+  streak:  {5: {t: '连对五题', ja: '五問連続で正解。その調子です。', zh: '连续答对五题，保持这个状态。'},
+            10: {t: '连对十题', ja: '十問連続で正解。すばらしいです。', zh: '连续答对十题，太棒了。'},
+            20: {t: '连对二十题', ja: '二十問連続で正解。見事です。', zh: '连续答对二十题，漂亮。'}},
+  levelup: {ja: 'レベルアップしました。', zh: '升级了。'},
+  perfect: {t: '全对', ja: '全問正解です。お見事！その調子で、次も頑張りましょう。', zh: '全部答对，漂亮！保持这个状态，下一组也加油。', acc: 'ok', seal: '全問正解', clip: 'perfect'},
+  done:    {t: '今日完成', ja: '今日の分は終わりです。お疲れさまでした。', zh: '今天的份做完了，辛苦了。', acc: 'ok', seal: '本日完了'},
+  wrong:   [{ja: '惜しい。もう一度見てみましょう。', zh: '可惜，再看一遍。'},
+            {ja: '大丈夫です。次はできますよ。', zh: '没关系，下次就会了。'},
+            {ja: 'ここは、もう一度覚えましょう。', zh: '这里再记一遍。'}],
+};
+
+/* ---------- 音效（合成音，不用任何素材） ---------- */
+let gesture = false, ac = null;
+const on = b => b.getAttribute('aria-pressed') === 'true';
+function ctx() {
+  if (!gesture || !on(tSfx)) return null;
+  try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); } catch (e) { return null; }
+  return ac;
+}
+function tone(f, t0, d, type = 'triangle', g = .06, f2) {
+  const a = ctx(); if (!a) return;
+  const o = a.createOscillator(), v = a.createGain(), t = a.currentTime + t0;
+  o.type = type; o.frequency.setValueAtTime(f, t);
+  if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + d);
+  v.gain.setValueAtTime(0, t); v.gain.linearRampToValueAtTime(g, t + .008); v.gain.exponentialRampToValueAtTime(.0001, t + d);
+  o.connect(v).connect(a.destination); o.start(t); o.stop(t + d + .02);
+}
+function noise(d, g, f1, f2) {
+  const a = ctx(); if (!a) return;
+  const n = Math.max(1, a.sampleRate * d | 0), buf = a.createBuffer(1, n, a.sampleRate), ch = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) ch[i] = Math.random() * 2 - 1;
+  const s = a.createBufferSource(), flt = a.createBiquadFilter(), v = a.createGain(), t = a.currentTime;
+  s.buffer = buf; flt.type = 'bandpass'; flt.frequency.setValueAtTime(f1, t); flt.frequency.exponentialRampToValueAtTime(f2, t + d);
+  v.gain.setValueAtTime(g, t); v.gain.exponentialRampToValueAtTime(.0001, t + d);
+  s.connect(flt).connect(v).connect(a.destination); s.start(t);
+}
+const sfx = {
+  tick()  { tone(1400, 0, .04, 'square', .02); },
+  ok()    { tone(660, 0, .12); tone(990, .08, .2); },
+  no()    { tone(180, 0, .2, 'sawtooth', .05, 90); },
+  whoosh(){ noise(.28, .05, 300, 5000); },
+  stamp() { tone(120, 0, .18, 'sine', .14, 50); noise(.06, .08, 1500, 700); },
+  up()    { [523, 659, 784, 1047].forEach((f, i) => tone(f, i * .07, .22)); },
+};
+
+/* ---------- 语音与字幕：先放录好的配音，没有就用浏览器日语语音，再没有就只出字幕 ----------
+   已定配音：ElevenLabs 声音「amuro」(voice_id 9wuWjGIR6FYAWDzxx9um)，模型 eleven_v4，台词前加 [calm] [softly]。
+   新录的音频放进 app/audio/，在 CLIPS 里登记对应的台词。 */
+const CLIPS = {perfect: 'audio/perfect.mp3'};
+const clips = {};
+const clipsReady = Promise.all(Object.entries(CLIPS).map(([k, src]) => new Promise(res => {
+  const a = new Audio(); a.preload = 'auto';
+  a.addEventListener('loadeddata', () => { clips[k] = a; res(true); }, {once: true});
+  a.addEventListener('error', () => res(false), {once: true});
+  a.src = src;
+})));
+const hasClips = Object.keys(CLIPS).length > 0;
+let jaVoice = null, voiceT = 0, playing = null;
+function setToggle(b, name, v) { b.setAttribute('aria-pressed', v); b.textContent = `${name} ${v ? '开' : '关'}`; }
+function pickVoice() {
+  try {
+    const js = speechSynthesis.getVoices().filter(v => /^ja/i.test(v.lang));
+    jaVoice = js.find(v => /natural/i.test(v.name)) || js.find(v => /online/i.test(v.name)) || js[0] || null;
+  } catch (e) { jaVoice = null; }
+  if (jaVoice || hasClips) { tVoice.disabled = false; setToggle(tVoice, '语音', on(tVoice)); }
+  else { tVoice.disabled = true; tVoice.textContent = '没有日语语音'; }
+}
+if ('speechSynthesis' in window) {
+  pickVoice();
+  if (speechSynthesis.addEventListener) speechSynthesis.addEventListener('voiceschanged', pickVoice);
+} else if (!hasClips) { tVoice.disabled = true; tVoice.textContent = '没有日语语音'; }
+function hush() {
+  if (playing) { playing.pause(); playing = null; }
+  if ('speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch (e) {} }
+}
+function say(ja, zh, key) {
+  vJa.textContent = ja; vZh.textContent = zh;
+  [vJa, vZh].forEach((n, i) => n.animate([{opacity: 0, transform: 'translateY(6px)'}, {opacity: 1, transform: 'none'}], {duration: 260, delay: i * 60, easing: EASE, fill: 'backwards'}));
+  const clip = clips[key];
+  const dur = clip && isFinite(clip.duration) ? clip.duration * 1000 : Math.min(4200, Math.max(1300, ja.length * 150));
+  voice.classList.add('on'); clearTimeout(voiceT);
+  voiceT = setTimeout(() => voice.classList.remove('on'), dur);
+  hush();
+  if (!gesture || !on(tVoice)) return;
+  if (clip) { clip.currentTime = 0; clip.play().catch(() => {}); playing = clip; return; }
+  if (jaVoice) {
+    try { const u = new SpeechSynthesisUtterance(ja); u.voice = jaVoice; u.lang = jaVoice.lang; speechSynthesis.speak(u); } catch (e) {}
+  }
+}
+
+/* ---------- 事件横幅：进场、停留、退场，任何输入都能跳过 ---------- */
+let bAnims = [], bTimers = [];
+function skipBanner() { bTimers.forEach(clearTimeout); bTimers = []; bAnims.forEach(a => a.cancel()); bAnims = []; }
+// e：{t 标题, ja, zh, acc 'hot'|'ok', tag 读数, seal 四字印章, short 短横幅, clip 配音名, chime 是否响升级音}
+function fire(e) {
+  skipBanner();
+  const acc = e.acc || 'hot';
+  const T = RM ? 1000 : (e.short ? 1500 : 2100);
+  banner.style.setProperty('--acc', `var(--${acc})`);
+  banner.style.setProperty('--acc2', `var(--${acc}2)`);
+  banner.style.setProperty('--on', `var(--on-${acc})`);
+  bTitle.textContent = e.t; bJa.textContent = e.ja; bTag.textContent = e.tag || '';
+  seal.hidden = !e.seal; seal.innerHTML = e.seal ? [...e.seal].map(c => `<b>${esc(c)}</b>`).join('') : '';
+  const A = (node, kf) => bAnims.push(node.animate(kf, {duration: T, fill: 'both', easing: 'linear'}));
+  A(flash, [{opacity: 0}, {opacity: .12, offset: .04}, {opacity: 0, offset: .2}, {opacity: 0}]);
+  A(plate, [{transform: 'scaleY(0)', easing: EASE}, {transform: 'scaleY(1)', offset: .14}, {transform: 'scaleY(1)', offset: .86, easing: OUT}, {transform: 'scaleY(0)'}]);
+  A(edge,  [{transform: 'translateX(-100%)', easing: EASE}, {transform: 'translateX(-100%)', offset: .04, easing: EASE}, {transform: 'translateX(0)', offset: .2}, {transform: 'translateX(0)', offset: .84, easing: OUT}, {transform: 'translateX(-100%)'}]);
+  A(bTitle,[{opacity: 0, transform: 'translateX(-56px)'}, {opacity: 0, transform: 'translateX(-56px)', offset: .07, easing: EASE}, {opacity: 1, transform: 'translateX(0)', offset: .24}, {opacity: 1, transform: 'translateX(8px)', offset: .82, easing: OUT}, {opacity: 0, transform: 'translateX(72px)', offset: .94}, {opacity: 0, transform: 'translateX(72px)'}]);
+  A(bJa,   [{opacity: 0, transform: 'translateX(-40px)'}, {opacity: 0, transform: 'translateX(-40px)', offset: .12, easing: EASE}, {opacity: 1, transform: 'translateX(0)', offset: .3}, {opacity: 1, transform: 'translateX(5px)', offset: .82, easing: OUT}, {opacity: 0, transform: 'translateX(56px)', offset: .94}, {opacity: 0, transform: 'translateX(56px)'}]);
+  A(bTag,  [{opacity: 0, transform: 'translateX(30px)'}, {opacity: 0, transform: 'translateX(30px)', offset: .16, easing: EASE}, {opacity: 1, transform: 'translateX(0)', offset: .3}, {opacity: 1, transform: 'translateX(0)', offset: .84}, {opacity: 0, transform: 'translateX(0)'}]);
+  if (e.seal) {
+    A(seal, [{opacity: 0, transform: 'scale(2.6) rotate(-26deg)'}, {opacity: 0, transform: 'scale(2.6) rotate(-26deg)', offset: .26, easing: 'cubic-bezier(.5,0,.9,.4)'}, {opacity: 1, transform: 'scale(.94) rotate(-9deg)', offset: .34, easing: SPRING}, {opacity: 1, transform: 'scale(1) rotate(-9deg)', offset: .42}, {opacity: 1, transform: 'scale(1) rotate(-9deg)', offset: .86}, {opacity: 0, transform: 'scale(.9) rotate(-9deg)'}]);
+    bTimers.push(setTimeout(() => { sfx.stamp(); if (!RM) stage.animate([{transform: 'translateY(0)'}, {transform: 'translateY(3px)'}, {transform: 'translateY(0)'}], {duration: 160}); }, T * .33));
+  }
+  sfx.whoosh();
+  if (e.chime) sfx.up();
+  say(e.ja, e.zh, e.clip);
+}
+
+/* ---------- 小反馈 ---------- */
+const BURST = ['var(--hot)', 'var(--ok)', 'var(--cool)', 'var(--paper)'];
+function burst(node) {
+  if (RM || !node) return;
+  const r = node.getBoundingClientRect(), cx = r.left + r.width / 2 - 4, cy = r.top + r.height / 2 - 4;
+  for (let i = 0; i < 14; i++) {
+    const p = document.createElement('i'); p.className = 'pt';
+    p.style.cssText = `left:${cx}px;top:${cy}px;background:${BURST[i % BURST.length]}`;
+    fx.appendChild(p);
+    const ang = Math.random() * Math.PI * 2, d = 60 + Math.random() * 100;
+    p.animate([{transform: 'translate(0,0) scale(1) rotate(0deg)', opacity: 1}, {transform: `translate(${Math.cos(ang) * d}px,${Math.sin(ang) * d}px) scale(0) rotate(200deg)`, opacity: 0}],
+      {duration: 520 + Math.random() * 280, easing: EASE}).onfinish = () => p.remove();
+  }
+}
+function floater(text) {
+  const r = vCombo.getBoundingClientRect(), s = document.createElement('span');
+  s.className = 'float'; s.textContent = text; s.style.cssText = `left:${r.right + 6}px;top:${r.top}px`;
+  fx.appendChild(s);
+  s.animate([{transform: 'translateY(6px)', opacity: 0}, {transform: 'translateY(-6px)', opacity: 1, offset: .3}, {transform: 'translateY(-30px)', opacity: 0}], {duration: 700, easing: EASE}).onfinish = () => s.remove();
+}
+function shake() {
+  if (RM) return;
+  qBox.animate([0, -10, 9, -7, 5, -3, 0].map(x => ({transform: `translateX(${x}px)`})), {duration: 380, easing: 'ease-out'});
+}
+
+/* ---------- 数据 ---------- */
+let cfg = null, content = {points: [], items: [], groups: []}, pointById = new Map(), log = [], today = '';
+let state = new Map(), stats = new Map(), plan = {phases: [], total: 0, moreNew: 0}, sess = null, extra = 0;
+let cur = null, locked = false, advT = 0, lastPhase = null, summaryFired = false, view = 'train', wrongN = 0, ready = false;
+const pending = []; let flushing = false;
+
+function usable(it, ids) {
+  return it && typeof it.id === 'string' && Array.isArray(it.points) && it.points.length && it.points.every(p => ids.has(p)) &&
+    typeof it.q === 'string' && typeof it.answer === 'string' &&
+    ((it.type === 'choice' && Array.isArray(it.options) && it.options.includes(it.answer)) ||
+     (it.type === 'input' && Array.isArray(it.accept) && it.accept.length));
+}
+function recompute() {
+  state = Core.replay(log);
+  stats = Core.pointStats(content.points, content.items, state, today);
+  plan = Core.buildPlan(content.items, log, today, cfg, extra);
+  sess = Core.sessionState(plan, log, today);
+}
+function showAlert(text, retry) { alertText.textContent = text; alertBtn.hidden = !retry; alertEl.hidden = false; }
+async function flush() {
+  if (flushing) return; flushing = true;
+  while (pending.length) {
+    try {
+      const r = await fetch('/api/review', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(pending[0])});
+      if (!r.ok) throw new Error(String(r.status));
+      pending.shift();
+    } catch (e) {
+      showAlert(`有 ${pending.length} 条作答还没存进文件。本地服务可能已经关了，请重新双击「启动.bat」，再点重试。`, true);
+      flushing = false; return;
+    }
+  }
+  if (!alertBtn.hidden) alertEl.hidden = true;
+  flushing = false;
+}
+function save(rec) { pending.push(rec); flush(); }
+addEventListener('beforeunload', e => { if (pending.length) { e.preventDefault(); e.returnValue = ''; } });
+
+/* ---------- 顶栏和阶段条 ---------- */
+function renderTop() {
+  vDone.textContent = `${sess.cleared}/${sess.total}`;
+  barDone.style.transform = `scaleX(${sess.total ? sess.cleared / sess.total : 0})`;
+  vCombo.textContent = sess.combo; vCombo.classList.toggle('lit', sess.combo > 0);
+  vStreak.textContent = Core.streak(log, today);
+  vDays.textContent = Math.max(0, Core.dayDiff(today, cfg.examDate));
+  kDays.textContent = cfg.examDateTentative ? '距离考试（暂定）' : '距离考试';
+}
+let phaseKey = '';
+function renderPhases() {
+  const names = plan.phases.map(p => p.name).concat(plan.total ? ['结算'] : []);
+  const key = names.join('|');
+  if (key !== phaseKey) { phasesEl.innerHTML = names.map(n => `<li>${esc(n)}</li>`).join(''); phaseKey = key; }
+  const at = sess.cur === -1 ? names.length - 1 : sess.cur;
+  [...phasesEl.children].forEach((li, k) => { li.classList.toggle('done', k < at); li.classList.toggle('cur', k === at); });
+  const li = phasesEl.children[at];
+  ind.style.transform = li ? `translateX(${li.offsetLeft}px) scaleX(${li.offsetWidth})` : 'scaleX(0)';
+}
+addEventListener('resize', () => ready && renderPhases());
+
+/* ---------- 卡牌 ---------- */
+function cardHTML(p, s, full) {
+  const duo = full ? `<div class="duo">${[['认得', s.recog], ['写出', s.prod]].filter(([, k]) => k.n).map(([name, k]) =>
+      `<span class="k">${name}</span><i class="bar"><b style="transform:scaleX(${k.m})"></b></i>`).join('')}</div>
+      <span class="k meta">${s.n} 题 · 到期 ${s.due}</span>`
+    : `<i class="bar"><b style="transform:scaleX(${Core.levelProgress(s.m)})"></b></i>`;
+  return `<article class="card lv${s.level}" data-id="${esc(p.id)}" data-lv="${s.level}">
+    <div class="row"><span class="lv">L${s.level}</span><span class="read">${esc(p.level || '')}</span></div>
+    <strong>${esc(p.name)}</strong>${duo}<i class="glow"></i><i class="shine"></i></article>`;
+}
+let cardsKey = '';
+function todaysPoints() {
+  const seen = new Set(), out = [];
+  for (const ph of plan.phases) for (const it of ph.items) for (const pid of it.points) if (!seen.has(pid) && pointById.has(pid)) { seen.add(pid); out.push(pointById.get(pid)); }
+  return out;
+}
+function renderCards() {
+  const pts = todaysPoints(), key = pts.map(p => p.id).join('|');
+  if (key !== cardsKey) { cardsEl.innerHTML = pts.map(p => cardHTML(p, stats.get(p.id), false)).join(''); cardsKey = key; return; }
+  for (const p of pts) setCard(p.id);
+}
+const cardOf = id => cardsEl.querySelector(`[data-id="${CSS.escape(id)}"]`);
+function setCard(id) {
+  const c = cardOf(id), s = stats.get(id); if (!c || !s) return;
+  c.dataset.lv = s.level; c.className = `card lv${s.level}`; c.querySelector('.lv').textContent = `L${s.level}`;
+  c.querySelector('.bar b').style.transform = `scaleX(${Core.levelProgress(s.m)})`;
+}
+function feedCard(id) {
+  const c = cardOf(id); if (!c) return;
+  setCard(id);
+  c.animate([{transform: 'scale(1)'}, {transform: 'scale(1.04)', easing: SPRING}, {transform: 'scale(1)'}], {duration: 320});
+}
+function levelUpCard(id) {
+  const c = cardOf(id); if (!c) return;
+  const lv = c.querySelector('.lv'), b = c.querySelector('.bar b');
+  b.style.transform = 'scaleX(1)';
+  if (c.scrollIntoView) c.scrollIntoView({block: 'nearest', inline: 'center', behavior: RM ? 'auto' : 'smooth'});
+  c.animate([{transform: 'translateY(0) scale(1)', easing: SPRING}, {transform: 'translateY(-14px) scale(1.07)', offset: .3}, {transform: 'translateY(-14px) scale(1.07)', offset: .72, easing: EASE}, {transform: 'translateY(0) scale(1)'}], {duration: RM ? 400 : 1150});
+  c.querySelector('.glow').animate([{opacity: 0}, {opacity: .45, offset: .3}, {opacity: 0}], {duration: 900});
+  c.querySelector('.shine').animate([{transform: 'translateX(-130%) skewX(-20deg)'}, {transform: 'translateX(330%) skewX(-20deg)'}], {duration: 700, delay: 260, easing: EASE});
+  setTimeout(() => {
+    setCard(id);
+    lv.animate([{transform: 'translateY(100%)', opacity: 0}, {transform: 'translateY(0)', opacity: 1}], {duration: 320, easing: SPRING});
+  }, 340);
+}
+
+/* ---------- 题目面板 ---------- */
+function clearPanel() {
+  clearTimeout(advT);
+  for (const n of [qTag, opts, inForm, sumEl, weakEl, qWhy, moreBtn, toMapBtn, nextBtn]) n.hidden = true;
+  qNo.textContent = ''; qHint.textContent = ''; qWhy.className = 'q-why';
+}
+function message(title, hint) {
+  clearPanel(); cur = null;
+  qText.lang = 'zh-Hans'; qText.textContent = title; qHint.textContent = hint || '';
+}
+function enter(nodes) {
+  nodes.forEach((n, i) => n.animate([{opacity: 0, transform: 'translateY(14px)'}, {opacity: 1, transform: 'none'}], {duration: RM ? 1 : 320, delay: i * 50, easing: EASE, fill: 'backwards'}));
+}
+function showCurrent() {
+  locked = false;
+  renderPhases(); renderCards();
+  if (!content.items.length) return message('题库是空的', 'content 文件夹里还没有题目。');
+  if (sess.cur === -1) return showSummary();
+  const ph = sess.phases[sess.cur], it = ph.queue[0];
+  if (lastPhase !== null && lastPhase !== ph.key) {
+    const l = LINES.phase[ph.key];
+    fire({t: ph.name, ja: l.ja, zh: l.zh, acc: 'hot', tag: `${sess.cur + 1}/${plan.phases.length + 1}`, short: true});
+  }
+  lastPhase = ph.key;
+  const tries = log.filter(r => r.d === today && r.item === it.id).length;
+  cur = {item: it, shownAt: Date.now()};
+  clearPanel();
+  const pt = pointById.get(it.points[0]);
+  qTag.textContent = pt ? pt.name : ''; qTag.hidden = !pt;
+  qNo.innerHTML = `<span class="k" lang="ja">${esc(it.src)}</span><span class="read">${Math.min(ph.cleared + 1, ph.total)}/${ph.total}</span>`;
+  qText.lang = it.qz ? 'zh-Hans' : 'ja'; qText.textContent = it.q; qHint.textContent = it.hint || '';
+  if (it.type === 'choice') {
+    const order = Core.seededShuffle(it.options, `${it.id}|${today}|${tries}`);
+    const long = order.some(o => o.length > 8);
+    opts.innerHTML = order.map((o, i) => `<button class="opt${long ? ' long' : ''}" lang="${it.oz ? 'zh-Hans' : 'ja'}" data-v="${esc(o)}"><span class="read">${i + 1}</span><span>${esc(o)}</span></button>`).join('');
+    opts.hidden = false;
+    enter([qText, qHint, opts]);
+  } else {
+    inBox.value = ''; inBox.readOnly = false; inBox.className = 'inbox'; inForm.hidden = false; $('inGo').hidden = false;
+    enter([qText, qHint, inForm]);
+    if (view === 'train') inBox.focus({preventScroll: true});
+  }
+}
+function answer(given) {
+  if (locked || !cur) return;
+  if (Core.localDay(new Date()) !== today) { location.reload(); return; }   // 过了半夜，重新出今天的课表
+  locked = true;
+  const it = cur.item, ok = Core.checkAnswer(it, given);
+  const before = it.points.map(pid => (stats.get(pid) ? stats.get(pid).level : 1));
+  const rec = {t: Date.now(), d: today, item: it.id, ok, ans: String(given).slice(0, 200), ms: Date.now() - cur.shownAt};
+  log.push(rec); save(rec);
+  recompute(); renderTop();
+
+  let target = qBox;
+  if (it.type === 'choice') {
+    for (const b of $$('.opt')) {
+      b.disabled = true;
+      const v = b.dataset.v;
+      b.classList.add(v === it.answer ? 'ok' : v === given ? 'no' : 'dim');
+      if (v === given) target = b;
+    }
+  } else {
+    inBox.readOnly = true; inBox.classList.add(ok ? 'ok' : 'no'); $('inGo').hidden = true; target = inBox;
+  }
+  if (ok) {
+    sfx.ok(); burst(target); floater('+1');
+    vCombo.animate([{transform: 'scale(1)'}, {transform: 'scale(1.5)', easing: SPRING}, {transform: 'scale(1)'}], {duration: 360});
+  } else {
+    sfx.no(); shake();
+    const l = LINES.wrong[wrongN++ % LINES.wrong.length]; say(l.ja, l.zh);
+    qWhy.innerHTML = `<b lang="${it.type === 'choice' && it.oz ? 'zh-Hans' : 'ja'}">${esc(it.answer)}</b>${esc(it.why || '')}`;
+    qWhy.hidden = false;
+    qWhy.animate([{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], {duration: 280, easing: EASE});
+  }
+
+  let leveled = false;
+  it.points.forEach((pid, i) => {
+    const s = stats.get(pid); if (!s) return;
+    if (s.level > before[i]) {
+      levelUpCard(pid);
+      if (!leveled) {
+        leveled = true;
+        const p = pointById.get(pid);
+        fire({t: `${p.name} 晋升`, ja: LINES.levelup.ja, zh: LINES.levelup.zh, acc: 'hot', tag: `L${before[i]} / L${s.level}`, chime: true});
+      }
+    } else if (ok) feedCard(pid); else setCard(pid);
+  });
+  if (ok && !leveled && LINES.streak[sess.combo]) {
+    const l = LINES.streak[sess.combo];
+    fire({t: l.t, ja: l.ja, zh: l.zh, acc: 'hot', tag: `x${sess.combo}`, chime: true});
+  }
+  nextBtn.textContent = '下一题'; nextBtn.hidden = false;
+  if (ok) advT = setTimeout(advance, RM ? 500 : 1000);
+}
+function advance() { clearTimeout(advT); if (ready) showCurrent(); }
+
+function showSummary() {
+  cur = null; clearPanel();
+  qText.lang = 'zh-Hans';
+  if (!plan.total) { qText.textContent = '今天没有要做的题'; qHint.textContent = '没有到期的复习，也没有新题了。'; toMapBtn.hidden = false; return; }
+  qNo.innerHTML = `<span class="read">${today}</span>`;
+  qText.textContent = '今天的份做完了';
+  const startStats = Core.pointStats(content.points, content.items, Core.replay(log, today), today);
+  const promoted = content.points.filter(p => stats.get(p.id).level > startStats.get(p.id).level).length;
+  const tomorrow = Core.addDays(today, 1);
+  let dueTomorrow = 0; for (const s of state.values()) if (s.due <= tomorrow) dueTomorrow++;
+  const pct = sess.distinct ? Math.round(100 * sess.firstOk / sess.distinct) : 0;
+  const rows = [
+    [sess.distinct, '道题做完', ''],
+    [`${pct}%`, '第一次就答对', pct >= 80 ? 'good' : 'bad'],
+    [promoted, '个知识点晋升', promoted ? 'good' : ''],
+    [dueTomorrow, '道题明天到期', ''],
+  ];
+  sumEl.innerHTML = rows.map(([n, t, c]) => `<li><span class="n ${c}">${n}</span><span>${t}</span></li>`).join('');
+  sumEl.hidden = false;
+  const byId = new Map(content.items.map(i => [i.id, i]));
+  const weak = [...new Set(sess.wrongItems.map(id => byId.get(id)).filter(Boolean).map(i => (pointById.get(i.points[0]) || {}).name).filter(Boolean))];
+  if (weak.length) { weakEl.textContent = `今天答错过 · ${weak.join(' · ')}`; weakEl.hidden = false; }
+  moreBtn.hidden = plan.moreNew <= 0; toMapBtn.hidden = false;
+  enter([qText, sumEl]);
+  if (!summaryFired && sess.answered > 0 && answeredThisVisit) {
+    summaryFired = true;
+    const l = sess.wrongItems.length === 0 ? LINES.perfect : LINES.done;
+    fire({t: l.t, ja: l.ja, zh: l.zh, acc: l.acc, seal: l.seal, clip: l.clip, tag: `${sess.cleared}/${sess.total}`});
+  }
+}
+let answeredThisVisit = false;
+
+/* ---------- 地图 ---------- */
+function renderMap() {
+  const mastered = content.points.filter(p => stats.get(p.id).level >= 4).length;
+  let seen = 0, due = 0;
+  for (const it of content.items) { const s = state.get(it.id); if (s) { seen++; if (s.due <= today) due++; } }
+  const rows = [
+    [`${mastered}/${content.points.length}`, '个知识点到了 L4（已掌握）'],
+    [`${seen}/${content.items.length}`, '道题学过'],
+    [due, '道题今天到期'],
+  ];
+  mapSum.innerHTML = rows.map(([n, t]) => `<li><span class="n">${n}</span><span>${t}</span></li>`).join('');
+  mapGroups.innerHTML = content.groups.map(g => {
+    const pts = content.points.filter(p => p.group === g);
+    const done = pts.filter(p => stats.get(p.id).level >= 4).length;
+    return `<section class="group"><h2>${esc(g)}<span class="read">${done}/${pts.length}</span></h2>
+      <div class="grid">${pts.map(p => cardHTML(p, stats.get(p.id), true)).join('')}</div></section>`;
+  }).join('');
+}
+function setView(v) {
+  view = v;
+  $('viewTrain').hidden = v !== 'train'; $('viewMap').hidden = v !== 'map';
+  for (const b of $$('[data-view]')) b.setAttribute('aria-pressed', b.dataset.view === v);
+  if (v === 'map') renderMap(); else if (ready) renderPhases();
+}
+
+/* ---------- 输入 ---------- */
+const firstInput = () => { gesture = true; skipBanner(); };
+addEventListener('pointerdown', firstInput, true);
+addEventListener('keydown', firstInput, true);
+opts.addEventListener('click', e => { const b = e.target.closest('.opt'); if (b && !b.disabled) { answeredThisVisit = true; answer(b.dataset.v); } });
+let composing = false;
+inBox.addEventListener('compositionstart', () => { composing = true; });
+inBox.addEventListener('compositionend', () => { composing = false; });
+inForm.addEventListener('submit', e => {
+  e.preventDefault();
+  if (locked) return advance();
+  if (composing) return;
+  const v = inBox.value.trim(); if (!v) return;
+  answeredThisVisit = true; answer(v);
+});
+nextBtn.addEventListener('click', () => { sfx.tick(); advance(); });
+moreBtn.addEventListener('click', () => {
+  sfx.tick();
+  extra += cfg.newPerDay;
+  try { sessionStorage.setItem('extra', JSON.stringify({d: today, n: extra})); } catch (e) {}
+  recompute(); renderTop(); summaryFired = false; showCurrent();
+});
+toMapBtn.addEventListener('click', () => { sfx.tick(); setView('map'); });
+alertBtn.addEventListener('click', flush);
+tSfx.addEventListener('click', () => { setToggle(tSfx, '音效', !on(tSfx)); sfx.tick(); });
+tVoice.addEventListener('click', () => { setToggle(tVoice, '语音', !on(tVoice)); if (!on(tVoice)) hush(); });
+for (const b of $$('[data-view]')) b.addEventListener('click', () => { sfx.tick(); setView(b.dataset.view); });
+addEventListener('keydown', e => {
+  if (e.isComposing || e.keyCode === 229 || view !== 'train' || !ready) return;
+  const t = e.target, tag = t && t.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA') return;            // 打字时不抢按键
+  if (/^[1-4]$/.test(e.key) && cur && cur.item.type === 'choice' && !locked) {
+    const b = $$('.opt')[+e.key - 1]; if (b) { answeredThisVisit = true; answer(b.dataset.v); }
+  } else if ((e.key === 'Enter' || e.key === ' ') && !nextBtn.hidden) {
+    if (t && t.closest && t.closest('button')) return;
+    e.preventDefault(); advance();
+  }
+});
+
+/* ---------- 启动 ---------- */
+async function boot() {
+  today = Core.localDay(new Date());
+  todayEl.textContent = today;
+  if (location.protocol === 'file:') return message('请双击「启动.bat」打开', '直接打开这个文件读不到题库，也存不了进度。');
+  message('正在读取', '');
+  let data;
+  try {
+    const r = await fetch('/api/state'); if (!r.ok) throw new Error(String(r.status));
+    data = await r.json();
+  } catch (e) { return message('连不上本地服务', '请双击「启动.bat」重新打开。'); }
+  cfg = data.config;
+  const errs = (data.errors || []).concat(Core.validateContent(data.packs));
+  const merged = Core.mergePacks(data.packs), ids = new Set(merged.points.map(p => p.id));
+  merged.items = merged.items.filter(it => usable(it, ids));
+  content = merged; pointById = new Map(content.points.map(p => [p.id, p]));
+  log = data.log || [];
+  if (errs.length) showAlert(`题库有 ${errs.length} 个问题，有问题的题已跳过。第一个是：${errs[0]}`, false);
+  try { const x = JSON.parse(sessionStorage.getItem('extra') || 'null'); if (x && x.d === today) extra = x.n | 0; } catch (e) {}
+  recompute(); ready = true;
+  renderTop(); showCurrent();
+  const params = new URLSearchParams(location.search);
+  if (params.get('view') === 'map') setView('map');
+  else if (plan.total && sess.answered === 0) fire({t: LINES.start.t, ja: LINES.start.ja, zh: LINES.start.zh, acc: 'hot', tag: today});
+  if (params.has('selftest')) {
+    if (data.testMode) selfTest();
+    else showAlert('自检会写入一整天的假作答，只能在用 --data 指定的测试进度文件夹上运行。', false);
+  }
+}
+
+// 只在地址带 ?selftest、而且服务是用 --data 指定测试文件夹启动时才运行。
+// 用真实的点击、按键和表单提交把今天的题做完，中途模拟一次存档失败，用来在无界面浏览器里检查整条流程。
+async function selfTest() {
+  const out = {};
+  const tick = ms => new Promise(r => setTimeout(r, ms));
+  const click = n => n.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
+  const press = (k, target) => (target || document.body).dispatchEvent(new KeyboardEvent('keydown', {key: k, bubbles: true, cancelable: true}));
+  const settle = async () => { for (let i = 0; i < 100 && (pending.length || flushing); i++) await tick(50); };
+  try {
+    out.total = plan.total; out.cards = cardsEl.children.length;
+    const used = {click: 0, key: 0, form: 0, nextBtn: 0, enter: 0};
+    let n = 0, wrongChoice = false, wrongTyped = false, digitIgnored = null, saveFail = null;
+    const step = async () => {
+      const it = cur.item, before = log.length;
+      if (it.type === 'choice') {
+        const btns = $$('.opt'), right = btns.findIndex(b => b.dataset.v === it.answer);
+        if (!wrongChoice && n >= 2) {
+          wrongChoice = true; click(btns.find(b => b.dataset.v !== it.answer));
+          if (qWhy.hidden) throw new Error('选择题答错后没显示解释');
+        } else if (saveFail === null && n >= 4) {
+          await settle();
+          const real = window.fetch;
+          window.fetch = (u, o) => (o && o.method === 'POST' ? Promise.reject(new Error('down')) : real(u, o));
+          click(btns[right]); await tick(30);
+          const shown = !alertEl.hidden && pending.length === 1;
+          window.fetch = real; click(alertBtn); await settle();
+          saveFail = shown && alertEl.hidden && pending.length === 0;
+        } else if (n % 2) { press(String(right + 1)); used.key++; }
+        else { click(btns[right]); used.click++; }
+      } else {
+        if (digitIgnored === null) { press('1', inBox); digitIgnored = log.length === before && !locked; }
+        if (!wrongTyped) {
+          wrongTyped = true; inBox.value = 'まちがい'; inForm.requestSubmit();
+          if (qWhy.hidden || !inBox.classList.contains('no')) throw new Error('输入题答错后的显示不对');
+          inForm.requestSubmit(); used.enter++; n++; return;          // 答错后在输入框里按回车，应该进下一题
+        }
+        inBox.value = it.accept[0]; inForm.requestSubmit(); used.form++;
+      }
+      if (log.length !== before + 1) throw new Error(`第 ${n + 1} 步没有记下作答`);
+      if (n % 3 === 0) { click(nextBtn); used.nextBtn++; } else { press('Enter'); used.enter++; }
+      n++;
+    };
+    const run = async () => { while (cur && n < 2000) await step(); };
+    await run();
+    out.firstRound = sess.cleared;
+    for (let r = 0; r < 12 && (!used.form || saveFail === null) && plan.moreNew > 0; r++) { click(moreBtn); await run(); }   // 加练到输入题和存档失败都测到
+    await settle();
+    const disk = await (await fetch('/api/state')).json();
+    click(document.querySelector('[data-view="map"]'));
+    const loaded = await clipsReady;
+    Object.assign(out, {done: sess.done, cleared: sess.cleared, planned: plan.total, answered: sess.answered, wrong: sess.wrongItems.length, pending: pending.length, used,
+      wrongChoice, wrongTyped, digitIgnored, saveFail, onDisk: disk.log.length === log.length, mapShown: view === 'map' && !$('viewMap').hidden,
+      mapCards: mapGroups.querySelectorAll('.card').length, summary: !sumEl.hidden, clips: loaded.every(Boolean), alert: alertEl.hidden ? '' : alertText.textContent});
+    out.ok = out.done && out.cleared === out.planned && out.firstRound === out.total && used.click > 0 && used.key > 0 && used.form > 0 && used.nextBtn > 0 && used.enter > 0 &&
+      wrongChoice && wrongTyped && digitIgnored === true && saveFail === true && out.onDisk && out.pending === 0 && out.wrong === 2 && out.mapShown &&
+      out.mapCards === content.points.length && out.summary && out.clips && !out.alert;
+  } catch (e) { out.ok = false; out.error = e.message; }
+  document.body.dataset.selftest = JSON.stringify(out);
+}
+
+boot();
+})();

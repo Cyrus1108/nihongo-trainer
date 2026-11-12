@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>日语训练台</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="bg" aria-hidden="true"></div>
+
+<div class="app">
+  <header class="top">
+    <div class="head">
+      <nav class="tabs" aria-label="页面">
+        <button class="btn" data-view="train" aria-pressed="true">训练</button>
+        <button class="btn" data-view="map" aria-pressed="false">地图</button>
+      </nav>
+      <span class="read" id="today"></span>
+    </div>
+    <div class="stat"><span class="k">今日进度</span><span class="v" id="vDone">0/0</span><i class="bar"><b id="barDone"></b></i></div>
+    <div class="stat"><span class="k">连对</span><span class="v" id="vCombo">0</span></div>
+    <div class="stat"><span class="k">连续天数</span><span class="v" id="vStreak">0</span></div>
+    <div class="stat"><span class="k" id="kDays">距离考试</span><span class="v" id="vDays">0</span></div>
+    <div class="tools">
+      <button class="btn" id="tSfx" aria-pressed="true">音效 开</button>
+      <button class="btn" id="tVoice" aria-pressed="true">语音 开</button>
+    </div>
+  </header>
+
+  <div class="alert" id="alert" role="alert" hidden><span id="alertText"></span><button class="btn" id="alertBtn">重试</button></div>
+
+  <main id="viewTrain">
+    <div class="stage">
+      <nav class="phases" aria-label="今日阶段"><ol id="phases"></ol><i class="ind" id="ind"></i></nav>
+      <section class="q" id="q" aria-live="polite">
+        <div class="q-meta"><span class="tag" id="qTag" hidden></span><span class="q-src" id="qNo"></span></div>
+        <p class="q-text" id="qText"></p>
+        <p class="q-hint" id="qHint"></p>
+        <div class="opts" id="opts" hidden></div>
+        <form class="inform" id="inForm" hidden autocomplete="off">
+          <input class="inbox" id="inBox" lang="ja" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="答案">
+          <button class="btn" id="inGo">确定</button>
+        </form>
+        <ul class="sum" id="sum" hidden></ul>
+        <p class="weak" id="weak" hidden></p>
+        <p class="q-why" id="qWhy" hidden></p>
+        <div class="q-foot">
+          <button class="btn" id="more" hidden>再来一组</button>
+          <button class="btn" id="toMap" hidden>看地图</button>
+          <button class="btn" id="next" hidden>下一题</button>
+        </div>
+      </section>
+      <aside class="voice" id="voice" aria-live="polite">
+        <span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <div class="lines"><p class="ja" lang="ja" id="vJa"></p><p class="zh" id="vZh"></p></div>
+      </aside>
+    </div>
+    <section class="cards" id="cards" aria-label="今天练到的知识点"></section>
+  </main>
+
+  <main id="viewMap" hidden>
+    <div class="stage">
+      <section class="mapsum"><ul class="sum" id="mapSum"></ul></section>
+      <div class="stage" id="mapGroups"></div>
+    </div>
+  </main>
+</div>
+
+<div class="fx" id="fx" aria-hidden="true"></div>
+<div class="banner" id="banner" aria-hidden="true">
+  <i class="flash" id="flash"></i>
+  <div class="band">
+    <i class="plate" id="plate"></i><i class="edge" id="edge"></i>
+    <div class="b-txt"><p class="b-title" id="bTitle"></p><p class="b-ja" id="bJa" lang="ja"></p></div>
+    <span class="b-tag read" id="bTag"></span>
+    <span class="seal" id="seal" lang="ja"></span>
+  </div>
+</div>
+
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
