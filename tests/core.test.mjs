@@ -443,6 +443,13 @@ test('长期没来：分数不清零，原因改说「一共」并写明多少�
   const log = [];
   for (const d of [D1, D2, '2026-11-16']) for (const it of pool) log.push(rx(d, it.id, it.id !== 'a1'));
   const later = '2027-01-20';
+  // 弱的和稳的放在一起：停练两个月后，两者的分数和停练前一样，不会都被拉向平均
+  const two = pool.concat(many('s', 'pS', 5)), log2 = [];
+  for (const d of [D1, D2, '2026-11-16']) for (const it of two) log2.push(rx(d, it.id, !['a1', 'a2', 'a3'].includes(it.id)));
+  const at = d => new Map(Core.weakness(two, log2, d).map(p => [p.id, p]));
+  const then = at('2026-11-16'), now = at(later);
+  assert.equal(now.get('pA').status, 'weak'); assert.equal(now.get('pS').status, 'solid');
+  assert.equal(now.get('pA').score, then.get('pA').score); assert.equal(now.get('pS').score, then.get('pS').score);
   const p = Core.weakness(pool, log, later)[0];
   assert.notEqual(p.status, 'unknown');
   assert.equal(p.idle, 65);
@@ -570,6 +577,30 @@ test('加练：挑弱项里做过的题，不挑今天到期还没做的；做�
   const wrongToday = MONTH.concat(rx(M_END, 'b1', false));
   const d3 = Core.buildDrill(POOL, wrongToday, M_END, cfgD, {size: 40});
   assert.ok(d3.phases[0].items.some(i => i.id === 'b1'), '今天第一次就答错的题也挑');
+  // 昨天加练全对：今天换一组；今天加练到一半刷新，还是今天这一组
+  const next = Core.addDays(M_END, 1), y = d1.phases[0].items.map(i => i.id);
+  const log2 = MONTH.concat(y.map(id => rx(M_END, id, true, {drill: 1})));
+  const t1 = Core.buildDrill(POOL, log2, next, cfgD).phases[0].items.map(i => i.id);
+  assert.equal(t1.length, 4);
+  assert.deepEqual(t1.filter(id => y.includes(id)), [], `昨天 ${y}，今天 ${t1}`);
+  const log3 = log2.concat(rx(next, t1[0], true, {drill: 1}));
+  assert.deepEqual(Core.buildDrill(POOL, log3, next, cfgD).phases[0].items.map(i => i.id), t1);
+  // 默认设置下加练记录不动排程：昨天的加练没有改变今天的正式课表
+  assert.deepEqual(Core.buildPlan(POOL, log2, next, cfgD, 0), Core.buildPlan(POOL, MONTH, next, cfgD, 0));
+});
+
+test('记录里有题库已经删掉的题：各个函数都不出错，也不把它算进去', () => {
+  const log = [rx(D1, 'gone', false), rx(D1, 'g1', true), rx(D2, 'gone', false), rx(D2, 'g1', true), rx(D3, 'gone', false, {drill: 1}), rx(D3, 'gone', false)];
+  const clean = log.filter(r => r.item !== 'gone');
+  const strip = w => w.map(({id, status, score, n, wrong}) => [id, status, score, n, wrong]);
+  assert.deepEqual(strip(Core.weakness(items, log, D3)), strip(Core.weakness(items, clean, D3)));
+  assert.deepEqual(Core.leeches(items, log, D3), []);
+  assert.deepEqual(Core.retention(items, log, D3), Core.retention(items, clean, D3));
+  assert.deepEqual(Core.forecast(items, log, D3), Core.forecast(items, clean, D3));
+  const on = Object.assign({engine: {weak: true, lessons: [{points: ['pA'], from: D1, until: D3}]}}, cfg);
+  assert.deepEqual(Core.buildPlan(items, log, D3, on, 0), Core.buildPlan(items, clean, D3, on, 0));
+  assert.deepEqual(Core.buildDrill(items, log, D3, on), Core.buildDrill(items, clean, D3, on));
+  assert.equal(Core.dailyStats(log)[2].answers, 2);   // 次数和用时照算
 });
 
 test('按弱项排课：复习超过上限时先保弱项；文法新题先开弱的知识点；同一天里课表不变', () => {
@@ -585,6 +616,12 @@ test('按弱项排课：复习超过上限时先保弱项；文法新题先开�
   assert.equal(pOn.phases[0].items.length, 4);
   const part = log.concat(pOn.phases[0].items.slice(0, 2).map(it => rx(today, it.id, false)));   // 同一天里答了题，还答错
   assert.deepEqual(Core.buildPlan(POOL, part, today, on, 0), pOn);
+  // 弱项分在同一天里记住了上一次的结果：换一份记录要重算，不能拿错
+  const flipped = log.map(r => (r.d < today ? Object.assign({}, r, {ok: r.item.startsWith('a') ? true : r.item.startsWith('b') ? false : r.ok}) : r));
+  const pB = Core.buildPlan(POOL, flipped, today, on, 0);
+  assert.ok(pB.phases[0].items.filter(i => i.points[0] === 'pB').length > pOn.phases[0].items.filter(i => i.points[0] === 'pB').length);
+  assert.deepEqual(Core.buildPlan(POOL, log, today, on, 0), pOn);
+  assert.deepEqual(Core.buildPlan(POOL.slice(), log, today, on, 0), pOn);
   // 新题：pA 还有没出的题，排在新知识点 pE 后面；pA 最弱，开着开关时先开它
   const pool2 = POOL.concat(many('e', 'pE', 4), many('a', 'pA', 12).slice(8));
   const n1 = Core.buildPlan(pool2, MONTH, M_END, Object.assign({}, on, {focus: 1, reviewCap: 99}), 0);

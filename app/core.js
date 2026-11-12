@@ -19,6 +19,9 @@
   const parts = day => day.split('-').map(Number);
   function addDays(day, n) { const [y, m, d] = parts(day); return localDay(new Date(y, m - 1, d + n)); }
   function dayDiff(a, b) { const u = s => { const [y, m, d] = parts(s); return Date.UTC(y, m - 1, d); }; return Math.round((u(b) - u(a)) / 864e5); }
+  // 日期换成天数，记住算过的（统计时同一个日期要换算几万次）。
+  const dayNoMemo = new Map();
+  function dayNo(s) { let v = dayNoMemo.get(s); if (v === undefined) { const [y, m, d] = parts(s); v = Math.round(Date.UTC(y, m - 1, d) / 864e5); dayNoMemo.set(s, v); } return v; }
   const cmpStr = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
   function cmpList(a, b) { for (let i = 0; i < Math.max(a.length, b.length); i++) { const c = cmpStr(a[i] ?? 0, b[i] ?? 0); if (c) return c; } return 0; }
 
@@ -370,21 +373,21 @@
 
   // 把日志从头过一遍。每道题每天的第一次正式作答记成一条「事件」，带上当时的情况：
   //   fresh 这题第一次见；lapse 上一次（往日的第一次作答）答对、这次答错；wasDue 当时已经到期。
-  // 当天的重做不算事件（刚看过答案）；加练也不算（是练习不是测验，不该把分数洗好），另外放进 drills。
+  // 当天的重做不算事件（刚看过答案）；加练也不算（是练习不是测验，不该把分数洗好）。
   // lastDay 给了的话，这一天之后的记录不看。
   function scan(log, eng, lastDay) {
-    const sched = drillMode(eng) === 'schedule', st = new Map(), last = new Map(), events = [], drills = [];
+    const sched = drillMode(eng) === 'schedule', st = new Map(), last = new Map(), events = [];
     for (const r of log) {
       if (lastDay && r.d > lastDay) continue;
       const s0 = st.get(r.item), wasDue = !!(s0 && s0.due && s0.due <= r.d);
       step(st, r, sched);
-      if (isDrill(r)) { drills.push(r); continue; }
+      if (isDrill(r)) continue;
       const h = last.get(r.item);
       if (h && h.d === r.d) continue;
       events.push({r, d: r.d, item: r.item, ok: !!r.ok, fresh: !h, lapse: !!(h && h.ok && !r.ok), wasDue});
       last.set(r.item, {d: r.d, ok: !!r.ok});
     }
-    return {events, drills, state: st};
+    return {events, state: st};
   }
 
   /* 快慢：和他自己同类题（技能、模式、题型都一样）答对时的常态比 */
@@ -415,7 +418,8 @@
   }
 
   /* 弱项评分。每次作答按「出了多少问题」记一个数：答错 1，答对过又答错 1.3，答对但偏慢或听力要帮忙 0.3，其余 0。
-     近的分量大（14 天减半），第一次见的题分量减半；再往他的整体水平拉一点，免得两三次作答就定论。
+     近的分量大（离他最后一次练习每远 14 天减半；停练的日子不算，免得停久了弱的和稳的都被拉成一样），
+     第一次见的题分量减半；再往他的整体水平拉一点，免得两三次作答就定论。
      分数到 0.35 算弱项，0.2 算要留意。作答太少（不到 5 次，或往日见过的题不到 3 次）一律「还看不出来」。
      返回每个知识点一项，弱的排前面，看不出来的排最后：
        {id, status: 'weak'|'watch'|'solid'|'unknown', score, n, wrong, repeat, lapses, slow, slowOf, help, helpOf,
@@ -428,11 +432,13 @@
     const win = () => ({n: 0, wrong: 0, lapses: 0, slow: 0, slowOf: 0, help: 0, helpOf: 0, recog: [0, 0], prod: [0, 0]});
     const acc = new Map();
     for (const it of items) for (const pid of it.points) if (!acc.has(pid)) acc.set(pid, {id: pid, w: 0, t: 0, n: 0, repeat: 0, lastDay: null, win: WINDOWS.map(win)});
-    let gw = 0, gt = 0;
+    let gw = 0, gt = 0, ref = null;
+    for (const e of events) if (!ref || e.d > ref) ref = e.d;   // 最后一次练习的日子
+    const now = dayNo(today), refNo = ref ? dayNo(ref) : now;
     for (const e of events) {
       const it = byId.get(e.item); if (!it) continue;   // 题库里已经没有的题
-      const age = dayDiff(e.d, today);
-      const w = Math.pow(0.5, age / HALF_LIFE) * (e.fresh ? FRESH_WEIGHT : 1);
+      const dn = dayNo(e.d), age = now - dn;            // 原因里的「近 7 天」按真正的今天算
+      const w = Math.pow(0.5, (refNo - dn) / HALF_LIFE) * (e.fresh ? FRESH_WEIGHT : 1);
       const slow = e.ok ? slowness(norms, it, e.r.ms) : null, help = needHelp(it, e.r);
       const cost = !e.ok ? (e.lapse ? LAPSE_COST : 1) : (slow || help ? SOFT_COST : 0);
       gw += w; gt += w * cost;
@@ -491,10 +497,22 @@
     return set;
   }
   // 弱项和本周课堂对排课的影响。只看今天之前的记录，所以同一天里课表不变。
+  // 页面每答一题都重排一次课表，而今天之前的记录一天里不会变，所以弱项分记住上一次的结果。
+  let weakMemo = null;
+  function weakBefore(items, log, today) {
+    let n = 0, first = null, last = null;
+    for (const r of log) if (r.d < today) { n++; if (!first) first = r; last = r; }
+    // 页面没有日语语音时每次都新过滤一份题目，所以按题目的数量和头尾比，不按是不是同一个数组
+    const key = [items.length, items[0], items[items.length - 1], today, n, first, last];
+    if (weakMemo && weakMemo.key.every((v, i) => v === key[i])) return weakMemo.out;
+    const out = weakness(items, log.filter(r => r.d < today), today);
+    weakMemo = {key, out};
+    return out;
+  }
   function priorities(items, log, today, eng) {
     if (!eng) return null;
     const lesson = activeLessons(eng, today), score = new Map();
-    if (eng.weak) for (const w of weakness(items, log.filter(r => r.d < today), today)) if (w.status !== 'unknown') score.set(w.id, w.score);
+    if (eng.weak) for (const w of weakBefore(items, log, today)) if (w.status !== 'unknown') score.set(w.id, w.score);
     if (!lesson.size && !score.size) return null;
     // 分数每比「要留意」那条线高 0.1，到期日就当早一天，最多 6 天；本周课堂的再早 3 天。
     const days = pid => (lesson.has(pid) ? 3 : 0) + (score.has(pid) ? Math.max(0, Math.min(6, Math.round((score.get(pid) - WATCH) * 10))) : 0);
@@ -514,6 +532,7 @@
   /* 加练：只练弱项的额外一组题。返回的形状和 buildPlan 一样（一个 key 为 drill 的阶段），另有 note（挑不出题时的说明）。
      挑的是做过的题里：反复答错的、今天第一次就答错的、弱项和要留意的知识点里的；按知识点轮流排，不扎堆。
      今天到期还没做的题不挑，留给正式课表，免得先在加练里看过答案。
+     前 3 天加练里第一次就答对的题往后排，答错的往前排，所以连着几天加练不会总是同一组。
      挑题只看今天加练以前的记录，所以做到一半刷新还是同一组。opts.round 是今天第几组（从 0 起），opts.size 一组几题。
      页面存记录时要加 drill: 1；进度用 drillState。 */
   function buildDrill(items, log, today, cfg, opts) {
@@ -523,16 +542,20 @@
     const st = replay(base, undefined, eng);
     const weak = new Map(); for (const w of weakness(items, base, today)) if (w.status === 'weak' || w.status === 'watch') weak.set(w.id, w.score);
     const hard = new Set(leeches(items, base, today).map(x => x.id));
-    const wrongToday = new Set(), seen = new Set();
-    for (const r of base) if (r.d === today && !isDrill(r) && !seen.has(r.item)) { seen.add(r.item); if (!r.ok) wrongToday.add(r.item); }
+    const wrongToday = new Set(), seen = new Set(), drilled = new Map();
+    for (const r of base) {
+      if (r.d === today && !isDrill(r) && !seen.has(r.item)) { seen.add(r.item); if (!r.ok) wrongToday.add(r.item); }
+      if (isDrill(r) && r.d < today) { const x = drilled.get(r.item); if (!x || x.d !== r.d) drilled.set(r.item, {d: r.d, ok: !!r.ok}); }
+    }
     const cand = [];
     for (const it of items) {
       const s = st.get(it.id); if (!s || s.due <= today) continue;
       const pw = Math.max(-1, ...it.points.map(p => (weak.has(p) ? weak.get(p) : -1)));
+      const dr = drilled.get(it.id), recent = dr && dayDiff(dr.d, today) <= 3;
       const pri = (hard.has(it.id) ? 3 : 0) + (wrongToday.has(it.id) ? 2 : 0) + (pw >= 0 ? 1 + pw : 0);
-      if (pri) cand.push({it, pri, lapses: s.lapses});
+      if (pri) cand.push({it, pri: pri + (recent && !dr.ok ? 1 : 0), rest: recent && dr.ok ? 1 : 0, lapses: s.lapses});
     }
-    cand.sort((a, b) => b.pri - a.pri || b.lapses - a.lapses);
+    cand.sort((a, b) => a.rest - b.rest || b.pri - a.pri || b.lapses - a.lapses);
     const ordered = focusOrder(cand.map(c => c.it), Infinity);
     let pick = ordered;
     if (ordered.length > size) {

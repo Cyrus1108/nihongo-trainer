@@ -73,7 +73,7 @@ if (!upto.length) {
 }
 say(`记录一共 ${upto.length} 条，从 ${upto[0].d} 开始，练过 ${new Set(upto.map(r => r.d)).size} 天。` +
     (bad ? `有 ${bad} 行读不懂，跳过了。` : '') +
-    (unknownIds.size ? `有 ${unknownIds.size} 道题在题库里已经找不到（${[...unknownIds].slice(0, 5).join('、')}${unknownIds.size > 5 ? ' 等' : ''}），只算进次数和用时。` : ''));
+    (unknownIds.size ? `有 ${unknownIds.size} 道题在题库里已经找不到（${[...unknownIds].slice(0, 5).join('、')}${unknownIds.size > 5 ? ' 等' : ''}），不算进弱项、难题、留存和到期量。` : ''));
 
 /* ---------- 这一周 ---------- */
 say('');
