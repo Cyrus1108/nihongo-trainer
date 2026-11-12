@@ -58,6 +58,59 @@ test('新题集中出：同时只开几个知识点，一个出完才开下一�
   assert.deepEqual(Core.focusOrder([], 3), []);
 });
 
+test('听力新题约占四分之一，单词约三成；哪一类没有题，名额让给别的类', () => {
+  const lis = n => Object.assign(mk('l' + n, 'pL', 'listening'), {audio: 'a', script: 's'});
+  const pool = [];
+  for (let i = 1; i <= 20; i++) pool.push(mk('gg' + i, 'pG'));
+  for (let i = 1; i <= 20; i++) pool.push(mk('vv' + i, 'pV', 'vocab'));
+  for (let i = 1; i <= 20; i++) pool.push(lis(i));
+  const plan = Core.buildPlan(pool, [], D1, {newPerDay: 20, reviewCap: 40}, 0);
+  assert.deepEqual(plan.phases.map(p => [p.key, p.items.length]), [['vocab', 6], ['grammar', 9], ['listening', 5]]);
+  const noVoice = Core.buildPlan(pool.filter(i => i.skill !== 'listening'), [], D1, {newPerDay: 20, reviewCap: 40}, 0);
+  assert.deepEqual(noVoice.phases.map(p => [p.key, p.items.length]), [['vocab', 6], ['grammar', 14]]);
+  assert.ok(Core.validateContent([{pack: 'p', points: [{id: 'pL', name: 'L', group: 'G'}], items: [mk('x', 'pL', 'listening')]}]).join().includes('audio'));
+});
+
+const PLAN = {start: '2026-11-12', baselineWords: 800, milestones: [
+  {name: 'N4', date: '2027-02-28', words: 1500}, {name: 'N3', date: '2027-07-04', words: 3750}, {name: 'N2', date: '2027-12-05', words: 6000}]};
+
+test('计划线：里程碑之间按直线走，也能反查哪一天到这个数', () => {
+  assert.equal(Core.planValue(PLAN, '2026-11-12'), 800);
+  assert.equal(Core.planValue(PLAN, '2026-01-01'), 800);
+  assert.equal(Core.planValue(PLAN, '2027-02-28'), 1500);
+  assert.equal(Core.planValue(PLAN, '2027-12-05'), 6000);
+  assert.equal(Core.planValue(PLAN, '2028-06-01'), 6000);
+  assert.ok(Math.abs(Core.planValue(PLAN, '2027-01-05') - 1150) < 1);       // N4 这一段的正中间
+  assert.equal(Core.planDayFor(PLAN, 800), '2026-11-12');
+  assert.equal(Core.planDayFor(PLAN, 1150), '2027-01-05');
+  assert.equal(Core.planDayFor(PLAN, 1500), '2027-02-28');
+  assert.equal(Core.planDayFor(PLAN, 9999), '2027-12-05');
+});
+
+test('词汇按词数算：同一个词的题都隔七天以上还答对，才算学会', () => {
+  const w1a = Object.assign(mk('w1a', 'pV', 'vocab'), {q: '財布'}), w1b = Object.assign(mk('w1b', 'pV', 'vocab'), {q: '財布'});
+  const w2 = Object.assign(mk('w2', 'pV', 'vocab'), {q: '地震'}), g = mk('gx', 'pG');
+  const week = it => [rec(D1, it, true), rec(D2, it, true), rec('2026-11-16', it, true)];   // 间隔到 7 天
+  let st = Core.wordStats([w1a, w1b, w2, g], Core.replay(week('w1a')));
+  assert.deepEqual(st, {collected: 2, started: 1, learned: 0});
+  st = Core.wordStats([w1a, w1b, w2, g], Core.replay([...week('w1a'), ...week('w1b'), rec(D1, 'w2', true)]));
+  assert.deepEqual(st, {collected: 2, started: 2, learned: 1});
+});
+
+test('计划对照：头七天不判；之后拿七天前的计划比；题库不够用会标出来', () => {
+  const none = {collected: 38, started: 0, learned: 0};
+  let r = Core.planReport(PLAN, none, '2026-11-14');
+  assert.equal(r.warmup, true); assert.equal(r.days, 0); assert.equal(r.poolShort, false);
+  assert.equal(r.enoughUntil, '2026-11-18'); assert.equal(r.collected, 838); assert.equal(r.next.name, 'N4');
+  r = Core.planReport(PLAN, none, '2026-11-29');                              // 第 17 天，一个词都没学会
+  assert.equal(r.warmup, false); assert.equal(r.days, -10); assert.equal(r.poolShort, true);
+  r = Core.planReport(PLAN, {collected: 400, started: 400, learned: 350}, '2027-01-05');   // 计划今天 1150，七天前约 1105
+  assert.equal(r.learned, 1150); assert.equal(r.days, 7); assert.equal(r.poolShort, false);
+  assert.ok(Math.abs(r.perDay - 350 / 54) < 1e-9);
+  r = Core.planReport(PLAN, {collected: 5200, started: 5200, learned: 5200}, '2027-12-01');
+  assert.equal(r.next.name, 'N2'); assert.equal(r.gap, 0);
+});
+
 test('做到一半刷新：课表不变，进度从记录里接上', () => {
   const log = [rec(D1, 'v1', true), rec(D1, 'v2', false)];
   const plan = Core.buildPlan(items, log, D1, cfg, 0);
@@ -137,6 +190,7 @@ test('判分：选择题比对文字，输入题接受多种写法并忽略空�
   assert.equal(Core.checkAnswer(inp, '書いて'), true);
   assert.equal(Core.checkAnswer(inp, '書いた'), false);
   assert.equal(Core.checkAnswer(inp, ''), false);
+  assert.equal(Core.checkAnswer({type: 'input', answer: 'きっさてん', accept: ['きっさてん', '喫茶店']}, 'キッサテン'), true);   // 片假名也算对
 });
 
 test('选项洗牌：同一个种子顺序固定，内容不丢', () => {

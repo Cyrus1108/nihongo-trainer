@@ -9,7 +9,7 @@
   const INTERVALS = [1, 3, 7, 16, 35, 80, 180];   // 答对后下一次复习隔几天
   const MATURE = 21;                               // 间隔到这个天数算完全熟
   const LEVELS = [0, 0.1, 0.3, 0.75];              // L1 到 L4 的熟练度下限
-  const SKILLS = ['vocab', 'grammar'];
+  const SKILLS = ['vocab', 'grammar', 'listening'];
   const MODES = ['recog', 'prod'];                 // recog 看得懂，prod 自己写得出
   const TYPES = ['choice', 'input'];
 
@@ -103,21 +103,26 @@
     const unseen = items.filter(i => !before.has(i.id));
     const target = Math.max(0, cfg.newPerDay + (extra || 0));
     const width = cfg.focus || 3;
-    const vAll = focusOrder(unseen.filter(i => i.skill === 'vocab'), width);
-    const gAll = focusOrder(unseen.filter(i => i.skill !== 'vocab'), width);
-    let nV = Math.min(vAll.length, Math.round(target / 3));
-    const nG = Math.min(gAll.length, target - nV);
-    nV = Math.min(vAll.length, target - nG);
-    const newV = vAll.slice(0, nV), newG = gAll.slice(0, nG);
-    const have = new Set([...newV, ...newG].map(i => i.id));
-    for (const i of unseen) if (tried.has(i.id) && !have.has(i.id)) (i.skill === 'vocab' ? newV : newG).push(i);
+    // 新题按技能分配：单词约三成、听力约四分之一，其余给文法；哪一类不够，名额让给别的类。
+    const pools = {}; for (const k of SKILLS) pools[k] = focusOrder(unseen.filter(i => i.skill === k), width);
+    const share = Object.assign({vocab: 0.3, listening: 0.25}, cfg.share || {});
+    const want = {vocab: Math.round(target * share.vocab), listening: Math.round(target * share.listening)};
+    want.grammar = Math.max(0, target - want.vocab - want.listening);
+    const take = {}; let left = 0;
+    for (const k of SKILLS) { take[k] = Math.min(pools[k].length, want[k]); left += want[k] - take[k]; }
+    for (const k of ['grammar', 'vocab', 'listening']) { const add = Math.max(0, Math.min(left, pools[k].length - take[k])); take[k] += add; left -= add; }
+    const fresh = {}, have = new Set();
+    for (const k of SKILLS) { fresh[k] = pools[k].slice(0, take[k]); for (const i of fresh[k]) have.add(i.id); }
+    for (const i of unseen) if (tried.has(i.id) && !have.has(i.id) && fresh[i.skill]) fresh[i.skill].push(i);
 
     const phases = [
       {key: 'review', name: '热身', items: review},
-      {key: 'vocab', name: '单词', items: newV},
-      {key: 'grammar', name: '文法', items: newG},
+      {key: 'vocab', name: '单词', items: fresh.vocab},
+      {key: 'grammar', name: '文法', items: fresh.grammar},
+      {key: 'listening', name: '听力', items: fresh.listening},
     ].filter(p => p.items.length);
-    return {phases, total: phases.reduce((n, p) => n + p.items.length, 0), moreNew: unseen.length - newV.length - newG.length};
+    const picked = fresh.vocab.length + fresh.grammar.length + fresh.listening.length;
+    return {phases, total: phases.reduce((n, p) => n + p.items.length, 0), moreNew: unseen.length - picked};
   }
 
   // 课表加上今天的作答记录，得到现在做到哪里。答错的题排到本阶段最后，答对一次才算过。
@@ -159,7 +164,8 @@
   }
 
   /* ---------- 判分 ---------- */
-  const norm = s => String(s).normalize('NFKC').replace(/[\s。．.、,，！!？?「」]/g, '');
+  // 判分前先统一写法：全角半角、片假名折成平假名、去掉空格和标点。
+  const norm = s => String(s).normalize('NFKC').replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60)).replace(/[\s。．.、,，！!？?「」]/g, '');
   function checkAnswer(item, given) {
     if (item.type === 'choice') return given === item.answer;
     const g = norm(given);
@@ -220,6 +226,7 @@
           if (o.filter(x => x === it.answer).length !== 1) errs.push(`${w}：正确答案必须刚好是选项里的一个`);
         }
       }
+      if (it.skill === 'listening' && (!str(it.audio) || !str(it.script))) errs.push(`${w}：听力题要有 audio（念出来的文字）和 script（答完后显示的原文）`);
       if (it.type === 'input') {
         if (!Array.isArray(it.accept) || !it.accept.length) errs.push(`${w}：输入题要有 accept`);
         else if (!it.accept.some(a => norm(a) === norm(it.answer))) errs.push(`${w}：answer 不在 accept 里`);
@@ -228,6 +235,80 @@
     return errs;
   }
 
-  return {INTERVALS, MATURE, LEVELS, localDay, addDays, dayDiff, nextInterval, replay, itemMastery, levelOf, levelProgress,
+  /* ---------- 对照计划 ----------
+     计划只按词汇量算，因为只有词汇量有公开的各级估算数字可以对照。
+     plan = {start, baselineWords, milestones: [{name, date, words}]}，words 是累计词汇量。 */
+  const LEARNED_AT = 7;   // 一个词的所有题都隔 7 天以上还答对，才算学会
+
+  // 一个词可能有好几道题（读法、意思、听写），按词来数，不按题数。
+  function wordStats(items, state) {
+    const words = new Map();
+    for (const it of items) if (it.skill === 'vocab') { const k = it.word || it.q; if (!words.has(k)) words.set(k, []); words.get(k).push(it); }
+    let learned = 0, started = 0;
+    for (const list of words.values()) {
+      if (list.some(i => state.has(i.id))) started++;
+      if (list.every(i => { const s = state.get(i.id); return s && s.interval >= LEARNED_AT; })) learned++;
+    }
+    return {collected: words.size, started, learned};
+  }
+  function planPoints(plan) {
+    return [{date: plan.start, words: plan.baselineWords}].concat(plan.milestones.map(m => ({date: m.date, words: m.words})));
+  }
+  // 计划线：各个里程碑之间按直线走。
+  function planValue(plan, day) {
+    const pts = planPoints(plan);
+    if (day <= pts[0].date) return pts[0].words;
+    for (let i = 1; i < pts.length; i++) {
+      if (day <= pts[i].date) {
+        const span = dayDiff(pts[i - 1].date, pts[i].date) || 1;
+        return pts[i - 1].words + (pts[i].words - pts[i - 1].words) * dayDiff(pts[i - 1].date, day) / span;
+      }
+    }
+    return pts[pts.length - 1].words;
+  }
+  // 计划线在哪一天到达这个数。
+  function planDayFor(plan, value) {
+    const pts = planPoints(plan);
+    if (value <= pts[0].words) return pts[0].date;
+    for (let i = 1; i < pts.length; i++) {
+      if (value <= pts[i].words) {
+        const span = dayDiff(pts[i - 1].date, pts[i].date);
+        return addDays(pts[i - 1].date, Math.round(span * (value - pts[i - 1].words) / ((pts[i].words - pts[i - 1].words) || 1)));
+      }
+    }
+    return pts[pts.length - 1].date;
+  }
+  // value 是现在的累计数。days 为正是超前几天，为负是落后几天。
+  function planStatus(plan, value, today) {
+    const next = plan.milestones.find(m => m.date >= today) || plan.milestones[plan.milestones.length - 1];
+    const daysLeft = Math.max(1, dayDiff(today, next.date));
+    return {
+      target: Math.round(planValue(plan, today)),
+      days: dayDiff(today, planDayFor(plan, value)),
+      next, daysLeft,
+      gap: Math.max(0, next.words - value),
+      perDay: Math.max(0, next.words - value) / daysLeft,
+    };
+  }
+
+  // 页面上「对照计划」要用的全部数字。w 是 wordStats 的结果。
+  // 学会要一周才能确认，所以拿七天前的计划数来比；开始后的头七天不判。
+  // enoughUntil：题库里现有的词，按计划能用到哪一天；poolShort 表示已经不够用了。
+  function planReport(plan, w, today) {
+    const collected = plan.baselineWords + w.collected, learned = plan.baselineWords + w.learned;
+    const lagDay = addDays(today, -LEARNED_AT);
+    const st = planStatus(plan, learned, today);
+    const enoughUntil = planDayFor(plan, collected);
+    return {
+      collected, learned, targetToday: st.target,
+      days: lagDay < plan.start ? 0 : dayDiff(lagDay, planDayFor(plan, learned)),
+      warmup: lagDay < plan.start,
+      enoughUntil, poolShort: enoughUntil < today,
+      next: st.next, daysLeft: st.daysLeft, gap: st.gap, perDay: st.perDay,
+    };
+  }
+
+  return {LEARNED_AT, wordStats, planValue, planDayFor, planStatus, planReport,
+          INTERVALS, MATURE, LEVELS, localDay, addDays, dayDiff, nextInterval, replay, itemMastery, levelOf, levelProgress,
           pointStats, focusOrder, buildPlan, sessionState, streak, norm, checkAnswer, seededShuffle, mergePacks, validateContent};
 });

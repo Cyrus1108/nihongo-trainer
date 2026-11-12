@@ -23,12 +23,14 @@
     <div class="stat"><span class="k">连续天数</span><span class="v" id="vStreak">0</span></div>
     <div class="stat"><span class="k" id="kDays">距离考试</span><span class="v" id="vDays">0</span></div>
     <div class="tools">
+      <span class="read" id="voiceName"></span>
       <button class="btn" id="tSfx" aria-pressed="true">音效 开</button>
       <button class="btn" id="tVoice" aria-pressed="true">语音 开</button>
     </div>
   </header>
 
   <div class="alert" id="alert" role="alert" hidden><span id="alertText"></span><button class="btn" id="alertBtn">重试</button></div>
+  <p class="note" id="note" hidden></p>
 
   <main id="viewTrain">
     <div class="stage">
@@ -37,6 +39,10 @@
         <div class="q-meta"><span class="tag" id="qTag" hidden></span><span class="q-src" id="qNo"></span></div>
         <p class="q-text" id="qText"></p>
         <p class="q-hint" id="qHint"></p>
+        <div class="listen" id="listen" hidden>
+          <button class="btn go" id="play" type="button">播放</button>
+          <button class="btn" id="slow" type="button">慢速</button>
+        </div>
         <div class="opts" id="opts" hidden></div>
         <form class="inform" id="inForm" hidden autocomplete="off">
           <input class="inbox" id="inBox" lang="ja" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="答案">
@@ -44,6 +50,7 @@
         </form>
         <ul class="sum" id="sum" hidden></ul>
         <p class="weak" id="weak" hidden></p>
+        <p class="q-script" id="qScript" hidden></p>
         <p class="q-why" id="qWhy" hidden></p>
         <div class="q-foot">
           <button class="btn" id="more" hidden>再来一组</button>
@@ -61,6 +68,7 @@
 
   <main id="viewMap" hidden>
     <div class="stage">
+      <section class="mapsum" id="planBox" hidden><h2>对照计划</h2><ul class="sum" id="planSum"></ul><p class="k plan-note" id="planNote"></p></section>
       <section class="mapsum"><ul class="sum" id="mapSum"></ul></section>
       <div class="stage" id="mapGroups"></div>
     </div>

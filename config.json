@@ -2,6 +2,16 @@
   "newPerDay": 20,
   "reviewCap": 80,
   "focus": 3,
+  "share": { "vocab": 0.3, "listening": 0.25 },
   "examDate": "2027-12-05",
-  "examDateTentative": true
+  "examDateTentative": true,
+  "plan": {
+    "start": "2026-11-12",
+    "baselineWords": 800,
+    "milestones": [
+      { "name": "N4", "date": "2027-02-28", "words": 1500 },
+      { "name": "N3", "date": "2027-07-04", "words": 3750 },
+      { "name": "N2", "date": "2027-12-05", "words": 6000 }
+    ]
+  }
 }

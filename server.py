@@ -4,14 +4,17 @@
 
 进度记录不放在工作树里（工作树会被清理），固定放在主文件夹的 progress/ 下，
 可以用 --data 或环境变量 NIHONGO_DATA 改到别处（测试时一定要改到临时文件夹）。
+每天第一次用到时把进度记录复制一份到备份文件夹（默认在「文档」下，项目文件夹之外）。
 """
 import argparse
 import json
 import os
 import re
+import shutil
 import sys
 import threading
 import webbrowser
+from datetime import date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
@@ -27,6 +30,11 @@ MIME = {
 }
 DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 LOCK = threading.Lock()
+LOG_NAME = "reviews.jsonl"
+BACKUP_NAME = re.compile(r"^reviews-\d{4}-\d{2}-\d{2}\.jsonl$")
+BACKUP_FOLDER = "日语训练台备份"
+KEEP_BACKUPS = 14
+COUNTS = ("plays", "slow")   # 听力题：答题前播放了几次、其中慢速几次
 
 
 def main_checkout(root: Path) -> Path:
@@ -48,14 +56,98 @@ def read_json(path: Path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def load_state(progress: Path, test_mode: bool = False) -> dict:
-    errors = []
+def read_config(errors=None) -> dict:
     config = dict(DEFAULT_CONFIG)
     if CONFIG.exists():
         try:
-            config.update(read_json(CONFIG))
+            got = read_json(CONFIG)
+            if not isinstance(got, dict):
+                raise ValueError("不是对象")
+            config.update(got)
         except (OSError, ValueError) as e:
-            errors.append(f"config.json 读不了：{e}")
+            if errors is not None:
+                errors.append(f"config.json 读不了：{e}")
+    return config
+
+
+def backup_dir_for(data, backup_arg, config, home: Path):
+    """备份放哪个文件夹；返回 None 表示不备份。
+    明确指定的优先。用 --data 指定了测试进度时，不指定就不备份，免得测试记录盖掉真备份。
+    平时用 config.json 的 backupDir，没写就放在「文档」下。"""
+    if backup_arg:
+        return Path(backup_arg).resolve()
+    if data:
+        return None
+    custom = config.get("backupDir") if isinstance(config, dict) else None
+    if isinstance(custom, str) and custom.strip():
+        return Path(custom.strip()).expanduser().resolve()
+    return home / "Documents" / BACKUP_FOLDER
+
+
+def continues(src: Path, old: Path) -> bool:
+    """进度记录只追加，所以现在的文件应该以旧备份的内容开头。"""
+    if src.stat().st_size < old.stat().st_size:
+        return False
+    with src.open("rb") as a, old.open("rb") as b:
+        while True:
+            chunk = b.read(1 << 16)
+            if not chunk:
+                return True
+            if a.read(len(chunk)) != chunk:
+                return False
+
+
+class Backup:
+    """一天一份的进度备份。调用 ensure 时要拿着 LOCK。出错只记下来给页面显示，不能影响答题。"""
+
+    def __init__(self, progress: Path, dest):
+        self.progress, self.dest, self.day = progress, dest, None
+        self.status = {"dir": str(dest) if dest else None, "last": None, "error": None}
+
+    def snapshots(self):
+        if not self.dest.is_dir():
+            return []
+        return sorted((f for f in self.dest.iterdir() if f.is_file() and BACKUP_NAME.match(f.name)), key=lambda f: f.name)
+
+    def ensure(self, today=None):
+        today = today or date.today().isoformat()
+        if self.dest is None or today == self.day:
+            return
+        self.day = today
+        try:
+            self.status["error"] = self.run(today)
+        except Exception as e:   # 备份坏了也要让答题继续
+            self.status["error"] = f"进度备份失败：{e}"
+
+    def run(self, today: str):
+        src = self.progress / LOG_NAME
+        snaps = self.snapshots()
+        newest = snaps[-1] if snaps else None
+        self.status["last"] = newest.name[8:18] if newest else None
+        has_src = src.is_file() and src.stat().st_size > 0
+        if newest is None and not has_src:
+            return None   # 还没有任何记录
+        if newest is not None and (not has_src or not continues(src, newest)):
+            # 记录只该变长。变短、被改写或不见了，都先不动旧备份，留着恢复用
+            return (f"进度记录和最近一份备份（{newest.name[8:18]}）对不上，记录本来只会增加。"
+                    f"备份没有更新，旧备份都还在 {self.dest}。")
+        self.dest.mkdir(parents=True, exist_ok=True)
+        target = self.dest / f"reviews-{today}.jsonl"
+        tmp = self.dest / f"reviews-{today}.jsonl.tmp"
+        shutil.copyfile(src, tmp)
+        os.replace(tmp, target)
+        self.status["last"] = today
+        for old in self.snapshots()[:-KEEP_BACKUPS]:
+            try:
+                old.unlink()
+            except OSError:
+                pass
+        return None
+
+
+def load_state(progress: Path, test_mode: bool = False, backup=None) -> dict:
+    errors = []
+    config = read_config(errors)
     packs = []
     for f in sorted(CONTENT.glob("*.json")):
         try:
@@ -65,7 +157,7 @@ def load_state(progress: Path, test_mode: bool = False) -> dict:
         except (OSError, ValueError) as e:
             errors.append(f"题库 {f.name} 读不了：{e}")
     log, bad = [], 0
-    path = progress / "reviews.jsonl"
+    path = progress / LOG_NAME
     if path.exists():
         with path.open(encoding="utf-8") as fh:
             for line in fh:
@@ -83,7 +175,8 @@ def load_state(progress: Path, test_mode: bool = False) -> dict:
     if bad:
         errors.append(f"进度记录里有 {bad} 行读不了，已跳过")
     # testMode：进度文件夹是手动指定的（测试用），页面的自动自检只在这种时候才允许运行
-    return {"config": config, "packs": packs, "log": log, "errors": errors, "progressDir": str(progress), "testMode": test_mode}
+    return {"config": config, "packs": packs, "log": log, "errors": errors, "progressDir": str(progress), "testMode": test_mode,
+            "backup": dict(backup.status) if backup else None}
 
 
 def clean_review(body) -> dict:
@@ -105,18 +198,25 @@ def clean_review(body) -> dict:
         rec["ans"] = ans[:200]
     if isinstance(ms, (int, float)) and not isinstance(ms, bool):
         rec["ms"] = int(ms)
+    for key in COUNTS:   # 可有可无的字段：不对就丢掉，不拒收整条记录（拒收的话页面会一直重试）
+        n = body.get(key)
+        if isinstance(n, int) and not isinstance(n, bool) and 0 <= n <= 999:
+            rec[key] = n
     return rec
 
 
-def append_review(progress: Path, rec: dict) -> None:
+def append_review(progress: Path, rec: dict, backup=None) -> None:
     progress.mkdir(parents=True, exist_ok=True)
-    with LOCK, (progress / "reviews.jsonl").open("a", encoding="utf-8", newline="\n") as fh:
-        fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
-        fh.flush()
-        os.fsync(fh.fileno())
+    with LOCK:
+        if backup:
+            backup.ensure()   # 服务开着过了一天，写新的一天之前先备份
+        with (progress / LOG_NAME).open("a", encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
 
 
-def make_handler(progress: Path, test_mode: bool = False):
+def make_handler(progress: Path, test_mode: bool = False, backup=None):
     class Handler(BaseHTTPRequestHandler):
         server_version = "Nihongo/1"
 
@@ -138,7 +238,7 @@ def make_handler(progress: Path, test_mode: bool = False):
         def do_GET(self):
             path = urlparse(self.path).path
             if path == "/api/state":
-                return self.send_json(200, load_state(progress, test_mode))
+                return self.send_json(200, load_state(progress, test_mode, backup))
             rel = "index.html" if path in ("", "/") else path.lstrip("/")
             target = (APP / rel).resolve()
             if APP.resolve() not in target.parents or not target.is_file() or target.suffix not in MIME:
@@ -163,7 +263,7 @@ def make_handler(progress: Path, test_mode: bool = False):
             except (ValueError, UnicodeDecodeError) as e:
                 return self.send_json(400, {"error": f"记录格式不对：{e}"})
             try:
-                append_review(progress, rec)
+                append_review(progress, rec, backup)
             except OSError as e:
                 return self.send_json(500, {"error": f"写不进文件：{e}"})
             self.send_json(200, {"ok": True})
@@ -179,16 +279,20 @@ def main():
     ap = argparse.ArgumentParser(description="日语训练台的本地服务")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--data", help="进度记录放哪个文件夹（默认是主文件夹的 progress）")
+    ap.add_argument("--backup", help="进度备份放哪个文件夹（默认在「文档」下；用了 --data 时不指定就不备份）")
     ap.add_argument("--no-open", action="store_true", help="不自动打开浏览器")
     args = ap.parse_args()
 
     data = args.data or os.environ.get("NIHONGO_DATA")
     progress = Path(data).resolve() if data else main_checkout(ROOT) / "progress"
+    backup = Backup(progress, backup_dir_for(data, args.backup, read_config(), Path.home()))
+    with LOCK:
+        backup.ensure()
 
     httpd = None
     for port in range(args.port, args.port + 10):
         try:
-            httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(progress, bool(data)))
+            httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(progress, bool(data), backup))
             break
         except OSError:
             continue
@@ -198,6 +302,11 @@ def main():
     url = f"http://127.0.0.1:{httpd.server_address[1]}/"
     print(f"训练台地址  {url}", flush=True)
     print(f"进度记录在  {progress}", flush=True)
+    st = backup.status
+    if st["error"]:
+        print(f"备份有问题  {st['error']}", flush=True)
+    elif st["dir"]:
+        print(f"进度备份在  {st['dir']}" + (f"（最近一份 {st['last']}）" if st["last"] else "（还没有记录可备份）"), flush=True)
     print("关掉这个窗口就会停止。", flush=True)
     if not args.no_open:
         threading.Timer(0.4, lambda: webbrowser.open(url)).start()

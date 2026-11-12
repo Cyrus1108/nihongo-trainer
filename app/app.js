@@ -16,12 +16,14 @@ const vDone = $('vDone'), barDone = $('barDone'), vCombo = $('vCombo'), vStreak 
       moreBtn = $('more'), toMapBtn = $('toMap'), nextBtn = $('next'), voice = $('voice'), vJa = $('vJa'), vZh = $('vZh'),
       cardsEl = $('cards'), mapSum = $('mapSum'), mapGroups = $('mapGroups'), fx = $('fx'), banner = $('banner'), flash = $('flash'),
       plate = $('plate'), edge = $('edge'), bTitle = $('bTitle'), bJa = $('bJa'), bTag = $('bTag'), seal = $('seal'),
-      stage = document.querySelector('#viewTrain .stage');
+      stage = document.querySelector('#viewTrain .stage'),
+      voiceName = $('voiceName'), noteEl = $('note'), listenEl = $('listen'), playBtn = $('play'), slowBtn = $('slow'), qScript = $('qScript'),
+      planBox = $('planBox'), planSum = $('planSum'), planNote = $('planNote');
 
 /* ---------- 台词 ---------- */
 const LINES = {
   start:   {t: '开局', ja: '今日も始めましょう。', zh: '今天也开始吧。', acc: 'hot'},
-  phase:   {review: {ja: 'まずは復習です。', zh: '先复习。'}, vocab: {ja: '次は単語です。', zh: '接下来是单词。'}, grammar: {ja: '次は文法です。', zh: '接下来是文法。'}},
+  phase:   {review: {ja: 'まずは復習です。', zh: '先复习。'}, vocab: {ja: '次は単語です。', zh: '接下来是单词。'}, grammar: {ja: '次は文法です。', zh: '接下来是文法。'}, listening: {ja: '次は聴解です。', zh: '接下来是听力。'}},
   streak:  {5: {t: '连对五题', ja: '五問連続で正解。その調子です。', zh: '连续答对五题，保持这个状态。'},
             10: {t: '连对十题', ja: '十問連続で正解。すばらしいです。', zh: '连续答对十题，太棒了。'},
             20: {t: '连对二十题', ja: '二十問連続で正解。見事です。', zh: '连续答对二十题，漂亮。'}},
@@ -88,11 +90,21 @@ function pickVoice() {
   } catch (e) { jaVoice = null; }
   if (jaVoice || hasClips) { tVoice.disabled = false; setToggle(tVoice, '语音', on(tVoice)); }
   else { tVoice.disabled = true; tVoice.textContent = '没有日语语音'; }
+  voiceName.textContent = jaVoice ? jaVoice.name.replace(/^Microsoft\s+/, '').replace(/\s*-\s*Japanese.*$/i, '').slice(0, 32) : '';   // 显示在用哪个语音，方便你告诉我听到的是什么
 }
 if ('speechSynthesis' in window) {
   pickVoice();
   if (speechSynthesis.addEventListener) speechSynthesis.addEventListener('voiceschanged', pickVoice);
 } else if (!hasClips) { tVoice.disabled = true; tVoice.textContent = '没有日语语音'; }
+// 语音列表是晚到的。等它到了（最多等一会儿）再排今天的课表，不然听力题会一会儿有一会儿没有。
+const voicesReady = new Promise(res => {
+  if (!('speechSynthesis' in window)) return res();
+  let done = false;
+  const fin = () => { if (!done) { done = true; pickVoice(); res(); } };
+  try { if (speechSynthesis.getVoices().length) return fin(); } catch (e) { return fin(); }
+  if (speechSynthesis.addEventListener) speechSynthesis.addEventListener('voiceschanged', fin, {once: true});
+  setTimeout(fin, 1500);
+});
 function hush() {
   if (playing) { playing.pause(); playing = null; }
   if ('speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch (e) {} }
@@ -104,12 +116,27 @@ function say(ja, zh, key) {
   const dur = clip && isFinite(clip.duration) ? clip.duration * 1000 : Math.min(4200, Math.max(1300, ja.length * 150));
   voice.classList.add('on'); clearTimeout(voiceT);
   voiceT = setTimeout(() => voice.classList.remove('on'), dur);
+  if (cur && cur.item.skill === 'listening' && !locked) return;   // 听力题还没答，台词只出字幕，不抢题目的声音
   hush();
   if (!gesture || !on(tVoice)) return;
   if (clip) { clip.currentTime = 0; clip.play().catch(() => {}); playing = clip; return; }
   if (jaVoice) {
     try { const u = new SpeechSynthesisUtterance(ja); u.voice = jaVoice; u.lang = jaVoice.lang; speechSynthesis.speak(u); } catch (e) {}
   }
+}
+// 听力题的声音。优先级最高，不受「语音」开关影响；可以重复播放，也可以慢速。
+// 现在用的是浏览器自带的日语语音；以后有录好的音频，可以在这里优先播放。
+let canListen = false, stubVoice = false;
+function speakQ(rate) {
+  if (!cur || cur.item.skill !== 'listening') return;
+  hush();
+  cur.plays++; if (rate < 1) cur.slow++;   // 答题前听了几次、其中慢速几次，随作答一起记下
+  const text = cur.item.audio;
+  voice.classList.add('on'); clearTimeout(voiceT);
+  voiceT = setTimeout(() => voice.classList.remove('on'), Math.min(9000, Math.max(1500, text.length * 190 / rate)));
+  if (stubVoice) { document.body.dataset.heard = text; return; }   // 测试时没有真语音，把要念的文字记下来供测试脚本读取
+  if (!jaVoice) return;
+  try { const u = new SpeechSynthesisUtterance(text); u.voice = jaVoice; u.lang = jaVoice.lang; u.rate = rate; speechSynthesis.speak(u); } catch (e) {}
 }
 
 /* ---------- 事件横幅：进场、停留、退场，任何输入都能跳过 ---------- */
@@ -142,7 +169,7 @@ function fire(e) {
 }
 
 /* ---------- 小反馈 ---------- */
-const BURST = ['var(--hot)', 'var(--ok)', 'var(--cool)', 'var(--paper)'];
+const BURST = ['var(--hot)', 'var(--ok)', 'var(--cool)', 'var(--lv3)'];
 function burst(node) {
   if (RM || !node) return;
   const r = node.getBoundingClientRect(), cx = r.left + r.width / 2 - 4, cy = r.top + r.height / 2 - 4;
@@ -181,7 +208,8 @@ function usable(it, ids) {
 function recompute() {
   state = Core.replay(log);
   stats = Core.pointStats(content.points, content.items, state, today);
-  plan = Core.buildPlan(content.items, log, today, cfg, extra);
+  const pool = canListen ? content.items : content.items.filter(i => i.skill !== 'listening');   // 没有日语语音就不排听力题
+  plan = Core.buildPlan(pool, log, today, cfg, extra);
   sess = Core.sessionState(plan, log, today);
 }
 function showAlert(text, retry) { alertText.textContent = text; alertBtn.hidden = !retry; alertEl.hidden = false; }
@@ -273,7 +301,7 @@ function levelUpCard(id) {
 /* ---------- 题目面板 ---------- */
 function clearPanel() {
   clearTimeout(advT);
-  for (const n of [qTag, opts, inForm, sumEl, weakEl, qWhy, moreBtn, toMapBtn, nextBtn]) n.hidden = true;
+  for (const n of [qTag, listenEl, opts, inForm, sumEl, weakEl, qScript, qWhy, moreBtn, toMapBtn, nextBtn]) n.hidden = true;
   qNo.textContent = ''; qHint.textContent = ''; qWhy.className = 'q-why';
 }
 function message(title, hint) {
@@ -284,7 +312,7 @@ function enter(nodes) {
   nodes.forEach((n, i) => n.animate([{opacity: 0, transform: 'translateY(14px)'}, {opacity: 1, transform: 'none'}], {duration: RM ? 1 : 320, delay: i * 50, easing: EASE, fill: 'backwards'}));
 }
 function showCurrent() {
-  locked = false;
+  locked = false; cur = null;
   renderPhases(); renderCards();
   if (!content.items.length) return message('题库是空的', 'content 文件夹里还没有题目。');
   if (sess.cur === -1) return showSummary();
@@ -295,12 +323,16 @@ function showCurrent() {
   }
   lastPhase = ph.key;
   const tries = log.filter(r => r.d === today && r.item === it.id).length;
-  cur = {item: it, shownAt: Date.now()};
+  cur = {item: it, shownAt: Date.now(), plays: 0, slow: 0};
   clearPanel();
   const pt = pointById.get(it.points[0]);
   qTag.textContent = pt ? pt.name : ''; qTag.hidden = !pt;
   qNo.innerHTML = `<span class="k" lang="ja">${esc(it.src)}</span><span class="read">${Math.min(ph.cleared + 1, ph.total)}/${ph.total}</span>`;
   qText.lang = it.qz ? 'zh-Hans' : 'ja'; qText.textContent = it.q; qHint.textContent = it.hint || '';
+  if (it.skill === 'listening') {
+    listenEl.hidden = false; vJa.textContent = ''; vZh.textContent = '';
+    if (gesture) setTimeout(() => { if (cur && cur.item === it && !locked) speakQ(1); }, 350);   // 第一次点击之前浏览器不让出声，那时靠「播放」按钮
+  }
   if (it.type === 'choice') {
     const order = Core.seededShuffle(it.options, `${it.id}|${today}|${tries}`);
     const long = order.some(o => o.length > 8);
@@ -320,6 +352,7 @@ function answer(given) {
   const it = cur.item, ok = Core.checkAnswer(it, given);
   const before = it.points.map(pid => (stats.get(pid) ? stats.get(pid).level : 1));
   const rec = {t: Date.now(), d: today, item: it.id, ok, ans: String(given).slice(0, 200), ms: Date.now() - cur.shownAt};
+  if (it.skill === 'listening') { rec.plays = cur.plays; rec.slow = cur.slow; }
   log.push(rec); save(rec);
   recompute(); renderTop();
 
@@ -361,8 +394,11 @@ function answer(given) {
     const l = LINES.streak[sess.combo];
     fire({t: l.t, ja: l.ja, zh: l.zh, acc: 'hot', tag: `x${sess.combo}`, chime: true});
   }
+  if (it.skill === 'listening') {
+    qScript.innerHTML = `<b lang="ja">${esc(it.script)}</b>${esc(it.zh || '')}`; qScript.hidden = false;
+  }
   nextBtn.textContent = '下一题'; nextBtn.hidden = false;
-  if (ok) advT = setTimeout(advance, RM ? 500 : 1000);
+  if (ok && it.skill !== 'listening') advT = setTimeout(advance, RM ? 500 : 1000);   // 听力题答完要留时间看原文，不自动跳
 }
 function advance() { clearTimeout(advT); if (ready) showCurrent(); }
 
@@ -383,6 +419,7 @@ function showSummary() {
     [promoted, '个知识点晋升', promoted ? 'good' : ''],
     [dueTomorrow, '道题明天到期', ''],
   ];
+  const pi = planInfo(); if (pi) rows.push(pi.row);
   sumEl.innerHTML = rows.map(([n, t, c]) => `<li><span class="n ${c}">${n}</span><span>${t}</span></li>`).join('');
   sumEl.hidden = false;
   const byId = new Map(content.items.map(i => [i.id, i]));
@@ -398,8 +435,39 @@ function showSummary() {
 }
 let answeredThisVisit = false;
 
+/* ---------- 对照计划 ---------- */
+// 只按词汇量对照（只有词汇量有公开的各级估算）。row 是一行「数字 + 结论」，结算和地图都用。
+function planInfo() {
+  if (!cfg.plan) return null;
+  const r = Core.planReport(cfg.plan, Core.wordStats(content.items, state), today);
+  let row;
+  if (r.warmup) row = ['–', '开始还不到七天，学会的词先不对照计划', ''];
+  else if (r.days >= 2) row = [r.days, '天 · 学会的词超前计划', 'good'];
+  else if (r.days <= -2) row = [-r.days, '天 · 学会的词落后计划', 'warn'];
+  else row = ['0', '天 · 学会的词跟上计划', 'good'];
+  return {r, row};
+}
+function renderPlan() {
+  const pi = planInfo();
+  planBox.hidden = !pi;
+  if (!pi) return;
+  const {r, row} = pi, p = cfg.plan;
+  const gPts = content.points.filter(pt => content.items.some(i => i.skill === 'grammar' && i.points[0] === pt.id));
+  const gDone = gPts.filter(pt => stats.get(pt.id).level >= 4).length;
+  const rows = [
+    row,
+    [r.learned, `个词学会（含起点 ${p.baselineWords}）· 计划今天 ${r.targetToday} 个`, ''],
+    [r.collected, r.poolShort ? `个词在题库里 · 已经不够用，按计划今天要有 ${r.targetToday} 个` : `个词在题库里（含起点）· 按计划够用到 ${r.enoughUntil}`, r.poolShort ? 'warn' : ''],
+    [(Math.ceil(r.perDay * 10) / 10).toFixed(1), `个词每天要新学会 · 到 ${r.next.name}（${r.next.date}）还差 ${r.gap} 个`, ''],
+    [`${gDone}/${gPts.length}`, '个文法知识点到了 L4 · 文法没有可对照的公开数字，只看掌握了多少', ''],
+  ];
+  planSum.innerHTML = rows.map(([n, t, c]) => `<li><span class="n ${c}">${n}</span><span>${esc(t)}</span></li>`).join('');
+  planNote.textContent = `词汇量是各级的常见估算 · 起点 ${p.baselineWords} · ` + p.milestones.map(m => `${m.name} ${m.words}`).join(' · ');
+}
+
 /* ---------- 地图 ---------- */
 function renderMap() {
+  renderPlan();
   const mastered = content.points.filter(p => stats.get(p.id).level >= 4).length;
   let seen = 0, due = 0;
   for (const it of content.items) { const s = state.get(it.id); if (s) { seen++; if (s.due <= today) due++; } }
@@ -439,6 +507,8 @@ inForm.addEventListener('submit', e => {
   answeredThisVisit = true; answer(v);
 });
 nextBtn.addEventListener('click', () => { sfx.tick(); advance(); });
+playBtn.addEventListener('click', () => speakQ(1));
+slowBtn.addEventListener('click', () => speakQ(0.7));
 moreBtn.addEventListener('click', () => {
   sfx.tick();
   extra += cfg.newPerDay;
@@ -459,7 +529,7 @@ addEventListener('keydown', e => {
   } else if ((e.key === 'Enter' || e.key === ' ') && !nextBtn.hidden) {
     if (t && t.closest && t.closest('button')) return;
     e.preventDefault(); advance();
-  }
+  } else if ((e.key === 'r' || e.key === 'R') && cur && cur.item.skill === 'listening') speakQ(1);   // 再听一次
 });
 
 /* ---------- 启动 ---------- */
@@ -479,11 +549,20 @@ async function boot() {
   merged.items = merged.items.filter(it => usable(it, ids));
   content = merged; pointById = new Map(content.points.map(p => [p.id, p]));
   log = data.log || [];
-  if (errs.length) showAlert(`题库有 ${errs.length} 个问题，有问题的题已跳过。第一个是：${errs[0]}`, false);
+  const warns = [];
+  if (errs.length) warns.push(`题库有 ${errs.length} 个问题，有问题的题已跳过。第一个是：${errs[0]}`);
+  if (data.backup && data.backup.error) warns.push(data.backup.error);
+  if (warns.length) showAlert(warns.join(' '), false);
   try { const x = JSON.parse(sessionStorage.getItem('extra') || 'null'); if (x && x.d === today) extra = x.n | 0; } catch (e) {}
+  const params = new URLSearchParams(location.search);
+  await voicesReady;
+  stubVoice = !!data.testMode && (params.has('selftest') || params.has('fakevoice'));   // 测试用的浏览器没有语音，假装有一个
+  canListen = !!jaVoice || stubVoice;
+  if (!canListen && content.items.some(i => i.skill === 'listening')) {
+    noteEl.textContent = '这个浏览器没有日语语音，今天不出听力题。用 Edge 打开通常会有。'; noteEl.hidden = false;
+  }
   recompute(); ready = true;
   renderTop(); showCurrent();
-  const params = new URLSearchParams(location.search);
   if (params.get('view') === 'map') setView('map');
   else if (plan.total && sess.answered === 0) fire({t: LINES.start.t, ja: LINES.start.ja, zh: LINES.start.zh, acc: 'hot', tag: today});
   if (params.has('selftest')) {
@@ -502,10 +581,17 @@ async function selfTest() {
   const settle = async () => { for (let i = 0; i < 100 && (pending.length || flushing); i++) await tick(50); };
   try {
     out.total = plan.total; out.cards = cardsEl.children.length;
-    const used = {click: 0, key: 0, form: 0, nextBtn: 0, enter: 0};
-    let n = 0, wrongChoice = false, wrongTyped = false, digitIgnored = null, saveFail = null;
+    const used = {click: 0, key: 0, form: 0, nextBtn: 0, enter: 0, listen: 0, slow: 0};
+    let n = 0, wrongChoice = false, wrongTyped = false, digitIgnored = null, saveFail = null, slowItem = null;
     const step = async () => {
       const it = cur.item, before = log.length;
+      if (it.skill === 'listening') {
+        if (listenEl.hidden) throw new Error('听力题没有显示播放按钮');
+        delete document.body.dataset.heard; click(playBtn);
+        if (document.body.dataset.heard !== it.audio) throw new Error('点播放没有念这道题的文字');
+        if (!used.slow) { click(slowBtn); used.slow++; slowItem = it.id; }
+        used.listen++;
+      }
       if (it.type === 'choice') {
         const btns = $$('.opt'), right = btns.findIndex(b => b.dataset.v === it.answer);
         if (!wrongChoice && n >= 2) {
@@ -531,21 +617,27 @@ async function selfTest() {
         inBox.value = it.accept[0]; inForm.requestSubmit(); used.form++;
       }
       if (log.length !== before + 1) throw new Error(`第 ${n + 1} 步没有记下作答`);
+      if (it.skill === 'listening' && qScript.hidden) throw new Error('听力题答完没有显示原文');
       if (n % 3 === 0) { click(nextBtn); used.nextBtn++; } else { press('Enter'); used.enter++; }
       n++;
     };
     const run = async () => { while (cur && n < 2000) await step(); };
     await run();
     out.firstRound = sess.cleared;
-    for (let r = 0; r < 12 && (!used.form || saveFail === null) && plan.moreNew > 0; r++) { click(moreBtn); await run(); }   // 加练到输入题和存档失败都测到
+    for (let r = 0; r < 12 && (!used.form || !used.listen || saveFail === null) && plan.moreNew > 0; r++) { click(moreBtn); await run(); }   // 加练到输入题、听力题和存档失败都测到
     await settle();
     const disk = await (await fetch('/api/state')).json();
+    // 存进文件的听力记录要带播放次数；点过慢速的那一题要带慢速次数；别的题不带这两个字段
+    const lisIds = new Set(content.items.filter(i => i.skill === 'listening').map(i => i.id));
+    const lisRecs = disk.log.filter(r => lisIds.has(r.item));
+    out.listenLogged = lisRecs.length > 0 && lisRecs.every(r => r.plays >= 1 && r.slow >= 0 && r.slow <= r.plays) &&
+      lisRecs.some(r => r.item === slowItem && r.slow >= 1) && disk.log.every(r => lisIds.has(r.item) || (r.plays === undefined && r.slow === undefined));
     click(document.querySelector('[data-view="map"]'));
     const loaded = await clipsReady;
     Object.assign(out, {done: sess.done, cleared: sess.cleared, planned: plan.total, answered: sess.answered, wrong: sess.wrongItems.length, pending: pending.length, used,
       wrongChoice, wrongTyped, digitIgnored, saveFail, onDisk: disk.log.length === log.length, mapShown: view === 'map' && !$('viewMap').hidden,
       mapCards: mapGroups.querySelectorAll('.card').length, summary: !sumEl.hidden, clips: loaded.every(Boolean), alert: alertEl.hidden ? '' : alertText.textContent});
-    out.ok = out.done && out.cleared === out.planned && out.firstRound === out.total && used.click > 0 && used.key > 0 && used.form > 0 && used.nextBtn > 0 && used.enter > 0 &&
+    out.ok = out.done && out.cleared === out.planned && out.firstRound === out.total && used.click > 0 && used.key > 0 && used.form > 0 && used.nextBtn > 0 && used.enter > 0 && used.listen > 0 && out.listenLogged && !planBox.hidden &&
       wrongChoice && wrongTyped && digitIgnored === true && saveFail === true && out.onDisk && out.pending === 0 && out.wrong === 2 && out.mapShown &&
       out.mapCards === content.points.length && out.summary && out.clips && !out.alert;
   } catch (e) { out.ok = false; out.error = e.message; }
