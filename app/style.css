@@ -128,6 +128,10 @@ main{display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}
 .q-why.fine{border-left-color:var(--ok)}
 .q-why b{font:700 var(--fs-body)/1.75 var(--ja);margin-right:10px}
 .q-foot{display:flex;justify-content:flex-end;gap:10px;min-height:40px;flex-wrap:wrap}
+/* 「这题有问题」：平时不抢眼，靠左放，和右边的「下一题」分开 */
+.flagbox{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-right:auto}
+.btn.quiet{border-color:transparent;color:var(--dim)}
+.btn.quiet:hover{border-color:var(--line);color:var(--ink)}
 
 /* 结算：每行一个大数字加一句结论 */
 .sum{display:grid;gap:10px}

@@ -105,6 +105,23 @@ def main():
         finally:
             p.kill(); p.wait()
 
+    # 「这题有问题」：记到另一个文件，不碰作答记录
+    with tempfile.TemporaryDirectory() as tmp:
+        p = start(tmp)
+        try:
+            flag = {"t": 1794480000000, "d": "2026-11-13", "item": "lw-01", "kind": "audio", "ans": "图书馆"}
+            post("/api/review", {"t": 1794480000000, "d": "2026-11-13", "item": "lw-01", "ok": True})
+            ok = post("/api/flag", flag)[0]
+            bad = [post("/api/flag", {**flag, "kind": "别的"})[0], post("/api/flag", {**flag, "d": "x"})[0], post("/api/flag", {"item": "x"})[0],
+                   post("/api/flag", flag, {"Origin": "http://evil.example"})[0]]
+            st = json.loads(get("/api/state")[1])
+            lines = (Path(tmp) / "flags.jsonl").read_text(encoding="utf-8").splitlines()
+            check("标记写进 flags.jsonl，页面能读回来，作答记录还是一条", ok == 200 and len(lines) == 1 and st["flags"] == [flag]
+                  and len((Path(tmp) / "reviews.jsonl").read_text(encoding="utf-8").splitlines()) == 1 and len(st["log"]) == 1)
+            check("标记的类别不对、日期不对、缺字段都拒收，别的网站来源也拒收", bad == [400, 400, 400, 403])
+        finally:
+            p.kill(); p.wait()
+
     # 用哪个浏览器打开：纯函数，不真的打开窗口
     edge_x86, edge_64 = server.EDGE_PATHS
     check("配置写 edge 而且装了 Edge：用 Edge 打开", server.browser_command("edge", lambda p: p == edge_64) == edge_64

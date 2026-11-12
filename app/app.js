@@ -19,7 +19,8 @@ const vDone = $('vDone'), barDone = $('barDone'), vCombo = $('vCombo'), vStreak 
       stage = document.querySelector('#viewTrain .stage'),
       voiceName = $('voiceName'), noteEl = $('note'), listenEl = $('listen'), playBtn = $('play'), slowBtn = $('slow'), qScript = $('qScript'),
       planBox = $('planBox'), planSum = $('planSum'), planNote = $('planNote'),
-      nDone = $('nDone'), nTotal = $('nTotal'), nCombo = $('nCombo'), dDone = $('dDone'), dCombo = $('dCombo');
+      nDone = $('nDone'), nTotal = $('nTotal'), nCombo = $('nCombo'), dDone = $('dDone'), dCombo = $('dCombo'),
+      flagBox = $('flagBox'), flagBtn = $('flag'), flagDone = $('flagDone');
 
 /* ---------- 台词 ---------- */
 const LINES = {
@@ -341,7 +342,7 @@ function levelUpCard(id) {
 /* ---------- 题目面板 ---------- */
 function clearPanel() {
   clearTimeout(advT); stopCount();
-  for (const n of [qTag, listenEl, opts, inForm, sumEl, weakEl, qScript, qWhy, moreBtn, toMapBtn, nextBtn]) n.hidden = true;
+  for (const n of [qTag, listenEl, opts, inForm, sumEl, weakEl, qScript, qWhy, moreBtn, toMapBtn, nextBtn, flagBox]) n.hidden = true;
   qNo.textContent = ''; qHint.textContent = ''; qWhy.className = 'q-why';
 }
 function message(title, hint) {
@@ -442,9 +443,40 @@ function answer(given) {
     qScript.innerHTML = `<b lang="ja">${esc(it.script)}</b>${esc(it.zh || '')}`; qScript.hidden = false;
   }
   nextBtn.textContent = '下一题'; nextBtn.hidden = false;
+  cur.given = String(given).slice(0, 200); showFlag(it);
   if (ok && it.skill !== 'listening') advT = setTimeout(advance, RM ? 500 : 1000);   // 听力题答完要留时间看原文，不自动跳
 }
 function advance() { clearTimeout(advT); if (ready) showCurrent(); }
+
+/* ---------- 这题有问题 ---------- */
+// 答完以后可以一键标出：答案不对、念错了、题目看不懂。记到 progress/flags.jsonl，和作答记录分开，不影响排程。
+const flagged = new Set(), flagChoices = $$('[data-flag]');
+const flagKey = id => `${today}|${id}`;
+function showFlag(it) {
+  const did = flagged.has(flagKey(it.id));
+  flagBox.hidden = false; flagBtn.hidden = did; flagDone.hidden = !did;
+  flagChoices.forEach(b => { b.hidden = true; });
+}
+flagBtn.addEventListener('click', () => {
+  if (!cur) return;
+  clearTimeout(advT);   // 正要标问题，先别自动跳到下一题
+  sfx.tick(); flagBtn.hidden = true;
+  flagChoices.forEach(b => { b.hidden = b.dataset.flag === 'audio' && cur.item.skill !== 'listening'; });
+});
+flagChoices.forEach(b => b.addEventListener('click', async () => {
+  if (!cur) return;
+  const it = cur.item, rec = {t: Date.now(), d: today, item: it.id, kind: b.dataset.flag, ans: cur.given || ''};
+  flagChoices.forEach(x => { x.hidden = true; });
+  try {
+    const r = await fetch('/api/flag', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(rec)});
+    if (!r.ok) throw new Error(String(r.status));
+    flagged.add(flagKey(it.id));
+    if (cur && cur.item === it) flagDone.hidden = false;
+  } catch (e) {
+    if (cur && cur.item === it) flagBtn.hidden = false;
+    showAlert('这题的标记没记上。本地服务可能已经关了，请重新双击「启动.bat」再标一次。', false);
+  }
+}));
 
 function showSummary() {
   cur = null; clearPanel();
@@ -611,6 +643,7 @@ async function boot() {
   merged.items = merged.items.filter(it => usable(it, ids));
   content = merged; pointById = new Map(content.points.map(p => [p.id, p]));
   log = data.log || [];
+  for (const f of data.flags || []) flagged.add(`${f.d}|${f.item}`);
   const warns = [];
   if (errs.length) warns.push(`题库有 ${errs.length} 个问题，有问题的题已跳过。第一个是：${errs[0]}`);
   if (data.backup && data.backup.error) warns.push(data.backup.error);
@@ -646,7 +679,7 @@ async function selfTest() {
   try {
     out.total = plan.total; out.cards = cardsEl.children.length;
     const used = {click: 0, key: 0, form: 0, nextBtn: 0, enter: 0, listen: 0, slow: 0, down: 0};
-    let n = 0, wrongChoice = false, wrongTyped = false, digitIgnored = null, saveFail = null, slowItem = null;
+    let n = 0, wrongChoice = false, wrongTyped = false, digitIgnored = null, saveFail = null, slowItem = null, flaggedItem = null;
     const step = async () => {
       const it = cur.item, before = log.length;
       if (it.skill === 'listening') {
@@ -663,6 +696,11 @@ async function selfTest() {
           wrongChoice = true; click(btns.find(b => b.dataset.v !== it.answer));
           if (qWhy.hidden) throw new Error('选择题答错后没显示解释');
           if (combo0 > 0) { if (dCombo.hidden || dCombo.textContent !== `-${combo0}`) throw new Error('连对断了，旁边没有显示减了多少'); used.down++; }
+          // 顺手标一次「答案不对」：先点「这题有问题」，再点类别
+          if (flagBox.hidden || flagBtn.hidden) throw new Error('答完没有出现「这题有问题」');
+          click(flagBtn); const fb = document.querySelector('[data-flag="answer"]');
+          if (fb.hidden || !document.querySelector('[data-flag="audio"]').hidden !== (it.skill === 'listening')) throw new Error('标记的类别没按题型显示');
+          click(fb); flaggedItem = it.id;
         } else if (saveFail === null && n >= 4) {
           await settle();
           const real = window.fetch;
@@ -700,6 +738,8 @@ async function selfTest() {
     out.topOk = vDone.textContent === `${sess.cleared}/${sess.total}` && nCombo.textContent === String(sess.combo);
     out.sumOk = !sumEl.hidden && sumEl.firstChild.firstChild.textContent === String(sess.distinct);
     const disk = await (await fetch('/api/state')).json();
+    // 那次标记存进了文件，而且没有混进作答记录
+    out.flagOk = !!flaggedItem && disk.flags.length === 1 && disk.flags[0].item === flaggedItem && disk.flags[0].kind === 'answer' && disk.flags[0].ans !== '' && disk.log.every(r => r.kind === undefined);
     // 存进文件的听力记录要带播放次数；点过慢速的那一题要带慢速次数；别的题不带这两个字段
     const lisIds = new Set(content.items.filter(i => i.skill === 'listening').map(i => i.id));
     const lisRecs = disk.log.filter(r => lisIds.has(r.item));
@@ -710,7 +750,7 @@ async function selfTest() {
     Object.assign(out, {done: sess.done, cleared: sess.cleared, planned: plan.total, answered: sess.answered, wrong: sess.wrongItems.length, pending: pending.length, used,
       wrongChoice, wrongTyped, digitIgnored, saveFail, onDisk: disk.log.length === log.length, mapShown: view === 'map' && !$('viewMap').hidden,
       mapCards: mapGroups.querySelectorAll('.card').length, summary: !sumEl.hidden, clips: loaded.every(Boolean), alert: alertEl.hidden ? '' : alertText.textContent});
-    out.ok = out.done && out.cleared === out.planned && out.firstRound === out.total && used.click > 0 && used.key > 0 && used.form > 0 && used.nextBtn > 0 && used.enter > 0 && used.listen > 0 && out.listenLogged && out.topOk && out.sumOk && used.down > 0 && !planBox.hidden &&
+    out.ok = out.done && out.cleared === out.planned && out.firstRound === out.total && used.click > 0 && used.key > 0 && used.form > 0 && used.nextBtn > 0 && used.enter > 0 && used.listen > 0 && out.listenLogged && out.topOk && out.sumOk && out.flagOk && used.down > 0 && !planBox.hidden &&
       wrongChoice && wrongTyped && digitIgnored === true && saveFail === true && out.onDisk && out.pending === 0 && out.wrong === 2 && out.mapShown &&
       out.mapCards === content.points.length && out.summary && out.clips && !out.alert;
   } catch (e) { out.ok = false; out.error = e.message; }

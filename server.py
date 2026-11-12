@@ -34,6 +34,8 @@ MIME = {
 DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 LOCK = threading.Lock()
 LOG_NAME = "reviews.jsonl"
+FLAG_NAME = "flags.jsonl"   # 他标出「这题有问题」的记录，和作答记录分开放
+FLAG_KINDS = ("answer", "audio", "unclear")   # 答案不对、念错了、题目看不懂
 BACKUP_NAME = re.compile(r"^reviews-\d{4}-\d{2}-\d{2}\.jsonl$")
 BACKUP_FOLDER = "日语训练台备份"
 KEEP_BACKUPS = 14
@@ -257,7 +259,7 @@ def load_state(progress: Path, test_mode: bool = False, backup=None) -> dict:
         errors.append(f"进度记录里有 {bad} 行读不了，已跳过")
     # testMode：进度文件夹是手动指定的（测试用），页面的自动自检只在这种时候才允许运行
     return {"config": config, "packs": packs, "log": log, "errors": errors, "progressDir": str(progress), "testMode": test_mode,
-            "backup": dict(backup.status) if backup else None}
+            "backup": dict(backup.status) if backup else None, "flags": read_flags(progress)}
 
 
 def clean_review(body) -> dict:
@@ -284,6 +286,47 @@ def clean_review(body) -> dict:
         if isinstance(n, int) and not isinstance(n, bool) and 0 <= n <= 999:
             rec[key] = n
     return rec
+
+
+def clean_flag(body) -> dict:
+    """「这题有问题」的一条记录：哪道题、哪一类问题、当时答了什么。"""
+    if not isinstance(body, dict):
+        raise ValueError("不是对象")
+    item, day, t, kind = body.get("item"), body.get("d"), body.get("t"), body.get("kind")
+    if not isinstance(item, str) or not 0 < len(item) <= 100:
+        raise ValueError("item 不对")
+    if not isinstance(day, str) or not DAY.match(day):
+        raise ValueError("d 不对")
+    if not isinstance(t, (int, float)) or isinstance(t, bool):
+        raise ValueError("t 不对")
+    if kind not in FLAG_KINDS:
+        raise ValueError("kind 不对")
+    rec = {"t": int(t), "d": day, "item": item, "kind": kind}
+    if isinstance(body.get("ans"), str):
+        rec["ans"] = body["ans"][:200]
+    return rec
+
+
+def append_flag(progress: Path, rec: dict) -> None:
+    progress.mkdir(parents=True, exist_ok=True)
+    with LOCK, (progress / FLAG_NAME).open("a", encoding="utf-8", newline="\n") as fh:
+        fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        fh.flush()
+        os.fsync(fh.fileno())
+
+
+def read_flags(progress: Path) -> list:
+    path, out = progress / FLAG_NAME, []
+    if path.exists():
+        with path.open(encoding="utf-8") as fh:
+            for line in fh:
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(rec, dict) and isinstance(rec.get("item"), str) and rec.get("kind") in FLAG_KINDS:
+                    out.append(rec)
+    return out
 
 
 def append_review(progress: Path, rec: dict, backup=None) -> None:
@@ -330,7 +373,8 @@ def make_handler(progress: Path, test_mode: bool = False, backup=None):
             self.send(200, target.read_bytes(), MIME[target.suffix])
 
         def do_POST(self):
-            if urlparse(self.path).path != "/api/review":
+            what = {"/api/review": "review", "/api/flag": "flag"}.get(urlparse(self.path).path)
+            if not what:
                 return self.send_json(404, {"error": "没有这个接口"})
             origin = self.headers.get("Origin")
             host = self.headers.get("Host", "")
@@ -343,11 +387,15 @@ def make_handler(progress: Path, test_mode: bool = False, backup=None):
             if not 0 < size <= 8192:
                 return self.send_json(400, {"error": "内容大小不对"})
             try:
-                rec = clean_review(json.loads(self.rfile.read(size).decode("utf-8")))
+                body = json.loads(self.rfile.read(size).decode("utf-8"))
+                rec = clean_review(body) if what == "review" else clean_flag(body)
             except (ValueError, UnicodeDecodeError) as e:
                 return self.send_json(400, {"error": f"记录格式不对：{e}"})
             try:
-                append_review(progress, rec, backup)
+                if what == "review":
+                    append_review(progress, rec, backup)
+                else:
+                    append_flag(progress, rec)
             except OSError as e:
                 return self.send_json(500, {"error": f"写不进文件：{e}"})
             self.send_json(200, {"ok": True})

@@ -53,6 +53,13 @@
         <p class="q-script" id="qScript" hidden></p>
         <p class="q-why" id="qWhy" hidden></p>
         <div class="q-foot">
+          <div class="flagbox" id="flagBox" hidden>
+            <button class="btn quiet" id="flag" type="button">这题有问题</button>
+            <button class="btn" data-flag="answer" type="button" hidden>答案不对</button>
+            <button class="btn" data-flag="audio" type="button" hidden>念错了</button>
+            <button class="btn" data-flag="unclear" type="button" hidden>题目看不懂</button>
+            <span class="k" id="flagDone" hidden>记下了</span>
+          </div>
           <button class="btn" id="more" hidden>再来一组</button>
           <button class="btn" id="toMap" hidden>看地图</button>
           <button class="btn" id="next" hidden>下一题</button>
