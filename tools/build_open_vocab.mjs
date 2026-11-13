@@ -358,7 +358,8 @@ function acceptReadings(wd) {
 const items = [];
 for (const wd of words) {
   const R = wd.x.reading, base = {points: [wd.pid], skill: 'vocab'}, gloss = wd.kanji ? `${wd.q}（${R}），${wd.z.zh}。` : `${wd.q}，${wd.z.zh}。`;
-  const why = gloss + zhNote(wd), common = {why, src: src(wd), ...exField(wd)};
+  // why 只放帮他记住这道题的话；中文意思从哪来的说明给核对的人看，放 prov（页面不显示）
+  const why = gloss, common = {why, prov: zhNote(wd), src: src(wd), ...exField(wd)};
   if (wd.kanji) {
     // 收下这个写法在 JMdict 里的所有合法读音（和读音错选项要躲开的是同一套）；解释里只列常用的
     const others = acceptReadings(wd).filter(r => r !== hira(R));
@@ -366,7 +367,7 @@ for (const wd of words) {
     const idR = `${wd.idBase}-r`, ds = readingDistractors(wd, idR);
     if (ds) items.push({id: idR, ...base, mode: 'recog', type: 'choice', q: wd.q, word: wd.q, hint: '读法', options: shuffle([R, ...ds], idR), answer: R, covered: 1, ...common});
     items.push({id: `${wd.idBase}-w`, ...base, mode: 'prod', type: 'input', q: wd.q, word: wd.q, hint: '用假名写出读法', answer: R, accept: [R, ...allLegal],
-      probe: 1, why: gloss + (others.length ? `这个写法也读 ${others.join('、')}，写哪个都算对。` : '') + (rare ? '写成词典里收的少见读法也算对。' : '') + zhNote(wd), src: src(wd), ...exField(wd)});
+      probe: 1, why: gloss + (others.length ? `这个写法也读 ${others.join('、')}，写哪个都算对。` : '') + (rare ? '写成词典里收的少见读法也算对。' : ''), prov: zhNote(wd), src: src(wd), ...exField(wd)});
   }
   if (wd.z.meaningItem) {
     const idM = `${wd.idBase}-m`, ds = meaningDistractors(wd, idM);
