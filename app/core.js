@@ -637,25 +637,38 @@
      前 3 天加练里第一次就答对的题往后排，答错的往前排，所以连着几天加练不会总是同一组。
      挑题只看今天加练以前的记录，所以做到一半刷新还是同一组。opts.round 是今天第几组（从 0 起），opts.size 一组几题。
      页面存记录时要加 drill: 1；进度用 drillState。 */
+  /* 自选练习（2026-11-13 主界面搬进正式页面时加的）：就是按他选的范围和技能来的加练，给 opts.scope 或 opts.skill 时走这条路。
+       opts.scope   'weak' 弱项（和上面的加练同一套挑法）、'all' 学过的所有题、'week' 本周课堂（engine.lessons 里正在生效的知识点）
+       opts.skill   'vocab' | 'grammar' | 'listening'，只出这一种
+     和上面的加练一样只出学过的题、今天到期还没做的不出、作答记 drill: 1。不同的是：今天已经加练过的题不再挑，
+     所以连着做几组、或者先做了加练再来自选，每一组都是新的一组，进度从 0 起（drillState 按今天的加练记录数进度）。
+     这一组的阶段按技能命名（key 是技能），页面拿它上阶段的颜色。opts.size 可以是 Infinity，用来数这个范围里一共有几题。
+     两个都不给时和原来的加练一模一样。 */
+  const SKILL_NAME = {vocab: '单词', grammar: '文法', listening: '听力'};
   function buildDrill(items, log, today, cfg, opts) {
     const o = opts || {}, eng = (cfg && cfg.engine) || null;
+    const custom = o.scope !== undefined || o.skill !== undefined, scope = o.scope || 'weak';
     const size = Math.max(1, o.size || (eng && eng.drillSize) || 10), round = Math.max(0, o.round || 0);
     const base = log.filter(r => r.d <= today && !(isDrill(r) && r.d === today));
     const st = replay(base, undefined, eng, items), pon = !!st.place;   // 摸底开着时，摸底的作答不算弱项、难题和「今天答错」
     const weak = new Map(); for (const w of weakness(items, base, today, eng)) if (w.status === 'weak' || w.status === 'watch') weak.set(w.id, w.score);
     const hard = new Set(leeches(items, base, today, null, eng).map(x => x.id));
-    const wrongToday = new Set(), seen = new Set(), drilled = new Map();
+    const wrongToday = new Set(), seen = new Set(), drilled = new Map(), drilledToday = new Set();
     for (const r of base) {
       if (r.d === today && !isDrill(r) && !(pon && isPlace(r)) && !seen.has(r.item)) { seen.add(r.item); if (!r.ok) wrongToday.add(r.item); }
       if (isDrill(r) && r.d < today) { const x = drilled.get(r.item); if (!x || x.d !== r.d) drilled.set(r.item, {d: r.d, ok: !!r.ok}); }
     }
+    if (custom) for (const r of log) if (r.d === today && isDrill(r)) drilledToday.add(r.item);
+    const lesson = custom && scope === 'week' ? activeLessons(eng, today) : null;
     const cand = [];
     for (const it of items) {
+      if (custom && ((o.skill && it.skill !== o.skill) || drilledToday.has(it.id) || (lesson && !it.points.some(p => lesson.has(p))))) continue;
       const s = st.get(it.id); if (!s || s.due <= today) continue;
       const pw = Math.max(-1, ...it.points.map(p => (weak.has(p) ? weak.get(p) : -1)));
       const dr = drilled.get(it.id), recent = dr && dayDiff(dr.d, today) <= 3;
       const pri = (hard.has(it.id) ? 3 : 0) + (wrongToday.has(it.id) ? 2 : 0) + (pw >= 0 ? 1 + pw : 0);
-      if (pri) cand.push({it, pri: pri + (recent && !dr.ok ? 1 : 0), rest: recent && dr.ok ? 1 : 0, lapses: s.lapses});
+      // 弱项只挑有理由练的题；全部、本周课堂把学过的都放进来，有理由的排前面
+      if (pri || (custom && scope !== 'weak')) cand.push({it, pri: pri + (recent && !dr.ok ? 1 : 0), rest: recent && dr.ok ? 1 : 0, lapses: s.lapses});
     }
     cand.sort((a, b) => a.rest - b.rest || b.pri - a.pri || b.lapses - a.lapses);
     const ordered = focusOrder(cand.map(c => c.it), Infinity);
@@ -665,11 +678,20 @@
       pick = ordered.slice(start, start + size);
       if (pick.length < size) pick = pick.concat(ordered.slice(0, size - pick.length));
     }
+    const phase = custom && o.skill ? {key: o.skill, name: SKILL_NAME[o.skill] || '加练'} : {key: 'drill', name: '加练'};
     return {
-      phases: pick.length ? [{key: 'drill', name: '加练', items: pick}] : [], total: pick.length, moreNew: 0,
+      phases: pick.length ? [Object.assign(phase, {items: pick})] : [], total: pick.length, moreNew: 0,
       note: pick.length ? '' : '还没有看得出来的弱项，也没有反复答错的题', points: [...weak.keys()],
     };
   }
+
+  /* 估时间：每题大约几秒，连同看反馈的时间。按他 11-12、11-13 两天连着做题时相邻两条记录的间隔算的（96 个间隔）：
+     单词 11.8、文法 13.0、听力 17.7 秒（主界面样张里定的）。主界面「大约几分钟」、自选练习的题数换时间都用这一处。 */
+  const SEC = {vocab: 12, grammar: 13, listening: 18};
+  const secOf = skill => SEC[skill] || 13;
+  function minutesOf(n, skill) { return Math.max(1, Math.round(n * secOf(skill) / 60)); }       // 这么多题大约几分钟
+  function itemsIn(min, skill) { return Math.max(1, Math.round(min * 60 / secOf(skill))); }      // 这么多分钟大约几题
+  function minutesFor(list) { return Math.max(1, Math.round(list.reduce((a, it) => a + secOf(it.skill), 0) / 60)); }   // 几种题混在一起
   function drillState(drill, log, today) { return sessionOf(drill, log.filter(r => r.d === today && isDrill(r))); }
 
   /* 反复答错的题：答对过又答错至少 3 次；或者往日第一次作答错了至少 3 次、而且错的占四成以上。
@@ -824,5 +846,6 @@
           INTERVALS, MATURE, LEVELS, localDay, addDays, dayDiff, nextInterval, replay, itemMastery, levelOf, levelProgress,
           pointStats, focusOrder, buildPlan, sessionState, streak, norm, checkAnswer, seededShuffle, mergePacks, validateContent,
           ENGINE, isDrill, drillMode, weakness, activeLessons, buildDrill, drillState, leeches, retention, forecast, dailyStats,
-          isPlace, placeOn, placeGap, buildPlacement, placeState, placementStats};
+          isPlace, placeOn, placeGap, buildPlacement, placeState, placementStats,
+          SEC, minutesOf, itemsIn, minutesFor};
 });
