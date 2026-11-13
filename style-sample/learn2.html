@@ -8,7 +8,7 @@
   学习页第二轮的样张（2026-11-14 凌晨，主导会话做的，他还没看过）。单独一个文件，自带数据，双击就能开；不联网、不出声、不存盘。
   这个文件是生成的：scratchpad 的 build_learn2.cjs 把 app/style.css 整份、三个知识点的讲解和题目（content/class-grammar.json 原样）、
   笔记里标过的读音填进模板。所以「现在的」一档用的就是正式页面的样式和正式页面的字，一个字都没改。
-  五个开关，每个都有「现在的」一档；全拨到「现在的」时，下面那一页和正式页面的学习页一样。新样式都挂在 body 的 class 下面（ruby-*、hear-on、try-on、warn-guess、ink-deep）。
+  三个开关（原来五个，照审阅的意见删了「听」和「容易混先猜再看」，代码还留着、不出现），每个都有「现在的」一档；全拨到「现在的」时，下面那一页和正式页面的学习页一样。新样式都挂在 body 的 class 下面（ruby-*、hear-on、try-on、warn-guess、ink-deep）。
   自检：地址加 ?selftest，结果写在 body 的 data-selftest。版面：window.__sweep() 把三页和开关的组合各量一遍，返回出问题的清单。
 -->
 <style>
@@ -551,15 +551,13 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;',
 /* ---------- 开关。默认是推荐的一档；now 是现在正式页面的做法 ---------- */
 const SW = [
   ['ruby', '汉字上的读音', [['now', '现在的：不标'], ['tap', '点一下才出'], ['always', '一直标着']]],
-  ['hear', '例句旁边的「听」', [['now', '现在的：没有'], ['on', '有']]],
-  ['tryit', '表下面自己试一个', [['now', '现在的：没有'], ['on', '有']]],
-  ['warn', '容易混', [['now', '现在的：直接写着'], ['guess', '先猜再看']]],
+  ['tryit', '变化表下面自己试一个', [['now', '现在的：没有'], ['on', '有']]],
   ['ink', '彩色的字', [['now', '现在的'], ['deep', '调深一点']]],
 ];
-const PICK = {ruby: 'tap', hear: 'on', tryit: 'on', warn: 'guess', ink: 'deep'};   // 推荐的
-const NOW = {ruby: 'now', hear: 'now', tryit: 'now', warn: 'now', ink: 'now'};
+const PICK = {ruby: 'always', tryit: 'on', ink: 'deep'};   // 推荐的
+const NOW = {ruby: 'now', tryit: 'now', ink: 'now'};
 const PAGES = ['p-place', 'v-te', 'v-nai'];
-const S = Object.assign({page: 'p-place'}, PICK);
+const S = Object.assign({page: 'p-place', hear: 'now', warn: 'now'}, PICK);   // hear、warn 是删掉的两个开关，固定在「现在的」
 // 开关的状态写在地址的 # 里（不存盘）：刷新还在，也方便把某一种组合的地址发给别人
 function readHash() {
   for (const kv of location.hash.slice(1).split('&')) { const [k, v] = kv.split('='); if (k === 'page' ? PAGES.includes(v) : SW.some(s => s[0] === k && s[2].some(o => o[0] === v))) S[k] = v; }
@@ -577,11 +575,7 @@ const TRY = {
   'v-nai': {ask: '的ない形', list: [
     {w: '待つ', a: ['待たない', 'またない'], row: 0}, {w: '見る', a: ['見ない', 'みない'], row: 1}, {w: '聞く', a: ['聞かない', 'きかない'], row: 0},
     {w: '帰る', a: ['帰らない', 'かえらない'], row: 0, more: '「帰る」是「る」结尾的一类动词。'}]},
-  'p-place': {choice: ['で', 'に', 'を'], list: [
-    {s: '図書館（　）勉強します。', zh: '在图书馆学习', a: 'で', row: 0}, {s: '家族は香港（　）います。', zh: '家人在香港', a: 'に', row: 1},
-    {s: '公園（　）散歩する。', zh: '在公园散步', a: 'を', row: 2}, {s: '山（　）写真を撮る。', zh: '在山上拍照', a: 'で', row: 0},
-    {s: '駅の前（　）喫茶店がたくさんある。', zh: '车站前面有很多咖啡店', a: 'に', row: 1}, {s: '部屋（　）出る。', zh: '走出房间', a: 'を', row: 2}]},
-};
+};   // 场所的 で・に・を 那一页不出：笔记里能用的句子都已经是表里的例句，答案就印在正上方
 // 容易混：先猜再看。每条提示配一个两选一，第一个是对的；页面上的先后固定地错开
 const GUESS = {
   'v-te': [['「行く」的て形是哪一个', '行って', '行いて'], ['「泳ぐ」的て形是哪一个', '泳いで', '泳いて'], ['「帰る」的て形是哪一个', '帰って', '帰て']],
@@ -597,7 +591,7 @@ function rb(ja) {
   let out = '', i = 0;
   while (i < ja.length) {
     const k = KEYS.find(x => ja.startsWith(x, i));
-    if (k) { out += `<ruby class="rb"${S.ruby === 'tap' ? ' tabindex="0"' : ''}>${esc(k)}<rt>${esc(RUBY[k])}</rt></ruby>`; i += k.length; } else { out += esc(ja[i]); i++; }
+    if (k) { out += `<ruby class="rb">${esc(k)}<rt>${esc(RUBY[k])}</rt></ruby>`; i += k.length; } else { out += esc(ja[i]); i++; }
   }
   return out;
 }
@@ -687,13 +681,13 @@ function hear(btn) {   // 样张不出声：那一句下面一条线走一遍
   clearTimeout(host._t); host._t = setTimeout(() => host.classList.remove('heard'), 950);
 }
 function litRow(row) { learn.querySelectorAll('.rule tr.lit').forEach(r => r.classList.remove('lit')); const tr = row >= 0 && learn.querySelectorAll('.rule tbody tr')[row]; if (tr) tr.classList.add('lit'); return tr; }
-const rowName = tr => (tr ? tr.children[0].textContent.replace(/\s+/g, '') : '');
+const rowName = tr => (tr ? tr.children[0].textContent.replace(/[「」]/g, ' ').replace(/\s+/g, ' ').trim() : '');
 function tryCheck(given) {
   const p = DATA.points.find(x => x.id === S.page), T = TRY[p.id], q = T.list[tryIdx % T.list.length], tr = $('tr');
-  const ok = T.choice ? given === q.a : q.a.includes(String(given).trim());
-  const row = litRow(q.row), where = row ? `用的是「${rowName(row)}」这一行。` : '';
+  const ok = T.choice ? given === q.a : q.a.includes(String(given).trim().replace(/[。．.、\s]+$/, ''));
+  const row = litRow(q.row), where = row ? `用的是表里「${rowName(row)}」那一行。` : '';
   tr.className = 'tr ' + (ok ? 'ok' : 'no'); tr.hidden = false;
-  tr.innerHTML = (ok ? '对了。' : `是${jaMark('「' + (T.choice ? q.s.replace('（　）', q.a) : q.a[0]) + '」')}。`) + `<span style="font-weight:400;color:var(--ink)"> ${jaMark(q.more || '')}${esc(where)}</span>`;
+  tr.innerHTML = (ok ? '对了。' : `不对，是${jaMark('「' + (T.choice ? q.s.replace('（　）', q.a) : q.a[0]) + '」')}。`) + `<span style="font-weight:400;color:var(--ink)"> ${jaMark(q.more || '')}${esc(where)}</span>`;
   enter(tr);
   tryDone = true;
   if (T.choice) { $('tchoice').querySelectorAll('button').forEach(b => { b.disabled = true; if (b.dataset.c === q.a) b.classList.add('ok'); else if (b.dataset.c === given) b.classList.add('no'); }); $('tchoice').insertAdjacentHTML('beforeend', '<button class="btn" type="button" id="tnext">换一个</button>'); }
@@ -733,7 +727,7 @@ window.__sweep = () => {
   const keep = Object.assign({}, S), bad = [];
   for (const page of PAGES) for (const ruby of ['now', 'tap', 'always']) for (const rest of [NOW, PICK]) {
     Object.assign(S, rest, {page, ruby}); tryIdx = 0; render();
-    if (S.tryit === 'on') { const T = TRY[page]; tryCheck(T.choice ? 'x' : 'x'); }
+    if (S.tryit === 'on' && TRY[page]) tryCheck('x');
     learn.querySelectorAll('.note.guess .gopts button:first-child').forEach(b => b.click());
     const tag = `${page} ${ruby} ${rest === NOW ? '其余现在的' : '其余推荐的'}`;
     if (document.documentElement.scrollWidth > innerWidth + 1) bad.push(tag + '：横向溢出');
@@ -767,20 +761,17 @@ function selftest() {
     Object.assign(S, NOW, {page: 'p-place', hear: 'on'}); render();
     const hb = learn.querySelector('.hear'); hb.click();
     ck('hear', learn.querySelectorAll('.hear').length >= 6 && !!learn.querySelector('.heard'));
-    // 自己试一个：选助词
+    // 场所那一页不出「试一个」
     Object.assign(S, NOW, {page: 'p-place', tryit: 'on'}); tryIdx = 0; render();
-    learn.querySelector('#tchoice button[data-c="に"]').click();
-    ck('try-choice-wrong', $('tr').className === 'tr no' && !!learn.querySelector('.rule tr.lit') && $('tr').textContent.includes('図書館で勉強します'));
-    $('tnext').click(); learn.querySelector('#tchoice button[data-c="に"]').click();
-    ck('try-choice-right', $('tr').className === 'tr ok' && learn.querySelectorAll('.rule tbody tr')[1].classList.contains('lit'));
+    ck('try-none-place', !$('try'));
     // 自己试一个：打字
     Object.assign(S, NOW, {page: 'v-te', tryit: 'on'}); tryIdx = 0; render();
     const sub = () => $('tform').dispatchEvent(new Event('submit', {bubbles: true, cancelable: true}));
-    $('tin').value = 'まって'; sub();
+    $('tin').value = 'まって。'; sub();
     ck('try-kana', $('tr').className === 'tr ok' && learn.querySelectorAll('.rule tbody tr')[0].classList.contains('lit'), $('tr').textContent);
     sub(); ck('try-next', $('tin').value === '' && $('tr').hidden && learn.querySelector('.tq b').textContent.includes('聞く'));
     $('tin').value = '聞いで'; sub();
-    ck('try-wrong', $('tr').className === 'tr no' && $('tr').textContent.includes('聞いて') && learn.querySelectorAll('.rule tbody tr')[2].classList.contains('lit'), $('tr').textContent);
+    ck('try-wrong', $('tr').className === 'tr no' && $('tr').textContent.includes('不对') && $('tr').textContent.includes('聞いて') && !$('tr').textContent.includes('」」') && learn.querySelectorAll('.rule tbody tr')[2].classList.contains('lit'), $('tr').textContent);
     composing = true; sub(); composing = false;
     ck('try-done-enter', learn.querySelector('.tq b').textContent.includes('見る'));
     tryIdx = 4; render(); $('tin').value = '行って'; sub();
