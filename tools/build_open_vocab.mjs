@@ -163,7 +163,9 @@ for (const x of list) {
     const rd = w.kana.find(k => k.text === x.reading);
     if (!(rd.appliesToKanji.includes('*') || rd.appliesToKanji.includes(kanjiForm))) { skip(`来源对不上：JMdict 里 ${kanjiForm} 不读 ${x.reading}`); continue; }
   }
-  const q = kanjiForm || (hasKanji(x.word) ? x.reading : x.word);
+  // 写假名的词，释义表里的 kanaForm 可以换一种 JMdict 里有的假名写法（すり → スリ）
+  if (z.kanaForm && !kanaForms.includes(z.kanaForm)) { skip(`释义表的 kanaForm ${z.kanaForm} 不在 JMdict ${x.jmdict_id} 里`); continue; }
+  const q = kanjiForm || z.kanaForm || (hasKanji(x.word) ? x.reading : x.word);
   // 自动判断平时写不写假名：只看第一个义项的 uk 和这个写法上的冷僻标记，和释义表不一致的列出来
   const xk = w.kanji.find(k => k.text === x.word);
   const uk = (w.sense[0].misc || []).includes('uk');
