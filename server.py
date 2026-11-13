@@ -26,8 +26,11 @@ APP = ROOT / "app"
 CONTENT = ROOT / "content"
 SAMPLE = ROOT / "style-sample"   # 样张：还没确认的做法先放这里给他看
 CONFIG = ROOT / "config.json"
-DEFAULT_CONFIG = {"newPerDay": 20, "reviewCap": 80, "focus": 3, "examDate": "2027-12-05", "examDateTentative": True, "browser": "edge"}
+DEFAULT_CONFIG = {"newPerDay": 20, "reviewCap": 80, "focus": 3, "examDate": "2027-12-05", "examDateTentative": True, "browser": "chrome"}
 EDGE_PATHS = (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe")
+CHROME_PATHS = (r"C:\Program Files\Google\Chrome\Application\chrome.exe", r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+                os.path.join(os.environ.get("LOCALAPPDATA") or "C:\\", r"Google\Chrome\Application\chrome.exe"))
+BROWSERS = {"chrome": ("Chrome", CHROME_PATHS), "edge": ("Edge", EDGE_PATHS)}
 MIME = {
     ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
     ".json": "application/json; charset=utf-8", ".mp3": "audio/mpeg", ".svg": "image/svg+xml", ".png": "image/png",
@@ -59,22 +62,21 @@ def main_checkout(root: Path) -> Path:
     return root
 
 
-def browser_command(prefer, exists=os.path.isfile, paths=EDGE_PATHS):
-    """用哪个浏览器打开页面：返回 Edge 的路径；返回 None 表示用系统默认的浏览器。
-    听力用的是浏览器自带的日语语音，Edge 里的自然得多，所以默认优先用它（config.json 的 browser，写 default 就不挑）。"""
-    if str(prefer or "").strip().lower() != "edge":
-        return None
-    for p in paths:
+def browser_command(prefer, exists=os.path.isfile):
+    """用哪个浏览器打开页面：config.json 的 browser 写 chrome 或 edge，就返回它的路径；
+    没装、写 default、空着或别的值，返回 None，表示用系统默认的浏览器。
+    他平时用 Chrome，所以默认是 Chrome（2026-11-13）。听力的声音靠录好的配音，不靠换浏览器。"""
+    for p in BROWSERS.get(str(prefer or "").strip().lower(), ("", ()))[1]:
         if exists(p):
             return p
     return None
 
 
 def open_page(url: str, prefer) -> None:
-    edge = browser_command(prefer)
-    if edge:
+    exe = browser_command(prefer)
+    if exe:
         try:
-            subprocess.Popen([edge, url])
+            subprocess.Popen([exe, url])
             return
         except OSError:
             pass
@@ -454,7 +456,7 @@ def main():
     print("关掉这个窗口就会停止。", flush=True)
     if not args.no_open:
         if browser_command(cfg.get("browser")):
-            print("用 Edge 打开，听力的声音更自然。想用默认浏览器，把 config.json 里的 browser 改成 default。", flush=True)
+            print(f"用 {BROWSERS[str(cfg.get('browser')).strip().lower()][0]} 打开。想换，把 config.json 里的 browser 改成 chrome、edge 或 default。", flush=True)
         threading.Timer(0.4, lambda: open_page(url, cfg.get("browser"))).start()
     try:
         httpd.serve_forever()

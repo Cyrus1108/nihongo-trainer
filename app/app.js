@@ -654,8 +654,7 @@ async function boot() {
   stubVoice = !!data.testMode && (params.has('selftest') || params.has('fakevoice'));   // 测试用的浏览器没有语音，假装有一个
   canListen = !!jaVoice || stubVoice;
   const notes = [];
-  if (!canListen && content.items.some(i => i.skill === 'listening')) notes.push('这个浏览器没有日语语音，今天不出听力题。用 Edge 打开通常会有。');
-  if (jaVoice && !/natural|online/i.test(jaVoice.name)) notes.push('现在用的日语语音比较生硬。双击「启动.bat」会用 Edge 打开，声音自然得多。');
+  if (!canListen && content.items.some(i => i.skill === 'listening')) notes.push('这个浏览器没有日语语音，今天不出听力题。换 Chrome 或 Edge 打开通常会有。');
   if (data.backup && data.backup.mirrorError) notes.push(data.backup.mirrorError);
   if (notes.length) { noteEl.textContent = notes.join(' '); noteEl.hidden = false; }
   recompute(); ready = true;

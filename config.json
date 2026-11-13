@@ -5,7 +5,7 @@
   "share": { "vocab": 0.3, "listening": 0.25 },
   "examDate": "2027-12-05",
   "examDateTentative": true,
-  "browser": "edge",
+  "browser": "chrome",
   "backupMirror": "G:\\我的云端硬盘\\日语训练台备份",
   "plan": {
     "start": "2026-11-12",

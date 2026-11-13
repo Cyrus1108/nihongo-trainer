@@ -95,8 +95,14 @@ button{font:inherit;color:inherit}
 :focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 
 /* 底部：右下角固定是确认键，左下是这一次要做什么 */
-.foot{position:sticky;bottom:0;z-index:5;display:flex;align-items:flex-end;gap:16px;padding:14px 0 20px;
-  background:linear-gradient(to top,var(--bg) 72%,transparent)}
+.foot{position:sticky;bottom:0;z-index:5;display:flex;align-items:flex-end;gap:16px;padding:14px 0 20px}
+/* 底色只在页面长到要滚动、有内容会滚到底栏下面时才出现，而且四边淡出。
+   原来是整块不透明的底色，把左下角的光晕盖出一条硬边，他看着像被角落里一块东西挡住了（2026-11-13） */
+.foot::before{content:"";position:absolute;z-index:-1;top:-20px;bottom:0;left:-16px;right:-16px;background:var(--bg);opacity:0;pointer-events:none;transition:opacity .2s;
+  -webkit-mask-image:linear-gradient(to top,#000 68%,transparent),linear-gradient(90deg,transparent,#000 16px,#000 calc(100% - 16px),transparent);
+          mask-image:linear-gradient(to top,#000 68%,transparent),linear-gradient(90deg,transparent,#000 16px,#000 calc(100% - 16px),transparent);
+  -webkit-mask-composite:source-in;mask-composite:intersect}
+.foot.over::before{opacity:.96}
 .foot-l{flex:1;min-width:0;display:grid;gap:2px}
 .go{position:relative;overflow:hidden;flex:none;width:var(--go-w);height:var(--go-h);margin-left:auto;border:0;padding:0 20px;
   background:var(--solid);color:var(--on-solid);font:700 var(--fs-body)/1.5 var(--zh);cursor:pointer;display:flex;align-items:center;justify-content:center;
@@ -107,7 +113,7 @@ button{font:inherit;color:inherit}
 .go-fill{position:absolute;left:0;right:0;bottom:0;height:5px;background:var(--hot);transform-origin:left;transform:scaleX(0)}
 .sum3{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 8px;font-weight:700}
 .sum3 .n{transition:opacity .2s}
-.sum3 .later{opacity:.45}
+.sum3 .later{opacity:.6}
 .sum3 .cur{box-shadow:0 2px 0 var(--hot)}
 .sum3 .sep{color:var(--dim);font-weight:400}
 
@@ -424,13 +430,17 @@ const LAUNCH_MS = 1500;   // 启动画面：照第二节「小过场」起步
 const OUT_MS = 160;       // 换屏时旧内容退场
 const SHIFT = 24;         // 换步时内容横移的距离（px）
 const AUTO_MS = 1200;     // 最后一步确认后，自动开始前可以取消的时间
-const SEC_PER_ITEM = 9;   // 估「大约几分钟」用：他 11-12、11-13 两天每题平均 8.9 到 10.5 秒
+// 估「大约几分钟」「大约几题」用。每题多少秒按他 11-12、11-13 两天连着做题时相邻两条记录的间隔算（96 个间隔，连同看反馈的时间）：
+// 单词平均 11.8 秒、文法 13.0 秒、听力 17.7 秒。原来用的是只算答题那一下的 9 秒，偏短，而且三种题一个数。
+const SEC = {review: 13, vocab: 12, grammar: 13, listening: 18};
 
 /* ---------- 假数据 ---------- */
 const pad = n => String(n).padStart(2, '0');
 const now = new Date(), todayStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 const examDays = Math.max(0, Math.round((new Date(2027, 11, 5) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 864e5));
-const minutes = n => Math.max(1, Math.round(n * SEC_PER_ITEM / 60));
+const minutesOf = (n, skill) => Math.max(1, Math.round(n * SEC[skill] / 60));     // 这么多题大约几分钟
+const itemsIn = (min, skill) => Math.max(1, Math.round(min * 60 / SEC[skill]));   // 这么多分钟大约几题
+const planMinutes = todo => Math.max(1, Math.round(Object.keys(todo).reduce((a, k) => a + todo[k] * SEC[k], 0) / 60));   // 几种题混在一起的课表
 const PH = {review: '热身', vocab: '单词', grammar: '文法', listening: '听力'};
 // 阶段颜色按阶段认，不按位置：自选练习只有一个阶段时也拿到自己的颜色。绿色和橙红留给对错
 const HUE = {review: ['var(--lv3)', 'var(--on-fill)'], vocab: ['var(--hot)', 'var(--on-fill)'], grammar: ['var(--hot2)', 'var(--on-hot)'],
@@ -464,17 +474,19 @@ const MAP = [['は与が', 'N5', 4, 1], ['动词变化', 'N5', 3, .55], ['形容
 const optName = (key, v) => STEPS.find(s => s.key === key).opts.find(o => o.v === v).name;
 const poolOf = (range, skill) => POOL[range][skill];
 const rangeTotal = range => Object.values(POOL[range]).reduce((a, b) => a + b, 0);
-function customTotal(s = sel) {
-  const p = poolOf(s.range, s.skill), want = s.len === '5m' ? Math.floor(300 / SEC_PER_ITEM) : +s.len;
-  return Math.min(want, p);
-}
-const lenText = (s = sel) => s.len === '5m' ? '5 分钟' : `${customTotal(s)} 题`;
-const minText = (s = sel) => s.len === '5m' ? `约 ${customTotal(s)} 题` : `约 ${minutes(customTotal(s))} 分钟`;
+const wantOf = s => s.len === '5m' ? itemsIn(5, s.skill) : +s.len;          // 这个长度要几题
+const short = s => poolOf(s.range, s.skill) < wantOf(s);                    // 这个范围里的题不够
+const customTotal = (s = sel) => Math.min(wantOf(s), poolOf(s.range, s.skill));
+const byTime = s => s.len === '5m' && !short(s);                            // 按时间选、题也够：主说时间，副说题数；其余情况主说题数，副说时间
+const lenText = (s = sel) => byTime(s) ? '5 分钟' : `${customTotal(s)} 题`;
+const minText = (s = sel) => byTime(s) ? `约 ${customTotal(s)} 题` : `约 ${minutesOf(customTotal(s), s.skill)} 分钟`;
 const summary = (s = sel) => `${optName('range', s.range)} · ${optName('skill', s.skill)} · ${lenText(s)}`;
 
 /* ---------- 元素 ---------- */
 const back = $('back'), backTxt = $('backTxt'), go = $('go'), goTxt = $('goTxt'), goFill = $('goFill'), foot = $('foot'), sum3 = $('sum3'), sumMin = $('sumMin');
 const VIEWS = {home: $('vHome'), steps: $('vSteps'), map: $('vMap'), play: $('vPlay')};
+const footOver = () => foot.classList.toggle('over', document.documentElement.scrollHeight > innerHeight + 2);
+new ResizeObserver(footOver).observe(document.querySelector('.screen')); addEventListener('resize', footOver);
 const todayBtn = $('today'), eCustom = $('eCustom'), eMap = $('eMap'), lockedEl = $('locked'), hStreak = $('hStreak'), dStreak = $('dStreak'), vPlan = $('vPlan');
 const sNo = $('sNo'), sName = $('sName'), picks = $('picks'), lockin = $('lockin'), lkBg = $('lkBg'), lkTitle = $('lkTitle'), lkMin = $('lkMin');
 const phasesEl = $('phases'), ind = $('ind'), qBox = $('q'), qTag = $('qTag'), qNo = $('qNo'), qText = $('qText'), qHint = $('qHint');
@@ -666,7 +678,7 @@ function renderHome() {
        <span class="t-nums"><span class="t-num"><b class="n">${D.done.n}</b><span class="k">题做完</span></span><span class="t-num"><b class="n">${D.done.first}%</b><span class="k">第一次就答对</span></span><span class="t-num"><b class="n">${D.done.min}</b><span class="k">分钟</span></span></span>
        <span class="t-chips">${chips}</span>`
     : `<span class="t-head"><span class="t-name">今天的课表</span></span>
-       <span class="t-nums"><span class="t-num"><b class="n">${fresh}</b><span class="k">新题</span></span><span class="t-num"><b class="n">${t.review}</b><span class="k">复习</span></span><span class="t-num"><b class="n">${minutes(all)}</b><span class="k">分钟左右</span></span></span>
+       <span class="t-nums"><span class="t-num"><b class="n">${fresh}</b><span class="k">新题</span></span><span class="t-num"><b class="n">${t.review}</b><span class="k">复习</span></span><span class="t-num"><b class="n">${planMinutes(t)}</b><span class="k">分钟左右</span></span></span>
        <span class="t-chips">${chips}</span>`;
   $('eCustomLast').textContent = `上次 ${summary()}`;
   $('eCustomPool').textContent = `弱项 ${rangeTotal('weak')} 题 · 本周 ${rangeTotal('week')} 题`;
@@ -677,8 +689,8 @@ function renderHome() {
 function stepDesc(key, o) {
   if (key === 'range') return [o.desc, `${rangeTotal(o.v)} 题`];
   if (key === 'skill') return [o.desc, `${poolOf(sel.range, o.v)} 题`];
-  const s = {...sel, len: o.v}, p = poolOf(sel.range, sel.skill), want = o.v === '5m' ? Infinity : +o.v;
-  return ['', p < want ? `只有 ${p} 题` : minText(s)];
+  const s = {...sel, len: o.v};   // 卡片上写的和选中后左下角写的是同一句；题不够时两处都改说实际有几题
+  return ['', short(s) ? `只有 ${customTotal(s)} 题，${minText(s)}` : minText(s)];
 }
 function renderSteps() {
   const s = STEPS[step];
@@ -915,7 +927,7 @@ function changePhase() {
 }
 function leavePlay() {
   const finishedToday = S && S.kind === 'today' && phaseIdx >= S.phases.length && !D.done;
-  if (finishedToday) { homeRoll = {from: D.streak, to: D.streak + 1}; D.streak++; D.done = {n: S.total, first: 87, min: minutes(S.total)}; }   // 假数据：演示里跳着走完，按整份课表算
+  if (finishedToday) { homeRoll = {from: D.streak, to: D.streak + 1}; D.streak++; D.done = {n: S.total, first: 87, min: planMinutes(D.todo)}; }   // 假数据：演示里跳着走完，按整份课表算
 
   stopAnnounce(); skipBanner();
   nav('home', {dir: -1});
@@ -927,11 +939,11 @@ function todaySession() {
   if (D.done) {   // 做完以后的「再来一组」：照正式页面，加的是新题，算在今日进度里
     const add = {vocab: 4, grammar: 3, listening: 3}, base = D.done.n;
     return {kind: 'today', title: '再来一组', phases: Object.keys(add).map(k => ({key: k, name: PH[k], total: add[k], done: 0})), cleared: base, total: base + 10, combo: 0,
-            nums: [[10, '新题'], [minutes(10), '分钟左右']]};
+            nums: [[10, '新题'], [planMinutes(add), '分钟左右']]};
   }
   const keys = Object.keys(PH).filter(k => t[k] > 0), fresh = t.vocab + t.grammar + t.listening, all = fresh + t.review;
   return {kind: 'today', title: '今天的课表', phases: keys.map(k => ({key: k, name: PH[k], total: t[k], done: 0})), cleared: 0, total: all, combo: 0,
-          nums: [[fresh, '新题'], [t.review, '复习'], [minutes(all), '分钟左右']]};
+          nums: [[fresh, '新题'], [t.review, '复习'], [planMinutes(t), '分钟左右']]};
 }
 function startSession(sess, chips) {
   launch({title: sess.title, nums: sess.nums, chips: chips || sess.phases.map(p => ({key: p.key, name: p.name, n: p.total})),
@@ -942,7 +954,7 @@ function startCustom() {
   if (!locked) return;
   const total = customTotal(), sk = sel.skill;
   const sess = {kind: 'custom', title: '自选练习', phases: [{key: sk, name: PH[sk], total, done: 0}], cleared: 0, total, combo: 0,
-                nums: sel.len === '5m' ? [[5, '分钟'], [total, '题左右']] : [[total, '题'], [minutes(total), '分钟左右']]};
+                nums: byTime(sel) ? [[5, '分钟'], [total, '题左右']] : [[total, '题'], [minutesOf(total, sk), '分钟左右']]};
   unlock();
   startSession(sess, [{name: optName('range', sel.range)}, {key: sk, name: PH[sk], n: total}]);
 }
@@ -1098,6 +1110,17 @@ async function selftest() {
     back.click(); await wait(OUT_MS + 40); ck('back-step', sNo._v === '1', sNo._v);
     key('Enter'); await wait(OUT_MS + 40); key('Enter'); await wait(OUT_MS + 40);
     ck('step3', sNo._v === '3' && goTxt.textContent === '开始', sNo._v + goTxt.textContent);
+    {
+      const sk = Object.keys(POOL.all), bad = [];
+      for (const k of sk) if (minutesOf(itemsIn(5, k), k) !== 5 || minutesOf(10, k) >= minutesOf(20, k) || Math.abs(minutesOf(20, k) / 20 - 5 / itemsIn(5, k)) > .05) bad.push(k);
+      for (const range of Object.keys(POOL)) for (const skill of sk) for (const o of STEPS[2].opts) {
+        const s0 = {range, skill, len: o.v}, keep = {...sel}; Object.assign(sel, s0);
+        const card = stepDesc('len', o)[1], foot_ = minText(); Object.assign(sel, keep);
+        if (!card.endsWith(foot_) || (short(s0) !== card.startsWith('只有')) || /分钟/.test(lenText(s0)) === /分钟/.test(foot_)) bad.push(`${range}/${skill}/${o.v}:${card}|${foot_}`);
+      }
+      ck('len-logic', !bad.length, bad.join(' '));
+      ck('foot-clear', foot.classList.contains('over') === (document.documentElement.scrollHeight > innerHeight + 2) && getComputedStyle(foot).backgroundImage === 'none');
+    }
     goBoxes.s3 = box(go); backBoxes.s3 = box(back);
     // 确认后可以取消
     go.click(); ck('lock', locked && !lockin.hidden && backTxt.textContent === '取消' && goTxt.textContent === '开始');
