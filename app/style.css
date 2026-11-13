@@ -112,7 +112,7 @@ button{font:inherit;color:inherit}
 
 /* 题目 */
 .stage{display:grid;gap:14px;align-content:start;grid-template-columns:minmax(0,1fr)}
-.q{background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--ink);padding:22px;min-height:330px;display:grid;gap:14px;align-content:start;
+.q{background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--ink);padding:22px;min-height:330px;display:grid;gap:14px;align-content:start;grid-template-columns:minmax(0,1fr);
   clip-path:polygon(0 0,calc(100% - 18px) 0,100% 18px,100% 100%,0 100%)}
 .q-meta{display:flex;justify-content:space-between;align-items:center;gap:12px}
 .tag{font:700 var(--fs-read)/1.4 var(--zh);color:var(--pon,var(--on-fill));background:var(--pc,var(--hot));padding:3px 12px}
@@ -153,6 +153,11 @@ button{font:inherit;color:inherit}
 .q-why{max-width:40em;border-left:4px solid var(--no);padding-left:12px}
 .q-why.fine{border-left-color:var(--ok)}
 .q-why b{font:700 var(--fs-body)/1.75 var(--ja);margin-right:10px}
+/* 答完的解释接在题干下面、选项上面（2026-11-14 他在样张里选的）：正确答案短的用标题那一档的字，解释用正文 */
+.q-why,.q-script{max-width:none;background:var(--panel2);border-left-width:6px;padding:10px 16px 12px}
+.q-why b,.q-script b{display:block;margin:0 0 2px}
+.q-why b.big,.q-script b.big{font:700 var(--fs-title)/1.3 var(--ja)}
+.q-why b[lang^=zh]{font-family:var(--zh)}
 .q-foot{display:flex;justify-content:flex-end;gap:10px;min-height:40px;flex-wrap:wrap}
 /* 「这题有问题」：平时不抢眼，靠左放，和右边的「下一题」分开 */
 .flagbox{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-right:auto}
@@ -171,19 +176,26 @@ button{font:inherit;color:inherit}
 .weak{color:var(--dim);max-width:40em}
 
 /* 语音字幕 */
-.voice{display:flex;align-items:stretch;background:var(--panel);min-height:80px;box-shadow:var(--shadow)}
-.bars{display:flex;gap:3px;align-items:center;flex:none;padding:0 18px;background:var(--hot)}
-.bars i{width:3px;height:28px;background:var(--on-fill);transform:scaleY(.2)}
+/* 字幕贴在题目卡最上面一条（2026-11-14 他在样张里选的）：日语、中文各一行，空着也留这两行的高度，台词来了不推动题目 */
+.voice{display:flex;align-items:stretch;margin:-22px -22px 0;min-width:0;min-height:calc(var(--fs-body)*3.5 + 18px);background:var(--panel2);border-bottom:1px solid var(--line)}
+.bars{display:flex;gap:3px;align-items:center;flex:none;padding:0 14px;background:var(--hot)}
+.bars i{width:3px;height:22px;background:var(--on-fill);transform:scaleY(.2)}
 .voice.on .bars i{animation:bar .45s ease-in-out infinite alternate}
 .bars i:nth-child(2){animation-delay:-.15s}
 .bars i:nth-child(3){animation-delay:-.3s}
 .bars i:nth-child(4){animation-delay:-.05s}
 @keyframes bar{from{transform:scaleY(.2)}to{transform:scaleY(1)}}
-.voice .lines{padding:12px 16px;align-self:center}
+.voice .lines{padding:7px 16px;align-self:center;min-width:0}
 .voice .zh{color:var(--dim)}
 
 /* 卡牌 */
-.cards{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(170px,1fr);gap:12px;overflow-x:auto;padding:18px 14px 8px;margin:0 -14px}
+/* 知识点卡片：做题时收起，结算时放在结算卡右边那一块（2026-11-14 他定的）。结算时题目卡分两栏：左边是标题和几个数，右边是卡片 */
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;align-content:start;overflow-y:auto;max-height:440px;min-width:0;padding:2px}
+.q.end{grid-template-columns:minmax(0,20em) minmax(0,1fr);grid-template-rows:auto auto auto auto minmax(0,1fr) auto;column-gap:28px;grid-template-areas:"v v" "m m" "t c" "s c" "w c" "f f"}
+.q.end>.voice{grid-area:v}.q.end>.q-meta{grid-area:m}.q.end>.q-text{grid-area:t}.q.end>.sum{grid-area:s}.q.end>.weak{grid-area:w}.q.end>.cards{grid-area:c}.q.end>.q-foot{grid-area:f}
+.q.end>.q-hint{display:none}
+.card .up{font:700 var(--fs-read)/1.4 var(--zh);background:var(--on);color:var(--c);padding:1px 8px;margin-left:auto}
+@media (max-width:760px){.q.end{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-template-areas:"v" "m" "t" "s" "w" "c" "f"}.cards{max-height:none}}
 .card{--c:var(--lv1);--on:var(--ink);position:relative;overflow:hidden;background:var(--c);color:var(--on);padding:12px 14px 14px;display:grid;gap:8px;align-content:start;
   clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,0 100%)}
 .card.lv2{--c:var(--lv2);--on:var(--on-fill)}

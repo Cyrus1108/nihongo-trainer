@@ -282,13 +282,24 @@ function sayLead() {
   hush();
   if (gesture && on(tVoice)) playLead(first);
 }
+// 新内容出现把下面的东西挤开时，让被挤开的滑到新位置（只动 transform）。slideFrom 先记下位置，回头调用它返回的函数
+function slideFrom(nodes) {
+  const vis = nodes.filter(n => n && !n.hidden), before = vis.map(n => n.getBoundingClientRect().top);
+  return () => { if (RM) return; vis.forEach((n, i) => { const d = before[i] - n.getBoundingClientRect().top; if (Math.abs(d) > 1) n.animate([{transform: `translateY(${d}px)`}, {transform: 'none'}], {duration: 320, easing: EASE}); }); };
+}
+const inCard = () => [...qBox.querySelectorAll('.q-meta, .q-text, .q-hint, .listen, .q-script, .q-why, .opts, .inform, .sum, .weak, .cards, .q-foot')];
+// 字幕在题目卡顶上。换到下一题时把上一句台词清掉，免得挂在新题上；那一句还在念（音柱还在动）就等它念完再清
+let subStale = false;
+function clearSub() { subStale = false; vJa.textContent = ''; vZh.textContent = ''; }
 function say(ja, zh, key) {
-  vJa.textContent = ja; vZh.textContent = zh;
+  subStale = false;
+  const fall = slideFrom(inCard());   // 窄屏时台词折行会把字幕条撑高，下面的东西滑下去
+  vJa.textContent = ja; vZh.textContent = zh; fall();
   [vJa, vZh].forEach((n, i) => n.animate([{opacity: 0, transform: 'translateY(6px)'}, {opacity: 1, transform: 'none'}], {duration: 260, delay: i * 60, easing: EASE, fill: 'backwards'}));
   const clip = clips[key] || lineAudio(ja);
   const dur = clip && isFinite(clip.duration) ? clip.duration * 1000 : Math.min(4200, Math.max(1300, ja.length * 150));
   voice.classList.add('on'); clearTimeout(voiceT);
-  voiceT = setTimeout(() => voice.classList.remove('on'), dur);
+  voiceT = setTimeout(() => { voice.classList.remove('on'); if (subStale) clearSub(); }, dur);
   if (cur && cur.item.skill === 'listening' && !locked) return;   // 听力题还没答，台词只出字幕，不抢题目的声音
   const first = lead; lead = null;
   hush();
@@ -727,7 +738,6 @@ function levelUpCard(id) {
   const c = cardOf(id); if (!c) return;
   const lv = c.querySelector('.lv'), b = c.querySelector('.bar b');
   b.style.transform = 'scaleX(1)';
-  if (c.scrollIntoView) c.scrollIntoView({block: 'nearest', inline: 'center', behavior: RM ? 'auto' : 'smooth'});
   c.animate([{transform: 'translateY(0) scale(1)', easing: SPRING}, {transform: 'translateY(-14px) scale(1.07)', offset: .3}, {transform: 'translateY(-14px) scale(1.07)', offset: .72, easing: EASE}, {transform: 'translateY(0) scale(1)'}], {duration: RM ? 400 : 1150});
   c.querySelector('.glow').animate([{opacity: 0}, {opacity: .45, offset: .3}, {opacity: 0}], {duration: 900});
   c.querySelector('.shine').animate([{transform: 'translateX(-130%) skewX(-20deg)'}, {transform: 'translateX(330%) skewX(-20deg)'}], {duration: 700, delay: 260, easing: EASE});
@@ -737,10 +747,21 @@ function levelUpCard(id) {
   }, 340);
 }
 
+// 结算时卡片才出来，放在结算卡右边那一块。升过级的标上「晋升」；刚做完时卡片一张张进来，并把第一张升级的抬起补放一次（做题时卡片收着，那一下他没看到）
+function showCards(justDone, ups) {
+  qBox.classList.add('end'); cardsEl.hidden = false;
+  for (const id of ups) { const c = cardOf(id); if (c && !c.querySelector('.up')) c.querySelector('.row').insertAdjacentHTML('beforeend', '<span class="up">晋升</span>'); }
+  if (!justDone) return;
+  enter([...cardsEl.children]);
+  const first = ups.map(cardOf).find(Boolean);
+  if (first && !RM) setTimeout(() => { if (!cardsEl.hidden && first.isConnected) first.animate([{transform: 'translateY(0) scale(1)', easing: SPRING}, {transform: 'translateY(-14px) scale(1.07)', offset: .3}, {transform: 'translateY(-14px) scale(1.07)', offset: .72, easing: EASE}, {transform: 'translateY(0) scale(1)'}], {duration: 1150}); }, 2300);
+}
+
 /* ---------- 题目面板 ---------- */
 function clearPanel() {
   clearTimeout(advT); stopCount();
-  for (const n of [qTag, listenEl, opts, inForm, sumEl, weakEl, qScript, qWhy, moreBtn, toHomeBtn, nextBtn, flagBox]) n.hidden = true;
+  for (const n of [qTag, listenEl, opts, inForm, sumEl, weakEl, qScript, qWhy, moreBtn, toHomeBtn, nextBtn, flagBox, cardsEl]) n.hidden = true;   // 知识点卡片做题时收起，结算时才出来
+  qBox.classList.remove('end');
   qNo.textContent = ''; qHint.textContent = ''; qWhy.className = 'q-why';
 }
 function message(title, hint) {
@@ -752,6 +773,7 @@ function enter(nodes) {
 }
 function showCurrent() {
   locked = false; cur = null;
+  if (voice.classList.contains('on')) subStale = true; else clearSub();
   renderPhases(); renderCards();
   if (!content.items.length) return message('题库是空的', 'content 文件夹里还没有题目。');
   if (sess.cur === -1) return mode === 'day' ? showSummary() : showGroupSummary();
@@ -820,13 +842,15 @@ function answer(given) {
   } else {
     inBox.readOnly = true; inBox.classList.add(ok ? 'ok' : 'no'); $('inGo').hidden = true; target = inBox;
   }
+  const fall = slideFrom([opts, inForm, qBox.querySelector('.q-foot')]);   // 解释和原文出在选项上面，选项被往下推：滑过去，不跳
+  const bigAns = t => [...String(t)].length <= 12;                          // 正确答案短的用标题那一档的字，长句子用正文
   if (ok) {
     burst(target);   // 答对的那一声在下面：要先知道这一下有没有连对或升级的横幅
     vCombo.animate([{transform: 'scale(1)'}, {transform: 'scale(1.5)', easing: SPRING}, {transform: 'scale(1)'}], {duration: 360});
   } else {
     sfx.no(); shake();
     const l = pickLine('wrong', LINES.wrong); say(l.ja, l.zh);
-    qWhy.innerHTML = `<b lang="${it.type === 'choice' && it.oz ? 'zh-Hans' : 'ja'}">${esc(it.answer)}</b>${esc(it.why || '')}`;
+    qWhy.innerHTML = `<b lang="${it.type === 'choice' && it.oz ? 'zh-Hans' : 'ja'}"${bigAns(it.answer) ? ' class="big"' : ''}>${esc(it.answer)}</b><span>${esc(it.why || '')}</span>`;
     qWhy.hidden = false;
     qWhy.animate([{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], {duration: 280, easing: EASE});
   }
@@ -851,8 +875,9 @@ function answer(given) {
   }
   if (ok) sfx.ok(sess.combo, jingle);
   if (it.skill === 'listening') {
-    qScript.innerHTML = `<b lang="ja">${esc(it.script)}</b>${esc(it.zh || '')}`; qScript.hidden = false;
+    qScript.innerHTML = `<b lang="ja"${bigAns(it.script) ? ' class="big"' : ''}>${esc(it.script)}</b><span>${esc(it.zh || '')}</span>`; qScript.hidden = false;
   }
+  fall();
   sayLead();   // 上面没有哪句台词把它带着念出来（答对又没有横幅）：单独念
   nextBtn.textContent = '下一题'; nextBtn.hidden = false;
   cur.given = String(given).slice(0, 200); showFlag(it);
@@ -900,7 +925,7 @@ function showSummary() {
   qNo.innerHTML = `<span class="read">${today}</span>`;
   qText.textContent = '今天的份做完了';
   const startStats = Core.pointStats(content.points, content.items, Core.replay(log, today, cfg.engine, content.items), today);
-  const promoted = content.points.filter(p => stats.get(p.id).level > startStats.get(p.id).level).length;
+  const ups = content.points.filter(p => stats.get(p.id).level > startStats.get(p.id).level), promoted = ups.length;
   const tomorrow = Core.addDays(today, 1);
   let dueTomorrow = 0; for (const s of state.values()) if (s.due <= tomorrow) dueTomorrow++;
   const pct = sess.distinct ? Math.round(100 * sess.firstOk / sess.distinct) : 0;
@@ -919,6 +944,7 @@ function showSummary() {
   if (weak.length) { weakEl.textContent = `今天答错过 · ${weak.join(' · ')}`; weakEl.hidden = false; }
   moreBtn.hidden = plan.moreNew <= 0; toHomeBtn.hidden = false;   // 出路：再来一组，或者回主界面（地图在主界面上）
   if (justDone && !RM) { enter([qText]); countRows(rows); } else enter([qText, sumEl]);
+  showCards(justDone, ups.map(p => p.id));
   if (justDone) {
     summaryFired = true;
     const l = sess.wrongItems.length === 0 ? pickLine('perfect', LINES.perfect) : pickLine('done', LINES.done);
@@ -947,6 +973,7 @@ function showGroupSummary() {
   moreBtn.hidden = !more; toHomeBtn.hidden = false;
   const justDone = !groupFired && sess.answered > 0;
   if (justDone && !RM) { enter([qText]); countRows(rows); } else enter([qText, sumEl]);
+  showCards(justDone, []);
   if (justDone) {
     groupFired = true;
     const l = pickLine('groupDone', LINES.groupDone);

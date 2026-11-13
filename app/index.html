@@ -78,6 +78,10 @@
       <div class="stage">
         <nav class="phases" aria-label="阶段"><ol id="phases"></ol><i class="ind" id="ind"></i></nav>
         <section class="q" id="q" aria-live="polite">
+          <aside class="voice" id="voice" aria-live="polite">
+            <span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+            <div class="lines"><p class="ja" lang="ja" id="vJa"></p><p class="zh" id="vZh"></p></div>
+          </aside>
           <div class="q-meta"><span class="tag" id="qTag" hidden></span><span class="q-src" id="qNo"></span></div>
           <p class="q-text" id="qText"></p>
           <p class="q-hint" id="qHint"></p>
@@ -85,6 +89,8 @@
             <button class="btn go" id="play" type="button">播放</button>
             <button class="btn" id="slow" type="button">慢速</button>
           </div>
+          <p class="q-script" id="qScript" hidden></p>
+          <p class="q-why" id="qWhy" hidden></p>
           <div class="opts" id="opts" hidden></div>
           <form class="inform" id="inForm" hidden autocomplete="off">
             <input class="inbox" id="inBox" lang="ja" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="答案">
@@ -92,8 +98,7 @@
           </form>
           <ul class="sum" id="sum" hidden></ul>
           <p class="weak" id="weak" hidden></p>
-          <p class="q-script" id="qScript" hidden></p>
-          <p class="q-why" id="qWhy" hidden></p>
+          <section class="cards" id="cards" aria-label="今天练到的知识点" hidden></section>
           <div class="q-foot">
             <div class="flagbox" id="flagBox" hidden>
               <button class="btn quiet" id="flag" type="button">这题有问题</button>
@@ -107,12 +112,7 @@
             <button class="btn" id="next" type="button" hidden>下一题</button>
           </div>
         </section>
-        <aside class="voice" id="voice" aria-live="polite">
-          <span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-          <div class="lines"><p class="ja" lang="ja" id="vJa"></p><p class="zh" id="vZh"></p></div>
-        </aside>
       </div>
-      <section class="cards" id="cards" aria-label="今天练到的知识点"></section>
     </section>
   </main>
 
