@@ -513,7 +513,9 @@ const isJa = s => (norm(s).match(/[぀-ゟ一-鿿]/g) || []).length >= 2;
    录音还没停它自己先结束了（想太久、它自己断了），就再开一次，把字接上，最多 restarts 次。
    network、not-allowed 这几种出错说明识别用不了，这组接下来改成自评。 */
 const ASR = {wait: 3000, restarts: 3, hard: ['network', 'not-allowed', 'service-not-allowed', 'language-not-supported', 'audio-capture']};
-const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+// 地址加 ?noasr：当作浏览器没有语音识别，一个识别实例都不建。自动走查（无界面浏览器、假麦克风）一律带上它或 ?selftest，
+// 不然浏览器自带的识别会把麦克风听到的声音交给厂商。2026-11-13 的一次走查就这样把大约 30 段声音交给了微软。
+const SR = Q.has('noasr') ? null : (window.SpeechRecognition || window.webkitSpeechRecognition);
 let asrDown = '';    // 这组识别用不了的原因（错误码）
 let curAsr = null;   // 正在录的这一遍的识别
 function asrSupported() { return SELFTEST ? !FAKE_ASR.unsupported : !!SR; }
