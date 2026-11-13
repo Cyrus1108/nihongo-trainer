@@ -1,0 +1,797 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>学习页第二轮（样张）</title>
+<!--
+  学习页第二轮的样张（2026-11-14 凌晨，主导会话做的，他还没看过）。单独一个文件，自带数据，双击就能开；不联网、不出声、不存盘。
+  这个文件是生成的：scratchpad 的 build_learn2.cjs 把 app/style.css 整份、三个知识点的讲解和题目（content/class-grammar.json 原样）、
+  笔记里标过的读音填进模板。所以「现在的」一档用的就是正式页面的样式和正式页面的字，一个字都没改。
+  五个开关，每个都有「现在的」一档；全拨到「现在的」时，下面那一页和正式页面的学习页一样。新样式都挂在 body 的 class 下面（ruby-*、hear-on、try-on、warn-guess、ink-deep）。
+  自检：地址加 ?selftest，结果写在 body 的 data-selftest。版面：window.__sweep() 把三页和开关的组合各量一遍，返回出问题的清单。
+-->
+<style>
+/* 动效沿用已确认的样张（style-sample/index.html）。配色是明亮版的霓虹：浅色底，粉、紫、青、黄的实色块。
+   字号只有三档：标题、正文、读数。动画只动 transform 和 opacity。
+   --solid 是按下状态的深色实心面；--on-fill 是压在亮色块上的深色字；--ok-ink 是写在浅色底上的绿色字。 */
+:root{
+  --bg:#fbf7ff; --panel:#ffffff; --panel2:#f4f1fc; --line:#dcd6ef;
+  --ink:#1c1733; --dim:#6d6890; --solid:#1c1733; --on-solid:#ffffff; --seal:#ffffff; --on-fill:#14102a;
+  --hot:#ff2e93; --hot2:#8a4dff; --on-hot:#ffffff;
+  --ok:#1ee6bd;  --ok2:#2bb3ff;  --on-ok:#06231c; --ok-ink:#009e7a;
+  --no:#ff5226;  --cool:#2ea6ff;
+  --lv1:#e9e6f4; --lv2:#1ee6bd; --lv3:#ffd400; --lv4:#ff2e93;
+  --shadow:0 8px 28px rgba(90,60,170,.12);
+  --fs-title:clamp(24px,3.2vw,38px); --fs-body:16px; --fs-read:13px;
+  --zh:"Noto Sans SC","Microsoft YaHei UI","Microsoft YaHei","PingFang SC",sans-serif;
+  --ja:"Yu Gothic UI","Yu Gothic","Meiryo","Hiragino Sans","Noto Sans JP",sans-serif;
+  --mono:"Cascadia Mono","Consolas","SF Mono",ui-monospace,monospace;
+  --ease:cubic-bezier(.2,.8,.2,1);
+  --go-w:236px; --go-h:64px;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0}
+/* 滚动条的位置一直留着：有的屏长到要滚动、有的不用，右下角的确认键不会因此左右跳 */
+html{scrollbar-gutter:stable}
+body{background:var(--bg);color:var(--ink);font:var(--fs-body)/1.75 var(--zh);min-height:100vh;overflow-x:hidden}
+[lang=ja]{font-family:var(--ja)}
+p,h1,h2,ol,ul{margin:0;padding:0}
+ol,ul{list-style:none}
+.read{font:var(--fs-read)/1.4 var(--mono);font-variant-numeric:tabular-nums;color:var(--dim)}
+.k{font:var(--fs-read)/1.4 var(--zh);color:var(--dim)}
+
+/* 背景 */
+.bg{position:fixed;inset:0;z-index:-1;overflow:hidden;background:
+  radial-gradient(900px 520px at 90% -12%,rgba(255,46,147,.20),transparent 62%),
+  radial-gradient(800px 480px at -6% 108%,rgba(46,166,255,.20),transparent 62%),
+  radial-gradient(700px 420px at 55% 118%,rgba(255,212,0,.18),transparent 60%),
+  var(--bg)}
+.bg::before{content:"";position:absolute;inset:0;
+  background-image:linear-gradient(rgba(60,40,140,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(60,40,140,.05) 1px,transparent 1px);
+  background-size:48px 48px;
+  -webkit-mask-image:radial-gradient(ellipse at 50% 40%,#000 30%,transparent 80%);
+          mask-image:radial-gradient(ellipse at 50% 40%,#000 30%,transparent 80%)}
+.bg::after{content:"";position:absolute;top:-50%;left:-30%;width:40%;height:200%;
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.7),transparent);
+  transform:rotate(18deg) translateX(-100%);animation:sweep 14s linear infinite}
+@keyframes sweep{to{transform:rotate(18deg) translateX(500%)}}
+
+/* 整页：顶上（左上角固定是返回）、中间这一屏、底下（右下角固定是确认键）。照主界面样张 style-sample/home.html */
+.screen{position:relative;width:100%;max-width:1180px;margin:0 auto;min-height:100vh;min-height:100svh;padding:20px 16px 0;
+  display:grid;grid-template-rows:auto minmax(0,1fr) auto;grid-template-columns:minmax(0,1fr);row-gap:18px}
+.screen.nofoot{padding-bottom:28px}
+.hdr{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px 40px;min-height:56px}
+.back{align-self:flex-start;flex:none;width:88px;height:44px}
+.hd{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px 40px;min-width:0}
+.hd-r{margin-left:auto}
+.head{display:grid;gap:2px}
+.head h1{font:700 var(--fs-body)/1.5 var(--zh)}
+.v .unit{font:700 var(--fs-body)/1.5 var(--zh);margin:0 4px}
+.v .unit:first-child{margin-left:0}
+.plan.good{color:var(--ok-ink)}
+.plan.warn{color:var(--hot2)}
+.plan.wait .unit{color:var(--dim)}
+.stepno{display:flex;align-items:baseline;gap:14px;min-height:44px}
+.sn .n{font:600 var(--fs-title)/1 var(--mono);font-variant-numeric:tabular-nums}
+.s-name{display:inline-block;font:700 var(--fs-body)/1.5 var(--zh)}
+.body{min-height:0;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+.msgs{grid-row:1;display:grid;gap:8px;margin-bottom:14px}
+.msgs:not(:has(>:not([hidden]))){display:none}
+.view{grid-row:2;min-width:0;min-height:0}
+#viewTrain,#viewMap{display:grid;gap:18px;grid-template-columns:minmax(0,1fr);align-content:start}
+.stat{position:relative;display:grid;gap:2px;min-width:88px}
+.stat .v{font:600 var(--fs-title)/1.1 var(--mono);font-variant-numeric:tabular-nums;display:inline-block;transform-origin:left bottom}
+.stat .v.lit{color:var(--hot)}
+/* 会当面变化的数字，和贴在数字右边的增减量 */
+.n{display:inline-block;font-weight:inherit}
+.vrow{position:relative;display:inline-block;justify-self:start}
+.delta{position:absolute;left:calc(100% + 6px);top:3px;padding:0 7px;white-space:nowrap;font:700 var(--fs-read)/1.5 var(--mono);font-variant-numeric:tabular-nums}
+.delta.up{background:var(--ok);color:var(--on-ok)}
+.delta.down{background:var(--no);color:#fff}
+.bar{display:block;height:6px;background:var(--line);overflow:hidden}
+.bar b{display:block;height:100%;background:linear-gradient(90deg,var(--ok),var(--ok2));transform-origin:left;transform:scaleX(0);transition:transform .5s var(--ease)}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button{font:inherit;color:inherit}
+.btn{background:transparent;border:1px solid var(--line);color:var(--ink);padding:7px 14px;font:var(--fs-body)/1.5 var(--zh);cursor:pointer;transition:transform .12s var(--ease);display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.btn:hover{border-color:var(--ink);transform:translateY(-1px)}
+.btn:active{transform:scale(.96)}
+.btn[aria-pressed=true]{background:var(--solid);border-color:var(--solid);color:var(--on-solid)}
+.btn[aria-pressed=false],.btn:disabled{color:var(--dim)}
+.btn:disabled{cursor:default;transform:none;border-color:var(--line)}
+.btn.go{background:var(--hot);border-color:var(--hot);color:var(--on-fill);font-weight:700}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+
+.alert{background:var(--no);color:#fff;padding:8px 14px;display:flex;gap:14px;align-items:center;justify-content:space-between}
+.alert .btn{border-color:#fff;color:#fff}
+.alert span{min-width:0;overflow-wrap:anywhere}
+
+/* 阶段条 */
+.phases{position:relative;border-bottom:2px solid var(--line);overflow:hidden}
+.phases ol{position:relative;height:46px}
+.phases li{position:absolute;left:0;top:0;height:100%;padding:0 14px;color:var(--dim);display:flex;align-items:center;gap:8px;white-space:nowrap;overflow:hidden;
+  transition:transform .45s var(--ease),width .45s var(--ease),background-color .25s,color 0s .16s}
+.phases ol.still li{transition:none}
+.phases li::before{content:"";flex:none;width:7px;height:7px;background:var(--line);transform:rotate(45deg)}
+.phases li.done{color:var(--ink)}
+.phases li.done::before{background:var(--ok)}
+.phases li.cur{z-index:1;padding:0 18px;background:var(--pc,var(--hot));color:var(--pon,var(--on-fill));font-weight:700}
+.phases li.cur::before{background:var(--pon,var(--on-fill))}
+.phases li.cur::after{content:"";position:absolute;left:0;bottom:0;height:4px;width:calc(var(--p,0)*100%);background:var(--pon,var(--on-fill));opacity:.5;transition:width .3s var(--ease)}
+.phases li.tight{padding:0;justify-content:center}
+.phases li.tight .nm{display:none}
+.phases .pc{display:inline-block;text-align:left;color:inherit;font-weight:700}
+.ind{display:none}
+
+/* 题目 */
+.stage{display:grid;gap:14px;align-content:start;grid-template-columns:minmax(0,1fr)}
+.q{background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--ink);padding:22px;min-height:330px;display:grid;gap:14px;align-content:start;grid-template-columns:minmax(0,1fr);
+  clip-path:polygon(0 0,calc(100% - 18px) 0,100% 18px,100% 100%,0 100%)}
+.q-meta{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.tag{font:700 var(--fs-read)/1.4 var(--zh);color:var(--pon,var(--on-fill));background:var(--pc,var(--hot));padding:3px 12px}
+.q-src{display:flex;gap:10px;align-items:baseline;margin-left:auto}
+.card .meta{color:inherit;opacity:.75;font-variant-numeric:tabular-nums}
+.q-text{font:600 var(--fs-title)/1.5 var(--ja);max-width:26em}
+.q-text[lang^=zh]{font-family:var(--zh)}
+.q-hint{color:var(--dim);max-width:40em}
+.opts{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.opt{position:relative;overflow:hidden;display:flex;align-items:baseline;gap:12px;padding:14px 2.4em 14px 16px;background:var(--panel2);border:2px solid var(--line);color:var(--ink);font:500 var(--fs-title)/1.3 var(--ja);text-align:left;cursor:pointer;transition:transform .12s var(--ease)}
+.opt[lang^=zh]{font-family:var(--zh)}
+.opt.long{font:500 var(--fs-body)/1.75 var(--ja)}
+.opt.long[lang^=zh]{font-family:var(--zh)}
+.opt::before{content:"";position:absolute;inset:0;background:var(--c,var(--ok));transform:scaleX(0);transform-origin:left;transition:transform .28s var(--ease)}
+.opt::after{position:absolute;right:16px;top:50%;transform:translateY(-50%);font:700 var(--fs-title)/1 var(--ja)}
+.opt>*{position:relative}
+.opt:hover{transform:translateY(-2px);border-color:var(--ink)}
+.opt:active{transform:scale(.97)}
+.opt:disabled{cursor:default;transform:none}
+.opt.ok{--c:var(--ok);border-color:var(--ok);color:var(--on-ok);transition:transform .12s var(--ease),color 0s .1s}
+.opt.no{--c:var(--no);border-color:var(--no);color:#fff}
+.opt.ok::before,.opt.no::before{transform:scaleX(1)}
+.opt.ok::after{content:"〇"}
+.opt.no::after{content:"✕"}
+.opt.ok .read,.opt.no .read{color:inherit}
+.opt.dim{opacity:.4;border-color:var(--line)}
+
+.inform{display:flex;gap:12px;align-items:stretch}
+.inbox{flex:1;min-width:0;background:var(--panel2);border:2px solid var(--line);color:var(--ink);padding:12px 16px;font:500 var(--fs-title)/1.3 var(--ja)}
+.inbox:focus{outline:none;border-color:var(--ink)}
+.inbox.ok{background:var(--ok);border-color:var(--ok);color:var(--on-ok)}
+.inbox.no{background:var(--no);border-color:var(--no);color:#fff}
+
+.note{background:var(--panel);border-left:4px solid var(--cool);padding:8px 14px;box-shadow:var(--shadow);overflow-wrap:anywhere}
+.listen{display:flex;gap:10px;align-items:center}
+.q-script{max-width:40em;border-left:4px solid var(--cool);padding-left:12px}
+.q-script b{font:700 var(--fs-body)/1.75 var(--ja);margin-right:10px}
+.q-why{max-width:40em;border-left:4px solid var(--no);padding-left:12px}
+.q-why.fine{border-left-color:var(--ok)}
+.q-why b{font:700 var(--fs-body)/1.75 var(--ja);margin-right:10px}
+/* 答完的解释接在题干下面、选项上面（2026-11-14 他在样张里选的）：正确答案短的用标题那一档的字，解释用正文 */
+.q-why,.q-script{max-width:none;background:var(--panel2);border-left-width:6px;padding:10px 16px 12px}
+.q-why b,.q-script b{display:block;margin:0 0 2px}
+.q-why b.big,.q-script b.big{font:700 var(--fs-title)/1.3 var(--ja)}
+.q-why b[lang^=zh]{font-family:var(--zh)}
+.q-foot{display:flex;justify-content:flex-end;gap:10px;min-height:40px;flex-wrap:wrap}
+/* 「这题有问题」：平时不抢眼，靠左放，和右边的「下一题」分开 */
+.flagbox{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-right:auto}
+.btn.quiet{border-color:transparent;color:var(--dim)}
+.btn.quiet:hover{border-color:var(--line);color:var(--ink)}
+
+/* 结算：每行一个大数字加一句结论 */
+.sum{display:grid;gap:10px}
+.sum li{display:flex;align-items:baseline;gap:14px}
+.sum .n{font:600 var(--fs-title)/1.1 var(--mono);font-variant-numeric:tabular-nums;min-width:3.2em;text-align:right;transform-origin:right bottom}
+.sum .n.good{color:var(--ok-ink)}
+.sum .n.bad{color:var(--no)}
+.sum .n.warn{color:var(--hot2)}
+.mapsum h2{font:700 var(--fs-body)/1.5 var(--zh);margin-bottom:8px}
+.plan-note{margin-top:10px}
+.weak{color:var(--dim);max-width:40em}
+
+/* 语音字幕 */
+/* 字幕贴在题目卡最上面一条（2026-11-14 他在样张里选的）：日语、中文各一行，空着也留这两行的高度，台词来了不推动题目 */
+.voice{display:flex;align-items:stretch;margin:-22px -22px 0;min-width:0;min-height:calc(var(--fs-body)*3.5 + 18px);background:var(--panel2);border-bottom:1px solid var(--line)}
+.bars{display:flex;gap:3px;align-items:center;flex:none;padding:0 14px;background:var(--hot)}
+.bars i{width:3px;height:22px;background:var(--on-fill);transform:scaleY(.2)}
+.voice.on .bars i{animation:bar .45s ease-in-out infinite alternate}
+.bars i:nth-child(2){animation-delay:-.15s}
+.bars i:nth-child(3){animation-delay:-.3s}
+.bars i:nth-child(4){animation-delay:-.05s}
+@keyframes bar{from{transform:scaleY(.2)}to{transform:scaleY(1)}}
+.voice .lines{padding:7px 16px;align-self:center;min-width:0}
+.voice .zh{color:var(--dim)}
+/* 没有台词时，字幕条显示上一题（2026-11-14 他定的）：左边一块写对错，右边两行是题干和答案、去它的学习页。整条都能点 */
+.vprev{display:flex;align-items:stretch;flex:1;min-width:0;padding:0;border:0;background:transparent;text-align:left;cursor:pointer;transition:background-color .12s}
+.vprev:hover{background:var(--panel)}
+.vprev:active .pv-l{transform:scale(.98)}
+.vprev .mk{flex:none;display:flex;align-items:center;justify-content:center;width:52px;font:700 var(--fs-body)/1 var(--ja);background:var(--ok);color:var(--on-ok)}
+.vprev .mk.no{background:var(--no);color:#fff}
+.vprev .pv-l{display:grid;align-content:center;gap:2px;padding:7px 16px;min-width:0;flex:1;transition:transform .12s var(--ease)}
+.vprev .pv-q{display:flex;align-items:baseline;gap:4px 12px;min-width:0;overflow:hidden;white-space:nowrap}
+.vprev .pv-q>*{flex:none}
+.vprev .pv-q b.a{color:var(--hot2)}
+.vprev .pv-s{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px;min-width:0}
+.go-l{font-weight:700;color:var(--hot2)}
+.voice.pv .bars{display:none}
+
+/* 学习页：一栏，从上往下是标题、是什么、怎么变、容易混、题库里的题。字号还是三档 */
+/* 栏宽照「一行不超过 42 个字」定：42 个字，加提示框两边的 28，加每一节两边的 46。这样提示框、表格、题目的右边是齐的 */
+.learn{display:grid;gap:14px;max-width:calc(42em + 74px);min-width:0}
+.lhead{background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--ink);padding:16px 22px;display:grid;gap:6px;justify-items:start;
+  clip-path:polygon(0 0,calc(100% - 18px) 0,100% 18px,100% 100%,0 100%)}
+.lhead h1{font:700 var(--fs-title)/1.3 var(--zh);overflow-wrap:anywhere}
+.lhead .tag{--pc:var(--hot2);--pon:var(--on-hot)}
+.lsec{background:var(--panel);border:1px solid var(--line);padding:16px 22px;display:grid;gap:10px;min-width:0}
+.lsec h2,.wlist h2{font:700 var(--fs-body)/1.5 var(--zh)}
+.lsec p{max-width:40em}
+.lsec .note{border-left:4px solid var(--no);background:var(--panel2);padding:8px 14px;box-shadow:none;max-width:none}   /* 行长由 .learn 的栏宽管（排版规矩：一行 38 到 44 个字） */
+.lsec .note.tip{border-left-color:var(--cool)}
+.rule{width:100%;border-collapse:collapse}
+.rule th{font:var(--fs-read)/1.4 var(--zh);color:var(--dim);text-align:left;padding:0 14px 6px 0;font-weight:400}
+.rule td{border-top:1px solid var(--line);padding:7px 14px 7px 0;vertical-align:top}
+.rule td:last-child,.rule th:last-child{padding-right:0}
+.rule td.hi{font-weight:700}
+.rule td.s,.learn span.w{white-space:nowrap}
+.rule .u{display:inline-block;margin-right:1.4em}
+.rule .u:last-child{margin-right:0}
+.rule .u .j span.w{white-space:nowrap}   /* 八个字以内的词不拆开；整句可以折行 */
+.rule th{white-space:nowrap}
+.rule .u .j span+span{margin-left:.9em}
+/* 带中文意思的例子：一组占一行，日语在前，中文意思用灰色跟在后面（做题页的中文意思也是灰色、正文大小） */
+.rule .u.pair{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 14px;margin-right:0}
+.rule .u .z{color:var(--dim)}
+/* 多条并列的东西一条一行：一行里最要紧的那一个（助词本身）用标题那一档的大字，结论和例句跟在右边 */
+.rule.keyed td{padding-top:12px;padding-bottom:12px}
+.rule td.big{font:700 var(--fs-title)/1.2 var(--ja);white-space:nowrap;padding-right:22px;vertical-align:middle}
+@media (max-width:600px){
+  .rule.keyed thead{display:none}
+  .rule.keyed tr{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:14px;border-top:1px solid var(--line);padding:10px 0}
+  .rule.keyed td{border-top:0;padding:0}
+  .rule.keyed td.big{grid-row:1 / span 2;align-self:start;padding-right:0}
+}
+.see{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline}
+.link{background:none;border:0;padding:0;color:var(--hot2);font:700 var(--fs-body)/1.75 var(--zh);cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.exs{display:grid;gap:8px}
+.ex{display:grid;gap:2px;padding:10px 14px;background:var(--panel2);border-left:4px solid var(--line)}
+.ex.missed{border-left-color:var(--no)}
+.ex .line,.pin .line{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;overflow-wrap:anywhere}
+b.a{font-weight:700;color:var(--hot2)}
+.ex .rec{display:flex;flex-wrap:wrap;gap:2px 12px;align-items:baseline}
+.ex .miss{font:700 var(--fs-read)/1.4 var(--zh);background:var(--no);color:#fff;padding:1px 8px}
+.ex .said{color:var(--no)}
+.pin{border:2px solid var(--hot);border-left-width:6px;background:var(--panel);padding:12px 18px;display:grid;gap:4px}
+.pin>.k{color:var(--hot);font-weight:700}
+.pin .line{font:600 var(--fs-title)/1.4 var(--ja)}
+.pin .line [lang^=zh]{font-family:var(--zh)}
+.pin .said.no{color:var(--no)}
+.pin .said.ok{color:var(--ok-ink)}
+
+/* 结算右边：上面是这一组答错的题，下面是知识点卡片 */
+.endside{display:grid;gap:14px;align-content:start;min-width:0}
+.wlist{display:grid;gap:8px;align-content:start}
+.wrow{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:2px 14px;width:100%;padding:8px 14px;background:var(--panel2);border:1px solid var(--line);border-left:4px solid var(--no);text-align:left;cursor:pointer;transition:transform .12s var(--ease)}
+.wrow:hover{border-color:var(--ink);transform:translateY(-1px)}
+.wrow:active{transform:scale(.98)}
+.wrow .wq{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;min-width:0;overflow-wrap:anywhere}
+.wrow .wp{grid-column:1/-1;color:var(--dim)}
+.wrow .go-l{white-space:nowrap}
+.card.tap{cursor:pointer;transition:transform .12s var(--ease)}
+.card.tap:hover{transform:translateY(-2px)}
+.card.tap:active{transform:scale(.97)}
+@media (max-width:520px){.lhead,.lsec{padding:14px 16px}.vprev .mk{width:40px}}
+
+/* 卡牌 */
+/* 知识点卡片：做题时收起，结算时放在结算卡右边那一块（2026-11-14 他定的）。结算时题目卡分两栏：左边是标题和几个数，右边是卡片 */
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;align-content:start;overflow-y:auto;max-height:440px;min-width:0;padding:2px}
+.q.end{grid-template-columns:minmax(0,20em) minmax(0,1fr);grid-template-rows:auto auto auto auto minmax(0,1fr) auto;column-gap:28px;grid-template-areas:"v v" "m m" "t c" "s c" "w c" "f f"}
+.q.end>.voice{grid-area:v}.q.end>.q-meta{grid-area:m}.q.end>.q-text{grid-area:t}.q.end>.sum{grid-area:s}.q.end>.weak{grid-area:w}.q.end>.endside{grid-area:c}.q.end>.q-foot{grid-area:f}
+.q.end>.q-hint{display:none}
+.card .up{font:700 var(--fs-read)/1.4 var(--zh);background:var(--on);color:var(--c);padding:1px 8px;margin-left:auto}
+@media (max-width:760px){.q.end{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-template-areas:"v" "m" "t" "s" "w" "c" "f"}.cards{max-height:none}}
+.card{--c:var(--lv1);--on:var(--ink);position:relative;overflow:hidden;background:var(--c);color:var(--on);padding:12px 14px 14px;display:grid;gap:8px;align-content:start;
+  clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,0 100%)}
+.card.lv2{--c:var(--lv2);--on:var(--on-fill)}
+.card.lv3{--c:var(--lv3);--on:var(--on-fill)}
+.card.lv4{--c:var(--lv4);--on:var(--on-fill)}
+.card .row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.card .lv{font:700 var(--fs-read)/1.4 var(--mono);background:var(--on);color:var(--c);padding:1px 8px}
+.card .read{color:inherit;opacity:.75}
+.card strong{font:700 var(--fs-body)/1.5 var(--zh)}
+.card .bar{height:5px;background:rgba(20,16,42,.18)}
+.card .bar b{background:var(--on)}
+.card .duo{display:grid;grid-template-columns:auto 1fr;gap:4px 8px;align-items:center}
+.card .duo .k{color:inherit;opacity:.75}
+.card .shine{position:absolute;top:0;bottom:0;left:0;width:45%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.6),transparent);transform:translateX(-130%) skewX(-20deg);pointer-events:none}
+.card .glow{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
+
+/* 地图 */
+.mapsum{background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--ink);padding:18px 22px;box-shadow:var(--shadow)}
+.group{display:grid;gap:10px}
+.group h2{font:700 var(--fs-body)/1.5 var(--zh);display:flex;align-items:baseline;gap:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+
+/* 事件横幅 */
+.banner{position:fixed;inset:0;pointer-events:none;z-index:20;--acc:var(--hot);--acc2:var(--hot2);--on:var(--on-hot)}
+.flash{position:absolute;inset:0;background:var(--acc);opacity:0}
+.band{position:absolute;left:0;right:0;top:30%;height:140px;display:flex;align-items:center}
+.plate{position:absolute;inset:0;transform:scaleY(0);background:linear-gradient(100deg,var(--acc),var(--acc2));box-shadow:0 0 70px -4px var(--acc)}
+.plate::after{content:"";position:absolute;inset:0;
+  background-image:radial-gradient(rgba(0,0,0,.4) 1.5px,transparent 1.7px);background-size:12px 12px;
+  -webkit-mask-image:linear-gradient(90deg,transparent 50%,#000);mask-image:linear-gradient(90deg,transparent 50%,#000)}
+.edge{position:absolute;left:0;top:0;bottom:0;width:min(20vw,210px);background:var(--on-fill);transform:translateX(-100%);
+  clip-path:polygon(0 0,100% 0,calc(100% - 46px) 100%,0 100%)}
+.b-txt{position:relative;margin-left:min(24vw,250px);margin-right:calc(var(--fs-title)*2.8 + 12vw)}
+.b-title{font:900 var(--fs-title)/1.25 var(--zh);color:var(--on);opacity:0}
+.b-ja{font:500 var(--fs-body)/1.75 var(--ja);color:#fff;background:var(--on-fill);padding:1px 12px;margin-top:6px;width:fit-content;max-width:100%;opacity:0}
+.b-tag{position:absolute;right:max(20px,5vw);top:12px;color:var(--acc);background:var(--on-fill);padding:2px 10px;opacity:0;transform-origin:right top}
+.seal{position:absolute;right:max(20px,9vw);top:50%;width:calc(var(--fs-title)*2.6);height:calc(var(--fs-title)*2.6);margin-top:calc(var(--fs-title)*-1.3);
+  display:grid;grid-template-columns:1fr 1fr;place-items:center;background:var(--seal);border:3px solid var(--on-fill);border-radius:10px;color:var(--on-fill);
+  box-shadow:6px 6px 0 rgba(0,0,0,.4);font:900 var(--fs-title)/1 var(--ja);opacity:0}
+.seal b{font-weight:900}
+
+/* 粒子 */
+.fx{position:fixed;inset:0;pointer-events:none;z-index:15}
+.pt{position:absolute;width:9px;height:9px}
+
+/* 底部：右下角固定是确认键，左下是到目前为止选了什么（照主界面样张） */
+.foot{position:sticky;bottom:0;z-index:5;display:flex;align-items:flex-end;gap:16px;padding:14px 0 20px}
+/* 底色只在页面长到要滚动时才出现，四边淡出（样张 2026-11-13 改过：整块底色会把角落的光晕盖出一条硬边） */
+.foot::before{content:"";position:absolute;z-index:-1;top:-20px;bottom:0;left:-16px;right:-16px;background:var(--bg);opacity:0;pointer-events:none;transition:opacity .2s;
+  -webkit-mask-image:linear-gradient(to top,#000 68%,transparent),linear-gradient(90deg,transparent,#000 16px,#000 calc(100% - 16px),transparent);
+          mask-image:linear-gradient(to top,#000 68%,transparent),linear-gradient(90deg,transparent,#000 16px,#000 calc(100% - 16px),transparent);
+  -webkit-mask-composite:source-in;mask-composite:intersect}
+.foot.over::before{opacity:.96}
+.foot-l{flex:1;min-width:0;display:grid;gap:2px}
+.cta{position:relative;overflow:hidden;flex:none;width:var(--go-w);height:var(--go-h);margin-left:auto;border:0;padding:0 20px;
+  background:var(--solid);color:var(--on-solid);font:700 var(--fs-body)/1.5 var(--zh);cursor:pointer;display:flex;align-items:center;justify-content:center;
+  clip-path:polygon(0 0,calc(100% - 16px) 0,100% 16px,100% 100%,0 100%);transition:transform .12s var(--ease)}
+.cta:hover{transform:translateY(-2px)}
+.cta:active{transform:scale(.96)}
+.cta:disabled{background:var(--line);color:var(--dim);cursor:default;transform:none}
+.cta-t{position:relative;display:inline-block}
+.cta-fill{position:absolute;left:0;right:0;bottom:0;height:5px;background:var(--hot);transform-origin:left;transform:scaleX(0)}
+.sum3{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 8px;font-weight:700}
+.sum3 .n{transition:opacity .2s}
+.sum3 .later{opacity:.6}
+.sum3 .cur{box-shadow:0 2px 0 var(--hot)}
+.sum3 .sep{color:var(--dim);font-weight:400}
+
+/* 主界面：最大的入口是今天的课表，旁边是自选练习、知识点地图；有摸底、加练时排在它们下面一行 */
+#vHome{display:grid;align-items:end}
+.home{display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+.entries{display:grid;gap:16px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.entries .x.solo{grid-column:1/-1}
+@media (min-width:760px){
+  .home{grid-template-columns:minmax(0,1fr) minmax(0,1.8fr);height:clamp(360px,58vh,500px)}
+  .today{grid-column:2;grid-row:1}
+  .entries{grid-column:1;grid-row:1;grid-auto-rows:minmax(0,1fr)}
+  .entries>:not(.x){grid-column:1/-1}
+  .entries.more .entry{min-height:0}
+}
+.today{position:relative;overflow:hidden;display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:16px;padding:22px 24px 24px;border:0;text-align:left;cursor:pointer;
+  background:var(--hot);color:var(--on-fill);clip-path:polygon(0 0,calc(100% - 22px) 0,100% 22px,100% 100%,0 100%);transition:transform .12s var(--ease)}
+.today::before{content:"";position:absolute;inset:0;pointer-events:none;
+  background-image:radial-gradient(rgba(20,16,42,.22) 1.5px,transparent 1.7px);background-size:12px 12px;
+  -webkit-mask-image:linear-gradient(100deg,transparent 45%,#000);mask-image:linear-gradient(100deg,transparent 45%,#000)}
+.today>*{position:relative}
+.today:hover{transform:translateY(-2px)}
+.today:active{transform:scale(.98)}
+.today:disabled{cursor:default;transform:none;background:var(--panel2);color:var(--ink)}
+.t-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.t-name{font:900 var(--fs-title)/1.25 var(--zh)}
+.t-state{font:700 var(--fs-read)/1.4 var(--zh);background:var(--on-fill);color:var(--on-solid);padding:3px 12px;white-space:nowrap}
+.t-nums{display:flex;flex-wrap:wrap;align-items:center;gap:8px 40px}
+.t-num{display:grid}
+.t-num .n{font:600 var(--fs-title)/1.1 var(--mono);font-variant-numeric:tabular-nums}
+.t-num .k{color:inherit;opacity:.8}
+.t-chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{display:inline-flex;align-items:center;gap:8px;padding:2px 12px;background:var(--panel);color:var(--ink);font-weight:700;white-space:nowrap}
+.chip::before{content:"";width:8px;height:8px;background:var(--dc,var(--line));transform:rotate(45deg)}
+.chip .read{color:var(--ink)}
+.entry{position:relative;display:grid;align-content:space-between;gap:14px;min-height:120px;padding:18px 20px;background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--ink);
+  text-align:left;cursor:pointer;clip-path:polygon(0 0,calc(100% - 16px) 0,100% 16px,100% 100%,0 100%);transition:transform .12s var(--ease)}
+.entry:hover{transform:translateY(-2px);border-color:var(--ink)}
+.entry:active{transform:scale(.97)}
+.entry:disabled{cursor:default;transform:none;border-color:var(--line);border-top-color:var(--line);color:var(--dim)}
+.e-name{font:700 var(--fs-title)/1.25 var(--zh)}
+.e-meta{display:grid;gap:2px}
+
+/* 自选练习：一步一屏，三张大卡片 */
+#vSteps{display:grid;align-items:center}
+.picks-box{position:relative}
+.picks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.picks.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.pick{position:relative;overflow:hidden;display:grid;gap:6px;align-content:start;min-height:190px;padding:20px 22px;background:var(--panel);border:2px solid var(--line);
+  text-align:left;cursor:pointer;transition:transform .12s var(--ease)}
+.pick::before{content:"";position:absolute;inset:0;background:var(--hot);transform:scaleX(0);transform-origin:left;transition:transform .28s var(--ease)}
+.pick>*{position:relative}
+.pick:hover{transform:translateY(-2px);border-color:var(--ink)}
+.pick:active{transform:scale(.97)}
+.pick:disabled{cursor:default;transform:none}
+.pick.off{border-style:dashed;color:var(--dim)}
+.pick.off:hover{border-color:var(--line)}
+.pick.on{border-color:var(--hot);color:var(--on-fill);transition:transform .12s var(--ease),color 0s .1s}
+.pick.on::before{transform:scaleX(1)}
+.p-key{position:absolute;right:16px;top:14px}
+.p-name{font:700 var(--fs-title)/1.25 var(--zh);padding-right:24px}
+.p-desc{color:var(--dim)}
+.pick.on .p-desc,.pick.on .read{color:inherit}
+.p-n{margin-top:auto}
+.lockin{position:absolute;inset:0;display:grid;align-content:center;gap:6px;padding:28px 32px;color:var(--on-fill);overflow:hidden}
+.lk-bg{position:absolute;inset:0;background:var(--hot);transform-origin:left}
+.lockin>:not(.lk-bg){position:relative}
+.lk-title{font:900 var(--fs-title)/1.3 var(--zh)}
+.lockin .read,.lockin .k{color:inherit}
+@media (max-width:760px){.picks,.picks.two{grid-template-columns:minmax(0,1fr);gap:12px}.pick{min-height:0;padding:14px 18px}}
+
+/* 启动画面：从点了开始到开始做题之间的短过场，任何点击或按键都让它立刻结束 */
+.launch{position:fixed;inset:0;z-index:30;overflow:hidden}
+.l-veil{position:absolute;inset:0;background:var(--bg);opacity:0}
+.l-band{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);min-height:230px;padding:30px 0;display:flex;align-items:center}
+.l-plate{position:absolute;inset:0;background:var(--hot);transform-origin:left;transform:scaleX(0)}
+.l-plate::after{content:"";position:absolute;inset:0;
+  background-image:radial-gradient(rgba(20,16,42,.22) 1.5px,transparent 1.7px);background-size:12px 12px;
+  -webkit-mask-image:linear-gradient(90deg,transparent 50%,#000);mask-image:linear-gradient(90deg,transparent 50%,#000)}
+.l-stripe{position:absolute;left:0;right:0;bottom:-14px;height:8px;background:var(--lv3);transform:translateX(-101%)}
+.l-flash{position:absolute;inset:0;background:var(--panel);opacity:0}
+.l-txt{position:relative;display:grid;gap:14px;padding:0 max(24px,8vw);color:var(--on-fill);min-width:0}
+.l-title{font:900 var(--fs-title)/1.25 var(--zh);opacity:0}
+.l-nums{display:flex;flex-wrap:wrap;gap:6px 36px}
+.l-num{display:grid;opacity:0}
+.l-num b{font:600 var(--fs-title)/1.1 var(--mono);font-variant-numeric:tabular-nums}
+.l-num span{font:var(--fs-read)/1.4 var(--zh);opacity:.8}
+.l-chips{display:flex;flex-wrap:wrap;gap:8px}
+.l-chips .chip{opacity:0;transform-origin:left}
+
+@media (max-width:820px){.band{height:124px}}
+@media (max-width:520px){:root{--go-w:184px;--go-h:56px}.opts{grid-template-columns:1fr}.inform{flex-direction:column}.hdr,.hd{column-gap:24px}.t-nums{column-gap:28px}}
+@media (prefers-reduced-motion:reduce){.bg::after{animation:none}.phases li,.phases li.cur::after{transition:none}}
+
+</style>
+<style>
+/* ---------- 样张自己的：开关面板 ---------- */
+.swp{max-width:1180px;margin:0 auto;padding:16px 16px 0;display:grid;gap:6px}
+.swp .row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.swp .row>.k{flex:none;width:9.5em}
+.swp .btn{padding:3px 12px}
+.swp .all{margin-left:auto}
+@media (max-width:600px){.swp .row>.k{width:100%}.swp .all{margin-left:0}}
+
+/* ---------- 试验中的样式：只在对应开关打开时生效 ---------- */
+/* 一、汉字上的读音。读音用读数那一档的字号；行高放开，给读音留出地方。
+   点一下才出：读音浮在字的正上方，不占位置，所以点开、收起时一个字都不会挪（读音比字宽也不会把字撑开）。
+   一直标着：读音照常占位置，字居中，不把字拉开。 */
+.ruby-tap .learn [lang=ja],.ruby-always .learn [lang=ja]{line-height:2.3}
+.learn ruby.rb{ruby-align:center}
+.learn ruby.rb rt{font:var(--fs-read)/1.1 var(--ja);color:var(--dim);font-weight:400;user-select:none}
+.ruby-tap .learn ruby.rb{position:relative;cursor:pointer;text-decoration:underline dotted var(--dim);text-decoration-thickness:1px;text-underline-offset:5px}
+.ruby-tap .learn ruby.rb rt{display:block;position:absolute;left:50%;bottom:calc(100% - 1px);transform:translateX(-50%);white-space:nowrap;visibility:hidden;pointer-events:none}
+.ruby-tap .learn ruby.rb.show rt{visibility:visible}
+.ruby-tap .learn ruby.rb:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+
+/* 二、听。样张不出声，按下去只有画面上的反应：那一句下面一条线从左走到右 */
+.hear{background:transparent;border:1px solid var(--line);color:var(--dim);font:var(--fs-read)/1.4 var(--zh);padding:1px 8px;cursor:pointer;transition:transform .12s var(--ease);flex:none}
+.hear:hover{border-color:var(--ink);color:var(--ink);transform:translateY(-1px)}
+.hear:active{transform:scale(.96)}
+.heard{position:relative}
+.heard::after{content:"";position:absolute;left:0;right:0;bottom:-2px;height:2px;background:var(--hot2);transform-origin:left;animation:hearbar .9s linear both}
+@keyframes hearbar{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.rule .u.pair .hear{align-self:center}
+
+/* 三、自己试一个 */
+.try{display:grid;gap:8px;padding:12px 14px;background:var(--panel2);border-left:4px solid var(--hot2)}
+.try .tq{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}
+.try .tq b{font:700 var(--fs-title)/1.3 var(--ja)}
+.try .tform{display:flex;gap:8px;max-width:26em}
+.try .tin{flex:1;min-width:0;background:var(--panel);border:2px solid var(--line);color:var(--ink);padding:6px 12px;font:500 var(--fs-body)/1.75 var(--ja)}
+.try .tin:focus{outline:none;border-color:var(--ink)}
+.try .tchoice{display:flex;gap:8px}
+.try .tchoice .btn{font:700 var(--fs-title)/1.2 var(--ja);padding:4px 22px}
+.try .btn.ok{background:var(--ok);border-color:var(--ok);color:var(--on-ok)}
+.try .btn.no{background:var(--no);border-color:var(--no);color:var(--on-fill)}
+.try .tr.ok{color:var(--ok-ink);font-weight:700}
+.try .tr.no{color:var(--no);font-weight:700}
+.rule tr.lit td{background:var(--panel2)}
+.rule tr.lit td:first-child{box-shadow:inset 4px 0 0 var(--hot2)}
+
+/* 四、容易混：先猜再看 */
+.note.guess{display:grid;gap:8px}
+.note.guess .gopts{display:flex;flex-wrap:wrap;gap:8px}
+.note.guess .gopts .btn{background:var(--panel)}
+.note.guess .gopts .btn.ok{background:var(--ok);border-color:var(--ok);color:var(--on-ok)}
+.note.guess .gopts .btn.no{background:var(--no);border-color:var(--no);color:var(--on-fill)}
+.note.guess .gopts .btn:disabled{color:inherit}
+
+/* 五、彩色的字调深一点（色块不变，只动写在浅色底上的字）。对比度：橙红 3.2 变 5.1，绿 3.4 变 5.2，紫 4.1 变 4.6（都是对着最浅的底算的） */
+.ink-deep .ex .said,.ink-deep .pin .said.no,.ink-deep .try .tr.no{color:#c43f1d}
+.ink-deep .ex .miss{color:var(--on-fill)}
+.ink-deep b.a,.ink-deep .link{color:#8048ed}
+.ink-deep .pin .said.ok,.ink-deep .try .tr.ok{color:#007b5f}
+</style>
+</head>
+<body>
+<div class="bg" aria-hidden="true"></div>
+
+<section class="swp" id="swp" aria-label="样张的开关"></section>
+
+<div class="screen nofoot" id="screen">
+  <header class="hdr">
+    <button class="btn back" id="back" type="button"><span class="cta-t">返回</span></button>
+    <div class="hd"><p class="stepno"><b class="s-name">知识点</b><span class="read" id="lHdr"></span></p></div>
+  </header>
+  <section class="view" id="viewLearn"><div class="learn" id="learn"></div></section>
+</div>
+
+<script>
+'use strict';
+// 讲解和题目：content/class-grammar.json 里 p-place、v-te、v-nai 三个知识点，原样
+const DATA = {"points":[{"id":"v-te","name":"て形・た形","group":"动词变化","level":"N5","learn":{"what":["动词后面还要接「ください」这类话时，用て形，比如「書いてください」（请写）。","说过去的事，多半用た形，比如「書いた」（写了）。"],"rule":{"head":["动词和词尾","て形・た形","例"],"rows":[["一类「う・つ・る」",["って","った"],[["買う 買って 買った","买"]]],["一类「ぬ・ぶ・む」",["んで","んだ"],[["飲む 飲んで 飲んだ","喝"]]],["一类「く」",["いて","いた"],[["書く 書いて 書いた","写"]]],["一类「ぐ」",["いで","いだ"],[["泳ぐ 泳いで 泳いだ","游泳"]]],["一类「す」",["して","した"],[["話す 話して 話した","说"]]],["二类","去掉「る」，加「て」或「た」",[["食べる 食べて 食べた","吃"]]]]},"tip":"先背て形：た形只要把「て」换成「た」、「で」换成「だ」。","warn":["「行く」是例外：て形是「行って」，不是「行いて」。","「ぐ」结尾变成「いで」：是「泳いで」，不是「泳いて」。","「る」结尾的不一定是二类：「帰る」是一类，て形是「帰って」。"]}},{"id":"v-nai","name":"ない形","group":"动词变化","level":"N5","learn":{"what":["ない形是动词的否定说法，比如「書かない」（不写）。","它属于普通体，也就是句尾不带「ます」的说法。"],"rule":{"head":["动词","怎么变","例"],"rows":[["一类动词","词尾改成「あ」段（「く」变「か」，「む」变「ま」），再加「ない」",[["書く 書かない","写、不写"],["飲む 飲まない","喝、不喝"]]],["二类动词","去掉「る」，再加「ない」",[["食べる 食べない","吃、不吃"]]]]},"tip":"老师的背法：一类背熟「書く」，二类背熟「食べる」，别的动词照着套。","warn":["二类动词去掉「る」直接加「ない」：是「食べない」，不是「食べらない」。","「る」结尾的不一定是二类：「帰る」是一类，ない形是「帰らない」。"]}},{"id":"p-place","name":"场所的 で・に・を","group":"助词","level":"N5","learn":{"what":["场所后面用哪个助词，要看句尾的动词。"],"rule":{"title":"怎么用","big":0,"head":["助词","句尾的动词说的是","例句"],"rows":[[["で"],"在那个地方做一件事（学习、拍照）",[["図書館で勉強します","在图书馆学习"],["山で写真を撮る","在山上拍照"]]],[["に"],"人或东西就在那个地方（在、有）",[["家族は香港にいます","家人在香港"],["駅の前に喫茶店がたくさんある","车站前面有很多咖啡店"]]],[["を"],"在那个地方移动（走路、散步），或者离开那里",[["公園を散歩する","在公园散步"],["部屋を出る","走出房间"]]]]},"warn":["「で」和「を」都说得通时，看有没有移动：「空を飛ぶ」是飞来飞去，「空で飛ぶ」像鸟停在空中拍翅膀。","在跑步机上跑步，位置没有移动，所以说「ランニングマシンで走る」。","说明会、会议这类活动的「ある」是举办，场所用「で」：「ロビーで説明会があります」（在大厅办说明会）。"],"see":["p-aru","p-wo"]}}],"items":[{"id":"te-01","points":["v-te"],"q":"買う","hint":"て形","answer":"買って","why":"う・つ・る 结尾，て形是「って」。"},{"id":"te-02","points":["v-te"],"q":"飲む","hint":"て形","answer":"飲んで","why":"ぬ・ぶ・む 结尾，て形是「んで」。"},{"id":"te-03","points":["v-te"],"q":"泳ぐ","hint":"て形","answer":"泳いで","why":"ぐ 结尾，て形是「いで」。"},{"id":"te-04","points":["v-te"],"q":"行く","hint":"て形","answer":"行って","why":"行く 是例外。虽然是く结尾，て形是「行って」，不是「行いて」。"},{"id":"te-05","points":["v-te"],"q":"話す","hint":"て形","answer":"話して","why":"す 结尾，て形是「して」。"},{"id":"te-06","points":["v-te"],"q":"書く","hint":"写出て形","answer":"書いて","why":"く 结尾，て形是「いて」。"},{"id":"te-07","points":["v-te"],"q":"飲む","hint":"写出た形","answer":"飲んだ","why":"た形就是把て形的て换成た，「んで」变成「んだ」。"},{"id":"te-08","points":["v-te"],"q":"食べる","hint":"写出て形","answer":"食べて","why":"二类动词去掉る，加て。"},{"id":"te-09","points":["v-te"],"q":"行く","hint":"写出た形","answer":"行った","why":"行く 是例外，て形是「行って」，た形是「行った」。"},{"id":"te-10","points":["v-te"],"q":"買う","hint":"た形","answer":"買った","why":"う 结尾，て形是「って」，た形是「った」。"},{"id":"te-11","points":["v-te"],"q":"泳ぐ","hint":"写出て形","answer":"泳いで","why":"ぐ 结尾，て形是「いで」。"},{"id":"te-12","points":["v-te"],"q":"話す","hint":"写出て形","answer":"話して","why":"す 结尾，て形是「して」。"},{"id":"nai-01","points":["v-nai"],"q":"書く","hint":"ない形","answer":"書かない","why":"一类动词词尾改成あ段，再加ない。"},{"id":"nai-02","points":["v-nai"],"q":"飲む","hint":"写出ない形","answer":"飲まない","why":"照着模板「書かない」套，む 改成あ段的ま。"},{"id":"nai-03","points":["v-nai"],"q":"食べる","hint":"ない形","answer":"食べない","why":"二类动词全部是去掉る，再加后面的东西。"},{"id":"pp-01","points":["p-place"],"q":"図書館（　）勉強します。","hint":"在图书馆学习","answer":"で","why":"勉強する 是动作动词，动作的场所用で。"},{"id":"pp-02","points":["p-place"],"q":"家族は香港（　）います。","hint":"家人在香港","answer":"に","why":"いる 表示存在，存在的场所用に。"},{"id":"pp-03","points":["p-place"],"q":"駅の前（　）喫茶店がたくさんある。","hint":"车站前面有很多咖啡店","answer":"に","why":"ある 在这里表示存在，存在的场所用に。"},{"id":"pp-04","points":["p-place"],"q":"山（　）写真を撮る。","hint":"在山上拍照","answer":"で","why":"撮る 是动作动词，动作的场所用で。"},{"id":"pp-05","points":["p-place"],"q":"场所用哪个助词，要看什么？","qz":true,"oz":true,"hint":"","answer":"句尾的动词","why":"场所跟着动词走：动作用で，存在和状态用に，移动和离开用を。"},{"id":"pp-06","points":["p-place"],"q":"ランニングマシン（　）走る。","hint":"在跑步机上跑步","answer":"で","why":"跑步机上跑步没有位移，所以用で。"},{"id":"pp-07","points":["p-place"],"q":"哪一句是“在天空中飞来飞去”？","qz":true,"hint":"","answer":"空を飛ぶ","why":"を 表示移动经过的场所。空で飛ぶ 是定点，像鸟停在空中拍翅膀。"}],"names":{"v-te":"て形・た形","v-nai":"ない形","v-pot":"可能形","v-other":"意志・假定・命令形","v-voice":"被动・使役・使役被动","v-ta-use":"た形的特殊用法","jt-pair":"自他动词的区分","jt-state":"状态：ている与てある","p-place":"场所的 で・に・を","p-aru":"「ある」是举办、发生时用で","p-wo":"离开、移动的を","p-de":"で 的五种用法","wg-focus":"重点和新旧信息","wg-obj":"一定用が的对象","wg-sub":"名词修饰句的小主语","wg-scene":"眼前的状况用が","wg-topic":"AはBが","wg-mod":"名词修饰的接法","pl-what":"什么算普通体","pl-verb":"动词改普通体","pl-adj":"形容词、名词改普通体","pl-da":"「だ」要不要留","pl-omou":"と思います","pl-no":"动词句名词化：の","pl-mod":"普通体修饰名词","l18-weather":"天气用语","l18-expr":"第18课的口语表达"}};
+// 读音：他的笔记里标过的（<ruby>），只取这三页日语里用得到的
+const RUBY = {"図書館":"としょかん","勉強":"べんきょう","山":"やま","写真":"しゃしん","撮":"と","家族":"かぞく","香港":"ほんこん","駅":"えき","前":"まえ","喫茶店":"きっさてん","公園":"こうえん","散歩":"さんぽ","部屋":"へや","出":"で","空":"そら","飛":"と","走":"はし","説明会":"せつめいかい","買":"か","飲":"の","書":"か","泳":"およ","話":"はな","食":"た","行":"い","帰":"かえ","待":"ま","聞":"き","見":"み"};
+const KEYS = Object.keys(RUBY).sort((a, b) => b.length - a.length);
+const SELFTEST = /selftest/.test(location.search);
+const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const EASE = 'cubic-bezier(.2,.8,.2,1)';
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+
+/* ---------- 开关。默认是推荐的一档；now 是现在正式页面的做法 ---------- */
+const SW = [
+  ['ruby', '汉字上的读音', [['now', '现在的：不标'], ['tap', '点一下才出'], ['always', '一直标着']]],
+  ['hear', '例句旁边的「听」', [['now', '现在的：没有'], ['on', '有']]],
+  ['tryit', '表下面自己试一个', [['now', '现在的：没有'], ['on', '有']]],
+  ['warn', '容易混', [['now', '现在的：直接写着'], ['guess', '先猜再看']]],
+  ['ink', '彩色的字', [['now', '现在的'], ['deep', '调深一点']]],
+];
+const PICK = {ruby: 'tap', hear: 'on', tryit: 'on', warn: 'guess', ink: 'deep'};   // 推荐的
+const NOW = {ruby: 'now', hear: 'now', tryit: 'now', warn: 'now', ink: 'now'};
+const PAGES = ['p-place', 'v-te', 'v-nai'];
+const S = Object.assign({page: 'p-place'}, PICK);
+// 开关的状态写在地址的 # 里（不存盘）：刷新还在，也方便把某一种组合的地址发给别人
+function readHash() {
+  for (const kv of location.hash.slice(1).split('&')) { const [k, v] = kv.split('='); if (k === 'page' ? PAGES.includes(v) : SW.some(s => s[0] === k && s[2].some(o => o[0] === v))) S[k] = v; }
+}
+function writeHash() { try { history.replaceState(null, '', '#' + Object.keys(S).map(k => `${k}=${S[k]}`).join('&')); } catch (e) { /* 双击打开时有的浏览器不让改，不要紧 */ } }
+
+/* ---------- 样张里的假数据（只有这些是编的） ---------- */
+// 作答记录：哪道题答错过几次、最近一次答了什么
+const MISS = {'pp-04': [1, '11-13', 'が'], 'pp-07': [1, '11-13', '空で飛ぶ'], 'te-01': [3, '11-13', '買いて'], 'te-05': [1, '11-12', '話って']};
+// 自己试一个。词都是题库里有的；变出来的样子是照表推的。row 是用到表里第几行（从 0 数），-1 是例外
+const TRY = {
+  'v-te': {ask: '的て形', list: [
+    {w: '待つ', a: ['待って', 'まって'], row: 0}, {w: '聞く', a: ['聞いて', 'きいて'], row: 2}, {w: '見る', a: ['見て', 'みて'], row: 5},
+    {w: '帰る', a: ['帰って', 'かえって'], row: 0, more: '「帰る」是「る」结尾的一类动词。'}, {w: '行く', a: ['行って', 'いって'], row: -1, more: '「行く」是例外，不照「く」那一行。'}]},
+  'v-nai': {ask: '的ない形', list: [
+    {w: '待つ', a: ['待たない', 'またない'], row: 0}, {w: '見る', a: ['見ない', 'みない'], row: 1}, {w: '聞く', a: ['聞かない', 'きかない'], row: 0},
+    {w: '帰る', a: ['帰らない', 'かえらない'], row: 0, more: '「帰る」是「る」结尾的一类动词。'}]},
+  'p-place': {choice: ['で', 'に', 'を'], list: [
+    {s: '図書館（　）勉強します。', zh: '在图书馆学习', a: 'で', row: 0}, {s: '家族は香港（　）います。', zh: '家人在香港', a: 'に', row: 1},
+    {s: '公園（　）散歩する。', zh: '在公园散步', a: 'を', row: 2}, {s: '山（　）写真を撮る。', zh: '在山上拍照', a: 'で', row: 0},
+    {s: '駅の前（　）喫茶店がたくさんある。', zh: '车站前面有很多咖啡店', a: 'に', row: 1}, {s: '部屋（　）出る。', zh: '走出房间', a: 'を', row: 2}]},
+};
+// 容易混：先猜再看。每条提示配一个两选一，第一个是对的；页面上的先后固定地错开
+const GUESS = {
+  'v-te': [['「行く」的て形是哪一个', '行って', '行いて'], ['「泳ぐ」的て形是哪一个', '泳いで', '泳いて'], ['「帰る」的て形是哪一个', '帰って', '帰て']],
+  'v-nai': [['「食べる」的ない形是哪一个', '食べない', '食べらない'], ['「帰る」的ない形是哪一个', '帰らない', '帰ない']],
+  'p-place': [['在天上飞来飞去，是哪一个', '空を飛ぶ', '空で飛ぶ'], ['在跑步机上跑步，是哪一个', 'ランニングマシンで走る', 'ランニングマシンを走る'], ['在大厅办说明会，是哪一个', 'ロビーで説明会があります', 'ロビーに説明会があります']],
+};
+
+/* ---------- 画学习页。照 app/app.js 的 renderLearn、ruleCell、jaMark、lineHTML、exHTML ---------- */
+// 一串日语：按开关给汉字标读音
+function rb(ja) {
+  ja = String(ja);
+  if (S.ruby === 'now') return esc(ja);
+  let out = '', i = 0;
+  while (i < ja.length) {
+    const k = KEYS.find(x => ja.startsWith(x, i));
+    if (k) { out += `<ruby class="rb"${S.ruby === 'tap' ? ' tabindex="0"' : ''}>${esc(k)}<rt>${esc(RUBY[k])}</rt></ruby>`; i += k.length; } else { out += esc(ja[i]); i++; }
+  }
+  return out;
+}
+const hearBtn = () => (S.hear === 'on' ? '<button class="hear" type="button">听</button>' : '');
+const jaMark = t => String(t).split(/(「[^」]*」)/).map(part => {
+  if (part[0] !== '「') return esc(part);
+  const s = part.slice(1, -1);
+  return [...s].length <= 8 ? `<span class="w">「<span lang="ja">${rb(s)}</span>」</span>` : `「<span lang="ja">${rb(s)}</span>」`;
+}).join('');
+function ruleCell(c, k, big) {
+  const cls = k === big ? 'big' : big === undefined && k === 1 && Array.isArray(c) ? 'hi' : '';
+  if (!Array.isArray(c)) return `<td class="${cls}${[...c].length <= 10 ? ' s' : ''}">${jaMark(c)}</td>`;
+  return `<td class="${cls}">${c.map(u => {
+    const [ja, zh] = Array.isArray(u) ? u : [u, ''];
+    const words = String(ja).split(' ').map(w => `<span${[...w].length <= 8 ? ' class="w"' : ''}>${rb(w)}</span>`).join(S.ruby === 'now' ? '' : '&#8203;');   // 带读音的词之间浏览器不肯折行，窄屏会把表撑宽，所以给一个可以折的地方
+    return `<span class="u${zh ? ' pair' : ''}"><span class="j" lang="ja">${words}</span>${zh ? hearBtn() + `<span class="z">${esc(zh)}</span>` : ''}</span>`;
+  }).join('')}</td>`;
+}
+const ansLang = it => (it.oz ? 'zh-Hans' : 'ja');
+function lineHTML(it) {
+  const a = `<b class="a" lang="${ansLang(it)}">${it.oz ? esc(it.answer) : rb(it.answer)}</b>`;
+  if (!it.qz && it.q.includes('（　）')) { const [x, y] = it.q.split('（　）'); return `<span lang="ja">${rb(x)}${a}${rb(y)}</span>`; }
+  if (it.qz) return `<span lang="zh-Hans">${esc(it.q)}</span>${a}`;
+  return `<span lang="ja">${rb(it.q)}</span><span class="k">${esc((it.hint || '').replace(/^用假名写出|^写出/, ''))}</span>${a}`;
+}
+function exHTML(it) {
+  const m = MISS[it.id];
+  const rec = m ? `<p class="rec"><span class="miss">答错过 ${m[0]} 次</span><span class="said">${esc(m[1])} 你答了「<b lang="${ansLang(it)}">${esc(m[2])}</b>」</span></p>` : '';
+  return `<li class="ex${m ? ' missed' : ''}" data-item="${esc(it.id)}"><p class="line">${lineHTML(it)}${it.qz ? '' : hearBtn()}</p><p class="why">${esc(it.why || '')}</p>${rec}</li>`;
+}
+function warnHTML(p, t, i) {
+  const g = S.warn === 'guess' && GUESS[p.id] && GUESS[p.id][i];
+  if (!g) return `<p class="note">${jaMark(t)}</p>`;
+  const opts = [`<button class="btn" type="button" data-ok="1" lang="ja">${esc(g[1])}</button>`, `<button class="btn" type="button" lang="ja">${esc(g[2])}</button>`];
+  if (i % 2) opts.reverse();
+  return `<div class="note guess" data-g="${i}"><p class="gq">${jaMark(g[0])}</p><div class="gopts">${opts.join('')}</div><p class="ga" hidden>${jaMark(t)}</p></div>`;
+}
+let tryIdx = 0, tryDone = false, composing = false;
+function tryHTML(p) {
+  const T = S.tryit === 'on' && p.learn.rule && TRY[p.id];
+  if (!T) return '';
+  const q = T.list[tryIdx % T.list.length];
+  const head = T.choice ? `<p class="tq"><span lang="ja">${rb(q.s)}</span><span class="z k">${esc(q.zh)}</span></p><div class="tchoice" id="tchoice">${T.choice.map(c => `<button class="btn" type="button" lang="ja" data-c="${esc(c)}">${esc(c)}</button>`).join('')}</div>`
+    : `<p class="tq"><b lang="ja">${rb(q.w)}</b><span>${esc(T.ask)}</span></p><form class="tform" id="tform"><input class="tin" id="tin" lang="ja" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="${esc(q.w + T.ask)}"><button class="btn" type="submit" id="tgo">确定</button></form>`;
+  return `<div class="try" id="try"><span class="k">试一个</span>${head}<p class="tr" id="tr" hidden></p></div>`;
+}
+function render() {
+  const p = DATA.points.find(x => x.id === S.page), l = p.learn, list = DATA.items.filter(i => i.points.includes(p.id));
+  document.body.className = [`ruby-${S.ruby}`, `hear-${S.hear}`, `try-${S.tryit}`, `warn-${S.warn}`, `ink-${S.ink}`].join(' ');
+  $('lHdr').textContent = `${p.level ? p.level + ' · ' : ''}L1`;
+  const out = [`<section class="lhead in"><span class="tag">${esc(p.group)}</span><h1>${esc(p.name)}</h1>
+    <p class="k">题库 ${list.length} 道 · 答错过 ${list.filter(i => MISS[i.id]).length} 道</p></section>`];
+  out.push(`<section class="lsec in" data-sec="what"><h2>是什么</h2>${l.what.map(t => `<p>${jaMark(t)}</p>`).join('')}</section>`);
+  if (l.rule) out.push(`<section class="lsec in" data-sec="rule"><h2>${esc(l.rule.title || '怎么变')}</h2>
+    <table class="rule${Number.isInteger(l.rule.big) ? ' keyed' : ''}"><thead><tr>${l.rule.head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${l.rule.rows.map(r => `<tr>${r.map((c, k) => ruleCell(c, k, Number.isInteger(l.rule.big) ? l.rule.big : undefined)).join('')}</tr>`).join('')}</tbody></table>
+    ${l.tip ? `<p class="note tip">${jaMark(l.tip)}</p>` : ''}${tryHTML(p)}</section>`);
+  const see = (l.see || []).map(id => DATA.names[id]).filter(Boolean);
+  if ((l.warn && l.warn.length) || see.length) out.push(`<section class="lsec in" data-sec="warn"><h2>容易混</h2>${(l.warn || []).map((t, i) => warnHTML(p, t, i)).join('')}
+    ${see.length ? `<p class="see"><span class="k">相关</span>${see.map(n => `<button class="link" type="button">${esc(n)}</button>`).join('')}</p>` : ''}</section>`);
+  out.push(`<section class="lsec in" data-sec="items"><h2>题库里的题</h2><ul class="exs">${list.map(exHTML).join('')}</ul></section>`);
+  $('learn').innerHTML = out.join('');
+  tryDone = false;
+  drawPanel(); writeHash();
+}
+const enter = n => { if (!RM && n) n.animate([{opacity: 0, transform: 'translateY(14px)'}, {opacity: 1, transform: 'none'}], {duration: 320, easing: EASE}); };   // 新内容进场：照动效规矩的起点数值
+
+/* ---------- 开关面板 ---------- */
+function drawPanel() {
+  const row = (label, btns, extra = '') => `<div class="row"><span class="k">${label}</span>${btns}${extra}</div>`;
+  const pages = PAGES.map(id => `<button class="btn" type="button" data-page="${id}" aria-pressed="${S.page === id}">${esc(DATA.names[id])}</button>`).join('');
+  const all = `<span class="all"><button class="btn quiet" type="button" data-all="now">都拨到现在的</button><button class="btn quiet" type="button" data-all="pick">都拨到推荐的</button></span>`;
+  $('swp').innerHTML = row('看哪一页', pages, all) + SW.map(([k, label, opts]) => row(label, opts.map(([v, t]) => `<button class="btn" type="button" data-k="${k}" data-v="${v}" aria-pressed="${S[k] === v}">${esc(t)}${PICK[k] === v ? '（推荐）' : ''}</button>`).join(''))).join('');
+}
+$('swp').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.page) { S.page = b.dataset.page; tryIdx = 0; }
+  else if (b.dataset.all) Object.assign(S, b.dataset.all === 'now' ? NOW : PICK);
+  else if (b.dataset.k) S[b.dataset.k] = b.dataset.v;
+  render();
+});
+
+/* ---------- 操作 ---------- */
+const learn = $('learn');
+function hear(btn) {   // 样张不出声：那一句下面一条线走一遍
+  const host = btn.closest('.u, .line'); if (!host) return;
+  host.classList.remove('heard'); void host.offsetWidth; host.classList.add('heard');
+  clearTimeout(host._t); host._t = setTimeout(() => host.classList.remove('heard'), 950);
+}
+function litRow(row) { learn.querySelectorAll('.rule tr.lit').forEach(r => r.classList.remove('lit')); const tr = row >= 0 && learn.querySelectorAll('.rule tbody tr')[row]; if (tr) tr.classList.add('lit'); return tr; }
+const rowName = tr => (tr ? tr.children[0].textContent.replace(/\s+/g, '') : '');
+function tryCheck(given) {
+  const p = DATA.points.find(x => x.id === S.page), T = TRY[p.id], q = T.list[tryIdx % T.list.length], tr = $('tr');
+  const ok = T.choice ? given === q.a : q.a.includes(String(given).trim());
+  const row = litRow(q.row), where = row ? `用的是「${rowName(row)}」这一行。` : '';
+  tr.className = 'tr ' + (ok ? 'ok' : 'no'); tr.hidden = false;
+  tr.innerHTML = (ok ? '对了。' : `是${jaMark('「' + (T.choice ? q.s.replace('（　）', q.a) : q.a[0]) + '」')}。`) + `<span style="font-weight:400;color:var(--ink)"> ${jaMark(q.more || '')}${esc(where)}</span>`;
+  enter(tr);
+  tryDone = true;
+  if (T.choice) { $('tchoice').querySelectorAll('button').forEach(b => { b.disabled = true; if (b.dataset.c === q.a) b.classList.add('ok'); else if (b.dataset.c === given) b.classList.add('no'); }); $('tchoice').insertAdjacentHTML('beforeend', '<button class="btn" type="button" id="tnext">换一个</button>'); }
+  else { $('tin').readOnly = true; $('tgo').textContent = '换一个'; }
+  return ok;
+}
+function tryNext() { tryIdx++; const t = $('try'); const p = DATA.points.find(x => x.id === S.page); litRow(-2); t.outerHTML = tryHTML(p); tryDone = false; enter($('try')); const i = $('tin'); if (i) i.focus({preventScroll: true}); }
+learn.addEventListener('click', e => {
+  const t = e.target;
+  const r = t.closest('ruby.rb'); if (r && S.ruby === 'tap') { r.classList.toggle('show'); return; }
+  const h = t.closest('.hear'); if (h) return hear(h);
+  if (t.id === 'tnext') return tryNext();
+  const c = t.closest('#tchoice button'); if (c && !tryDone) return void tryCheck(c.dataset.c);
+  const g = t.closest('.note.guess .gopts button');
+  if (g && !g.disabled) {
+    const box = g.closest('.note.guess');
+    box.querySelectorAll('.gopts button').forEach(b => { b.disabled = true; if (b.dataset.ok) b.classList.add('ok'); else if (b === g) b.classList.add('no'); });
+    const a = box.querySelector('.ga'); a.hidden = false; enter(a);
+  }
+});
+learn.addEventListener('keydown', e => { const r = e.target.closest && e.target.closest('ruby.rb'); if (r && S.ruby === 'tap' && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); r.classList.toggle('show'); } });
+// 中文输入法打假名时，回车是确认候选，不是提交
+learn.addEventListener('compositionstart', () => { composing = true; });
+learn.addEventListener('compositionend', () => { composing = false; });
+learn.addEventListener('submit', e => {
+  if (e.target.id !== 'tform') return;
+  e.preventDefault();
+  if (tryDone) return tryNext();
+  if (composing) return;
+  const v = $('tin').value.trim(); if (!v) return;
+  tryCheck(v);
+});
+
+/* ---------- 版面检查和自检 ---------- */
+// 三页 × 几种开关的组合，各量一遍：有没有横向溢出、表格有没有超出它那一节、读音有没有把行撑出格子
+window.__sweep = () => {
+  const keep = Object.assign({}, S), bad = [];
+  for (const page of PAGES) for (const ruby of ['now', 'tap', 'always']) for (const rest of [NOW, PICK]) {
+    Object.assign(S, rest, {page, ruby}); tryIdx = 0; render();
+    if (S.tryit === 'on') { const T = TRY[page]; tryCheck(T.choice ? 'x' : 'x'); }
+    learn.querySelectorAll('.note.guess .gopts button:first-child').forEach(b => b.click());
+    const tag = `${page} ${ruby} ${rest === NOW ? '其余现在的' : '其余推荐的'}`;
+    if (document.documentElement.scrollWidth > innerWidth + 1) bad.push(tag + '：横向溢出');
+    for (const s of learn.querySelectorAll('.lsec')) { const r = s.getBoundingClientRect(); for (const c of s.querySelectorAll('table, .note, .try, .ex')) { const b = c.getBoundingClientRect(); if (b.right > r.right + 1 || b.left < r.left - 1) bad.push(`${tag}：${c.className || c.tagName} 超出这一节`); } }
+  }
+  Object.assign(S, keep); tryIdx = 0; render();
+  return bad;
+};
+function selftest() {
+  const fails = [], ck = (name, ok, more = '') => { if (!ok) fails.push(name + (more ? '：' + more : '')); };
+  try {
+    // 全拨到现在的：没有任何新东西
+    Object.assign(S, NOW, {page: 'p-place'}); render();
+    ck('now-clean', !learn.querySelector('ruby, .hear, .try, .note.guess') && document.body.className === 'ruby-now hear-now try-now warn-now ink-now');
+    ck('now-sections', [...learn.querySelectorAll('.lsec')].map(s => s.dataset.sec).join() === 'what,rule,warn,items');
+    ck('now-big', learn.querySelectorAll('td.big').length === 3 && learn.querySelectorAll('.u.pair').length === 6);
+    for (const page of PAGES) { S.page = page; render(); ck('now-items-' + page, learn.querySelectorAll('.ex').length === DATA.items.filter(i => i.points.includes(page)).length); }
+    // 读音
+    Object.assign(S, NOW, {page: 'p-place', ruby: 'tap'}); render();
+    const rbs = [...learn.querySelectorAll('ruby.rb')];
+    ck('ruby-count', rbs.length > 20, String(rbs.length));
+    ck('ruby-hidden', rbs.every(r => getComputedStyle(r.querySelector('rt')).visibility === 'hidden'));
+    const top0 = rbs[5].getBoundingClientRect().top; rbs[0].click();
+    ck('ruby-tap', rbs[0].classList.contains('show') && getComputedStyle(rbs[0].querySelector('rt')).visibility === 'visible');
+    ck('ruby-no-shift', Math.abs(rbs[5].getBoundingClientRect().top - top0) < 1);
+    ck('ruby-read', rbs[0].textContent.includes('図書館') && rbs[0].querySelector('rt').textContent === 'としょかん', rbs[0].textContent);
+    S.ruby = 'always'; render();
+    ck('ruby-always', [...learn.querySelectorAll('ruby.rb rt')].every(r => getComputedStyle(r).visibility === 'visible'));
+    ck('ruby-ja-only', ![...learn.querySelectorAll('ruby.rb')].some(r => !r.closest('[lang=ja]')));
+    // 听
+    Object.assign(S, NOW, {page: 'p-place', hear: 'on'}); render();
+    const hb = learn.querySelector('.hear'); hb.click();
+    ck('hear', learn.querySelectorAll('.hear').length >= 6 && !!learn.querySelector('.heard'));
+    // 自己试一个：选助词
+    Object.assign(S, NOW, {page: 'p-place', tryit: 'on'}); tryIdx = 0; render();
+    learn.querySelector('#tchoice button[data-c="に"]').click();
+    ck('try-choice-wrong', $('tr').className === 'tr no' && !!learn.querySelector('.rule tr.lit') && $('tr').textContent.includes('図書館で勉強します'));
+    $('tnext').click(); learn.querySelector('#tchoice button[data-c="に"]').click();
+    ck('try-choice-right', $('tr').className === 'tr ok' && learn.querySelectorAll('.rule tbody tr')[1].classList.contains('lit'));
+    // 自己试一个：打字
+    Object.assign(S, NOW, {page: 'v-te', tryit: 'on'}); tryIdx = 0; render();
+    const sub = () => $('tform').dispatchEvent(new Event('submit', {bubbles: true, cancelable: true}));
+    $('tin').value = 'まって'; sub();
+    ck('try-kana', $('tr').className === 'tr ok' && learn.querySelectorAll('.rule tbody tr')[0].classList.contains('lit'), $('tr').textContent);
+    sub(); ck('try-next', $('tin').value === '' && $('tr').hidden && learn.querySelector('.tq b').textContent.includes('聞く'));
+    $('tin').value = '聞いで'; sub();
+    ck('try-wrong', $('tr').className === 'tr no' && $('tr').textContent.includes('聞いて') && learn.querySelectorAll('.rule tbody tr')[2].classList.contains('lit'), $('tr').textContent);
+    composing = true; sub(); composing = false;
+    ck('try-done-enter', learn.querySelector('.tq b').textContent.includes('見る'));
+    tryIdx = 4; render(); $('tin').value = '行って'; sub();
+    ck('try-exception', $('tr').className === 'tr ok' && !learn.querySelector('.rule tr.lit') && $('tr').textContent.includes('例外'), $('tr').textContent);
+    // 容易混：先猜再看
+    Object.assign(S, NOW, {page: 'v-te', warn: 'guess'}); render();
+    const boxes = [...learn.querySelectorAll('.note.guess')];
+    ck('guess-count', boxes.length === 3 && boxes.every(b => b.querySelector('.ga').hidden));
+    boxes[0].querySelector('.gopts button:not([data-ok])').click();
+    ck('guess-wrong', !boxes[0].querySelector('.ga').hidden && !!boxes[0].querySelector('.btn.no') && !!boxes[0].querySelector('.btn.ok') && boxes[1].querySelector('.ga').hidden);
+    ck('guess-order', boxes[0].querySelector('.gopts button').dataset.ok === '1' && !boxes[1].querySelector('.gopts button').dataset.ok);
+    // 彩色的字
+    Object.assign(S, NOW, {page: 'v-te', ink: 'deep'}); render();
+    ck('ink', getComputedStyle(learn.querySelector('.ex .said')).color === 'rgb(196, 63, 29)' && getComputedStyle(learn.querySelector('b.a')).color === 'rgb(128, 72, 237)');
+    // 版面
+    const bad = window.__sweep(); ck('sweep', !bad.length, bad.slice(0, 4).join('；'));
+    Object.assign(S, PICK, {page: 'p-place'}); tryIdx = 0; render();
+  } catch (e) { fails.push('出错：' + e.message); }
+  document.body.dataset.selftest = fails.length ? JSON.stringify(fails) : 'ok';
+}
+
+readHash(); render();
+if (SELFTEST) selftest();
+</script>
+</body>
+</html>
