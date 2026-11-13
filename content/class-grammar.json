@@ -98,7 +98,7 @@
     {"id": "pp-02", "points": ["p-place"], "skill": "grammar", "mode": "recog", "type": "choice", "q": "家族は香港（　）います。", "hint": "家人在香港", "options": ["に", "で", "を"], "answer": "に", "why": "いる 表示存在，存在的场所用に。", "src": "助詞で・に・を"},
     {"id": "pp-03", "points": ["p-place"], "skill": "grammar", "mode": "recog", "type": "choice", "q": "駅の前（　）喫茶店がたくさんある。", "hint": "车站前面有很多咖啡店", "options": ["に", "で", "を"], "answer": "に", "why": "ある 在这里表示存在，存在的场所用に。", "src": "助詞で・に・を"},
     {"id": "pp-04", "points": ["p-place"], "skill": "grammar", "mode": "recog", "type": "choice", "q": "山（　）写真を撮る。", "hint": "在山上拍照", "options": ["で", "に", "が"], "answer": "で", "why": "撮る 是动作动词，动作的场所用で。", "src": "助詞で・に・を"},
-    {"id": "pp-05", "points": ["p-place"], "skill": "grammar", "mode": "recog", "type": "choice", "q": "场所用哪个助词，要看什么？", "qz": true, "hint": "", "options": ["后面的动词", "前面的名词", "句子的长短"], "answer": "后面的动词", "oz": true, "why": "场所跟着动词走：动作用で，存在和状态用に，移动和离开用を。", "src": "助詞で・に・を"},
+    {"id": "pp-05", "points": ["p-place"], "skill": "grammar", "mode": "recog", "type": "choice", "q": "场所用哪个助词，要看什么？", "qz": true, "hint": "", "options": ["句尾的动词", "前面的名词", "句子的长短"], "answer": "句尾的动词", "oz": true, "why": "场所跟着动词走：动作用で，存在和状态用に，移动和离开用を。", "src": "助詞で・に・を"},
     {"id": "pp-06", "points": ["p-place"], "skill": "grammar", "mode": "recog", "type": "choice", "q": "ランニングマシン（　）走る。", "hint": "在跑步机上跑步", "options": ["で", "を"], "answer": "で", "why": "跑步机上跑步没有位移，所以用で。", "src": "助詞で・に・を"},
     {"id": "pp-07", "points": ["p-place"], "skill": "grammar", "mode": "recog", "type": "choice", "q": "哪一句是“在天空中飞来飞去”？", "qz": true, "hint": "", "options": ["空を飛ぶ", "空で飛ぶ"], "answer": "空を飛ぶ", "why": "を 表示移动经过的场所。空で飛ぶ 是定点，像鸟停在空中拍翅膀。", "src": "助詞で・に・を"},
 
