@@ -330,6 +330,59 @@
     return {points, items, groups};
   }
 
+  /* ---------- 学习页的讲解：points[].learn ----------
+     他说过讲解「读起来很烧脑」「密密麻麻不知道从哪下手」，所以篇幅在这里卡死：
+     「是什么」最多两句、「容易混」最多三条、背法一句；每一条只许一句话，字数有上限。
+     日语写在「」里（页面靠它换日语字体）；不用 → ❌ 这类符号。prov 写每一条出自哪里，页面不显示，必须有。 */
+  const LEARN = {whatMax: 2, whatLen: 40, warnMax: 3, warnLen: 55, tipLen: 40, cols: [2, 4]};
+  function checkLearn(pt, pointIds) {
+    const errs = [], l = pt.learn, w = `知识点 ${pt.id} 的讲解`;
+    const str = v => typeof v === 'string' && v.trim() !== '';
+    if (!l || typeof l !== 'object' || Array.isArray(l)) return [`${w}：learn 要是一个对象`];
+    // 一条只许一句：句号、问号、叹号最多一个，而且在最后
+    const one = (s, name, max) => {
+      if (!str(s)) { errs.push(`${w}：${name} 是空的`); return; }
+      const ends = (s.match(/[。！？]/g) || []).length;
+      if (ends > 1 || !/[。！？]$/.test(s)) errs.push(`${w}：${name} 要是一句话，用句号结尾（「${s}」）`);
+      if ([...s].length > max) errs.push(`${w}：${name} 超过 ${max} 个字（${[...s].length}）`);
+      if (/[→←❌✕×]|——/.test(s)) errs.push(`${w}：${name} 里有箭头或叉号`);
+      if ((s.match(/「/g) || []).length !== (s.match(/」/g) || []).length) errs.push(`${w}：${name} 的「」没配对`);
+    };
+    const list = (v, name, max, len, need) => {
+      if (v === undefined && !need) return [];
+      if (!Array.isArray(v) || (need && !v.length)) { errs.push(`${w}：${name} 要是列表`); return []; }
+      if (v.length > max) errs.push(`${w}：${name} 最多 ${max} 条（现在 ${v.length}）`);
+      v.forEach((s, i) => one(s, `${name}第 ${i + 1} 条`, len));
+      return v;
+    };
+    const what = list(l.what, '「是什么」', LEARN.whatMax, LEARN.whatLen, true);
+    const warn = list(l.warn, '「容易混」', LEARN.warnMax, LEARN.warnLen, false);
+    if (l.tip !== undefined) one(l.tip, '背法', LEARN.tipLen);
+    const r = l.rule;
+    if (r !== undefined) {
+      const head = r && r.head;
+      if (!Array.isArray(head) || head.length < LEARN.cols[0] || head.length > LEARN.cols[1] || !head.every(str)) errs.push(`${w}：对照表的 head 要有 ${LEARN.cols[0]} 到 ${LEARN.cols[1]} 栏`);
+      else if (!Array.isArray(r.rows) || !r.rows.length) errs.push(`${w}：对照表没有 rows`);
+      else r.rows.forEach((row, i) => {
+        if (!Array.isArray(row) || row.length !== head.length) { errs.push(`${w}：对照表第 ${i + 1} 行的栏数和表头不一样`); return; }
+        // 一格是一段中文（日语写在「」里），或者一串日语（列表，每个一组）
+        if (!row.every(c => str(c) || (Array.isArray(c) && c.length && c.every(str)))) errs.push(`${w}：对照表第 ${i + 1} 行有空格子`);
+        if (row.some(c => /[→←❌✕×]/.test([].concat(c).join('')))) errs.push(`${w}：对照表第 ${i + 1} 行有箭头或叉号`);
+      });
+      if (r && r.title !== undefined && !str(r.title)) errs.push(`${w}：对照表的 title 是空的`);
+    }
+    if (l.see !== undefined && (!Array.isArray(l.see) || !l.see.every(id => pointIds.has(id) && id !== pt.id))) errs.push(`${w}：see 里有不存在的知识点`);
+    const pv = l.prov;
+    if (!pv || typeof pv !== 'object') errs.push(`${w}：缺少 prov（每一条出自哪份笔记哪一段）`);
+    else {
+      if (!Array.isArray(pv.what) || pv.what.length !== what.length || !pv.what.every(str)) errs.push(`${w}：prov.what 要和「是什么」一条对一条`);
+      if (warn.length && (!Array.isArray(pv.warn) || pv.warn.length !== warn.length || !pv.warn.every(str))) errs.push(`${w}：prov.warn 要和「容易混」一条对一条`);
+      if (r !== undefined && !str(pv.rule)) errs.push(`${w}：prov.rule 没写对照表出自哪里`);
+      if (l.tip !== undefined && !str(pv.tip)) errs.push(`${w}：prov.tip 没写背法出自哪里`);
+    }
+    return errs;
+  }
+
   // 返回错误清单，空数组表示内容没问题。
   function validateContent(packs) {
     const errs = [], pointIds = new Set(), itemIds = new Set();
@@ -343,6 +396,7 @@
         pointIds.add(pt.id);
       }
     }
+    for (const p of packs) for (const pt of p.points || []) if (pt.learn !== undefined) errs.push(...checkLearn(pt, pointIds));
     for (const p of packs) for (const it of p.items || []) {
       const w = `题目 ${it.id || JSON.stringify(it).slice(0, 40)}`;
       if (!str(it.id)) { errs.push(`${w}：缺少 id`); continue; }
@@ -844,7 +898,7 @@
 
   return {LEARNED_AT, wordStats, planValue, planDayFor, planStatus, planReport,
           INTERVALS, MATURE, LEVELS, localDay, addDays, dayDiff, nextInterval, replay, itemMastery, levelOf, levelProgress,
-          pointStats, focusOrder, buildPlan, sessionState, streak, norm, checkAnswer, seededShuffle, mergePacks, validateContent,
+          pointStats, focusOrder, buildPlan, sessionState, streak, norm, checkAnswer, seededShuffle, mergePacks, validateContent, checkLearn, LEARN,
           ENGINE, isDrill, drillMode, weakness, activeLessons, buildDrill, drillState, leeches, retention, forecast, dailyStats,
           isPlace, placeOn, placeGap, buildPlacement, placeState, placementStats,
           SEC, minutesOf, itemsIn, minutesFor};
