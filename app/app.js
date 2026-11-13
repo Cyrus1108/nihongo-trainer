@@ -114,30 +114,59 @@ const voicesReady = new Promise(res => {
   setTimeout(fin, 1500);
 });
 let voiceSeq = 0;   // 每停一次声音加一，排在后面的声音靠它知道自己是不是已经被打断
+let leadUntil = 0;  // 答完先念的那一段大概念到什么时候（估的上限）；念完的通知一到、或者被打断，就清零。自动下一题靠它等
+let leadU = null;   // 留住正在念的那一句，免得没念完就被浏览器回收、收不到念完的通知
 function hush() {
-  voiceSeq++;
+  voiceSeq++; leadUntil = 0;
   if (playing) { playing.pause(); playing = null; }
   if ('speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch (e) {} }
 }
 function speakJa(text, rate) {
   try { const u = new SpeechSynthesisUtterance(text); u.voice = jaVoice; u.lang = jaVoice.lang; u.rate = rate || 1; speechSynthesis.speak(u); return u; } catch (e) { return null; }
 }
-/* 答完单词题，念一遍这个词的正确读法（2026-11-13 他要的）。跟「语音」开关走；只管单词题。
-   交给语音的是假名读法，不是汉字：汉字是让语音自己挑读法，一日、明日 这类它挑错了，他就照着错的学了。 */
+/* 答完题，念一遍正确的说法（2026-11-13 他要的：先是单词题，当天又要求文法题和听力题也加上）。跟「语音」开关走。
+   单词题念读法：交给语音的是假名，不是汉字。汉字是让语音自己挑读法，一日、明日 这类它挑错了，他就照着错的学了。
+   文法题念整句：把答案填回空里；没有空的念答案，答案是中文的念题干里的日语。整句只能连汉字交给语音，靠上下文挑读法。
+   听力题再放一遍题目的声音。题目里写了 say 的，照 say 念（空字符串就是不念），用来改个别念不对的。 */
 const KANA = /^[\u3040-\u30ffー・]+$/;
+const JA_TEXT = /^[\u3040-\u30ff\u4e00-\u9fff々ー・、。？！「」〜～0-9０-９\s]+$/;
+const isJa = t => /[\u3040-\u30ff]/.test(t) && JA_TEXT.test(t);   // 有假名，而且没有夹着别的符号、字母：当作能直接念的日语
 function readingOf(it) {
-  if (it.skill !== 'vocab') return '';
   if (KANA.test(it.answer)) return it.answer;                       // 读音题、看中文写日语：答案本身就是读法
   const w = it.word || (it.qz ? '' : it.q);                         // 意思题：借同一个词别的题的读法
   const sib = w && content.items.find(x => x.skill === 'vocab' && (x.word || (x.qz ? '' : x.q)) === w && KANA.test(x.answer));
   return sib ? sib.answer : it.qz ? '' : it.q;                      // 借不到就念题干里的词；题干是中文就不念
 }
-let lead = '';   // 排在下一句台词前面先念的字。答完题放进来，say 念台词之前先念它；这次作答没有台词，就由 sayLead 单独念
+function sentenceOf(it) {
+  if (it.q.includes('（　）') && !it.qz) return it.oz ? '' : it.q.replace('（　）', it.answer);   // 填空：把答案填回去念整句
+  if (!it.oz && isJa(it.answer)) return (it.accept || []).find(a => KANA.test(a)) || it.answer;   // 变形、选说法：念答案，有假名写法就用假名
+  if (!it.qz && isJa(it.q)) return it.q;                                                         // 题干是一句日语、问的是意思：念题干
+  const m = it.q.match(/「([^」]+)」/); return m && isJa(m[1]) ? m[1] : '';                        // 题干是中文：念里面引的那句日语，没有就不念
+}
+// 答完先出声的那一段：{text, rate, src}。src 是录好的配音（现在只有听力题可能有）。没有可念的返回 null
+function leadOf(it) {
+  if (typeof it.say === 'string') return it.say ? {text: it.say, rate: 1} : null;
+  if (it.skill === 'listening') return {text: it.audio, rate: 1, src: pickClip(it, itemClips)};
+  const text = (it.skill === 'vocab' ? readingOf(it) : sentenceOf(it)).replace(/[〜～]/g, '').replace(/—+/g, ' ');   // 〜 和破折号语音念不了
+  return text ? {text, rate: it.skill === 'vocab' ? .9 : 1} : null;
+}
+let lead = null;   // 排在下一句台词前面先念的那一段。答完题放进来，say 念台词之前先念它；这次作答没有台词，就由 sayLead 单独念
+function playLead(l, then) {
+  const k = voiceSeq, done = () => { if (k !== voiceSeq) return; leadUntil = 0; if (then) then(); };
+  leadUntil = Date.now() + Math.min(8000, 800 + l.text.length * 280);
+  if (l.src) {   // 录好的配音；放不出来就当念完了
+    qAudio.onended = done; qAudio.onerror = done;
+    qAudio.src = l.src; qAudio.defaultPlaybackRate = qAudio.playbackRate = 1; playing = qAudio; qAudio.play().catch(() => {});
+    return;
+  }
+  leadU = jaVoice ? speakJa(l.text, l.rate) : null;
+  if (leadU) leadU.onend = done; else done();
+}
 function sayLead() {
-  const first = lead; lead = '';
+  const first = lead; lead = null;
   if (!first) return;
   hush();
-  if (gesture && on(tVoice) && jaVoice) speakJa(first, .9);
+  if (gesture && on(tVoice)) playLead(first);
 }
 function say(ja, zh, key) {
   vJa.textContent = ja; vZh.textContent = zh;
@@ -147,16 +176,13 @@ function say(ja, zh, key) {
   voice.classList.add('on'); clearTimeout(voiceT);
   voiceT = setTimeout(() => voice.classList.remove('on'), dur);
   if (cur && cur.item.skill === 'listening' && !locked) return;   // 听力题还没答，台词只出字幕，不抢题目的声音
-  const first = lead; lead = '';
+  const first = lead; lead = null;
   hush();
   if (!gesture || !on(tVoice)) return;
-  const u = first && jaVoice ? speakJa(first, .9) : null;   // 先念读法
-  if (clip) {   // 台词是录好的配音：等读法念完再放，中途被打断就不放了
-    const play = () => { clip.currentTime = 0; clip.play().catch(() => {}); playing = clip; };
-    if (u) { const k = voiceSeq; u.onend = () => { if (k === voiceSeq) play(); }; } else play();
-    return;
-  }
-  if (jaVoice) speakJa(ja);   // 浏览器语音自己会排队，接在读法后面
+  const line = () => { if (clip) { clip.currentTime = 0; clip.play().catch(() => {}); playing = clip; } else if (jaVoice) speakJa(ja); };
+  if (!first) return line();
+  if (first.src || clip || !jaVoice) playLead(first, line);   // 有一边是录好的配音：等前一段完了再接，中途被打断就不接了
+  else { playLead(first); speakJa(ja); }                       // 两边都是浏览器语音：它自己会排队，台词接在后面
 }
 // 听力题的声音。优先级最高，不受「语音」开关影响；可以重复播放，也可以慢速。
 // 有录好的配音就放配音，没有或者放不出来就用浏览器自带的日语语音。
@@ -497,8 +523,8 @@ function answer(given) {
   delta(dDone, sess.cleared - cleared0);                         // 今日进度旁边的 +1
   if (sess.combo < combo0) delta(dCombo, sess.combo - combo0);   // 连对断了：红色的 -N
 
-  lead = readingOf(it);
-  if (stubVoice) document.body.dataset.read = lead;   // 测试时没有真语音，把要念的读法记下来供测试脚本读取
+  lead = leadOf(it);
+  if (stubVoice) document.body.dataset.read = lead ? lead.text : '';   // 测试时没有真语音，把要念的文字记下来供测试脚本读取
   let target = qBox;
   if (it.type === 'choice') {
     for (const b of $$('.opt')) {
@@ -540,10 +566,13 @@ function answer(given) {
   if (it.skill === 'listening') {
     qScript.innerHTML = `<b lang="ja">${esc(it.script)}</b>${esc(it.zh || '')}`; qScript.hidden = false;
   }
-  sayLead();   // 上面没有哪句台词把读法带着念出来（答对又没有横幅）：单独念
+  sayLead();   // 上面没有哪句台词把它带着念出来（答对又没有横幅）：单独念
   nextBtn.textContent = '下一题'; nextBtn.hidden = false;
   cur.given = String(given).slice(0, 200); showFlag(it);
-  if (ok && it.skill !== 'listening') advT = setTimeout(advance, RM ? 500 : 1000);   // 听力题答完要留时间看原文，不自动跳
+  if (ok && it.skill !== 'listening') {   // 答对自动下一题（听力题答完要留时间看原文，不自动跳）。正确的说法还在念，就等它念完
+    const go = () => { if (Date.now() < leadUntil) advT = setTimeout(go, 120); else advance(); };
+    advT = setTimeout(go, RM ? 500 : 1000);
+  }
 }
 function advance() { clearTimeout(advT); if (ready) showCurrent(); }
 
@@ -817,11 +846,17 @@ async function selfTest() {
   const settle = async () => { for (let i = 0; i < 100 && (pending.length || flushing); i++) await tick(50); };
   try {
     out.total = plan.total; out.cards = cardsEl.children.length;
-    const used = {click: 0, key: 0, form: 0, nextBtn: 0, enter: 0, listen: 0, slow: 0, down: 0, read: 0};
+    const used = {click: 0, key: 0, form: 0, nextBtn: 0, enter: 0, listen: 0, slow: 0, down: 0, read: 0, readG: 0, readL: 0};
     const readBad = [];
-    const checkRead = it => {   // 每次作答之后调用：单词题要念读法，别的题不念
+    const checkRead = it => {   // 每次作答之后调用：单词题念读法，文法题念整句或答案，听力题再放一遍
       const r = document.body.dataset.read || '';
-      if (it.skill !== 'vocab') { if (r) readBad.push(`${it.id} 不该念却念了 ${r}`); return; }
+      if (it.skill === 'listening') { if (r !== it.audio) readBad.push(`${it.id} 念的是「${r}」`); else used.readL++; return; }
+      if (it.skill === 'grammar') {
+        const cloze = it.q.includes('（　）') && !it.qz && !it.oz;
+        if (/[（）〜～]/.test(r) || (cloze && r !== it.q.replace('（　）', it.answer)) || (r && !/[\u3040-\u30ff]/.test(r))) readBad.push(`${it.id} 念的是「${r}」`);
+        else if (r) used.readG++;
+        return;
+      }
       const fromAnswer = KANA.test(it.answer);
       if (!r || (fromAnswer ? r !== it.answer : !(KANA.test(r) || r === it.q))) readBad.push(`${it.id} 念的是「${r}」`);
       else used.read++;
@@ -962,7 +997,7 @@ async function selfTest() {
     Object.assign(out, {done: sess.done, cleared: sess.cleared, planned: plan.total, answered: sess.answered, wrong: sess.wrongItems.length, pending: pending.length, used,
       wrongChoice, wrongTyped, digitIgnored, saveFail, onDisk: disk.log.length === log.length, mapShown: view === 'map' && !$('viewMap').hidden,
       mapCards: mapGroups.querySelectorAll('.card').length, summary: !sumEl.hidden, clips: loaded.every(Boolean), alert: alertEl.hidden ? '' : alertText.textContent});
-    out.readOk = used.read > 0 && !readBad.length; if (readBad.length) out.readBad = readBad.slice(0, 5);
+    out.readOk = used.read > 0 && used.readG > 0 && used.readL > 0 && !readBad.length; if (readBad.length) out.readBad = readBad.slice(0, 5);
     out.ok = out.done && out.cleared === out.planned && out.firstRound === out.total && used.click > 0 && used.key > 0 && used.form > 0 && used.nextBtn > 0 && used.enter > 0 && used.listen > 0 && out.listenLogged && out.topOk && out.sumOk && out.flagOk && used.down > 0 && !planBox.hidden &&
       wrongChoice && wrongTyped && digitIgnored === true && saveFail === true && out.onDisk && out.pending === 0 && out.wrong === 2 && out.mapShown &&
       out.mapCards === content.points.length && out.summary && out.clips && !out.alert && out.readOk &&
