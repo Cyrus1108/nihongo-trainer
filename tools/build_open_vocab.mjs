@@ -138,7 +138,7 @@ const POS_ZH = {v: '动词', ai: 'い形容词', na: 'な形容词', pn: '代词
 const POS_WIDE = {pn: 'f', adjpn: 'f', adv: 'f', conj: 'f', prt: 'f', exp: 'f'};
 
 /* ---------- 第一步：逐词对照，决定出不出题 ---------- */
-const report = {skipped: [], kanaDiff: [], kana: [], meaning: [], dupIds: []};
+const report = {skipped: [], kanaDiff: [], kana: [], meaning: [], dupIds: [], catFallback: []};
 const idCount = new Map(); for (const x of list) idCount.set(x.jmdict_id, (idCount.get(x.jmdict_id) || 0) + 1);
 const words = [];
 for (const x of list) {
@@ -174,7 +174,7 @@ for (const x of list) {
   }
   const common = (kEntry ? kEntry.common : false) || w.kana.find(k => k.text === x.reading).common;
   words.push({x, z, w, q, kanji: !!kanjiForm, common,
-    pos: posClass(x.pos), en: x.meanings.join('; '), ex: (x.examples || [])[0] || null,
+    pos: posClass(x.pos), en: x.meanings.join('; '), enUse: z.enFix || x.meanings.join('; '), ex: (x.examples || [])[0] || null,
     idBase: idCount.get(x.jmdict_id) > 1 ? `${LEVEL}-${x.jmdict_id}-${x.id.slice(0, 4)}` : `${LEVEL}-${x.jmdict_id}`});
   if (idCount.get(x.jmdict_id) > 1) report.dupIds.push(`${label} → ${words[words.length - 1].idBase}`);
 }
@@ -195,7 +195,9 @@ words.forEach((wd, i) => {
 /* ---------- 第三步：出题 ---------- */
 const errs = [];
 const fail = (wd, msg) => errs.push(`${wd.q}（${wd.x.reading}，${wd.x.id}）：${msg}`);
-const zhNote = wd => `中文意思是照英文释义「${wd.en}」译的，不是来源里原有的。`;
+// 来源的英文明显写错时（释义表里的 enFix），不照抄，写明按 JMdict 的释义译
+const zhNote = wd => wd.z.enFix ? `来源的英文释义有误（「${wd.en}」），中文意思是按 JMdict 的释义「${wd.z.enFix}」译的，不是来源里原有的。`
+  : `中文意思是照英文释义「${wd.en}」译的，不是来源里原有的。`;
 const src = wd => `OpenJLPT ${LV} 词表 · JMdict ${wd.x.jmdict_id}` + (wd.ex ? ` · 例句 Tatoeba ${wd.ex.tatoeba_id}` : '');
 const exField = wd => wd.ex ? {ex: {ja: wd.ex.ja, furigana: wd.ex.furigana, tatoeba: wd.ex.tatoeba_id}} : {};
 
@@ -288,18 +290,36 @@ function readingDistractors(wd, id) {
 
 // 意思题的错选项：同词性的别的词，中文字面不重合，英文释义不重合
 const STOP = new Set('to a an the of be is in on at for or and as one some something someone (humble) (honorable) used objects thing person'.split(' '));
-const enWords = wd => new Set(`${wd.en}; ${wd.w.sense.slice(0, 3).flatMap(s => s.gloss.map(g => g.text)).join('; ')}`.toLowerCase().replace(/\([^)]*\)/g, ' ').split(/[^a-z]+/).filter(t => t && !STOP.has(t)));
+const enWords = wd => new Set(`${wd.enUse}; ${wd.w.sense.slice(0, 3).flatMap(s => s.gloss.map(g => g.text)).join('; ')}`.toLowerCase().replace(/\([^)]*\)/g, ' ').split(/[^a-z]+/).filter(t => t && !STOP.has(t)));
 const zhChars = s => new Set([...s].filter(c => !'（）；·…的个了地得'.includes(c)));
 const overlap = (a, b) => { for (const t of a) if (b.has(t)) return true; return false; };
-const meaningPool = words.map(w => ({wd: w, zc: zhChars(w.z.zh), ew: enWords(w)}));
+const meaningPool = words.map(w => ({wd: w, zc: zhChars(w.z.zh), ew: enWords(w), cat: w.z.cat || null}));
+// 有几类的词，中文都带同一个字（星期一、五号、红色），英文都带 day：同类相比时这些字和词不算重合，不然同类的词全被当成近义。
+// 只对这里写明的几类这样做，别的类照常比（汽车 和 出租车 共用「车」，仍然不放在一起）。
+const CAT_GENERIC = {'星期': {zc: '星期', ew: []}, '几号': {zc: '号天', ew: ['day', 'days', 'month', 'th']}, '颜色': {zc: '色', ew: ['colour', 'color']}};
+const catCommon = new Map(Object.entries(CAT_GENERIC).map(([c, g]) => [c, {zc: new Set([...g.zc]), ew: new Set(g.ew)}]));
+const CATS = [...new Set(words.map(w => w.z.cat).filter(Boolean))].sort(byStr);
+const minus = (set, drop) => new Set([...set].filter(t => !drop.has(t)));
+// 两个词的意思是不是太近：中文字面或英文释义有重合，或者释义表里 avoid 写了对方的中文
+function tooClose(a, b) {
+  if ((a.wd.z.avoid || []).includes(b.wd.z.zh) || (b.wd.z.avoid || []).includes(a.wd.z.zh) || a.wd.z.zh === b.wd.z.zh) return true;
+  const cc = a.cat && a.cat === b.cat ? catCommon.get(a.cat) : null;
+  return cc ? overlap(minus(a.zc, cc.zc), b.zc) || overlap(minus(a.ew, cc.ew), b.ew) : overlap(a.zc, b.zc) || overlap(a.ew, b.ew);
+}
+// 意思题的错选项：先从同一类里挑（星期配星期、几号配几号）；同类里排掉近义的不够三个，再用同词性的补
 function meaningDistractors(wd, id) {
   const me = meaningPool.find(m => m.wd === wd);
-  // avoid 里也可以写中文意思：人工看过、意思太近的错选项（いつも「总是」和「经常」）
-  const ok = m => m.wd !== wd && !(wd.z.avoid || []).includes(m.wd.z.zh) && !(m.wd.z.avoid || []).includes(wd.z.zh) && !overlap(m.zc, me.zc) && !overlap(m.ew, me.ew) && m.wd.z.zh !== wd.z.zh;
-  let cand = meaningPool.filter(m => ok(m) && m.wd.pos === wd.pos);
-  if (cand.length < 3 && POS_WIDE[wd.pos]) cand = meaningPool.filter(m => ok(m) && POS_WIDE[m.wd.pos] === POS_WIDE[wd.pos]);
-  if (cand.length < 3) { fail(wd, `意思题错选项不够（同词性只有 ${cand.length} 个）`); return null; }
-  return shuffle(cand.map(m => m.wd.z.zh).sort(byStr), id).slice(0, 3);
+  const ok = m => m.wd !== wd && !tooClose(me, m);
+  const pick = [];
+  if (me.cat) pick.push(...shuffle(meaningPool.filter(m => ok(m) && m.cat === me.cat).map(m => m.wd.z.zh).sort(byStr), id + 'cat'));
+  if (me.cat && pick.length < 3) report.catFallback.push(`${wd.q}（${me.cat}，同类只有 ${pick.length} 个可用）`);
+  if (pick.length < 3) {
+    let cand = meaningPool.filter(m => ok(m) && m.wd.pos === wd.pos);
+    if (cand.length - pick.length < 3 && POS_WIDE[wd.pos]) cand = meaningPool.filter(m => ok(m) && POS_WIDE[m.wd.pos] === POS_WIDE[wd.pos]);
+    pick.push(...shuffle(cand.map(m => m.wd.z.zh).filter(z => !pick.includes(z)).sort(byStr), id));
+  }
+  if (pick.length < 3) { fail(wd, `意思题错选项不够（只有 ${pick.length} 个）`); return null; }
+  return pick.slice(0, 3);
 }
 
 // 「看中文写日语」的对手：假名数、开头（必要时连结尾）、平片假名、词性都一样，意思又沾边（中文字面或英文释义有重合）的别的词。
@@ -344,7 +364,7 @@ for (const wd of words) {
     const others = acceptReadings(wd).filter(r => r !== hira(R));
     const allLegal = [...(legalByKanji.get(wd.q) || [])].filter(r => r !== hira(R)).sort(byStr), rare = allLegal.length > others.length;
     const idR = `${wd.idBase}-r`, ds = readingDistractors(wd, idR);
-    if (ds) items.push({id: idR, ...base, mode: 'recog', type: 'choice', q: wd.q, word: wd.q, hint: '读法', options: shuffle([R, ...ds], idR), answer: R, ...common});
+    if (ds) items.push({id: idR, ...base, mode: 'recog', type: 'choice', q: wd.q, word: wd.q, hint: '读法', options: shuffle([R, ...ds], idR), answer: R, covered: 1, ...common});
     items.push({id: `${wd.idBase}-w`, ...base, mode: 'prod', type: 'input', q: wd.q, word: wd.q, hint: '用假名写出读法', answer: R, accept: [R, ...allLegal],
       probe: 1, why: gloss + (others.length ? `这个写法也读 ${others.join('、')}，写哪个都算对。` : '') + (rare ? '写成词典里收的少见读法也算对。' : '') + zhNote(wd), src: src(wd), ...exField(wd)});
   }
@@ -387,7 +407,7 @@ for (const it of items) {
   if (it.hint === '意思') {
     const me = meaningPool.find(m => m.wd.q === it.q);
     for (const o of it.options) if (o !== it.answer) { const m = meaningPool.find(p => p.wd.z.zh === o);
-      if (overlap(m.zc, me.zc) || overlap(m.ew, me.ew)) errs.push(`${it.id}：错选项 ${o} 和正确答案太近`); }
+      if (tooClose(me, m)) errs.push(`${it.id}：错选项 ${o} 和正确答案太近`); }
   }
 }
 // 中文写日语：给了结尾还有对手，提示就锁不住
@@ -417,6 +437,9 @@ if (rep) {
     `## 跳过的词（${report.skipped.length}）`, ...report.skipped.map(s => `- ${s.word} · ${s.oid} · JMdict ${s.jmdict_id}：${s.why}`), '',
     `## 自动判断和释义表不一致的「写不写假名」（${report.kanaDiff.length}，以释义表为准）`, ...report.kanaDiff.map(d => `- ${d.word}：JMdict 标记看是${d.jm}，释义表定为${d.table}，出题写作 ${d.q}${d.note ? '。' + d.note : ''}`), '',
     `## 出题时改了写法的（以释义表为准）`, ...zhTable.filter(z => !z.skip && (z.form || (z.kana && hasKanji(z.word)))).map(z => `- ${z.word}（${z.reading}）→ ${z.kana ? z.reading + '（改写假名）' : z.form + (hasKanji(z.word) ? '（换成通行写法）' : '（改写汉字）')}${z.note ? '。' + z.note : ''}`), '',
+    `## 意思题的类别（${CATS.length} 类，动词和形容词不分类，按词性挑）`, ...CATS.map(c => `- ${c}：${words.filter(w => w.z.cat === c).length} 个词`), '',
+    `## 同类不够、退回同词性补的意思题（${report.catFallback.length}）`, ...report.catFallback.map(s => '- ' + s), '',
+    `## 来源英文释义有误、改按 JMdict 译的（${words.filter(w => w.z.enFix).length}）`, ...words.filter(w => w.z.enFix).map(w => `- ${w.q}：来源「${w.en}」，按 JMdict「${w.z.enFix}」`), '',
     `## 同一个 JMdict 编号出现两次的（${report.dupIds.length}）`, ...report.dupIds.map(s => '- ' + s), '',
     `## 判成写假名的词（${report.kana.length}）`, report.kana.join('；'), '',
     `## 写汉字、另加意思题的词（${report.meaning.length}）`, report.meaning.join('；'), ''];
