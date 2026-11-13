@@ -4,16 +4,16 @@
 'use strict';
 window.addEventListener('error', e => { document.body.dataset.err = (document.body.dataset.err || '') + e.message + ';'; });
 
-const $ = id => document.getElementById(id), $$ = s => [...document.querySelectorAll(s)];
+const $ = id => document.getElementById(id), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const EASE = 'cubic-bezier(.2,.8,.2,1)', SPRING = 'cubic-bezier(.3,1.6,.5,1)', OUT = 'cubic-bezier(.6,0,.9,.3)';
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 
 const vDone = $('vDone'), barDone = $('barDone'), vCombo = $('vCombo'), vStreak = $('vStreak'), vDays = $('vDays'), kDays = $('kDays'),
-      todayEl = $('today'), tSfx = $('tSfx'), tVoice = $('tVoice'), alertEl = $('alert'), alertText = $('alertText'), alertBtn = $('alertBtn'),
+      tSfx = $('tSfx'), tVoice = $('tVoice'), alertEl = $('alert'), alertText = $('alertText'), alertBtn = $('alertBtn'),
       phasesEl = $('phases'), ind = $('ind'), qBox = $('q'), qTag = $('qTag'), qNo = $('qNo'), qText = $('qText'), qHint = $('qHint'),
       opts = $('opts'), inForm = $('inForm'), inBox = $('inBox'), sumEl = $('sum'), weakEl = $('weak'), qWhy = $('qWhy'),
-      moreBtn = $('more'), toMapBtn = $('toMap'), nextBtn = $('next'), voice = $('voice'), vJa = $('vJa'), vZh = $('vZh'),
+      moreBtn = $('more'), toHomeBtn = $('toHome'), nextBtn = $('next'), voice = $('voice'), vJa = $('vJa'), vZh = $('vZh'),
       cardsEl = $('cards'), mapSum = $('mapSum'), mapGroups = $('mapGroups'), fx = $('fx'), banner = $('banner'), flash = $('flash'),
       plate = $('plate'), edge = $('edge'), bTitle = $('bTitle'), bJa = $('bJa'), bTag = $('bTag'), seal = $('seal'),
       stage = document.querySelector('#viewTrain .stage'),
@@ -21,7 +21,12 @@ const vDone = $('vDone'), barDone = $('barDone'), vCombo = $('vCombo'), vStreak 
       planBox = $('planBox'), planSum = $('planSum'), planNote = $('planNote'),
       nDone = $('nDone'), nTotal = $('nTotal'), nCombo = $('nCombo'), dDone = $('dDone'), dCombo = $('dCombo'),
       flagBox = $('flagBox'), flagBtn = $('flag'), flagDone = $('flagDone'),
-      toPlaceBtn = $('toPlace'), toDrillBtn = $('toDrill'), backBtn = $('back');
+      // 主界面、自选练习、启动画面（照主界面样张 style-sample/home.html）
+      back = $('back'), backTxt = $('backTxt'), go = $('go'), goTxt = $('goTxt'), goFill = $('goFill'), foot = $('foot'), screenEl = $('screen'),
+      sum3 = $('sum3'), sumMin = $('sumMin'), tCard = $('tCard'), entriesEl = $('entries'), eCustom = $('eCustom'), eMap = $('eMap'),
+      ePlace = $('ePlace'), eDrill = $('eDrill'), hStreak = $('hStreak'), dStreak = $('dStreak'), vPlan = $('vPlan'),
+      sNo = $('sNo'), sName = $('sName'), picks = $('picks'), lockin = $('lockin'), lkBg = $('lkBg'), lkTitle = $('lkTitle'), lkMin = $('lkMin'),
+      launchEl = $('launch'), lVeil = $('lVeil'), lPlate = $('lPlate'), lFlash = $('lFlash'), lStripe = $('lStripe'), lTitle = $('lTitle'), lNums = $('lNums'), lChips = $('lChips');
 
 /* ---------- 台词 ----------
    同一个场合有几种说法（v），轮着来：每天从不同的一句开始，同一句不连着出现（pickLine）。2026-11-13 他要的：换阶段、通关、结束多一些变化。
@@ -100,6 +105,7 @@ const sfx = {
   whoosh(){ noise(.28, .05, 300, 5000); },
   stamp() { tone(120, 0, .18, 'sine', .14, 50); noise(.06, .08, 1500, 700); },
   up()    { [523, 659, 784, 1047].forEach((f, i) => tone(f, i * .07, .22)); },
+  go()    { [523, 784, 1047].forEach((f, i) => tone(f, i * .06, .2 + i * .04)); },   // 启动画面（照主界面样张）
 };
 
 /* ---------- 语音与字幕：先放录好的配音，没有就用浏览器日语语音，再没有就只出字幕 ----------
@@ -292,12 +298,12 @@ function fire(e) {
 
 /* ---------- 小反馈 ---------- */
 const BURST = ['var(--hot)', 'var(--ok)', 'var(--cool)', 'var(--lv3)'];
-function burst(node) {
+function burst(node, count = 14, colors = BURST) {   // 阶段伸缩时用 8 颗、阶段的颜色（照主界面样张）
   if (RM || !node) return;
   const r = node.getBoundingClientRect(), cx = r.left + r.width / 2 - 4, cy = r.top + r.height / 2 - 4;
-  for (let i = 0; i < 14; i++) {
+  for (let i = 0; i < count; i++) {
     const p = document.createElement('i'); p.className = 'pt';
-    p.style.cssText = `left:${cx}px;top:${cy}px;background:${BURST[i % BURST.length]}`;
+    p.style.cssText = `left:${cx}px;top:${cy}px;background:${colors[i % colors.length]}`;
     fx.appendChild(p);
     const ang = Math.random() * Math.PI * 2, d = 60 + Math.random() * 100;
     p.animate([{transform: 'translate(0,0) scale(1) rotate(0deg)', opacity: 1}, {transform: `translate(${Math.cos(ang) * d}px,${Math.sin(ang) * d}px) scale(0) rotate(200deg)`, opacity: 0}],
@@ -345,9 +351,11 @@ function shake() {
 /* ---------- 数据 ---------- */
 let cfg = null, content = {points: [], items: [], groups: []}, pointById = new Map(), log = [], today = '';
 let state = new Map(), stats = new Map(), plan = {phases: [], total: 0, moreNew: 0}, sess = null, extra = 0;
-// mode：'day' 今天的课表；'place' 摸底的一组；'drill' 加练的一组。做一组时 plan 和 sess 换成这一组的，今天课表的留在 dayPlan、daySess。
+// mode：'day' 今天的课表；'place' 摸底的一组；'drill' 加练的一组；'custom' 自选练习的一组（就是按他选的范围和技能来的加练，记录同样带 drill: 1）。
+// 做一组时 plan 和 sess 换成这一组的，今天课表的留在 dayPlan、daySess。
 let mode = 'day', group = null, dayPlan = plan, daySess = null, drillRound = 0, groupFired = false;
-let cur = null, locked = false, advT = 0, lastPhase = null, summaryFired = false, view = 'train', wrongN = 0, ready = false;
+// view：现在在哪一屏，'home' 主界面、'steps' 自选练习的三步、'map' 知识点地图、'play' 做题页
+let cur = null, locked = false, advT = 0, lastPhase = null, summaryFired = false, view = 'home', wrongN = 0, ready = false;
 const pending = []; let flushing = false;
 
 function usable(it, ids) {
@@ -364,7 +372,7 @@ function recompute() {
   dayPlan = Core.buildPlan(pool(), log, today, cfg, extra);
   daySess = Core.sessionState(dayPlan, log, today, cfg.engine);   // 摸底和加练的记录不算进今天课表的进度
   if (mode === 'place') { plan = group; sess = Core.placeState(group, log, today); }
-  else if (mode === 'drill') { plan = group; sess = Core.drillState(group, log, today); }
+  else if (mode === 'drill' || mode === 'custom') { plan = group; sess = Core.drillState(group, log, today); }
   else { plan = dayPlan; sess = daySess; }
 }
 // 入口上的数：还剩几个词没摸底、加练凑得出几题。加练要把整份记录过几遍，记录条数没变就用上一次的结果
@@ -387,29 +395,104 @@ function nextDrill() {
 }
 // 服务认得 place 才给摸底：没重启的旧服务会把这个字段丢掉，存下来的就成了普通作答，以后补不回来
 function placeLeft() { return Core.placeOn(cfg.engine) && accepts.has('place') ? Core.buildPlacement(pool(), log, today, cfg).left : 0; }
-// withDrill：加练的入口只在今天课表一题都没答时和结算时出（做到一半答错的题还排在今天的队尾，不该先拿去加练）
-function renderEntries(withDrill) {
-  const left = placeLeft(), dr = withDrill ? nextDrill() : null;
-  toPlaceBtn.hidden = !left; toPlaceBtn.textContent = `摸底 · 还剩 ${left} 个词`;
-  toDrillBtn.hidden = !dr; if (dr) toDrillBtn.textContent = `加练 · ${dr.left} 题`;
+// 加练和自选练习只在今天课表一题都没答时和做完以后给（做到一半答错的题还排在今天的队尾，不该先拿去加练）
+const drillOpen = () => daySess.answered === 0 || daySess.done || !dayPlan.total;
+
+/* ---------- 自选练习：按他选的范围和技能来的加练 ----------
+   只从学过的题里出，作答带 drill: 1，照 engine.drill 的规矩算进排程；不出新题、不占新题名额、不动今天课表的进度。挑题在 Core.buildDrill。 */
+const SCOPES = {weak: {name: '弱项', desc: '答错过、还没稳住的题'}, week: {name: '本周课堂', desc: '这周课上讲到的知识点'}, all: {name: '全部', desc: '学过的所有题'}};
+const SKILL_OPTS = [{v: 'vocab', name: '单词', desc: '读音、意思、写法'}, {v: 'grammar', name: '文法', desc: '助词、活用、句型'}, {v: 'listening', name: '听力', desc: '听一句，选意思'}];
+const LEN_OPTS = [{v: '10', name: '10 题'}, {v: '20', name: '20 题'}, {v: '5m', name: '5 分钟'}];
+const SKILL_NAME = {vocab: '单词', grammar: '文法', listening: '听力'};
+let sel = {scope: 'weak', skill: 'vocab', len: '10'}, selSaved = false;   // 第一次的默认；之后停在上次选的（存在这个浏览器里）
+try { const x = JSON.parse(localStorage.getItem('customSel') || 'null'); if (x && SCOPES[x.scope] && SKILL_NAME[x.skill] && LEN_OPTS.some(o => o.v === x.len)) { sel = x; selSaved = true; } } catch (e) {}
+// 每个范围里每种技能有几道能练的题。和真正开始时挑题用的是同一个函数；记录条数没变就用上一次的结果
+let poolMemo = {n: -1, by: {}};
+function scopePool(scope) {
+  if (poolMemo.n !== log.length) poolMemo = {n: log.length, by: {}};
+  if (!poolMemo.by[scope]) {
+    const c = {vocab: 0, grammar: 0, listening: 0, total: 0};
+    for (const it of Core.buildDrill(pool(), log, today, cfg, {scope, size: Infinity}).phases.flatMap(p => p.items)) { c[it.skill]++; c.total++; }
+    poolMemo.by[scope] = c;
+  }
+  return poolMemo.by[scope];
+}
+const scopeKeys = () => ['weak'].concat(Core.activeLessons(cfg.engine, today).size ? ['week'] : [], ['all']);   // 本周课堂只在有正在生效的课时出现
+const poolOf = (scope, skill) => scopePool(scope)[skill];
+const wantOf = s => (s.len === '5m' ? Core.itemsIn(5, s.skill) : +s.len);   // 这个长度要几题
+const short = s => poolOf(s.scope, s.skill) < wantOf(s);                    // 这个范围里的题不够
+const customTotal = (s = sel) => Math.min(wantOf(s), poolOf(s.scope, s.skill));
+const byTime = s => s.len === '5m' && !short(s);                            // 按时间选、题也够：主说时间，副说题数；其余情况主说题数，副说时间
+const lenText = (s = sel) => (byTime(s) ? '5 分钟' : `${customTotal(s)} 题`);
+const minText = (s = sel) => (byTime(s) ? `约 ${customTotal(s)} 题` : `约 ${Core.minutesOf(customTotal(s), s.skill)} 分钟`);
+const selText = (s = sel) => `${SCOPES[s.scope].name} · ${SKILL_NAME[s.skill]} · ${lenText(s)}`;
+// 选的东西在这个范围里没题了（比如上次选的听力，今天弱项里没有听力题），换成第一个有题的
+function fixSel() {
+  const ks = scopeKeys();
+  if (!ks.includes(sel.scope) || !scopePool(sel.scope).total) sel.scope = ks.find(k => scopePool(k).total) || ks[0];
+  if (!poolOf(sel.scope, sel.skill)) sel.skill = (SKILL_OPTS.find(o => poolOf(sel.scope, o.v)) || SKILL_OPTS[0]).v;
+}
+const customOpen = () => accepts.has('drill') && drillOpen() && scopeKeys().some(k => scopePool(k).total > 0);   // 旧服务不认得 drill，会把字段丢掉
+const customPlan = s => Core.buildDrill(pool(), log, today, cfg, {scope: s.scope, skill: s.skill, size: customTotal(s)});
+
+/* ---------- 开始一组：今天的课表、摸底、加练、自选练习都先放启动画面 ---------- */
+const midnight = () => { if (Core.localDay(new Date()) !== today) { location.reload(); return true; } return false; };   // 过了半夜，重新出今天的课表
+const queueOf = s => s.phases.flatMap(p => p.queue);
+function startDay() {
+  if (!ready || midnight() || !content.items.length) return;
+  let title = '今天的课表';
+  if (daySess.done || !dayPlan.total) {   // 做完以后：再来一组新题，算在今日进度里
+    if (dayPlan.moreNew <= 0) return;
+    extra += cfg.newPerDay; summaryFired = false; title = '再来一组';
+    try { sessionStorage.setItem('extra', JSON.stringify({d: today, n: extra})); } catch (e) {}
+  }
+  mode = 'day'; group = null; lastPhase = null;
+  recompute();
+  if (!plan.total) return;
+  const q = queueOf(sess), fresh = q.filter(it => !state.has(it.id)).length, rev = q.length - fresh;
+  const nums = sess.answered === 0 ? [[fresh, '新题'], [rev, '复习']] : [[q.length, '题还没做']];
+  nums.push([Core.minutesFor(q), '分钟左右']);
+  const l = sess.answered === 0 && title === '今天的课表' ? pickLine('start', LINES.start) : null;
+  startPlay({title, nums, chips: sess.phases.filter(p => p.queue.length).map(p => ({key: p.key, name: p.name, n: p.queue.length})),
+             banner: l && {t: l.t, ja: l.ja, zh: l.zh, acc: 'hot', tag: today}});
 }
 function startGroup(kind) {
-  sfx.tick(); clearTimeout(advT);
+  if (!ready || midnight()) return;
+  let g, title, nums, chips, line;
   if (kind === 'drill') {
     const dr = nextDrill(); if (!dr) return;
-    drillRound = dr.round; group = dr.plan;
+    drillRound = dr.round; g = dr.plan;
     try { sessionStorage.setItem('drill', JSON.stringify({d: today, n: drillRound})); } catch (e) {}
-  } else group = Core.buildPlacement(pool(), log, today, cfg);
-  if (!group.total) { group = null; return; }
-  mode = kind; lastPhase = null; groupFired = false;
-  recompute(); renderTop(); showCurrent();
-  const l = pickLine(`group.${kind}`, LINES.group[kind]);
-  fire({t: l.t, ja: l.ja, zh: l.zh, acc: 'hot', tag: `${group.total} 题`, short: true});
+  } else if (kind === 'custom') {
+    if (!customOpen()) return;
+    g = customPlan(sel);
+    try { localStorage.setItem('customSel', JSON.stringify(sel)); selSaved = true; } catch (e) {}
+  } else g = Core.buildPlacement(pool(), log, today, cfg);
+  if (!g || !g.total) return;
+  group = g; mode = kind; lastPhase = null; groupFired = false;
+  recompute();
+  const q = queueOf(sess); if (!q.length) { mode = 'day'; group = null; recompute(); return; }
+  if (kind === 'custom') {
+    const s = {...sel}, n = q.length;
+    title = '自选练习';
+    nums = byTime(s) && n === g.total ? [[5, '分钟'], [n, '题左右']] : [[n, '题'], [Core.minutesFor(q), '分钟左右']];
+    chips = [{name: SCOPES[s.scope].name}, {key: s.skill, name: SKILL_NAME[s.skill], n}];
+    line = s.scope === 'weak' ? pickLine('group.drill', LINES.group.drill) : pickLine('group.custom', LINES.start);   // 全部、本周课堂不是练弱项，用开局那几句
+  } else {
+    const isPlace = kind === 'place';
+    title = isPlace ? '摸底' : '加练';
+    nums = [[q.length, isPlace ? '个词' : '题'], [Core.minutesFor(q), '分钟左右']];
+    chips = isPlace ? [{key: 'place', name: '摸底', n: q.length}] : SKILL_OPTS.map(o => ({key: o.v, name: o.name, n: q.filter(i => i.skill === o.v).length})).filter(c => c.n);
+    line = pickLine(`group.${kind}`, LINES.group[kind]);
+  }
+  startPlay({title, nums, chips, banner: {t: kind === 'custom' ? '自选练习' : line.t, ja: line.ja, zh: line.zh, acc: 'hot', tag: `${q.length} 题`, short: true}});
 }
-function backToDay() {
-  sfx.tick(); clearTimeout(advT);
-  mode = 'day'; group = null; lastPhase = null;
-  recompute(); renderTop(); showCurrent();
+// 做到一半回主界面：作答都已经存了，进度不丢；再进来时今天的课表接着做，摸底、加练接着那一组，自选练习挑没做过的
+function goHome() {
+  clearTimeout(advT); hush(); stopAnnounce(); skipBanner(); stopCount();
+  if (mode !== 'day') { mode = 'day'; group = null; recompute(); }
+  cur = null; locked = false; lastPhase = null;
+  nav('home', {dir: -1});
 }
 function showAlert(text, retry) { alertText.textContent = text; alertBtn.hidden = !retry; alertEl.hidden = false; }
 async function flush() {
@@ -441,17 +524,91 @@ function renderTop(live) {   // live：这次变化是刚答的一题引起的�
   vDays.textContent = Math.max(0, Core.dayDiff(today, cfg.examDate));
   kDays.textContent = cfg.examDateTentative ? '距离考试（暂定）' : '距离考试';
 }
-let phaseKey = '';
-function renderPhases() {
-  const names = plan.phases.map(p => p.name).concat(plan.total ? ['结算'] : []);
-  const key = names.join('|');
-  if (key !== phaseKey) { phasesEl.innerHTML = names.map(n => `<li>${esc(n)}</li>`).join(''); phaseKey = key; }
-  const at = sess.cur === -1 ? names.length - 1 : sess.cur;
-  [...phasesEl.children].forEach((li, k) => { li.classList.toggle('done', k < at); li.classList.toggle('cur', k === at); });
-  const li = phasesEl.children[at];
-  ind.style.transform = li ? `translateX(${li.offsetLeft}px) scaleX(${li.offsetWidth})` : 'scaleX(0)';
+/* 阶段条（照主界面样张，「阶段进度、阶段颜色、阶段伸缩」三样都开着）：
+   当前阶段后面带「做了几题/共几题」；每个阶段一个颜色（热身黄、单词粉、文法紫、听力蓝、结算用底色的反色，绿色和橙红留给对错）；
+   换阶段时色块先滑到位、只有名字（450），再伸长宣布「共 N 题」（300 带回弹），停 900，缩回成进度（260）。 */
+const HUE = {review: ['var(--lv3)', 'var(--on-fill)'], vocab: ['var(--hot)', 'var(--on-fill)'], grammar: ['var(--hot2)', 'var(--on-hot)'],
+             listening: ['var(--cool)', 'var(--on-fill)'], place: ['var(--hot)', 'var(--on-fill)'], end: ['var(--solid)', 'var(--on-solid)']};
+// 加练（几种题混在一起）没有自己的颜色，用原来的粉色
+let phaseKey = '', phaseIdx = -1, annT = [], announcing = false, indHold = false;
+const barNames = () => plan.phases.map(p => p.name).concat(plan.total ? ['结算'] : []);
+const keyAt = k => (k < sess.phases.length ? sess.phases[k].key : 'end');
+const phTotal = k => (k < sess.phases.length ? sess.phases[k].total : 0);
+const phDone = k => (k < sess.phases.length ? sess.phases[k].cleared : 0);
+function stopAnnounce() { annT.forEach(clearTimeout); annT = []; announcing = false; }
+// 当前阶段后面那一格。kind：'progress' 进度（宽度按最长的写法留好）、'start' 原地的「开始」、'count' 伸长时的「共 N 题」
+function phChip(li, k, kind) {
+  const old = li.querySelector('.pc'); if (old) old.remove();
+  const pc = document.createElement('span'), n = document.createElement('b'), rest = document.createElement('span');
+  pc.className = 'pc read'; n.className = 'n';
+  if (kind === 'count') n.textContent = `共 ${phTotal(k)} 题`;
+  else {
+    pc.style.minWidth = `max(2.4em, ${String(phTotal(k)).length * 2 + 1.2}ch)`;
+    if (kind === 'start') put(n, '开始'); else { put(n, phDone(k)); rest.textContent = `/${phTotal(k)}`; }
+  }
+  pc.append(n, rest); li.append(pc);
+  return pc;
 }
-addEventListener('resize', () => ready && renderPhases());
+function placeInd(li, dur, easing) {
+  if (!li) { ind.style.transition = ''; ind.style.transform = 'scaleX(0)'; return; }
+  const to = `translateX(${li.offsetLeft}px) scaleX(${li.offsetWidth})`;
+  if (dur && !RM) {
+    const from = getComputedStyle(ind).transform;
+    ind.style.transition = 'none'; ind.style.transform = to;
+    ind.animate([{transform: from}, {transform: to}], {duration: dur, easing});
+  } else { ind.style.transition = ''; ind.style.transform = to; }
+}
+function flip(mutate, dur, easing = EASE) {
+  const lis = [...phasesEl.children], before = lis.map(li => li.offsetLeft);
+  mutate();
+  if (RM) return;
+  lis.forEach((li, k) => { const d = before[k] - li.offsetLeft; if (d) li.animate([{transform: `translateX(${d}px)`}, {transform: 'none'}], {duration: dur, easing}); });
+}
+function paintHue() {
+  const hue = HUE[keyAt(phaseIdx)];
+  for (const [k, v] of [['--pc', hue && hue[0]], ['--pon', hue && hue[1]]]) v ? VIEWS.play.style.setProperty(k, v) : VIEWS.play.style.removeProperty(k);
+}
+function drawBar(bare, noInd) {
+  const names = barNames();
+  [...phasesEl.children].forEach((li, k) => {
+    li.classList.toggle('done', k < phaseIdx); li.classList.toggle('cur', k === phaseIdx);
+    li.textContent = names[k];
+    if (!bare && k === phaseIdx && phTotal(k)) phChip(li, k, 'progress');
+  });
+  paintHue();
+  if (!noInd) placeInd(phasesEl.children[phaseIdx]);
+}
+function setPhase(i) {
+  const changed = i !== phaseIdx && phaseIdx >= 0;
+  stopAnnounce();
+  if (!changed || !phTotal(i)) { phaseIdx = i; drawBar(false, indHold); return; }
+  const li = phasesEl.children[i], sparks = [HUE[keyAt(i)] ? HUE[keyAt(i)][0] : 'var(--hot)', 'var(--solid)'];
+  announcing = true;
+  flip(() => { phaseIdx = i; drawBar(true); }, 450);
+  annT.push(setTimeout(() => {
+    let pc;
+    flip(() => { pc = phChip(li, i, 'count'); placeInd(li, 300, SPRING); }, 300);
+    if (!RM) pc.animate([{opacity: 0, transform: 'translateX(-8px)'}, {opacity: 1, transform: 'none'}], {duration: 180, easing: EASE});
+    burst(li, 8, sparks);
+  }, RM ? 0 : 450));
+  annT.push(setTimeout(() => {
+    let pc;
+    flip(() => { pc = phChip(li, i, 'progress'); placeInd(li, 260, EASE); }, 260);   // 缩回时写的是这一刻的进度：伸缩期间答了题也对得上
+    if (!RM) pc.animate([{opacity: 0, transform: 'translateY(4px)'}, {opacity: 1, transform: 'none'}], {duration: 160, easing: EASE});
+    announcing = false;
+  }, RM ? 0 : 450 + 900));
+}
+// 每次显示题目时调用。只在做题页看得见时画（藏着的时候量不到宽度）
+function renderPhases() {
+  if (VIEWS.play.hidden) return;
+  const names = barNames(), key = `${mode}|${names.join('|')}`;
+  const at = sess.cur === -1 ? names.length - 1 : sess.cur;
+  if (key !== phaseKey) { stopAnnounce(); phasesEl.innerHTML = names.map(n => `<li>${esc(n)}</li>`).join(''); phaseKey = key; phaseIdx = at; drawBar(false, indHold); return; }
+  if (at !== phaseIdx) return setPhase(at);
+  const n = phasesEl.children[phaseIdx] && phasesEl.children[phaseIdx].querySelector('.pc .n');
+  if (n && !announcing) setNum(n, phDone(phaseIdx));
+}
+addEventListener('resize', () => { if (ready && !VIEWS.play.hidden && phasesEl.children.length) { stopAnnounce(); drawBar(false, indHold); } });
 
 /* ---------- 卡牌 ---------- */
 function cardHTML(p, s, full) {
@@ -502,7 +659,7 @@ function levelUpCard(id) {
 /* ---------- 题目面板 ---------- */
 function clearPanel() {
   clearTimeout(advT); stopCount();
-  for (const n of [qTag, listenEl, opts, inForm, sumEl, weakEl, qScript, qWhy, moreBtn, toMapBtn, nextBtn, flagBox, toPlaceBtn, toDrillBtn, backBtn]) n.hidden = true;
+  for (const n of [qTag, listenEl, opts, inForm, sumEl, weakEl, qScript, qWhy, moreBtn, toHomeBtn, nextBtn, flagBox]) n.hidden = true;
   qNo.textContent = ''; qHint.textContent = ''; qWhy.className = 'q-why';
 }
 function message(title, hint) {
@@ -527,15 +684,12 @@ function showCurrent() {
   const tries = log.filter(r => r.d === today && r.item === it.id).length;
   cur = {item: it, shownAt: Date.now(), plays: 0, slow: 0};
   clearPanel();
-  if (mode === 'day') renderEntries(daySess.answered === 0); else backBtn.hidden = false;
   const pt = pointById.get(it.points[0]);
   qTag.textContent = pt ? pt.name : ''; qTag.hidden = !pt;
-  qNo.innerHTML = `<span class="k" lang="ja">${esc(it.src)}</span><span class="read">${Math.min(ph.cleared + 1, ph.total)}/${ph.total}</span>`;
+  qNo.innerHTML = `<span class="k" lang="ja">${esc(it.src)}</span>`;   // 第几题/共几题挪到了阶段条上
   qText.lang = it.qz ? 'zh-Hans' : 'ja'; qText.textContent = it.q; qHint.textContent = it.hint || '';
-  if (it.skill === 'listening') {
-    listenEl.hidden = false; vJa.textContent = ''; vZh.textContent = '';
-    if (gesture) setTimeout(() => { if (cur && cur.item === it && !locked) speakQ(1); }, 350);   // 第一次点击之前浏览器不让出声，那时靠「播放」按钮
-  }
+  if (it.skill === 'listening') { listenEl.hidden = false; vJa.textContent = ''; vZh.textContent = ''; }
+  if (!launching) armQ();   // 启动画面盖着时先不计时、不出声，等它退场（revealPlay）
   if (it.type === 'choice') {
     const order = Core.seededShuffle(it.options, `${it.id}|${today}|${tries}`);
     const long = order.some(o => o.length > 8);
@@ -545,8 +699,16 @@ function showCurrent() {
   } else {
     inBox.value = ''; inBox.readOnly = false; inBox.className = 'inbox'; inForm.hidden = false; $('inGo').hidden = false;
     enter([qText, qHint, inForm]);
-    if (view === 'train') inBox.focus({preventScroll: true});
+    if (view === 'play' && !launching) inBox.focus({preventScroll: true});
   }
+}
+// 题目真正露出来的那一刻：从这时起算用时（ms），听力题这时才自动播放
+function armQ() {
+  if (!cur || locked) return;
+  const it = cur.item;
+  cur.shownAt = Date.now();
+  if (it.skill === 'listening' && gesture) setTimeout(() => { if (cur && cur.item === it && !locked && !launching && view === 'play') speakQ(1); }, 350);   // 第一次点击之前浏览器不让出声，那时靠「播放」按钮
+  if (it.type === 'input' && view === 'play') inBox.focus({preventScroll: true});
 }
 function answer(given) {
   if (locked || !cur) return;
@@ -557,9 +719,8 @@ function answer(given) {
   const cleared0 = sess.cleared, combo0 = sess.combo;
   const rec = {t: Date.now(), d: today, item: it.id, ok, ans: String(given).slice(0, 200), ms: Date.now() - cur.shownAt};
   if (it.skill === 'listening') { rec.plays = cur.plays; rec.slow = cur.slow; }
-  if (mode === 'place') rec.place = 1; else if (mode === 'drill') rec.drill = 1;
+  if (mode === 'place') rec.place = 1; else if (mode === 'drill' || mode === 'custom') rec.drill = 1;   // 自选练习就是加练
   if (mode === 'day') answeredThisVisit = true;
-  toPlaceBtn.hidden = toDrillBtn.hidden = true;
   log.push(rec); save(rec);
   recompute(); renderTop(true);
   delta(dDone, sess.cleared - cleared0);                         // 今日进度旁边的 +1
@@ -652,8 +813,7 @@ flagChoices.forEach(b => b.addEventListener('click', async () => {
 function showSummary() {
   cur = null; clearPanel();
   qText.lang = 'zh-Hans';
-  renderEntries(true);
-  if (!plan.total) { qText.textContent = '今天没有要做的题'; qHint.textContent = '没有到期的复习，也没有新题了。'; toMapBtn.hidden = false; return; }
+  if (!plan.total) { qText.textContent = '今天没有要做的题'; qHint.textContent = '没有到期的复习，也没有新题了。'; toHomeBtn.hidden = false; return; }
   qNo.innerHTML = `<span class="read">${today}</span>`;
   qText.textContent = '今天的份做完了';
   const startStats = Core.pointStats(content.points, content.items, Core.replay(log, today, cfg.engine, content.items), today);
@@ -674,7 +834,7 @@ function showSummary() {
   const byId = new Map(content.items.map(i => [i.id, i]));
   const weak = [...new Set(sess.wrongItems.map(id => byId.get(id)).filter(Boolean).map(i => (pointById.get(i.points[0]) || {}).name).filter(Boolean))];
   if (weak.length) { weakEl.textContent = `今天答错过 · ${weak.join(' · ')}`; weakEl.hidden = false; }
-  moreBtn.hidden = plan.moreNew <= 0; toMapBtn.hidden = false;
+  moreBtn.hidden = plan.moreNew <= 0; toHomeBtn.hidden = false;   // 出路：再来一组，或者回主界面（地图在主界面上）
   if (justDone && !RM) { enter([qText]); countRows(rows); } else enter([qText, sumEl]);
   if (justDone) {
     summaryFired = true;
@@ -695,13 +855,13 @@ function showGroupSummary() {
     more = left > 0;
   } else {
     const pct = sess.distinct ? Math.round(100 * sess.firstOk / sess.distinct) : 0;
-    qText.textContent = '这一组加练做完了';
+    qText.textContent = mode === 'custom' ? '这一组自选练习做完了' : '这一组加练做完了';
     rows = [[sess.distinct, '道题做完', ''], [`${pct}%`, '第一次就答对', pct >= 80 ? 'good' : 'bad']];
-    more = !!nextDrill();
+    more = mode === 'custom' ? customOpen() && poolOf(sel.scope, sel.skill) > 0 : !!nextDrill();
   }
   sumEl.innerHTML = rows.map(([n, t, c]) => `<li><span class="n ${c || ''}">${n}</span><span>${t}</span></li>`).join('');
   sumEl.hidden = false;
-  moreBtn.hidden = !more; backBtn.hidden = false;
+  moreBtn.hidden = !more; toHomeBtn.hidden = false;
   const justDone = !groupFired && sess.answered > 0;
   if (justDone && !RM) { enter([qText]); countRows(rows); } else enter([qText, sumEl]);
   if (justDone) {
@@ -780,17 +940,313 @@ function renderMap() {
       <div class="grid">${pts.map(p => cardHTML(p, stats.get(p.id), true)).join('')}</div></section>`;
   }).join('');
 }
-function setView(v) {
-  view = v;
-  $('viewTrain').hidden = v !== 'train'; $('viewMap').hidden = v !== 'map';
-  for (const b of $$('[data-view]')) b.setAttribute('aria-pressed', b.dataset.view === v);
-  if (v === 'map') renderMap(); else if (ready) renderPhases();
+/* ---------- 几屏：主界面、自选练习的三步、知识点地图、做题页（照主界面样张 style-sample/home.html） ----------
+   逻辑上的状态（在哪一屏、第几步）在点下去的那一刻就改，画面晚 160 毫秒跟上；中途又点了，就以最后一次为准。换内容用定时器，不等动画结束。 */
+const LAUNCH_MS = 1500;   // 启动画面（照小过场）
+const OUT_MS = 160;       // 换屏时旧内容退场
+const SHIFT = 24;         // 换步时内容横移的距离（px）
+const AUTO_MS = 1200;     // 最后一步确认后，自动开始前可以取消的时间
+const VIEWS = {home: $('vHome'), steps: $('vSteps'), map: $('viewMap'), play: $('viewTrain')};
+let shown = null, navSeq = 0, navT = 0, step = 0, lockedIn = false, lockT = 0, fillAnim = null;
+const footOver = () => foot.classList.toggle('over', document.documentElement.scrollHeight > innerHeight + 2);
+new ResizeObserver(footOver).observe(screenEl); addEventListener('resize', footOver);
+const inItems = v => $$(`#${VIEWS[v].id} .in`).filter(n => !n.closest('[hidden]')).concat(v === 'home' ? $$('[data-v="home"] .in') : []);
+function leave(v, dir) {
+  if (RM) return;
+  inItems(v).forEach(n => n.animate([{opacity: 1, transform: 'none'}, {opacity: 0, transform: `translateX(${-SHIFT * dir}px)`}], {duration: OUT_MS, easing: OUT, fill: 'forwards'}));
+}
+function enterView(v, dir) {
+  const list = inItems(v);
+  list.forEach(n => n.getAnimations().forEach(a => a.cancel()));
+  const from = v === 'steps' ? `translateX(${SHIFT * dir}px)` : 'translateY(14px)';
+  list.forEach((n, i) => n.animate([{opacity: 0, transform: RM ? 'none' : from}, {opacity: 1, transform: 'none'}], {duration: 320, delay: RM ? 0 : i * 50, easing: EASE, fill: 'backwards'}));
+  return 320 + (RM ? 0 : Math.max(0, list.length - 1) * 50);
+}
+function showView(v) {
+  for (const [k, el] of Object.entries(VIEWS)) { if (k !== v && !el.hidden) el.getAnimations({subtree: true}).forEach(a => a.cancel()); el.hidden = k !== v; }
+  $$('[data-v]').forEach(el => { el.hidden = el.dataset.v !== v; });
+  shown = v;
+  if (v === 'home') renderHome();
+  if (v === 'steps') renderSteps();
+  if (v === 'map') renderMap();
+  footOver();
+}
+let streakRoll = null;   // 回到主界面时连续天数要不要当面加一：{from, to}
+function nav(v, {dir = 1, instant = false} = {}) {
+  const seq = ++navSeq; clearTimeout(navT);
+  const from = shown; view = v; chrome();
+  const swap = () => {
+    if (seq !== navSeq) return;
+    showView(v);
+    const dur = enterView(v, dir);
+    if (v === 'home' && streakRoll) {   // 先看见旧的天数，落定 0.35 秒后当面加一
+      const r = streakRoll; streakRoll = null;
+      setTimeout(() => { if (shown !== 'home') return; setNum(hStreak, r.to); delta(dStreak, r.to - r.from); }, dur + (RM ? 0 : 350));
+    }
+  };
+  if (instant || RM || !from || from === v) return swap();
+  leave(from, dir);
+  navT = setTimeout(swap, OUT_MS);
+}
+// 顶部和底部跟着逻辑状态马上变：返回键、确认键上的字、左下的摘要
+function chrome() {
+  back.hidden = view === 'home';
+  backTxt.textContent = lockedIn ? '取消' : '返回';
+  foot.hidden = !(view === 'home' || view === 'steps');
+  screenEl.classList.toggle('nofoot', foot.hidden);
+  if (view === 'home') {
+    const d = dayState();
+    goTxt.textContent = d === 'done' || d === 'none' ? '再来一组' : d === 'half' ? '继续' : '开始';
+    go.disabled = !ready || d === 'none' && !(dayPlan.moreNew > 0) || !content.items.length;
+  } else { goTxt.textContent = step < 2 ? '下一步' : '开始'; go.disabled = false; }
+  sum3.hidden = sumMin.hidden = view !== 'steps';
+  if (view === 'steps') renderSum();
+}
+
+/* ---------- 主界面 ---------- */
+// 今天的课表现在的样子：'fresh' 还没开始、'half' 做到一半、'done' 做完了、'none' 没有要做的题
+const dayState = () => (!ready ? 'wait' : !dayPlan.total ? 'none' : daySess.done ? 'done' : daySess.answered ? 'half' : 'fresh');
+let bootMsg = ['正在读取', ''];
+function dayMinutes() {   // 今天的课表实际用了几分钟：今天计进课表进度的作答的用时，每题最多算一分钟（和 dailyStats 一样）
+  const pon = Core.placeOn(cfg.engine), cap = Core.ENGINE.MS_CAP;
+  let ms = 0; for (const r of log) if (r.d === today && !Core.isDrill(r) && !(pon && Core.isPlace(r)) && typeof r.ms === 'number' && r.ms >= 0) ms += Math.min(r.ms, cap);
+  return Math.max(1, Math.round(ms / 60000));
+}
+const hueOf = k => (HUE[k] ? HUE[k][0] : 'var(--hot)');
+const chipHTML = c => `<span class="chip" style="--dc:${c.key ? hueOf(c.key) : 'var(--line)'}">${esc(c.name)}${c.n != null ? `<span class="read">${esc(c.n)}</span>` : ''}</span>`;
+const numHTML = (n, k) => `<span class="t-num"><b class="n">${esc(n)}</b><span class="k">${esc(k)}</span></span>`;
+let homeStreak = null;
+function renderHome() {
+  $('today').textContent = today;
+  if (!ready) {
+    tCard.disabled = true; entriesEl.hidden = true;
+    tCard.innerHTML = `<span class="t-head"><span class="t-name">${esc(bootMsg[0])}</span></span><span class="t-nums"><span class="k">${esc(bootMsg[1])}</span></span><span></span>`;
+    chrome(); return;
+  }
+  entriesEl.hidden = false;
+  $('hExam').textContent = Math.max(0, Core.dayDiff(today, cfg.examDate));
+  $('kExam').textContent = cfg.examDateTentative ? '距离考试（暂定）' : '距离考试';
+  const st = Core.streak(log, today);
+  if (homeStreak !== null && st > homeStreak) { put(hStreak, homeStreak); streakRoll = {from: homeStreak, to: st}; } else put(hStreak, st);
+  homeStreak = st; hideDelta(dStreak);
+  // 对照计划：超前、落后几天，或者几天后开始（学会要一周才能确认，头七天不判）
+  const pi = planInfo(); $('hPlan').hidden = !pi;
+  if (pi) {
+    const r = pi.r;
+    if (r.warmup) { vPlan.className = 'v plan wait'; vPlan.innerHTML = `<b class="n">${Core.dayDiff(Core.addDays(today, -Core.LEARNED_AT), cfg.plan.start)}</b><span class="unit">天后开始</span>`; }
+    else if (r.days >= 2 || r.days <= -2) { vPlan.className = `v plan ${r.days > 0 ? 'good' : 'warn'}`; vPlan.innerHTML = `<span class="unit">${r.days > 0 ? '超前' : '落后'}</span><b class="n">${Math.abs(r.days)}</b><span class="unit">天</span>`; }
+    else { vPlan.className = 'v plan good'; vPlan.innerHTML = '<span class="unit">跟上计划</span>'; }
+  }
+  // 今天的课表
+  const d = dayState(), s = daySess;
+  tCard.disabled = !content.items.length || (d === 'none' && !(dayPlan.moreNew > 0));
+  if (!content.items.length) tCard.innerHTML = `<span class="t-head"><span class="t-name">题库是空的</span></span><span class="t-nums"><span class="k">content 文件夹里还没有题目。</span></span><span></span>`;
+  else if (d === 'none') tCard.innerHTML = `<span class="t-head"><span class="t-name">今天的课表</span><span class="t-state">没有要做的题</span></span><span class="t-nums">${numHTML(0, '到期的复习')}${numHTML(dayPlan.moreNew, '道新题还没学')}</span><span></span>`;
+  else {
+    const chips = s.phases.map(p => chipHTML({key: p.key, name: p.name, n: d === 'fresh' ? p.total : `${p.cleared}/${p.total}`})).join('');
+    let nums, tag = '';
+    if (d === 'done') {
+      const pct = s.distinct ? Math.round(100 * s.firstOk / s.distinct) : 0;
+      nums = numHTML(s.distinct, '题做完') + numHTML(`${pct}%`, '第一次就答对') + numHTML(dayMinutes(), '分钟');
+      tag = '<span class="t-state">做完了</span>';
+    } else {
+      const q = queueOf(s), fresh = s.phases.filter(p => p.key !== 'review').reduce((n, p) => n + p.queue.length, 0);
+      nums = d === 'fresh' ? numHTML(fresh, '新题') + numHTML(q.length - fresh, '复习') : numHTML(s.cleared, '题做完') + numHTML(q.length, '题还没做');
+      nums += numHTML(Core.minutesFor(q), '分钟左右');
+      if (d === 'half') tag = '<span class="t-state">做到一半</span>';
+    }
+    tCard.innerHTML = `<span class="t-head"><span class="t-name">今天的课表</span>${tag}</span><span class="t-nums">${nums}</span><span class="t-chips">${chips}</span>`;
+  }
+  // 自选练习、地图、摸底、加练
+  const open = customOpen();
+  eCustom.disabled = !open;
+  if (!accepts.has('drill')) { $('eCustomA').textContent = '要先重启服务'; $('eCustomB').textContent = ''; }
+  else if (!drillOpen()) { $('eCustomA').textContent = '今天的课表做完后可以练'; $('eCustomB').textContent = ''; }
+  else if (!open) { $('eCustomA').textContent = '还没有学过的题'; $('eCustomB').textContent = ''; }
+  else {
+    fixSel();
+    $('eCustomA').textContent = selSaved ? `上次 ${selText()}` : selText();
+    $('eCustomB').textContent = scopeKeys().map(k => `${SCOPES[k].name} ${scopePool(k).total} 题`).join(' · ');
+  }
+  const mastered = content.points.filter(p => stats.get(p.id).level >= 4).length;
+  $('eMapA').textContent = `${content.points.length} 个知识点 · ${mastered} 个到了 L4`;
+  $('eMapB').textContent = `${Core.wordStats(content.items, state).collected} 个词`;
+  const left = placeLeft(), dr = drillOpen() ? nextDrill() : null;
+  ePlace.hidden = !left; eDrill.hidden = !dr;
+  if (left) { $('ePlaceA').textContent = `还剩 ${left} 个词`; $('ePlaceB').textContent = `一组 ${Math.min(left, Math.max(1, Math.floor(cfg.engine.placeSize) || 40))} 个`; }
+  if (dr) { const q = queueOf(Core.drillState(dr.plan, log, today)); $('eDrillA').textContent = `${dr.left} 题`; $('eDrillB').textContent = `约 ${Core.minutesFor(q)} 分钟`; }
+  ePlace.classList.toggle('solo', !!left && !dr); eDrill.classList.toggle('solo', !!dr && !left);
+  entriesEl.classList.toggle('more', !!(left || dr));
+  chrome();
+}
+
+/* ---------- 自选练习的三步 ---------- */
+const STEPS = () => [
+  {key: 'scope', name: '选范围', opts: scopeKeys().map(k => ({v: k, name: SCOPES[k].name, desc: SCOPES[k].desc}))},
+  {key: 'skill', name: '选技能', opts: SKILL_OPTS},
+  {key: 'len', name: '选长度', opts: LEN_OPTS},
+];
+const optOff = (key, v) => (key === 'scope' ? !scopePool(v).total : key === 'skill' ? !poolOf(sel.scope, v) : false);
+function stepDesc(key, o) {
+  if (key === 'scope') return [o.desc, scopePool(o.v).total ? `${scopePool(o.v).total} 题` : '还没有学过的题'];
+  if (key === 'skill') return [o.desc, poolOf(sel.scope, o.v) ? `${poolOf(sel.scope, o.v)} 题` : '这个范围里没有学过的题'];
+  const s = {...sel, len: o.v};   // 卡片上写的和选中后左下角写的是同一句；题不够时两处都改说实际有几题
+  return ['', short(s) ? `只有 ${customTotal(s)} 题，${minText(s)}` : minText(s)];
+}
+function renderSteps() {
+  const s = STEPS()[step];
+  picks.classList.toggle('two', s.opts.length === 2);
+  picks.innerHTML = s.opts.map((o, i) => {
+    const [d, n] = stepDesc(s.key, o), off = optOff(s.key, o.v);
+    return `<button class="pick in${sel[s.key] === o.v ? ' on' : ''}${off ? ' off' : ''}" data-i="${i}" type="button"${lockedIn || off ? ' disabled' : ''}><span class="read p-key">${i + 1}</span><span class="p-name">${esc(o.name)}</span>${d ? `<span class="p-desc">${esc(d)}</span>` : ''}<span class="read p-n">${esc(n)}</span></button>`;
+  }).join('');
+}
+function renderSum() {
+  fixSel();
+  const vals = {scope: SCOPES[sel.scope].name, skill: SKILL_NAME[sel.skill], len: lenText()};
+  $$('.n', sum3).forEach((n, i) => {
+    setNum(n, vals[n.dataset.s]);
+    n.classList.toggle('cur', i === step && !lockedIn); n.classList.toggle('later', i > step && !lockedIn);
+  });
+  sumMin.textContent = minText();
+}
+function pick(i) {
+  if (lockedIn || view !== 'steps' || shown !== 'steps') return;
+  const s = STEPS()[step], o = s.opts[i]; if (!o || optOff(s.key, o.v)) return;
+  sel[s.key] = o.v;
+  $$('.pick', picks).forEach((b, k) => b.classList.toggle('on', k === i));
+  sfx.tick(); renderSum();
+}
+function toStep(i, dir) {
+  step = i; setNum(sNo, i + 1); setNum(sName, STEPS()[i].name);
+  nav('steps', {dir}); sfx.tick();
+}
+function openCustom() {
+  if (!customOpen()) return;
+  fixSel(); step = 0; put(sNo, 1); put(sName, STEPS()[0].name); nav('steps'); sfx.tick();
+}
+// 最后一步按下开始：选择区被盖住，左上角的返回变成取消；确认键里的线走满（1.2 秒）就开始，再按一次立刻开始
+function lockIn() {
+  if (midnight()) return;
+  lockedIn = true; chrome();
+  lkTitle.textContent = selText(); lkMin.textContent = minText();
+  lockin.hidden = false; $$('.pick', picks).forEach(b => { b.disabled = true; });
+  if (!RM) {
+    lkBg.animate([{transform: 'scaleX(0)'}, {transform: 'scaleX(1)'}], {duration: 280, easing: EASE});
+    [...lockin.children].slice(1).forEach((n, i) => n.animate([{opacity: 0, transform: 'translateY(6px)'}, {opacity: 1, transform: 'none'}], {duration: 260, delay: 120 + i * 60, easing: EASE, fill: 'backwards'}));
+  }
+  sfx.tick();
+  fillAnim = goFill.animate([{transform: 'scaleX(0)'}, {transform: 'scaleX(1)'}], {duration: AUTO_MS, easing: 'linear', fill: 'forwards'});
+  lockT = setTimeout(startCustom, AUTO_MS);
+}
+function unlock() {
+  lockedIn = false; clearTimeout(lockT); if (fillAnim) { fillAnim.cancel(); fillAnim = null; }
+  lockin.hidden = true; renderSteps(); chrome();
+}
+function startCustom() {
+  if (!lockedIn) return;
+  unlock();
+  startGroup('custom');
+}
+
+/* ---------- 启动画面 ----------
+   盖住整页，任何点击或按键都让它立刻结束。跳过用的那一下只用来跳过，不会穿透到底下的题目，也不算作答。
+   到 14% 时底下换成做题页（这时题目还没开始计时），到 86% 时露出来：指示块滑进来、放开局横幅、题目开始计时。 */
+let L = null, launching = false;
+function launch(o) {
+  if (launching) endLaunch();
+  skipBanner(); hush();
+  launching = true; L = {anims: [], timers: [], o, swapped: false, revealed: false};
+  lTitle.textContent = o.title;
+  lNums.innerHTML = o.nums.map(([n, k]) => `<span class="l-num"><b>${esc(n)}</b><span>${esc(k)}</span></span>`).join('');
+  lChips.innerHTML = o.chips.map(c => `<li class="chip" style="--dc:${c.key ? hueOf(c.key) : 'var(--line)'}">${esc(c.name)}${c.n != null ? `<span class="read">${esc(c.n)}</span>` : ''}</li>`).join('');
+  launchEl.hidden = false;
+  const D_ = RM ? 1000 : LAUNCH_MS, A = (node, kf) => L.anims.push(node.animate(kf, {duration: D_, fill: 'both', easing: 'linear'}));
+  // 一个元素：a 到 b 毫秒进场，c 到 d 毫秒退场
+  const io = (node, a, b, c, d, from, mid, to) => A(node, [{offset: 0, ...from}, {offset: a / D_, ...from, easing: EASE}, {offset: b / D_, ...mid}, {offset: c / D_, ...mid, easing: OUT}, {offset: d / D_, ...to}, {offset: 1, ...to}]);
+  const nums = [...lNums.children], chips = [...lChips.children];
+  if (RM) {   // 减少动画：1 秒，只淡入淡出，不位移不缩放，没有闪光
+    const f = n => io(n, 0, 140, 860, 1000, {opacity: 0}, {opacity: 1}, {opacity: 0});
+    io(lVeil, 0, 140, 880, 1000, {opacity: 0}, {opacity: 1}, {opacity: 0});
+    A(lPlate, [{transform: 'scaleX(1)', opacity: 0}, {transform: 'scaleX(1)', opacity: 1, offset: .14}, {transform: 'scaleX(1)', opacity: 1, offset: .86}, {transform: 'scaleX(1)', opacity: 0}]);
+    A(lStripe, [{transform: 'none', opacity: 0}, {transform: 'none', opacity: 1, offset: .14}, {transform: 'none', opacity: 1, offset: .86}, {transform: 'none', opacity: 0}]);
+    [lTitle, ...nums, ...chips].forEach(f);
+  } else {
+    io(lVeil, 0, 210, 1320, 1500, {opacity: 0}, {opacity: 1}, {opacity: 0});
+    io(lPlate, 60, 300, 1260, 1500, {transform: 'translateX(0) scaleX(0)'}, {transform: 'translateX(0) scaleX(1)'}, {transform: 'translateX(101%) scaleX(1)'});
+    io(lStripe, 150, 390, 1230, 1440, {transform: 'translateX(-101%)'}, {transform: 'translateX(0)'}, {transform: 'translateX(101%)'});
+    A(lFlash, [{opacity: 0}, {opacity: 0, offset: .19}, {opacity: .5, offset: .21}, {opacity: 0, offset: .38}, {opacity: 0}]);
+    io(lTitle, 105, 360, 1230, 1410, {opacity: 0, transform: 'translateX(-56px)'}, {opacity: 1, transform: 'translateX(0)'}, {opacity: 0, transform: 'translateX(72px)'});
+    nums.forEach((n, i) => io(n, 330 + i * 50, 650 + i * 50, 1240 + i * 20, 1400 + i * 20, {opacity: 0, transform: 'translateY(14px)'}, {opacity: 1, transform: 'none'}, {opacity: 0, transform: 'translateY(-8px)'}));
+    chips.forEach((n, i) => io(n, 480 + i * 60, 760 + i * 60, 1260 + i * 20, 1400 + i * 20, {opacity: 0, transform: 'scaleX(0)'}, {opacity: 1, transform: 'scaleX(1)'}, {opacity: 0, transform: 'scaleX(1)'}));
+  }
+  L.timers.push(setTimeout(lSwap, D_ * .14), setTimeout(lReveal, D_ * .86), setTimeout(endLaunch, D_), setTimeout(() => sfx.go(), D_ * .2));
+  sfx.whoosh();
+}
+function lSwap() { if (!L || L.swapped) return; L.swapped = true; L.o.swap(); }
+function lReveal() { if (!L || L.revealed) return; L.revealed = true; launching = false; L.o.reveal(); launching = true; }
+function endLaunch() {
+  if (!L) return;
+  const l = L; l.timers.forEach(clearTimeout);
+  lSwap();
+  l.anims.forEach(a => a.cancel());
+  launchEl.hidden = true; launching = false; L = null;
+  if (!l.revealed) { l.revealed = true; l.o.reveal(); }
+}
+// 开始一组：启动画面，底下换成做题页，退场时放开局横幅
+function startPlay(o) {
+  sfx.tick(); clearTimeout(advT);
+  launch({title: o.title, nums: o.nums, chips: o.chips, swap: enterPlay, reveal: () => revealPlay(o.banner)});
+}
+function enterPlay() {
+  stopAnnounce(); skipBanner(); clearTimeout(advT);
+  if (lockedIn) unlock();
+  view = 'play'; chrome(); showView('play');
+  phaseKey = ''; indHold = true;
+  ind.getAnimations().forEach(a => a.cancel());
+  ind.style.transition = 'none'; ind.style.transform = 'scaleX(0)'; void ind.offsetWidth;
+  hideDelta(dDone); hideDelta(dCombo);
+  renderTop(); showCurrent();
+}
+function revealPlay(banner) {
+  indHold = false;
+  if (view !== 'play') return;
+  placeInd(phasesEl.children[phaseIdx]);
+  armQ();
+  if (banner) fire(banner);
+}
+
+/* ---------- 两个固定角落：右下角确认，左上角返回 ---------- */
+function primary() {
+  if (launching) return endLaunch();
+  if (!ready) return;
+  if (view === 'home') return startDay();
+  if (view === 'steps') {
+    if (lockedIn) { clearTimeout(lockT); return startCustom(); }
+    if (step < 2) return toStep(step + 1, 1);
+    return lockIn();
+  }
+}
+function backAct() {
+  if (launching) return endLaunch();
+  if (view === 'steps') {
+    if (lockedIn) { sfx.tick(); return unlock(); }
+    if (step > 0) return toStep(step - 1, -1);
+    sfx.tick(); return nav('home', {dir: -1});
+  }
+  if (view === 'map') { sfx.tick(); return nav('home', {dir: -1}); }
+  if (view === 'play') { sfx.tick(); return goHome(); }
 }
 
 /* ---------- 输入 ---------- */
-const firstInput = () => { gesture = true; skipBanner(); };
-addEventListener('pointerdown', firstInput, true);
-addEventListener('keydown', firstInput, true);
+go.addEventListener('click', primary);
+back.addEventListener('click', backAct);
+tCard.addEventListener('click', () => { if (view === 'home') startDay(); });
+eCustom.addEventListener('click', () => { if (view === 'home') openCustom(); });
+eMap.addEventListener('click', () => { if (view === 'home') { sfx.tick(); nav('map'); } });
+ePlace.addEventListener('click', () => { if (view === 'home') startGroup('place'); });
+eDrill.addEventListener('click', () => { if (view === 'home') startGroup('drill'); });
+picks.addEventListener('click', e => { const b = e.target.closest('.pick'); if (b) pick(+b.dataset.i); });
 opts.addEventListener('click', e => { const b = e.target.closest('.opt'); if (b && !b.disabled) answer(b.dataset.v); });
 let composing = false;
 inBox.addEventListener('compositionstart', () => { composing = true; });
@@ -805,46 +1261,58 @@ inForm.addEventListener('submit', e => {
 nextBtn.addEventListener('click', () => { sfx.tick(); advance(); });
 playBtn.addEventListener('click', () => speakQ(1));
 slowBtn.addEventListener('click', () => speakQ(0.7));
-moreBtn.addEventListener('click', () => {
-  if (mode !== 'day') {   // 摸底、加练的「再来一组」
-    return startGroup(mode);
-  }
-  sfx.tick();
-  extra += cfg.newPerDay;
-  try { sessionStorage.setItem('extra', JSON.stringify({d: today, n: extra})); } catch (e) {}
-  recompute(); renderTop(); summaryFired = false; showCurrent();
-});
-toMapBtn.addEventListener('click', () => { sfx.tick(); setView('map'); });
-toPlaceBtn.addEventListener('click', () => startGroup('place'));
-toDrillBtn.addEventListener('click', () => startGroup('drill'));
-backBtn.addEventListener('click', backToDay);
+moreBtn.addEventListener('click', () => (mode === 'day' ? startDay() : startGroup(mode)));   // 「再来一组」：今天的课表加新题；摸底、加练、自选练习换下一组
+toHomeBtn.addEventListener('click', () => { sfx.tick(); goHome(); });
 alertBtn.addEventListener('click', flush);
 tSfx.addEventListener('click', () => { setToggle(tSfx, '音效', !on(tSfx)); sfx.tick(); });
 tVoice.addEventListener('click', () => { setToggle(tVoice, '语音', !on(tVoice)); if (!on(tVoice)) hush(); });
-for (const b of $$('[data-view]')) b.addEventListener('click', () => { sfx.tick(); setView(b.dataset.view); });
+// 任何点击或按键：先让正在播的横幅和启动画面让位。
+// 按下鼠标跳过启动画面时，同一下的 click 不再落到底下；按键跳过时，这个键不往下传（不会答题、不会翻页），并吞掉空格松开时浏览器补发的那个 click
+let swallowPtr = 0, swallowUntil = 0;
+addEventListener('pointerdown', e => {
+  gesture = true;
+  if (launching) { swallowPtr = performance.now() + 1000; e.preventDefault(); endLaunch(); return; }
+  skipBanner();
+}, true);
+addEventListener('click', e => {
+  const t = performance.now(), stop = () => { e.stopPropagation(); e.preventDefault(); };
+  if (t < swallowPtr) { swallowPtr = 0; return stop(); }
+  if (t < swallowUntil && e.detail === 0) return stop();
+  if (launching) { stop(); endLaunch(); }
+}, true);
 addEventListener('keydown', e => {
-  if (e.isComposing || e.keyCode === 229 || view !== 'train' || !ready) return;
-  const t = e.target, tag = t && t.tagName;
-  if (tag === 'INPUT' || tag === 'TEXTAREA') return;            // 打字时不抢按键
-  if (/^[1-4]$/.test(e.key) && cur && cur.item.type === 'choice' && !locked) {
-    const b = $$('.opt')[+e.key - 1]; if (b) answer(b.dataset.v);
-  } else if ((e.key === 'Enter' || e.key === ' ') && !nextBtn.hidden) {
-    if (t && t.closest && t.closest('button')) return;
-    e.preventDefault(); advance();
-  } else if ((e.key === 'r' || e.key === 'R') && cur && cur.item.skill === 'listening') speakQ(1);   // 再听一次
-});
+  gesture = true;
+  if (launching) { e.preventDefault(); e.stopPropagation(); swallowUntil = performance.now() + 400; endLaunch(); return; }
+  skipBanner();
+  if (e.isComposing || e.keyCode === 229 || !ready) return;
+  const t = e.target, tag = t && t.tagName, typing = tag === 'INPUT' || tag === 'TEXTAREA', onBtn = !!(t && t.closest && t.closest('button'));
+  if (e.key === 'Escape') { if (!composing) { e.preventDefault(); backAct(); } return; }
+  if (view === 'play') {
+    if (typing) return;                                         // 打字时不抢按键
+    if (/^[1-4]$/.test(e.key) && cur && cur.item.type === 'choice' && !locked) {
+      const b = $$('.opt')[+e.key - 1]; if (b) answer(b.dataset.v);
+    } else if ((e.key === 'Enter' || e.key === ' ') && !onBtn && (!nextBtn.hidden || !toHomeBtn.hidden)) {
+      e.preventDefault(); if (!nextBtn.hidden) advance(); else goHome();   // 结算时确认就是回主界面
+    } else if ((e.key === 'r' || e.key === 'R') && cur && cur.item.skill === 'listening') speakQ(1);   // 再听一次
+  } else if (view === 'home' || view === 'steps') {
+    if (view === 'steps' && /^[1-3]$/.test(e.key)) return pick(+e.key - 1);
+    if ((e.key === 'Enter' || e.key === ' ') && !onBtn) { e.preventDefault(); primary(); }
+  }
+}, true);
+
 
 /* ---------- 启动 ---------- */
 async function boot() {
   today = Core.localDay(new Date());
-  todayEl.textContent = today;
-  if (location.protocol === 'file:') return message('请双击「启动.bat」打开', '直接打开这个文件读不到题库，也存不了进度。');
-  message('正在读取', '');
+  // 读到数据之前主界面的大块上写着现在的情况；读不到时也写在那里
+  const halt = (t, h) => { bootMsg = [t, h]; renderHome(); };
+  nav('home', {instant: true});
+  if (location.protocol === 'file:') return halt('请双击「启动.bat」打开', '直接打开这个文件读不到题库，也存不了进度。');
   let data;
   try {
     const r = await fetch('/api/state'); if (!r.ok) throw new Error(String(r.status));
     data = await r.json();
-  } catch (e) { return message('连不上本地服务', '请双击「启动.bat」重新打开。'); }
+  } catch (e) { return halt('连不上本地服务', '请双击「启动.bat」重新打开。'); }
   cfg = data.config;
   const errs = (data.errors || []).concat(Core.validateContent(data.packs));
   const merged = Core.mergePacks(data.packs), ids = new Set(merged.points.map(p => p.id));
@@ -874,9 +1342,8 @@ async function boot() {
   if (Core.placeOn(cfg.engine) && !accepts.has('place')) notes.push('摸底要先重启服务：关掉黑色窗口，再双击「启动.bat」。');
   if (notes.length) { noteEl.textContent = notes.join(' '); noteEl.hidden = false; }
   recompute(); ready = true;
-  renderTop(); showCurrent();
-  if (params.get('view') === 'map') setView('map');
-  else if (plan.total && sess.answered === 0) { const l = pickLine('start', LINES.start); fire({t: l.t, ja: l.ja, zh: l.zh, acc: 'hot', tag: today}); }
+  renderTop();
+  nav(params.get('view') === 'map' ? 'map' : 'home', {instant: true});   // 打开页面先到主界面；开局横幅改在点了开始、启动画面退场时放
   if (params.has('selftest')) {
     if (data.testMode) selfTest();
     else showAlert('自检会写入一整天的假作答，只能在用 --data 指定的测试进度文件夹上运行。', false);
@@ -888,7 +1355,7 @@ async function boot() {
 async function selfTest() {
   const out = {};
   const tick = ms => new Promise(r => setTimeout(r, ms));
-  const click = n => n.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
+  const click = n => n.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, detail: 1}));   // detail 1：和真的鼠标点击一样（detail 0 是空格松开时浏览器补发的，跳过启动画面后会被吞掉）
   const press = (k, target) => (target || document.body).dispatchEvent(new KeyboardEvent('keydown', {key: k, bubbles: true, cancelable: true}));
   const settle = async () => { for (let i = 0; i < 100 && (pending.length || flushing); i++) await tick(50); };
   try {
@@ -985,58 +1452,195 @@ async function selfTest() {
       return {seen, recs: log.slice(from)};
     };
     const dayNow = () => JSON.stringify([dayPlan.total, daySess.cleared, daySess.answered, daySess.combo, daySess.wrongItems]);
+    const box = el => { const b = el.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom].map(Math.round).join(','); };
+    const goBoxes = {}, backBoxes = {}, fails = [];
+    const ck = (name, ok, got) => { if (!ok) fails.push(got === undefined ? name : `${name}(${got})`); };
+    const curLi = () => phasesEl.querySelector('li.cur');
+    const curText = () => (curLi() ? curLi().textContent : '');
+    const barList = () => [...phasesEl.children].map(li => li.firstChild ? li.firstChild.textContent : '').join(',');
+    const tNums = () => [...tCard.querySelectorAll('.t-num .n')].map(b => b.textContent);
+    // 从主界面点一个入口：启动画面出来，底下已经换成做题页；按一个数字键跳过，这一下不算作答
+    out.skip = [];
+    const startVia = async (btn, title) => {
+      click(btn); await tick(260);
+      const under = launching && !launchEl.hidden && view === 'play' && !VIEWS.play.hidden && (!title || lTitle.textContent === title);
+      const n0 = log.length; press('1');
+      out.skip.push(under && !launching && launchEl.hidden && log.length === n0 ? true : `${under}|${launching}|${view}|${lTitle.textContent}|${log.length - n0}`);
+      await tick(60);
+    };
+    const toHome = async btn => { click(btn); await tick(OUT_MS + 60); ck(`home-after-${mode}`, shown === 'home' && view === 'home' && mode === 'day', shown); };
+    // 回主界面时连续天数先显示旧的，再当面加一（只在第一次回来时会变）
+    let streakChecked = false;
+    const checkStreak = async () => {
+      if (streakChecked) return;
+      streakChecked = true;
+      ck('streak-old', hStreak.textContent === '0', hStreak.textContent);
+      await tick(1100);
+      ck('streak-roll', hStreak.textContent === String(Core.streak(log, today)) && dStreak.textContent === '+1' && !dStreak.hidden, hStreak.textContent + dStreak.textContent);
+    };
+
+    // 主界面
+    await tick(50);
+    ck('home', shown === 'home' && !VIEWS.home.hidden && back.hidden && !foot.hidden && goTxt.textContent === '开始' && !go.disabled, `${shown} ${goTxt.textContent}`);
+    {
+      const q = queueOf(daySess), fresh = daySess.phases.filter(p => p.key !== 'review').reduce((k, p) => k + p.queue.length, 0);
+      ck('home-nums', tNums().join() === [fresh, q.length - fresh, Core.minutesFor(q)].join(), tNums().join());
+      ck('home-chips', tCard.querySelectorAll('.chip').length === dayPlan.phases.length);
+      ck('home-custom-off', eCustom.disabled, $('eCustomA').textContent);   // 测试进度是空的：还没有学过的题
+    }
+    goBoxes.home = box(go);
     // 先做一组摸底（摸底开着时）：只出摸底题、不重问、记录带 place，今天课表的进度不动
     out.place = 'off';
     if (Core.placeOn(cfg.engine)) {
       const day0 = dayNow(), left0 = placeLeft();
-      if (toPlaceBtn.hidden || !toPlaceBtn.textContent.includes(String(left0))) throw new Error('开始做题前没有摸底入口，或者没写还剩几个词');
-      click(toPlaceBtn);
+      if (ePlace.hidden || !$('ePlaceA').textContent.includes(String(left0))) throw new Error('主界面没有摸底入口，或者没写还剩几个词');
+      await startVia(ePlace, '摸底');
       const total = plan.total;
-      if (mode !== 'place' || phasesEl.textContent !== '摸底结算' || nTotal.textContent !== String(total)) throw new Error('做摸底时阶段条或顶上的进度不是这一组的');
+      if (mode !== 'place' || barList() !== '摸底,结算' || nTotal.textContent !== String(total)) throw new Error(`做摸底时阶段条或顶上的进度不是这一组的：${barList()}`);
+      ck('place-hue', VIEWS.play.style.getPropertyValue('--pc') === HUE.place[0]);
+      backBoxes.play = box(back);
       const g = await runGroup('place', true);
       await tick(150);   // 等顶上的数字滚完
-      const sumShown = !sumEl.hidden && !backBtn.hidden && qText.textContent === '这一组摸完了';
+      const sumShown = !sumEl.hidden && !toHomeBtn.hidden && qText.textContent === '这一组摸完了';
       out.place = {total, asked: g.seen.length, distinct: new Set(g.seen).size, recs: g.recs.length,
         fields: g.recs.every(r => r.place === 1 && r.drill === undefined), firstWrong: g.recs[0] && g.recs[0].ok === false,
         known: sess.known, unknown: sess.unknown, left: placeLeft(), left0, sumShown, top: vDone.textContent};
       let next = null;
-      if (!moreBtn.hidden) { click(moreBtn); next = cur && cur.item.id; }   // 「再来一组」换成下一组
+      if (!moreBtn.hidden) { await startVia(moreBtn, '摸底'); next = cur && cur.item.id; }   // 「再来一组」换成下一组
       out.place.nextNew = !!next && !g.seen.includes(next);
-      click(backBtn);
-      out.place.dayKept = mode === 'day' && dayNow() === day0;
+      await toHome(back);   // 做到一半从左上角回去
+      await checkStreak();
+      out.place.dayKept = mode === 'day' && dayNow() === day0; if (!out.place.dayKept) out.place.dayDiff = [day0, dayNow(), mode];
       out.place.ok = total > 0 && out.place.asked === total && out.place.distinct === total && out.place.recs === total && out.place.fields && out.place.firstWrong &&
         out.place.known === total - 1 && out.place.unknown === 1 && out.place.left === left0 - total && sumShown && out.place.top === `${total}/${total}` &&
         out.place.nextNew === (left0 > total) && out.place.dayKept;
     }
-    await run();
+    // 今天的课表：一键开始，启动画面跳过以后放开局横幅
+    await startVia(tCard, '今天的课表');
+    ck('open-banner', bAnims.length > 0 && bTitle.textContent === '开局', bTitle.textContent);
+    {
+      const ph = sess.phases[sess.cur];
+      ck('bar-start', curText() === `${ph.name}0/${ph.total}` && !qNo.textContent.includes('/') && VIEWS.play.style.getPropertyValue('--pc') === HUE[ph.key][0], curText());
+    }
+    backBoxes.play = backBoxes.play || box(back);
+    // 做到第 6 题时回主界面再回来：进度不丢，主界面写着做到一半，加练和自选练习这时不给
+    let midDone = false, phaseChecked = false, lastCur = sess.cur;
+    const midway = async () => {
+      midDone = true;
+      const before = dayNow();
+      await toHome(back);
+      await checkStreak();
+      ck('half-home', dayState() === 'half' && goTxt.textContent === '继续' && tCard.textContent.includes('做到一半') && eDrill.hidden && eCustom.disabled && dayNow() === before, goTxt.textContent);
+      await startVia(go, '今天的课表');
+      ck('half-back', mode === 'day' && !!cur && dayNow() === before);
+    };
+    // 换阶段的三个时刻：先只有名字，再伸长写「共 N 题」，再缩回成进度
+    const checkPhase = async () => {
+      phaseChecked = true;
+      const ph = sess.phases[sess.cur];
+      const a = curText(); await tick(520); const b = curText(); await tick(900); const c = curText();
+      out.phaseFlex = [a, b, c];
+      const prog = `${ph.name}${ph.cleared}/${ph.total}`;   // 减少动画时三步都在当下做完，直接是进度
+      ck('phase-flex', a === ph.name && b === (RM ? prog : `${ph.name}共 ${ph.total} 题`) && c === prog &&
+        VIEWS.play.style.getPropertyValue('--pc') === (HUE[ph.key] || [''])[0], out.phaseFlex.join('|'));
+    };
+    const run2 = async () => {
+      while (cur && n < 2000) {
+        if (!phaseChecked && sess.cur !== lastCur && mode === 'day') await checkPhase();
+        lastCur = sess.cur;
+        await step();
+        if (!midDone && n === 6 && cur) await midway();
+      }
+    };
+    await run2();
     out.firstRound = sess.cleared;
-    for (let r = 0; r < 12 && (!used.form || !used.listen || saveFail === null) && plan.moreNew > 0; r++) { click(moreBtn); await run(); }   // 加练到输入题、听力题和存档失败都测到
+    for (let r = 0; r < 12 && (!used.form || !used.listen || saveFail === null) && plan.moreNew > 0; r++) { await startVia(moreBtn, '再来一组'); lastCur = sess.cur; await run2(); }   // 加练到输入题、听力题和存档失败都测到
     await settle();
-    // 结算以后做一组加练：记录带 drill，今天课表的进度不动
+    await tick(900);   // 等最后一次数字滚动和结算计数走完
+    // 顶栏显示的数和实际的一样；结算第一行数到了做完的题数
+    out.topOk = vDone.textContent === `${sess.cleared}/${sess.total}` && nCombo.textContent === String(sess.combo);
+    out.sumOk = !sumEl.hidden && sumEl.firstChild.firstChild.textContent === String(sess.distinct) && !toHomeBtn.hidden && curText() === '结算';
+    Object.assign(out, {done: sess.done, cleared: sess.cleared, planned: plan.total, answered: sess.answered, wrong: sess.wrongItems.length, summary: !sumEl.hidden});
+    const doneDistinct = sess.distinct;
+    press('Enter'); await tick(OUT_MS + 60);   // 结算时按确认就是回主界面
+    ck('done-home', shown === 'home' && dayState() === 'done' && goTxt.textContent === (plan.moreNew > 0 ? '再来一组' : '再来一组') && tCard.textContent.includes('做完了') &&
+      tNums()[0] === String(doneDistinct), tNums().join());
+    await checkStreak();
+    // 做完以后做一组加练：记录带 drill，今天课表的进度不动
     {
       const nd = nextDrill(), day0 = dayNow(), dn = nd ? nd.left : 0;
-      if (toDrillBtn.hidden || !toDrillBtn.textContent.includes(String(dn))) throw new Error('结算时没有加练入口，或者没写几题');
-      click(toDrillBtn);
-      if (mode !== 'drill' || phasesEl.textContent !== '加练结算') throw new Error('做加练时阶段条不是这一组的');
+      if (eDrill.hidden || !$('eDrillA').textContent.includes(String(dn))) throw new Error('做完以后主界面没有加练入口，或者没写几题');
+      await startVia(eDrill, '加练');
+      if (mode !== 'drill' || barList() !== '加练,结算') throw new Error(`做加练时阶段条不是这一组的：${barList()}`);
       const g = await runGroup('drill', false);
       out.drill = {total: dn, asked: g.seen.length, recs: g.recs.length, fields: g.recs.every(r => r.drill === 1 && r.place === undefined),
         sumShown: !sumEl.hidden && qText.textContent === '这一组加练做完了'};
       out.drill.again = !moreBtn.hidden;   // 候选只有一组时，做完不该再有「再来一组」
-      click(backBtn);
-      out.drill.dayKept = mode === 'day' && dayNow() === day0 && !sumEl.hidden;
-      out.drill.entryGone = toDrillBtn.hidden;   // 这一组做完了，回到结算不再显示加练入口
+      await toHome(toHomeBtn);
+      out.drill.dayKept = mode === 'day' && dayNow() === day0 && dayState() === 'done';
+      out.drill.entryGone = eDrill.hidden;   // 这一组做完了，主界面上不再显示加练入口
       out.drill.ok = dn > 0 && out.drill.asked === dn && out.drill.recs === dn && out.drill.fields && out.drill.sumShown && out.drill.dayKept &&
         out.drill.again === false && out.drill.entryGone;
       await settle();
     }
-    await tick(900);   // 等最后一次数字滚动和结算计数走完
-    // 顶栏显示的数和实际的一样；结算第一行数到了做完的题数
-    out.topOk = vDone.textContent === `${sess.cleared}/${sess.total}` && nCombo.textContent === String(sess.combo);
-    out.sumOk = !sumEl.hidden && sumEl.firstChild.firstChild.textContent === String(sess.distinct);
+    // 自选练习：三步（点、按数字键、返回、回车），最后一步确认后取消一次，再让它自动开始
+    {
+      const day0 = dayNow();
+      ck('custom-open', !eCustom.disabled, $('eCustomA').textContent);
+      click(eCustom); await tick(OUT_MS + 60);
+      const ks = scopeKeys();
+      ck('step1', shown === 'steps' && sNo._v === '1' && sName._v === '选范围' && !back.hidden && $$('.pick', picks).length === ks.length && picks.classList.contains('two') === (ks.length === 2), `${shown} ${sNo._v} ${$$('.pick', picks).length}`);
+      goBoxes.s1 = box(go); backBoxes.s1 = box(back);
+      press(String(ks.indexOf('all') + 1)); ck('pick-key', sel.scope === 'all' && $$('.pick', picks)[ks.indexOf('all')].classList.contains('on'), sel.scope);
+      await tick(120); ck('sum-roll', $$('.n', sum3)[0].textContent === '全部', $$('.n', sum3)[0].textContent);
+      click(go); await tick(OUT_MS + 60);
+      ck('step2', sNo._v === '2' && sName._v === '选技能' && goTxt.textContent === '下一步', sNo._v);
+      goBoxes.s2 = box(go); backBoxes.s2 = box(back);
+      const si = SKILL_OPTS.findIndex(o => poolOf('all', o.v) > 0), off = SKILL_OPTS.findIndex(o => !poolOf('all', o.v));
+      press(String(si + 1)); ck('pick-skill', sel.skill === SKILL_OPTS[si].v);
+      if (off >= 0) { press(String(off + 1)); ck('pick-off', sel.skill === SKILL_OPTS[si].v && $$('.pick', picks)[off].disabled, sel.skill); }   // 没有题的技能选不了
+      click(back); await tick(OUT_MS + 60); ck('back-step', sNo._v === '1' && shown === 'steps', sNo._v);
+      press('Enter'); await tick(OUT_MS + 60); press('Enter'); await tick(OUT_MS + 60);
+      ck('step3', sNo._v === '3' && sName._v === '选长度' && goTxt.textContent === '开始', sNo._v + goTxt.textContent);
+      goBoxes.s3 = box(go); backBoxes.s3 = box(back);
+      {   // 卡片上写的和左下角写的是同一句；题不够时写「只有 N 题」；题数换时间、时间换题数对得上
+        const bad = [];
+        for (const o of LEN_OPTS) {
+          const s0 = {...sel, len: o.v}, card = stepDesc('len', o)[1], keep = {...sel}; Object.assign(sel, s0);
+          const footT = minText(); Object.assign(sel, keep);
+          if (!card.endsWith(footT) || short(s0) !== card.startsWith('只有') || /分钟/.test(lenText(s0)) === /分钟/.test(footT)) bad.push(`${o.v}:${card}|${footT}`);
+        }
+        ck('len-logic', !bad.length, bad.join(' '));
+      }
+      click(go); ck('lock', lockedIn && !lockin.hidden && backTxt.textContent === '取消' && lkTitle.textContent === selText());
+      goBoxes.lock = box(go);
+      await tick(300); press('Escape');
+      ck('unlock', !lockedIn && lockin.hidden && backTxt.textContent === '返回' && shown === 'steps' && sNo._v === '3');
+      await tick(AUTO_MS + 200); ck('no-launch-after-cancel', !launching && view === 'steps');
+      const want = customTotal();
+      click(go); await tick(AUTO_MS + 60);
+      ck('auto-launch', launching && !launchEl.hidden && lTitle.textContent === '自选练习');
+      await tick(200); ck('swapped-under', view === 'play' && !VIEWS.play.hidden);
+      const n0 = log.length; press('Enter'); ck('skip-key', !launching && launchEl.hidden && log.length === n0);
+      await tick(80);
+      ck('custom-play', mode === 'custom' && barList() === `${SKILL_NAME[sel.skill]},结算` && $('kDone').textContent === '这一组' && nTotal.textContent === String(want) &&
+        VIEWS.play.style.getPropertyValue('--pc') === HUE[sel.skill][0], `${barList()} ${nTotal.textContent}/${want}`);
+      const g = await runGroup('custom', true);
+      out.custom = {total: want, asked: new Set(g.seen).size, recs: g.recs.length, fields: g.recs.every(r => r.drill === 1 && r.place === undefined),
+        skill: g.seen.every(id => content.items.find(i => i.id === id).skill === sel.skill),
+        learned: g.seen.every(id => g.recs.some(r => r.item === id) && log.some(r => r.item === id && !r.drill)),
+        sumShown: !sumEl.hidden && qText.textContent === '这一组自选练习做完了'};
+      await toHome(toHomeBtn);
+      out.custom.dayKept = dayNow() === day0;
+      out.custom.saved = (() => { try { return JSON.parse(localStorage.getItem('customSel')).scope === 'all'; } catch (e) { return false; } })() && $('eCustomA').textContent.startsWith('上次 ');
+      out.custom.ok = want > 0 && out.custom.asked === want && out.custom.recs === want + 1 && out.custom.fields && out.custom.skill && out.custom.learned &&
+        out.custom.sumShown && out.custom.dayKept && out.custom.saved;
+      await settle();
+    }
     const disk = await (await fetch('/api/state')).json();
-    // 存进文件的记录：摸底的带 place、加练的带 drill（服务端会丢掉不认识的字段，所以要看文件里的）
+    // 存进文件的记录：摸底的带 place、加练和自选练习的带 drill（服务端会丢掉不认识的字段，所以要看文件里的）
     out.diskFields = disk.log.filter(r => r.place === 1).length === (out.place === 'off' ? 0 : out.place.total) &&
-      disk.log.filter(r => r.drill === 1).length === out.drill.total && !disk.log.some(r => r.place && r.drill);
+      disk.log.filter(r => r.drill === 1).length === out.drill.total + out.custom.recs && !disk.log.some(r => r.place && r.drill);
     // 那次标记存进了文件，而且没有混进作答记录
     out.flagOk = !!flaggedItem && disk.flags.length === 1 && disk.flags[0].item === flaggedItem && disk.flags[0].kind === 'answer' && disk.flags[0].ans !== '' && disk.log.every(r => r.kind === undefined);
     // 存进文件的听力记录要带播放次数；点过慢速的那一题要带慢速次数；别的题不带这两个字段
@@ -1044,18 +1648,27 @@ async function selfTest() {
     const lisRecs = disk.log.filter(r => lisIds.has(r.item));
     out.listenLogged = lisRecs.length > 0 && lisRecs.every(r => r.plays >= 1 && r.slow >= 0 && r.slow <= r.plays) &&
       lisRecs.some(r => r.item === slowItem && r.slow >= 1) && disk.log.every(r => lisIds.has(r.item) || (r.plays === undefined && r.slow === undefined));
-    click(document.querySelector('[data-view="map"]'));
+    // 地图：从主界面进，左上角返回，Esc 回主界面
+    click(eMap); await tick(OUT_MS + 60);
+    out.mapShown = shown === 'map' && view === 'map' && !VIEWS.map.hidden && !back.hidden && foot.hidden;
+    out.mapCards = mapGroups.querySelectorAll('.card').length;
+    backBoxes.map = box(back);
+    const planShown = !planBox.hidden;
+    press('Escape'); await tick(OUT_MS + 60); ck('map-back', shown === 'home');
+    // 确认键、返回键的位置：每一屏一样
+    const gb = Object.values(goBoxes), bb = Object.values(backBoxes);
+    ck('go-fixed', gb.every(x => x === gb[0]), JSON.stringify(goBoxes));
+    ck('back-fixed', bb.every(x => x === bb[0]), JSON.stringify(backBoxes));
     const loaded = await clipsReady;
-    Object.assign(out, {done: sess.done, cleared: sess.cleared, planned: plan.total, answered: sess.answered, wrong: sess.wrongItems.length, pending: pending.length, used,
-      wrongChoice, wrongTyped, digitIgnored, saveFail, onDisk: disk.log.length === log.length, mapShown: view === 'map' && !$('viewMap').hidden,
-      mapCards: mapGroups.querySelectorAll('.card').length, summary: !sumEl.hidden, clips: loaded.every(Boolean), alert: alertEl.hidden ? '' : alertText.textContent});
+    Object.assign(out, {pending: pending.length, used,
+      wrongChoice, wrongTyped, digitIgnored, saveFail, onDisk: disk.log.length === log.length, clips: loaded.every(Boolean), alert: alertEl.hidden ? '' : alertText.textContent});
     // pickClip：文字一样（不算空白）才放；文字改过、没登记、登记的格式不对，都不放
     out.clipPick = pickClip({id: 'x', audio: 'あ い。'}, {x: {file: 'f.mp3', text: 'あい。'}}) === 'f.mp3' &&
       pickClip({id: 'x', audio: 'はいりました。'}, {x: {file: 'f.mp3', text: '入りました。'}}) === null &&
       pickClip({id: 'x', audio: 'あい'}, {x: {file: 'f.mp3', text: 'あい。'}}) === null &&
       pickClip({id: 'y', audio: 'あ'}, {x: {file: 'f.mp3', text: 'あ'}}) === null &&
       pickClip({id: 'x', audio: 'あ'}, {x: 'f.mp3'}) === null && pickClip({id: 'x', audio: 'あ'}, null) === null;
-{
+    {
       const known = new Set(allLines()), stale = Object.keys(lineClips).filter(k => !known.has(k));
       const seen = new Set(); for (let i = 0; i < 12; i++) seen.add(pickLine('selftest.wrong', LINES.wrong).ja);
       const two = [pickLine('selftest.start', LINES.start).ja, pickLine('selftest.start', LINES.start).ja];
@@ -1065,10 +1678,13 @@ async function selfTest() {
     }
     out.clipHeard = used.clip;   // 这次自检里有几道听力题放的是录音（题库里有录音的才会大于 0）
     out.readOk = used.read > 0 && used.readG > 0 && used.readL > 0 && !readBad.length; if (readBad.length) out.readBad = readBad.slice(0, 5);
-    out.ok = out.done && out.cleared === out.planned && out.firstRound === out.total && used.click > 0 && used.key > 0 && used.form > 0 && used.nextBtn > 0 && used.enter > 0 && used.listen > 0 && out.listenLogged && out.topOk && out.sumOk && out.flagOk && used.down > 0 && !planBox.hidden &&
+    out.skipOk = out.skip.length > 0 && out.skip.every(x => x === true);
+    out.phaseOk = phaseChecked;
+    if (fails.length) out.fails = fails;
+    out.ok = out.done && out.cleared === out.planned && out.firstRound === out.total && used.click > 0 && used.key > 0 && used.form > 0 && used.nextBtn > 0 && used.enter > 0 && used.listen > 0 && out.listenLogged && out.topOk && out.sumOk && out.flagOk && used.down > 0 && planShown &&
       wrongChoice && wrongTyped && digitIgnored === true && saveFail === true && out.onDisk && out.pending === 0 && out.wrong === 2 && out.mapShown &&
       out.mapCards === content.points.length && out.summary && out.clips && !out.alert && out.readOk && out.clipPick && out.linesOk &&
-      (out.place === 'off' || out.place.ok) && out.drill.ok && out.diskFields;
+      (out.place === 'off' || out.place.ok) && out.drill.ok && out.custom.ok && out.diskFields && out.skipOk && out.phaseOk && midDone && !fails.length;
   } catch (e) { out.ok = false; out.error = e.message; }
   document.body.dataset.selftest = JSON.stringify(out);
 }
