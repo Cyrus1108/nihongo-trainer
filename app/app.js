@@ -11,7 +11,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;',
 
 const vDone = $('vDone'), barDone = $('barDone'), vCombo = $('vCombo'), vStreak = $('vStreak'), vDays = $('vDays'), kDays = $('kDays'),
       tSfx = $('tSfx'), tVoice = $('tVoice'), alertEl = $('alert'), alertText = $('alertText'), alertBtn = $('alertBtn'),
-      phasesEl = $('phases'), ind = $('ind'), qBox = $('q'), qTag = $('qTag'), qNo = $('qNo'), qText = $('qText'), qHint = $('qHint'),
+      phasesEl = $('phases'), qBox = $('q'), qTag = $('qTag'), qNo = $('qNo'), qText = $('qText'), qHint = $('qHint'),
       opts = $('opts'), inForm = $('inForm'), inBox = $('inBox'), sumEl = $('sum'), weakEl = $('weak'), qWhy = $('qWhy'),
       moreBtn = $('more'), toHomeBtn = $('toHome'), nextBtn = $('next'), voice = $('voice'), vJa = $('vJa'), vZh = $('vZh'),
       cardsEl = $('cards'), mapSum = $('mapSum'), mapGroups = $('mapGroups'), fx = $('fx'), banner = $('banner'), flash = $('flash'),
@@ -117,6 +117,7 @@ const SFX_VOL = 3;   // 整体音量。和台词、读法叠在一起太响或�
 const SFX_FILES = {tap: 1, ding: 1, combo: 1, levelup: 1, fanfare: 1, close: 1, bonk: 1, riser: 0, impact: 0, tail: 0};   // 1：生成出来原样的文件，读进来时去掉开头的空白、把音量拉齐；0：已经裁好拉齐的层
 const LADDER = [0, 2, 4, 7, 9];   // 答对越连越高：连对第几次，音高几个半音，到最后一格封顶
 const rung = n => Math.pow(2, LADDER[Math.min(Math.max(n, 1), LADDER.length) - 1] / 12);
+const VOICE_VOL = .7;   // 人声（台词、读法、听力题的录音和浏览器语音）的音量。2026-11-13 他说音效调响以后人声盖住了音效，从 1 降到 .7（约轻 3 分贝）
 let sfxBuf = null;   // 十个文件都读到了才有。少一个就整套不用，退回合成音
 (function loadSfx() {   // 页面一打开就读，不等它：解码不用等他点一下，出声才要
   try {
@@ -184,7 +185,7 @@ const sfx = {
 const CLIPS = {perfect: 'audio/perfect.mp3'};
 const clips = {};
 const clipsReady = Promise.all(Object.entries(CLIPS).map(([k, src]) => new Promise(res => {
-  const a = new Audio(); a.preload = 'auto';
+  const a = new Audio(); a.preload = 'auto'; a.volume = VOICE_VOL;
   a.addEventListener('loadeddata', () => { clips[k] = a; res(true); }, {once: true});
   a.addEventListener('error', () => res(false), {once: true});
   a.src = src;
@@ -196,7 +197,7 @@ const lineCache = new Map();
 function lineAudio(ja) {
   const f = lineClips[ja]; if (typeof f !== 'string' || !/^[0-9a-f]{12}\.mp3$/.test(f)) return null;
   let a = lineCache.get(f);
-  if (!a) { a = new Audio(); a.preload = 'auto'; a.src = `audio/lines/${f}`; lineCache.set(f, a); }
+  if (!a) { a = new Audio(); a.preload = 'auto'; a.volume = VOICE_VOL; a.src = `audio/lines/${f}`; lineCache.set(f, a); }
   return a.error ? null : a;   // 文件坏了就当没有
 }
 let jaVoice = null, voiceT = 0, playing = null;
@@ -235,7 +236,7 @@ function hush() {
 function speakJa(text, rate) {
   // 自检和走查用的是假语音：浏览器自带的语音一句都不念。无界面的 Edge 里有联网的语音（七海 Online），念了就是把题目的字交给微软（2026-11-13 发现）
   if (stubVoice) { document.body.dataset.spoke = (+document.body.dataset.spoke || 0) + 1; return null; }
-  try { const u = new SpeechSynthesisUtterance(text); u.voice = jaVoice; u.lang = jaVoice.lang; u.rate = rate || 1; speechSynthesis.speak(u); return u; } catch (e) { return null; }
+  try { const u = new SpeechSynthesisUtterance(text); u.voice = jaVoice; u.lang = jaVoice.lang; u.rate = rate || 1; u.volume = VOICE_VOL; speechSynthesis.speak(u); return u; } catch (e) { return null; }
 }
 /* 答完题，念一遍正确的说法（2026-11-13 他要的：先是单词题，当天又要求文法题和听力题也加上）。跟「语音」开关走。
    单词题念读法：交给语音的是假名，不是汉字。汉字是让语音自己挑读法，一日、明日 这类它挑错了，他就照着错的学了。
@@ -303,7 +304,7 @@ let canListen = false, stubVoice = false;
 // 录好的配音：服务端从 app/audio/items/index.json 读出来的 {题目 id: {file: 'audio/items/xx.mp3', text: 录的时候念的那句话}}，只含文件真的在的
 let itemClips = {};
 let accepts = new Set();   // 服务认得的可选字段（plays、slow、drill、place）；旧服务不报，就是空的
-const qAudio = new Audio(); qAudio.preload = 'auto';
+const qAudio = new Audio(); qAudio.preload = 'auto'; qAudio.volume = VOICE_VOL;
 // 这道听力题放哪个录音：返回文件地址；返回 null 就用浏览器语音念 item.audio。
 // 录音是照当时的 item.audio 生成的，登记表里记着那句话。只有它和题目现在的 audio 一样（不算空白）才放：
 // 以后为了纠正读音改了 audio，旧录音就对不上，自动退回浏览器语音，直到重录。标点、假名和汉字的差别都算不同。
@@ -596,78 +597,83 @@ function renderTop(live) {   // live：这次变化是刚答的一题引起的�
   vDays.textContent = Math.max(0, Core.dayDiff(today, cfg.examDate));
   kDays.textContent = cfg.examDateTentative ? '距离考试（暂定）' : '距离考试';
 }
-/* 阶段条（照主界面样张，「阶段进度、阶段颜色、阶段伸缩」三样都开着）：
-   当前阶段后面带「做了几题/共几题」；每个阶段一个颜色（热身黄、单词粉、文法紫、听力蓝、结算用底色的反色，绿色和橙红留给对错）；
-   换阶段时色块先滑到位、只有名字（450），再伸长宣布「共 N 题」（300 带回弹），停 900，缩回成进度（260）。 */
+/* 阶段条（2026-11-13 夜里照他画的改成三段）：做完的阶段靠左排，正在做的占中间一段、带「做了几题/共几题」和一条进度，还没到的排在右边。
+   每个阶段一个颜色（热身黄、单词粉、文法紫、听力蓝、结算用底色的反色，绿色和橙红留给对错）。
+   底色是当前那一格自己的，不再另外放一块色块去对齐：那样错位过两次，盖住了下一个阶段的名字，原因一直没找到。
+   换阶段：下一格从右边滑到中间并展开、上一格缩回去滑到左边（450，靠 CSS 过渡），这时只有名字；再写「共 N 题」并弹一下（300 带回弹），停 900；换成进度。 */
 const HUE = {review: ['var(--lv3)', 'var(--on-fill)'], vocab: ['var(--hot)', 'var(--on-fill)'], grammar: ['var(--hot2)', 'var(--on-hot)'],
              listening: ['var(--cool)', 'var(--on-fill)'], place: ['var(--hot)', 'var(--on-fill)'], end: ['var(--solid)', 'var(--on-solid)']};
 // 加练（几种题混在一起）没有自己的颜色，用原来的粉色
-let phaseKey = '', phaseIdx = -1, annT = [], announcing = false, indHold = false;
+let phaseKey = '', phaseIdx = -1, annT = [], announcing = false;
 const barNames = () => plan.phases.map(p => p.name).concat(plan.total ? ['结算'] : []);
 const keyAt = k => (k < sess.phases.length ? sess.phases[k].key : 'end');
 const phTotal = k => (k < sess.phases.length ? sess.phases[k].total : 0);
 const phDone = k => (k < sess.phases.length ? sess.phases[k].cleared : 0);
 function stopAnnounce() { annT.forEach(clearTimeout); annT = []; announcing = false; }
-// 当前阶段后面那一格。kind：'progress' 进度（宽度按最长的写法留好）、'start' 原地的「开始」、'count' 伸长时的「共 N 题」
+// 当前阶段后面那一格。kind：'progress' 进度、'count' 换阶段时的「共 N 题」
 function phChip(li, k, kind) {
   const old = li.querySelector('.pc'); if (old) old.remove();
   const pc = document.createElement('span'), n = document.createElement('b'), rest = document.createElement('span');
   pc.className = 'pc read'; n.className = 'n';
   if (kind === 'count') n.textContent = `共 ${phTotal(k)} 题`;
-  else {
-    pc.style.minWidth = `max(2.4em, ${String(phTotal(k)).length * 2 + 1.2}ch)`;
-    if (kind === 'start') put(n, '开始'); else { put(n, phDone(k)); rest.textContent = `/${phTotal(k)}`; }
-  }
+  else { put(n, phDone(k)); rest.textContent = `/${phTotal(k)}`; }
   pc.append(n, rest); li.append(pc);
   return pc;
 }
-function placeInd(li, dur, easing) {
-  if (!li) { ind.style.transition = ''; ind.style.transform = 'scaleX(0)'; return; }
-  const to = `translateX(${li.offsetLeft}px) scaleX(${li.offsetWidth})`;
-  if (dur && !RM) {
-    const from = getComputedStyle(ind).transform;
-    ind.style.transition = 'none'; ind.style.transform = to;
-    ind.animate([{transform: from}, {transform: to}], {duration: dur, easing});
-  } else { ind.style.transition = ''; ind.style.transform = to; }
+// 把每一格摆到它那一段里。位置和宽度是算出来写在每一格上的，换阶段时靠 CSS 过渡滑过去。
+// 中间一段的位置固定（从条的三成六处起，占两成七，最窄 170）；两边放不下时那一边的格子挤成只剩小菱形
+function layBar() {
+  const W = phasesEl.clientWidth, lis = [...phasesEl.children]; if (!W || !lis.length || phaseIdx < 0) return;
+  const gap = 6, curW = Math.round(Math.min(340, Math.max(170, W * .27))), curX = Math.round(Math.min(W * .36, W - curW));
+  const pack = (list, x0, room) => {
+    const nat = list.map(li => 43 + 16 * [...(li.firstChild ? li.firstChild.textContent : '')].length);   // 两边的留白、菱形、名字（一个字 16）
+    const tight = nat.reduce((a, b) => a + b, 0) + gap * Math.max(0, list.length - 1) > room;
+    const w = tight ? Math.max(14, Math.floor((room - gap * Math.max(0, list.length - 1)) / list.length)) : 0;
+    let x = x0;
+    list.forEach((li, j) => { const ww = tight ? w : nat[j]; li.classList.toggle('tight', tight); li.style.width = `${ww}px`; li.style.transform = `translateX(${x}px)`; x += ww + gap; });
+  };
+  pack(lis.slice(0, phaseIdx), 0, curX - gap);
+  pack(lis.slice(phaseIdx + 1), curX + curW + gap, W - curX - curW - gap);
+  const cur = lis[phaseIdx];
+  if (cur) { cur.classList.remove('tight'); cur.style.width = `${curW}px`; cur.style.transform = `translateX(${curX}px)`; }
 }
-function flip(mutate, dur, easing = EASE) {
-  const lis = [...phasesEl.children], before = lis.map(li => li.offsetLeft);
-  mutate();
-  if (RM) return;
-  lis.forEach((li, k) => { const d = before[k] - li.offsetLeft; if (d) li.animate([{transform: `translateX(${d}px)`}, {transform: 'none'}], {duration: dur, easing}); });
+// 当前那一格底下的进度条：做了几分之几
+function fillBar() {
+  const li = phasesEl.children[phaseIdx]; if (!li) return;
+  li.style.setProperty('--p', phTotal(phaseIdx) ? Math.min(1, phDone(phaseIdx) / phTotal(phaseIdx)) : 0);
 }
 function paintHue() {
   const hue = HUE[keyAt(phaseIdx)];
   for (const [k, v] of [['--pc', hue && hue[0]], ['--pon', hue && hue[1]]]) v ? VIEWS.play.style.setProperty(k, v) : VIEWS.play.style.removeProperty(k);
 }
-function drawBar(bare, noInd) {
+function drawBar(bare) {
   const names = barNames();
   [...phasesEl.children].forEach((li, k) => {
     li.classList.toggle('done', k < phaseIdx); li.classList.toggle('cur', k === phaseIdx);
-    li.textContent = names[k];
+    li.innerHTML = `<span class="nm">${esc(names[k])}</span>`;
     if (!bare && k === phaseIdx && phTotal(k)) phChip(li, k, 'progress');
   });
-  paintHue();
-  const li = phasesEl.children[phaseIdx], bar = phasesEl.parentElement;   // 窄屏时阶段条横向滚动：当前阶段要在看得见的地方
-  if (li && (li.offsetLeft < bar.scrollLeft || li.offsetLeft + li.offsetWidth > bar.scrollLeft + bar.clientWidth)) bar.scrollLeft = Math.max(0, li.offsetLeft - 16);
-  if (!noInd) placeInd(li);
+  paintHue(); fillBar(); layBar();
 }
+// 不带滑动地摆一次：第一次画、窗口变大小时用
+function still(draw) { phasesEl.classList.add('still'); draw(); void phasesEl.offsetWidth; phasesEl.classList.remove('still'); }
 function setPhase(i) {
   const changed = i !== phaseIdx && phaseIdx >= 0;
   stopAnnounce();
-  if (!changed || !phTotal(i)) { phaseIdx = i; drawBar(false, indHold); return; }
+  if (!changed || !phTotal(i)) { phaseIdx = i; drawBar(false); return; }
   const li = phasesEl.children[i], sparks = [HUE[keyAt(i)] ? HUE[keyAt(i)][0] : 'var(--hot)', 'var(--solid)'];
   announcing = true;
-  flip(() => { phaseIdx = i; drawBar(true); }, 450);
+  phaseIdx = i; drawBar(true);   // 这一格从右边滑到中间并展开，上一个阶段缩回去滑到左边
   annT.push(setTimeout(() => {
-    let pc;
-    flip(() => { pc = phChip(li, i, 'count'); placeInd(li, 300, SPRING); }, 300);
-    if (!RM) pc.animate([{opacity: 0, transform: 'translateX(-8px)'}, {opacity: 1, transform: 'none'}], {duration: 180, easing: EASE});
+    const pc = phChip(li, i, 'count');
+    if (!RM) {
+      pc.animate([{opacity: 0, transform: 'translateX(-8px)'}, {opacity: 1, transform: 'none'}], {duration: 180, easing: EASE});
+      li.animate([{scale: '1'}, {scale: '1.07'}, {scale: '1'}], {duration: 300, easing: SPRING});   // 宣布「共 N 题」时弹一下
+    }
     burst(li, 8, sparks);
   }, RM ? 0 : 450));
   annT.push(setTimeout(() => {
-    let pc;
-    flip(() => { pc = phChip(li, i, 'progress'); placeInd(li, 260, EASE); }, 260);   // 缩回时写的是这一刻的进度：伸缩期间答了题也对得上
+    const pc = phChip(li, i, 'progress'); fillBar();   // 写的是这一刻的进度：宣布期间答了题也对得上
     if (!RM) pc.animate([{opacity: 0, transform: 'translateY(4px)'}, {opacity: 1, transform: 'none'}], {duration: 160, easing: EASE});
     announcing = false;
   }, RM ? 0 : 450 + 900));
@@ -677,20 +683,13 @@ function renderPhases() {
   if (VIEWS.play.hidden) return;
   const names = barNames(), key = `${mode}|${names.join('|')}`;
   const at = sess.cur === -1 ? names.length - 1 : sess.cur;
-  if (key !== phaseKey) { stopAnnounce(); phasesEl.innerHTML = names.map(n => `<li>${esc(n)}</li>`).join(''); phaseKey = key; phaseIdx = at; drawBar(false, indHold); return; }
+  if (key !== phaseKey) { stopAnnounce(); phasesEl.innerHTML = names.map(() => '<li></li>').join(''); phaseKey = key; phaseIdx = at; still(() => drawBar(false)); return; }
   if (at !== phaseIdx) return setPhase(at);
   const n = phasesEl.children[phaseIdx] && phasesEl.children[phaseIdx].querySelector('.pc .n');
   if (n && !announcing) setNum(n, phDone(phaseIdx));
-  syncInd();
+  fillBar();
 }
-// 色块和当前那一格对不上就重新对齐。平时两者一起变，这里是保险：每出一道题查一次。
-// 2026-11-13 他截图报过色块比那一格宽、盖住了下一个阶段的名字；之前只在换阶段和窗口变大小时对齐，中间一旦错开就一直错到下一个阶段
-function syncInd() {
-  const li = phasesEl.children[phaseIdx];
-  if (!li || announcing || indHold || VIEWS.play.hidden || ind.getAnimations().length) return;
-  if (ind.style.transform !== `translateX(${li.offsetLeft}px) scaleX(${li.offsetWidth})`) placeInd(li);
-}
-addEventListener('resize', () => { if (ready && !VIEWS.play.hidden && phasesEl.children.length) { stopAnnounce(); drawBar(false, indHold); } });
+addEventListener('resize', () => { if (ready && !VIEWS.play.hidden && phasesEl.children.length) { stopAnnounce(); still(() => drawBar(false)); } });
 
 /* ---------- 卡牌 ---------- */
 function cardHTML(p, s, full) {
@@ -1289,16 +1288,14 @@ function enterPlay() {
   stopAnnounce(); skipBanner(); clearTimeout(advT);
   if (lockedIn) unlock();
   view = 'play'; chrome(); showView('play');
-  phaseKey = ''; indHold = true;
-  ind.getAnimations().forEach(a => a.cancel());
-  ind.style.transition = 'none'; ind.style.transform = 'scaleX(0)'; void ind.offsetWidth;
+  phaseKey = '';
   hideDelta(dDone); hideDelta(dCombo);
   renderTop(); showCurrent();
 }
 function revealPlay(banner) {
-  indHold = false;
   if (view !== 'play') return;
-  placeInd(phasesEl.children[phaseIdx]);
+  const li = phasesEl.children[phaseIdx];   // 启动画面退场时，当前阶段那一格滑进来
+  if (li && !RM) li.animate([{translate: '56px 0', opacity: 0}, {translate: '0 0', opacity: 1}], {duration: 450, easing: EASE});
   armQ();
   if (banner) fire(banner);
 }

@@ -94,16 +94,21 @@ button{font:inherit;color:inherit}
 .alert span{min-width:0;overflow-wrap:anywhere}
 
 /* 阶段条 */
-.phases{position:relative;border-bottom:2px solid var(--line);overflow-x:auto}
-.phases ol{display:flex;gap:6px;min-width:max-content}
-.phases li{position:relative;z-index:1;padding:8px 18px 10px;color:var(--dim);display:flex;align-items:center;gap:8px;white-space:nowrap;transition:color 0s .16s}
-.phases li::before{content:"";width:7px;height:7px;background:var(--line);transform:rotate(45deg)}
+.phases{position:relative;border-bottom:2px solid var(--line);overflow:hidden}
+.phases ol{position:relative;height:46px}
+.phases li{position:absolute;left:0;top:0;height:100%;padding:0 14px;color:var(--dim);display:flex;align-items:center;gap:8px;white-space:nowrap;overflow:hidden;
+  transition:transform .45s var(--ease),width .45s var(--ease),background-color .25s,color 0s .16s}
+.phases ol.still li{transition:none}
+.phases li::before{content:"";flex:none;width:7px;height:7px;background:var(--line);transform:rotate(45deg)}
 .phases li.done{color:var(--ink)}
 .phases li.done::before{background:var(--ok)}
-.phases li.cur{color:var(--pon,var(--on-fill));font-weight:700}
+.phases li.cur{z-index:1;padding:0 18px;background:var(--pc,var(--hot));color:var(--pon,var(--on-fill));font-weight:700}
 .phases li.cur::before{background:var(--pon,var(--on-fill))}
+.phases li.cur::after{content:"";position:absolute;left:0;bottom:0;height:4px;width:calc(var(--p,0)*100%);background:var(--pon,var(--on-fill));opacity:.5;transition:width .3s var(--ease)}
+.phases li.tight{padding:0;justify-content:center}
+.phases li.tight .nm{display:none}
 .phases .pc{display:inline-block;text-align:left;color:inherit;font-weight:700}
-.ind{position:absolute;left:0;top:0;bottom:0;width:1px;background:var(--pc,var(--hot));transform-origin:left;transform:scaleX(0);transition:transform .45s var(--ease)}
+.ind{display:none}
 
 /* 题目 */
 .stage{display:grid;gap:14px;align-content:start;grid-template-columns:minmax(0,1fr)}
