@@ -576,7 +576,9 @@ function drawBar(bare, noInd) {
     if (!bare && k === phaseIdx && phTotal(k)) phChip(li, k, 'progress');
   });
   paintHue();
-  if (!noInd) placeInd(phasesEl.children[phaseIdx]);
+  const li = phasesEl.children[phaseIdx], bar = phasesEl.parentElement;   // 窄屏时阶段条横向滚动：当前阶段要在看得见的地方
+  if (li && (li.offsetLeft < bar.scrollLeft || li.offsetLeft + li.offsetWidth > bar.scrollLeft + bar.clientWidth)) bar.scrollLeft = Math.max(0, li.offsetLeft - 16);
+  if (!noInd) placeInd(li);
 }
 function setPhase(i) {
   const changed = i !== phaseIdx && phaseIdx >= 0;
@@ -965,6 +967,7 @@ function enterView(v, dir) {
 function showView(v) {
   for (const [k, el] of Object.entries(VIEWS)) { if (k !== v && !el.hidden) el.getAnimations({subtree: true}).forEach(a => a.cancel()); el.hidden = k !== v; }
   $$('[data-v]').forEach(el => { el.hidden = el.dataset.v !== v; });
+  if (shown !== v) scrollTo(0, 0);   // 换屏时回到顶上，左上角的返回总在同一个位置（做题时升级会把知识点卡牌滚进视野）
   shown = v;
   if (v === 'home') renderHome();
   if (v === 'steps') renderSteps();
@@ -1062,7 +1065,7 @@ function renderHome() {
   eCustom.disabled = !open;
   if (!accepts.has('drill')) { $('eCustomA').textContent = '要先重启服务'; $('eCustomB').textContent = ''; }
   else if (!drillOpen()) { $('eCustomA').textContent = '今天的课表做完后可以练'; $('eCustomB').textContent = ''; }
-  else if (!open) { $('eCustomA').textContent = '还没有学过的题'; $('eCustomB').textContent = ''; }
+  else if (!open) { $('eCustomA').textContent = state.size ? '学过的题今天都到期了，先做今天的课表' : '还没有学过的题'; $('eCustomB').textContent = ''; }   // 今天到期还没做的题留给课表
   else {
     fixSel();
     $('eCustomA').textContent = selSaved ? `上次 ${selText()}` : selText();
