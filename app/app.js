@@ -349,7 +349,8 @@ function speakQ(rate) {
   cur.plays++; if (rate < 1) cur.slow++;   // 答题前听了几次、其中慢速几次，随作答一起记下
   const it = cur.item, text = it.audio, src = pickClip(it, itemClips);
   voice.classList.add('on'); clearTimeout(voiceT);
-  voiceT = setTimeout(() => voice.classList.remove('on'), Math.min(9000, Math.max(1500, text.length * 190 / rate)));
+  // 念完以后和台词一样，再留一会儿换回上一题。这里把 say() 排的那个计时取消了，不自己排一个的话，旧台词会一直挂到下一题
+  voiceT = setTimeout(() => { voice.classList.remove('on'); clearTimeout(subT); subT = setTimeout(clearSub, SUB_HOLD); }, Math.min(9000, Math.max(1500, text.length * 190 / rate)));
   if (stubVoice) { document.body.dataset.heard = text; document.body.dataset.heardClip = src || ''; return; }   // 测试时没有真语音，把要念的文字和要放的录音记下来供测试脚本读取
   if (!src) return speakTts(text, rate);
   qAudio.onerror = () => { if (cur && cur.item === it && playing === qAudio) { playing = null; speakTts(text, rate); } };   // 文件坏了或被删了：退回浏览器语音
@@ -834,7 +835,7 @@ function armQ() {
   if (it.type === 'input' && view === 'play') inBox.focus({preventScroll: true});
 }
 function answer(given) {
-  if (locked || !cur) return;
+  if (locked || !cur || view !== 'play') return;   // 不在做题页（比如正看着学习页）时，什么路径都不许存下一条作答
   if (Core.localDay(new Date()) !== today) { location.reload(); return; }   // 过了半夜，重新出今天的课表
   locked = true;
   const it = cur.item, ok = Core.checkAnswer(it, given);
@@ -1086,15 +1087,19 @@ function lineHTML(it) {
 }
 const missesOf = id => log.filter(r => r.item === id && r.ok === false);
 const pointOf = it => (it ? pointById.get(it.points[0]) : null);
-let learnFrom = 'map', learnStack = [];
+let learnFrom = 'map', learnStack = [], pendAdv = false;   // pendAdv：进学习页时正等着自动跳到下一题，回来再跳
 function openLearn(pid, pin) {
   if (!pointById.has(pid) || launching) return;
   sfx.tick();
   if (view !== 'learn') {
     learnFrom = view; learnStack = [];
-    if (view === 'play') {   // 做题做到一半：答对正在等自动跳的，直接跳到下一题，回来时就是下一题；声音和横幅停下
-      if (autoAdv) { clearTimeout(advT); autoAdv = false; showCurrent(); }
+    if (view === 'play') {
+      // 做题做到一半：答对正在等自动跳的，先不跳，回来时再跳到下一题。
+      // 在这里就跳的话，换阶段的横幅、最后一题之后的结算，都会在看不见的地方放掉（2026-11-14 复核时发现）
+      if (autoAdv) { clearTimeout(advT); autoAdv = false; pendAdv = true; }
       hush(); skipBanner();
+      // 焦点别留在藏起来的输入框里，不然在学习页里打字、按回车会落到那道看不见的题上
+      const a = document.activeElement; if (a && a !== document.body && a.blur) a.blur();
     }
   }
   learnStack.push({pid, pin: pin || null});
@@ -1106,21 +1111,29 @@ function learnBack() {
   const t = learnStack[learnStack.length - 1];
   if (t) { renderLearn(t.pid, t.pin); scrollTo(0, 0); enterView('learn', -1); return; }
   nav(learnFrom, {dir: -1});
-  if (learnFrom === 'play') armQ();   // 回到原来那道题：从这时起重新计时
+  if (learnFrom !== 'play') return;
+  if (pendAdv) { pendAdv = false; showCurrent(); }   // 进来之前等着跳的那一下，现在跳
+  // 做题页要等退场动画完了才真的露出来：这时再对准焦点、重新计时（早了的话输入框还藏着，焦点落不上去）
+  setTimeout(() => { if (view === 'play') armQ(); }, RM ? 0 : OUT_MS + 40);
 }
 function ruleCell(c, k) {
   if (Array.isArray(c)) return `<td class="${k === 1 ? 'hi' : ''}">${c.map(u => `<span class="u" lang="ja">${u.split(' ').map(w => `<span${[...w].length <= 8 ? ' class="w"' : ''}>${esc(w)}</span>`).join('')}</span>`).join('')}</td>`;   // 八个字以内的词不拆开，整句可以折行
   return `<td>${jaMark(c)}</td>`;
 }
-function exHTML(it) {
-  const m = missesOf(it.id), last = m[m.length - 1];
+function exHTML(it, m) {
+  const last = m[m.length - 1];
   const rec = last ? `<p class="rec"><span class="miss">答错过 ${m.length} 次</span><span class="said">${esc(String(last.d).slice(5))} 你答了「<b lang="${ansLang(it)}">${esc(last.ans || '')}</b>」</span></p>` : '';
   return `<li class="ex${m.length ? ' missed' : ''}" data-item="${esc(it.id)}"><p class="line">${lineHTML(it)}</p><p class="why">${esc(it.why || '')}</p>${rec}</li>`;
 }
 function renderLearn(pid, pin) {
-  const p = pointById.get(pid), l = p.learn, s = stats.get(pid) || {level: 1};
+  const p = pointById.get(pid), s = stats.get(pid) || {level: 1};
+  // 讲解写坏了（内容检查会报，但页面不该因此点不动）：当作没有讲解，只出题库里的题
+  const ok = v => v && Array.isArray(v.what) && (!v.rule || (Array.isArray(v.rule.head) && Array.isArray(v.rule.rows) && v.rule.rows.every(Array.isArray))) && (!v.warn || Array.isArray(v.warn));
+  const l = ok(p.learn) ? p.learn : null;
   const list = content.items.filter(i => i.points.includes(pid));
-  const missN = list.filter(i => missesOf(i.id).length).length;
+  const miss = new Map();   // 题目 id -> 答错的那几条记录。整份记录只过一遍，不是每道题过一遍
+  for (const r of log) if (r.ok === false) { const a = miss.get(r.item); if (a) a.push(r); else miss.set(r.item, [r]); }
+  const missN = list.filter(i => miss.has(i.id)).length;
   lHdr.textContent = `${p.level ? p.level + ' · ' : ''}L${s.level}`;
   const out = [`<section class="lhead in"><span class="tag">${esc(p.group)}</span><h1>${esc(p.name)}</h1>
     <p class="k">题库 ${list.length} 道 · 答错过 ${missN} 道</p></section>`];
@@ -1136,7 +1149,7 @@ function renderLearn(pid, pin) {
     if ((l.warn && l.warn.length) || see.length) out.push(`<section class="lsec in" data-sec="warn"><h2>容易混</h2>${(l.warn || []).map(t => `<p class="note">${jaMark(t)}</p>`).join('')}
       ${see.length ? `<p class="see"><span class="k">相关</span>${see.map(id => `<button class="link" type="button" data-see="${esc(id)}">${esc(pointById.get(id).name)}</button>`).join('')}</p>` : ''}</section>`);
   }
-  out.push(`<section class="lsec in" data-sec="items"><h2>题库里的题</h2><ul class="exs">${list.filter(i => !pinIt || i.id !== pinIt.id).map(exHTML).join('')}</ul></section>`);
+  out.push(`<section class="lsec in" data-sec="items"><h2>题库里的题</h2><ul class="exs">${list.filter(i => !pinIt || i.id !== pinIt.id).map(i => exHTML(i, miss.get(i.id) || [])).join('')}</ul></section>`);
   learnEl.innerHTML = out.join('');
 }
 // 结算右边上面那一块：这一组第一次就答错的题，点一行进它的学习页，那一题排在最上面
@@ -1423,7 +1436,7 @@ function enterPlay() {
   view = 'play'; chrome(); showView('play');
   phaseKey = '';
   hideDelta(dDone); hideDelta(dCombo);
-  lastAns = prevRec = null; clearSub();   // 新的一组：字幕条上不留上一组的题
+  lastAns = prevRec = null; pendAdv = false; clearSub();   // 新的一组：字幕条上不留上一组的题
   renderTop(); showCurrent();
 }
 function revealPlay(banner) {
@@ -1472,6 +1485,7 @@ inBox.addEventListener('compositionstart', () => { composing = true; });
 inBox.addEventListener('compositionend', () => { composing = false; });
 inForm.addEventListener('submit', e => {
   e.preventDefault();
+  if (view !== 'play') return;
   if (locked) return advance();
   if (composing) return;
   const v = inBox.value.trim(); if (!v) return;
