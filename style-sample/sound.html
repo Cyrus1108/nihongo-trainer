@@ -45,7 +45,8 @@
         start    Soft rising swoosh into a warm mallet chime, friendly game start cue, short
       文件原样放在 sfx/v3/（名字是「音效-第几个版本.mp3」；tap-1 生成出来没有声音，没放进来，所以是三十五个），页面读进来时自己去掉开头的空白、把音量拉齐；点击只取 tap 开头的 0.15 秒。
       每个音效现在用哪个版本写在 PICK2 里；页面底下那一块可以四个版本挨个听，他说换哪个就改 PICK2 里的数字。
-      主导会话听不了声音，版本是按量出来的数挑的：响度够、起音干净、小喇叭放得出来、四个里最亮的。
+      2026-11-13 他四个版本都听过，选的是：tap 4、ding 4、combo 3、levelup 1、fanfare 3、open 2、close 2、bonk 2。start 他说选不出来，暂时用主导会话按数字挑的第 3 个。
+      （主导会话原先按数字挑的是 tap 2、combo 4、levelup 4、open 1、close 3、bonk 4，九个里只对上三个：按数字挑代替不了他听。）
       量出来这一批比第一版还暗：答对四个版本的重心在 425 到 527 赫兹（第一版 1570 到 1980，明亮版 5900），三千赫以上是零。
       描述里 soft、warm、marimba、mellow 这些词太多，提示词影响调高以后跟得更紧，出来的是低音区的木琴。按数字它不在「中间」，在第一版的下面。
       好不好听等他定。要落到中间，得换描述重做（把 warm、soft 换成 clear、light，写明音区高一点），或者把现有的文件放快一倍（高八度）。
@@ -179,7 +180,7 @@ function oldKit(a, at) {
 /* ---------- ElevenLabs 生成的文件：页面打开时就读好（解码不用等他点一下，出声才要） ---------- */
 const LAYERS1 = ['click-press', 'click-release', 'impact', 'riser', 'tail', 'ok', 'no', 'exit'];   // 第一批（v2），已经裁好拉齐
 const LAYERS2 = ['tap', 'ding', 'combo', 'levelup', 'fanfare', 'open', 'close', 'bonk', 'start'];   // 第二批（v3），每个四个版本，原样的文件
-const PICK2 = {tap: 2, ding: 4, combo: 4, levelup: 4, fanfare: 3, open: 1, close: 3, bonk: 4, start: 3};   // 每个音效现在用第几个版本。他说换哪个，改这里的数字
+const PICK2 = {tap: 4, ding: 4, combo: 3, levelup: 1, fanfare: 3, open: 2, close: 2, bonk: 2, start: 3};   // 每个音效用第几个版本。2026-11-13 他听过以后选的；start 他选不出来，还是主导会话按数字挑的第 3 个
 const DEAD2 = ['tap-1'];   // 生成出来就没有声音的版本（-92 分贝），文件没放进来，按钮灰着
 const ZH2 = {tap: '按下', ding: '答对', combo: '连对五题、十题', levelup: '升级', fanfare: '全对、今天完成', open: '换阶段（面板打开）', close: '横幅退场（面板收起）', bonk: '答错', start: '启动画面'};
 async function loadLayers(names, dir, prep) {
