@@ -8,6 +8,7 @@
 //   node tools/tts_read.mjs --dry        只数一数要录多少句、多少字，不联网
 //   node tools/tts_read.mjs --try        先录 6 句试试（3 个单词读法、3 句文法整句），并打印录之前和之后帐号用掉的字数，看清是怎么计费的
 //   node tools/tts_read.mjs              把剩下的全录完（一千四百句大约四十分钟；中途可以关掉，下次接着录）
+//   --ask                                不用电脑里存着的那把密钥，运行时另外贴一把（存着的那把不是这个帐号的、或者失效了的时候用）
 //   --limit N                            只录前 N 句
 //   --only word 或 --only sentence       只录单词读法，或只录文法整句
 //   --log <作答记录>                      他做过的题排在前面先录。不写就自己去主文件夹的 progress/reviews.jsonl 找（只读）
@@ -110,7 +111,7 @@ const askKey = () => new Promise(res => {
   muted = true;   // 问完这一句就不再回显，贴上去的密钥不会出现在屏幕上
   rl.on('close', () => { if (!got) res(''); });
 });
-const envKey = (process.env.ELEVENLABS_API_KEY || '').trim(), key = envKey || await askKey();
+const envKey = flag('--ask') ? '' : (process.env.ELEVENLABS_API_KEY || '').trim(), key = envKey || await askKey();
 if (!key) { console.error('没有拿到密钥，什么都没发。'); process.exit(2); }
 if (envKey) console.log('密钥：用的是电脑里已经存着的那一把（环境变量 ELEVENLABS_API_KEY）。');
 const hide = s => String(s).split(key).join('***');
