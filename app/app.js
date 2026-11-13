@@ -73,7 +73,7 @@ function pickLine(name, slot) {
 }
 const allLines = () => { const out = []; (function walk(o) { if (!o || typeof o !== 'object') return; if (typeof o.ja === 'string') out.push(o.ja); for (const k of Object.keys(o)) walk(o[k]); })(LINES); return out; };
 
-/* ---------- 音效（合成音，不用任何素材） ---------- */
+/* ---------- 音效 ---------- */
 let gesture = false, ac = null;
 const on = b => b.getAttribute('aria-pressed') === 'true';
 function ctx() {
@@ -98,7 +98,7 @@ function noise(d, g, f1, f2) {
   v.gain.setValueAtTime(g, t); v.gain.exponentialRampToValueAtTime(.0001, t + d);
   s.connect(flt).connect(v).connect(a.destination); s.start(t);
 }
-const sfx = {
+const synth = {   // 旧的一套合成音。只在下面的录好的音效没读齐时整套顶上，两套不混着用
   tick()  { tone(1400, 0, .04, 'square', .02); },
   ok()    { tone(660, 0, .12); tone(990, .08, .2); },
   no()    { tone(180, 0, .2, 'sawtooth', .05, 90); },
@@ -106,6 +106,76 @@ const sfx = {
   stamp() { tone(120, 0, .18, 'sine', .14, 50); noise(.06, .08, 1500, 700); },
   up()    { [523, 659, 784, 1047].forEach((f, i) => tone(f, i * .07, .22)); },
   go()    { [523, 784, 1047].forEach((f, i) => tone(f, i * .06, .2 + i * .04)); },   // 启动画面（照主界面样张）
+};
+
+/* ---------- 音效（录好的，2026-11-13 他在音效样张里听过以后定的） ----------
+   按下、数字变化、答对、答错、横幅退场、连对、升级、全对和今天完成：ElevenLabs 第二版（SFX v3），他从每个音效的四个版本里选的那个。
+   换阶段和启动画面：ElevenLabs 第一版，三个层（往上扫、低频的一下、余音）按时间叠起来。
+   每一处的响度、快慢、时间都照 style-sample/sound.html 里对应的那一行，他听到的就是这个；要改先在样张里改给他听。
+   文件在 audio/sfx/。换版本就是把样张文件夹里的那个文件复制过来盖掉同名的。 */
+const SFX_VOL = 1;   // 整体音量。和台词、读法叠在一起太响或太轻，改这一个数
+const SFX_FILES = {tap: 1, ding: 1, combo: 1, levelup: 1, fanfare: 1, close: 1, bonk: 1, riser: 0, impact: 0, tail: 0};   // 1：生成出来原样的文件，读进来时去掉开头的空白、把音量拉齐；0：已经裁好拉齐的层
+const LADDER = [0, 2, 4, 7, 9];   // 答对越连越高：连对第几次，音高几个半音，到最后一格封顶
+const rung = n => Math.pow(2, LADDER[Math.min(Math.max(n, 1), LADDER.length) - 1] / 12);
+let sfxBuf = null;   // 十个文件都读到了才有。少一个就整套不用，退回合成音
+(function loadSfx() {   // 页面一打开就读，不等它：解码不用等他点一下，出声才要
+  try {
+    const dec = new OfflineAudioContext(1, 1, 44100);
+    Promise.all(Object.keys(SFX_FILES).map(async n => {
+      const r = await fetch(`audio/sfx/${n}.mp3`); if (!r.ok) throw new Error(n);
+      const buf = await dec.decodeAudioData(await r.arrayBuffer());
+      if (!SFX_FILES[n]) return [n, {buf, from: 0, norm: 1}];
+      const ch = buf.getChannelData(0); let peak = 0;
+      for (let i = 0; i < ch.length; i++) { const v = Math.abs(ch[i]); if (v > peak) peak = v; }
+      if (peak < .001) throw new Error(n);
+      let i0 = 0; while (i0 < ch.length && Math.abs(ch[i0]) < peak * .03) i0++;
+      return [n, {buf, from: Math.max(0, i0 / buf.sampleRate - .004), norm: .9 / peak}];
+    })).then(list => { sfxBuf = Object.fromEntries(list); document.body.dataset.sfx = 'el'; }, () => { document.body.dataset.sfx = 'synth'; });
+  } catch (e) { document.body.dataset.sfx = 'synth'; }
+})();
+// 放一个文件：t0 多久以后，g 多响，rate 放快放慢（音高跟着变），skip 再往后跳过多少秒，dur 只放这么长，bus 接到哪（长的音效接到一条能整条淡掉的线上）
+function hit(name, t0, g, rate = 1, skip = 0, dur = 0, bus) {
+  const a = ctx(), L = sfxBuf && sfxBuf[name]; if (!a || !L) return;
+  const src = a.createBufferSource(), v = a.createGain(), t = a.currentTime + t0, lv = g * L.norm * SFX_VOL;
+  src.buffer = L.buf; src.playbackRate.value = rate; v.gain.setValueAtTime(lv, t);
+  if (dur) { v.gain.setValueAtTime(lv, t + dur * .7); v.gain.linearRampToValueAtTime(0, t + dur); }
+  src.connect(v).connect(bus || a.destination);
+  if (dur) src.start(t, L.from + skip, dur * rate + .02); else src.start(t, L.from + skip);
+  if (stubVoice) document.body.dataset.sfxLog = (document.body.dataset.sfxLog || '') + `${name}@${t0} g${g} x${rate}${skip ? ' s' + skip : ''}${dur ? ' d' + dur : ''}${bus ? ' L' : ''};`;   // 测试时记下放了什么，供测试脚本读取
+}
+// 长的音效（横幅和启动画面的那一段）同一时间只留一段：新的一段开始，或者他跳过了横幅、启动画面，上一段在 80 毫秒里淡掉
+let longBus = null;
+function cutLong() {
+  const b = longBus; longBus = null; if (!b || !ac) return;
+  const t = ac.currentTime;
+  try { b.gain.setValueAtTime(b.gain.value, t); b.gain.linearRampToValueAtTime(0, t + .08); } catch (e) {}
+  if (stubVoice) document.body.dataset.sfxLog = (document.body.dataset.sfxLog || '') + 'cut;';
+}
+function longSfx(play) {
+  const a = ctx(); if (!a) return;
+  cutLong();
+  const b = a.createGain(); b.connect(a.destination); longBus = b; play(b);
+}
+const panelIn = b => { hit('riser', 0, .04, 1, .15, 0, b); hit('impact', .28, .14, 1, 0, 0, b); hit('impact', .28, .06, 3, 0, 0, b); hit('tail', .3, .03, 1, 0, 0, b); };   // 换阶段（面板打开）
+const sfx = {
+  tick()        { if (!sfxBuf) return synth.tick(); hit('tap', 0, .045, 1, 0, .15); hit('tap', .09, .016, 1.4, 0, .1); },   // 按下按钮、选项：按下一声，松开时再轻轻一下
+  num()         { if (!sfxBuf) return synth.tick(); hit('tap', 0, .02, 1.8, 0, .08); hit('tap', .08, .02, 2.2, 0, .08); },   // 数字变化
+  // 答对：n 是连对第几次。这一下已经有连对或升级的横幅在响（jingle）就不再叠一声
+  ok(n, jingle) { if (!sfxBuf) return synth.ok(); if (!jingle) hit('ding', 0, .075, rung(n)); },
+  no()          { if (!sfxBuf) return synth.no(); hit('bonk', 0, .08); },
+  // 横幅进场：全对和今天完成、升级、连对各有一段；别的横幅是面板打开
+  banner(e)     {
+    if (!sfxBuf) { synth.whoosh(); if (e.chime) synth.up(); return; }
+    longSfx(b => e.seal ? hit('fanfare', 0, .24, 1, 0, 0, b) : e.chime === 'levelup' ? hit('levelup', 0, .17, 1, 0, 0, b) : e.chime ? hit('combo', 0, .15, 1, 0, 0, b) : panelIn(b));
+  },
+  stamp()       { if (!sfxBuf) synth.stamp(); },             // 盖章那一下：全对的那一段从横幅一开始就在响，这里不另外出声
+  bannerOut()   { if (sfxBuf) hit('close', 0, .025); },      // 横幅退场（旧的一套没有这一声）
+  launch()      {                                            // 启动画面
+    if (!sfxBuf) return synth.whoosh();
+    longSfx(b => { hit('riser', 0, .05, .85, 0, 0, b); hit('impact', .55, .16, 1, 0, 0, b); hit('impact', .55, .07, 3, 0, 0, b); hit('tail', .57, .03, 1, 0, 0, b); });
+  },
+  launchHit()   { if (!sfxBuf) synth.go(); },                // 旧的一套在启动画面两成处的那一下
+  cut: cutLong,
 };
 
 /* ---------- 语音与字幕：先放录好的配音，没有就用浏览器日语语音，再没有就只出字幕 ----------
@@ -262,7 +332,7 @@ function speakQ(rate) {
 /* ---------- 事件横幅：进场、停留、退场，任何输入都能跳过 ---------- */
 let bAnims = [], bTimers = [];
 function skipBanner() { bTimers.forEach(clearTimeout); bTimers = []; bAnims.forEach(a => a.cancel()); bAnims = []; }
-// e：{t 标题, ja, zh, acc 'hot'|'ok', tag 读数, roll 会变的读数 [前缀, 旧值, 新值, 后缀], seal 四字印章, short 短横幅, clip 配音名, chime 是否响升级音}
+// e：{t 标题, ja, zh, acc 'hot'|'ok', tag 读数, roll 会变的读数 [前缀, 旧值, 新值, 后缀], seal 四字印章, short 短横幅, clip 配音名, chime 响哪一段奖励音：'levelup' 升级、'combo' 连对}
 function fire(e) {
   skipBanner();
   const acc = e.acc || 'hot';
@@ -276,7 +346,7 @@ function fire(e) {
     n.className = 'n'; n.textContent = from;
     bTag.textContent = pre; bTag.append(n, post);
     bTimers.push(setTimeout(() => {
-      roll(n, to); sfx.tick();
+      roll(n, to); sfx.num();
       // 读数很小又在角上，变的那一下放大一次。有印章的横幅不放大，会钻到印章底下
       if (!RM && !e.seal) bTag.animate([{transform: 'scale(1)'}, {transform: 'scale(1.7)', offset: .3, easing: SPRING}, {transform: 'scale(1.7)', offset: .62, easing: EASE}, {transform: 'scale(1)'}], {duration: 560});
     }, T * .3 + (RM ? 0 : 350)));
@@ -293,8 +363,8 @@ function fire(e) {
     A(seal, [{opacity: 0, transform: 'scale(2.6) rotate(-26deg)'}, {opacity: 0, transform: 'scale(2.6) rotate(-26deg)', offset: .26, easing: 'cubic-bezier(.5,0,.9,.4)'}, {opacity: 1, transform: 'scale(.94) rotate(-9deg)', offset: .34, easing: SPRING}, {opacity: 1, transform: 'scale(1) rotate(-9deg)', offset: .42}, {opacity: 1, transform: 'scale(1) rotate(-9deg)', offset: .86}, {opacity: 0, transform: 'scale(.9) rotate(-9deg)'}]);
     bTimers.push(setTimeout(() => { sfx.stamp(); if (!RM) stage.animate([{transform: 'translateY(0)'}, {transform: 'translateY(3px)'}, {transform: 'translateY(0)'}], {duration: 160}); }, T * .33));
   }
-  sfx.whoosh();
-  if (e.chime) sfx.up();
+  sfx.banner(e);
+  bTimers.push(setTimeout(() => sfx.bannerOut(), T * .86));   // 退场的一声：和横幅开始收起对着；他跳过横幅时连这一声一起取消
   say(e.ja, e.zh, e.clip);
 }
 
@@ -744,7 +814,7 @@ function answer(given) {
     inBox.readOnly = true; inBox.classList.add(ok ? 'ok' : 'no'); $('inGo').hidden = true; target = inBox;
   }
   if (ok) {
-    sfx.ok(); burst(target);
+    burst(target);   // 答对的那一声在下面：要先知道这一下有没有连对或升级的横幅
     vCombo.animate([{transform: 'scale(1)'}, {transform: 'scale(1.5)', easing: SPRING}, {transform: 'scale(1)'}], {duration: 360});
   } else {
     sfx.no(); shake();
@@ -763,14 +833,16 @@ function answer(given) {
         leveled = true;
         const p = pointById.get(pid);
         const lv = pickLine('levelup', LINES.levelup);
-        fire({t: `${p.name} 晋升`, ja: lv.ja, zh: lv.zh, acc: 'hot', roll: ['L', before[i], s.level, ''], chime: true});
+        fire({t: `${p.name} 晋升`, ja: lv.ja, zh: lv.zh, acc: 'hot', roll: ['L', before[i], s.level, ''], chime: 'levelup'});
       }
     } else if (ok) feedCard(pid); else setCard(pid);
   });
+  let jingle = leveled;
   if (ok && !leveled && LINES.streak[sess.combo]) {
     const l = pickLine(`streak.${sess.combo}`, LINES.streak[sess.combo]);
-    fire({t: l.t, ja: l.ja, zh: l.zh, acc: 'hot', roll: ['x', sess.combo - 1, sess.combo, ''], chime: true});
+    fire({t: l.t, ja: l.ja, zh: l.zh, acc: 'hot', roll: ['x', sess.combo - 1, sess.combo, ''], chime: 'combo'}); jingle = true;
   }
+  if (ok) sfx.ok(sess.combo, jingle);
   if (it.skill === 'listening') {
     qScript.innerHTML = `<b lang="ja">${esc(it.script)}</b>${esc(it.zh || '')}`; qScript.hidden = false;
   }
@@ -1186,13 +1258,14 @@ function launch(o) {
     nums.forEach((n, i) => io(n, 330 + i * 50, 650 + i * 50, 1240 + i * 20, 1400 + i * 20, {opacity: 0, transform: 'translateY(14px)'}, {opacity: 1, transform: 'none'}, {opacity: 0, transform: 'translateY(-8px)'}));
     chips.forEach((n, i) => io(n, 480 + i * 60, 760 + i * 60, 1260 + i * 20, 1400 + i * 20, {opacity: 0, transform: 'scaleX(0)'}, {opacity: 1, transform: 'scaleX(1)'}, {opacity: 0, transform: 'scaleX(1)'}));
   }
-  L.timers.push(setTimeout(lSwap, D_ * .14), setTimeout(lReveal, D_ * .86), setTimeout(endLaunch, D_), setTimeout(() => sfx.go(), D_ * .2));
-  sfx.whoosh();
+  L.timers.push(setTimeout(lSwap, D_ * .14), setTimeout(lReveal, D_ * .86), setTimeout(endLaunch, D_), setTimeout(() => sfx.launchHit(), D_ * .2));
+  sfx.launch();
 }
 function lSwap() { if (!L || L.swapped) return; L.swapped = true; L.o.swap(); }
 function lReveal() { if (!L || L.revealed) return; L.revealed = true; launching = false; L.o.reveal(); launching = true; }
-function endLaunch() {
+function endLaunch(skipped) {   // skipped：他按键或点击跳过的（不是到时间自己结束），启动的那一段声音跟着淡掉
   if (!L) return;
+  if (skipped === true) sfx.cut();
   const l = L; l.timers.forEach(clearTimeout);
   lSwap();
   l.anims.forEach(a => a.cancel());
@@ -1277,22 +1350,22 @@ tVoice.addEventListener('click', () => { setToggle(tVoice, '语音', !on(tVoice)
 let swallowPtr = 0, swallowUntil = 0;
 addEventListener('pointerdown', e => {
   gesture = true;
-  if (launching) { swallowPtr = performance.now() + 1000; e.preventDefault(); endLaunch(); return; }
-  skipBanner();
+  if (launching) { swallowPtr = performance.now() + 1000; e.preventDefault(); endLaunch(true); return; }
+  skipBanner(); sfx.cut();   // 他一有动作，横幅让位，还在响的那一段长音效也跟着淡掉（页面自己清横幅时不切，不然换页会把启动的声音切掉）
 }, true);
 addEventListener('click', e => {
   const t = performance.now(), stop = () => { e.stopPropagation(); e.preventDefault(); };
   if (t < swallowPtr) { swallowPtr = 0; return stop(); }
   if (t < swallowUntil && e.detail === 0) return stop();
-  if (launching) { stop(); endLaunch(); return; }
+  if (launching) { stop(); endLaunch(true); return; }
   // 鼠标点过的按钮不留焦点：不然接着按回车，又点了一次那个按钮，而不是右下角的确认（用 Tab 移过去的焦点照旧留着）
   const b = e.detail > 0 && e.target.closest && e.target.closest('button');
   if (b) setTimeout(() => { if (document.activeElement === b) b.blur(); }, 0);
 }, true);
 addEventListener('keydown', e => {
   gesture = true;
-  if (launching) { e.preventDefault(); e.stopPropagation(); swallowUntil = performance.now() + 400; endLaunch(); return; }
-  skipBanner();
+  if (launching) { e.preventDefault(); e.stopPropagation(); swallowUntil = performance.now() + 400; endLaunch(true); return; }
+  skipBanner(); sfx.cut();
   if (e.isComposing || e.keyCode === 229 || !ready) return;
   const t = e.target, tag = t && t.tagName, typing = tag === 'INPUT' || tag === 'TEXTAREA', onBtn = !!(t && t.closest && t.closest('button'));
   if (e.key === 'Escape') { if (!composing) { e.preventDefault(); backAct(); } return; }
@@ -1344,6 +1417,7 @@ async function boot() {
   if (data.testMode && params.has('placement')) cfg.engine = Object.assign({}, cfg.engine, {placement: true});
   await voicesReady;
   stubVoice = !!data.testMode && (params.has('selftest') || params.has('fakevoice'));   // 测试用的浏览器没有语音，假装有一个
+  if (stubVoice) window.__sfx = sfx;   // 只在测试进度上：让测试脚本能单独触发每一种音效，看它放的是哪个文件
   canListen = content.items.some(i => i.skill === 'listening' && canHear(i));
   const notes = [];
   if (!jaVoice && !stubVoice && content.items.some(i => i.skill === 'listening' && !canHear(i))) notes.push('这个浏览器没有日语语音，没录配音的听力题今天不出。换 Chrome 或 Edge 打开通常会有。');
@@ -1691,6 +1765,7 @@ async function selfTest() {
     out.skipOk = out.skip.length > 0 && out.skip.every(x => x === true);
     out.phaseOk = phaseChecked;
     out.spoke = +document.body.dataset.spoke || 0;   // 假语音挡下了几次浏览器语音（一次都没交出去）
+    out.sfx = document.body.dataset.sfx || '';       // 'el' 录好的音效读齐了；'synth' 没读齐、用的是合成音；空着是自检跑完时还没读完（快进时间时常见，不算错）
     if (fails.length) out.fails = fails;
     out.ok = out.done && out.cleared === out.planned && out.firstRound === out.total && used.click > 0 && used.key > 0 && used.form > 0 && used.nextBtn > 0 && used.enter > 0 && used.listen > 0 && out.listenLogged && out.topOk && out.sumOk && out.flagOk && used.down > 0 && planShown &&
       wrongChoice && wrongTyped && digitIgnored === true && saveFail === true && out.onDisk && out.pending === 0 && out.wrong === 2 && out.mapShown &&
