@@ -257,24 +257,35 @@ function sentenceOf(it) {
   if (!it.qz && isJa(it.q)) return it.q;                                                         // 题干是一句日语、问的是意思：念题干
   const m = it.q.match(/「([^」]+)」/); return m && isJa(m[1]) ? m[1] : '';                        // 题干是中文：念里面引的那句日语，没有就不念
 }
-// 答完先出声的那一段：{text, rate, src}。src 是录好的配音（现在只有听力题可能有）。没有可念的返回 null
+// 读法和整句的配音（ElevenLabs 录的，tools/tts_read.mjs）：audio/read/index.json 是 {要念的文字: {file, said, kind}}，开机时读进来。
+// 按要念的文字去找；没录的、文件放不出来的，照旧用浏览器语音。这批录音比听力和台词的录音响约 4 分贝，放的时候压下来（READ_GAIN）。
+let readClips = {};
+const READ_GAIN = .65;
+function readClip(text) {
+  const c = readClips[String(text).trim()];
+  return c && typeof c.file === 'string' && /^[0-9a-f]{12}\.mp3$/.test(c.file) ? `audio/read/${c.file}` : null;
+}
+// 答完先出声的那一段：{text, rate, src, gain}。src 是录好的配音，gain 是放它时的音量倍数。没有可念的返回 null
 function leadOf(it) {
-  if (typeof it.say === 'string') return it.say ? {text: it.say, rate: 1} : null;
-  if (it.skill === 'listening') return {text: it.audio, rate: 1, src: pickClip(it, itemClips)};
+  const read = (text, rate) => { const src = readClip(text); return {text, rate, src, gain: src ? READ_GAIN : 1}; };
+  if (typeof it.say === 'string') return it.say ? read(it.say, 1) : null;
+  if (it.skill === 'listening') return {text: it.audio, rate: 1, src: pickClip(it, itemClips), gain: 1};
   const text = (it.skill === 'vocab' ? readingOf(it) : sentenceOf(it)).replace(/[〜～]/g, '').replace(/—+/g, ' ');   // 〜 和破折号语音念不了
-  return text ? {text, rate: it.skill === 'vocab' ? .9 : 1} : null;
+  return text ? read(text, it.skill === 'vocab' ? .9 : 1) : null;
 }
 let lead = null;   // 排在下一句台词前面先念的那一段。答完题放进来，say 念台词之前先念它；这次作答没有台词，就由 sayLead 单独念
 function playLead(l, then) {
   const k = voiceSeq, done = () => { if (k !== voiceSeq) return; leadUntil = 0; if (then) then(); };
   leadUntil = Date.now() + Math.min(8000, 800 + l.text.length * 280);
-  if (l.src) {   // 录好的配音；放不出来就当念完了
-    qAudio.onended = done; qAudio.onerror = done;
+  const tts = () => { leadU = jaVoice ? speakJa(l.text, l.rate) : null; if (leadU) leadU.onend = done; else done(); };
+  if (stubVoice) document.body.dataset.leadSrc = l.src || '';   // 测试时记下这一段放的是哪个录音（空着就是交给浏览器语音）
+  if (l.src) {   // 录好的配音；放不出来就退回浏览器语音
+    qAudio.onended = done; qAudio.onerror = () => { if (k !== voiceSeq) return; playing = null; tts(); };
+    qAudio.volume = VOICE_VOL * (l.gain || 1);
     qAudio.src = l.src; qAudio.defaultPlaybackRate = qAudio.playbackRate = 1; playing = qAudio; qAudio.play().catch(() => {});
     return;
   }
-  leadU = jaVoice ? speakJa(l.text, l.rate) : null;
-  if (leadU) leadU.onend = done; else done();
+  tts();
 }
 function sayLead() {
   const first = lead; lead = null;
@@ -354,6 +365,7 @@ function speakQ(rate) {
   if (stubVoice) { document.body.dataset.heard = text; document.body.dataset.heardClip = src || ''; return; }   // 测试时没有真语音，把要念的文字和要放的录音记下来供测试脚本读取
   if (!src) return speakTts(text, rate);
   qAudio.onerror = () => { if (cur && cur.item === it && playing === qAudio) { playing = null; speakTts(text, rate); } };   // 文件坏了或被删了：退回浏览器语音
+  qAudio.volume = VOICE_VOL;   // 读法的录音会把它压低，这里调回来
   qAudio.src = src; qAudio.defaultPlaybackRate = qAudio.playbackRate = rate;   // 慢速是放慢录音，音高不变
   playing = qAudio; qAudio.play().catch(() => {});
 }
@@ -1112,9 +1124,15 @@ function learnBack() {
   if (t) { renderLearn(t.pid, t.pin); scrollTo(0, 0); enterView('learn', -1); return; }
   nav(learnFrom, {dir: -1});
   if (learnFrom !== 'play') return;
-  if (pendAdv) { pendAdv = false; showCurrent(); }   // 进来之前等着跳的那一下，现在跳
-  // 做题页要等退场动画完了才真的露出来：这时再对准焦点、重新计时（早了的话输入框还藏着，焦点落不上去）
-  setTimeout(() => { if (view === 'play') armQ(); }, RM ? 0 : OUT_MS + 40);
+  const adv = pendAdv; pendAdv = false;
+  if (adv) showCurrent();   // 进来之前等着跳的那一下，现在跳。它自己会计时、放听力题的声音
+  // 做题页要等退场动画完了才真的露出来：这时再对准焦点、重新计时（早了的话输入框还藏着，焦点落不上去）。
+  // 刚跳过题的不能再整个 armQ 一遍：下一题是听力题时会把声音放两遍、plays 记成 2
+  setTimeout(() => {
+    if (view !== 'play') return;
+    if (!adv) return armQ();
+    if (cur && !locked) { cur.shownAt = Date.now(); if (cur.item.type === 'input') inBox.focus({preventScroll: true}); }
+  }, RM ? 0 : OUT_MS + 40);
 }
 function ruleCell(c, k) {
   if (Array.isArray(c)) return `<td class="${k === 1 ? 'hi' : ''}">${c.map(u => `<span class="u" lang="ja">${u.split(' ').map(w => `<span${[...w].length <= 8 ? ' class="w"' : ''}>${esc(w)}</span>`).join('')}</span>`).join('')}</td>`;   // 八个字以内的词不拆开，整句可以折行
@@ -1561,6 +1579,7 @@ async function boot() {
   accepts = new Set(Array.isArray(data.accepts) ? data.accepts : []);
   try { const r = await fetch('audio/lines/index.json'); if (r.ok) { const j = await r.json(); if (j && typeof j === 'object') lineClips = j; } } catch (e) {}
   for (const ja of Object.keys(lineClips)) lineAudio(ja);   // 先读进来，换阶段时不用等
+  try { const r = await fetch('audio/read/index.json'); if (r.ok) { const j = await r.json(); if (j && typeof j === 'object') readClips = j; } } catch (e) {}   // 读法和整句的录音；一千多个文件不预读，用到才读
   const warns = [];
   if (errs.length) warns.push(`题库有 ${errs.length} 个问题，有问题的题已跳过。第一个是：${errs[0]}`);
   if (data.backup && data.backup.error) warns.push(data.backup.error);
@@ -1573,6 +1592,8 @@ async function boot() {
   await voicesReady;
   stubVoice = !!data.testMode && (params.has('selftest') || params.has('fakevoice'));   // 测试用的浏览器没有语音，假装有一个
   if (stubVoice) window.__sfx = sfx;   // 只在测试进度上：让测试脚本能单独触发每一种音效，看它放的是哪个文件
+  // 同样只在测试进度上：念一段（不给文字就只看现在的状态），看放的是不是录音、音量压了没有、放完有没有清掉等待
+  if (stubVoice) window.__lead = text => { if (text) { hush(); const src = readClip(text); playLead({text, rate: 1, src, gain: src ? READ_GAIN : 1}); } return {src: document.body.dataset.leadSrc || '', vol: +qAudio.volume.toFixed(3), cur: qAudio.currentSrc, ended: qAudio.ended, err: !!qAudio.error, until: leadUntil}; };
   canListen = content.items.some(i => i.skill === 'listening' && canHear(i));
   const notes = [];
   if (!jaVoice && !stubVoice && content.items.some(i => i.skill === 'listening' && !canHear(i))) notes.push('这个浏览器没有日语语音，没录配音的听力题今天不出。换 Chrome 或 Edge 打开通常会有。');
@@ -1984,6 +2005,14 @@ async function selfTest() {
       out.lines = {total: known.size, recorded: Object.keys(lineClips).length, stale: stale.length, rotates: seen.size === LINES.wrong.v.length && two[0] !== two[1],
                    keeps: pickLine('selftest.done', LINES.done).seal === '本日完了' && pickLine('selftest.perfect', LINES.perfect).t === '全对'};
       out.linesOk = !stale.length && out.lines.rotates && out.lines.keeps;
+    }
+    {
+      // 读法和整句的录音：登记过的文字要放录音，没登记的不放；登记表里不能有题库已经不念的文字
+      const texts = new Map(); for (const it of content.items) { if (it.skill === 'listening' && typeof it.say !== 'string') continue; const l = leadOf(it); if (l) texts.set(l.text.trim(), l); }
+      const reg = Object.keys(readClips), stale = reg.filter(t => !texts.has(t));
+      const bad = [...texts].filter(([t, l]) => (readClips[t] ? l.src !== `audio/read/${readClips[t].file}` || l.gain !== READ_GAIN : !!l.src));
+      out.read = {texts: texts.size, recorded: reg.length, stale: stale.length, bad: bad.length};
+      ck('read-clips', !stale.length && !bad.length, JSON.stringify(out.read));
     }
     out.clipHeard = used.clip;   // 这次自检里有几道听力题放的是录音（题库里有录音的才会大于 0）
     out.readOk = used.read > 0 && used.readG > 0 && used.readL > 0 && !readBad.length; if (readBad.length) out.readBad = readBad.slice(0, 5);
