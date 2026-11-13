@@ -1,0 +1,1251 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- 不向任何地址发请求：除了页面自己的内联脚本和样式，什么都不许加载，也不许连网 -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>口说样张</title>
+<style>
+/* 配色照正式页面 app/style.css。字号三档：标题、正文、读数。动画只动 transform 和 opacity。 */
+:root{
+  --bg:#fbf7ff; --panel:#ffffff; --panel2:#f4f1fc; --line:#dcd6ef;
+  --ink:#1c1733; --dim:#6d6890; --solid:#1c1733; --on-solid:#ffffff; --on-fill:#14102a;
+  --hot:#ff2e93; --hot2:#8a4dff; --on-hot:#ffffff;
+  --ok:#1ee6bd;  --ok2:#2bb3ff;  --on-ok:#06231c; --ok-ink:#009e7a;
+  --no:#ff5226;  --cool:#2ea6ff;
+  --lv3:#ffd400;
+  --shadow:0 8px 28px rgba(90,60,170,.12);
+  --fs-title:clamp(24px,3.2vw,38px); --fs-body:16px; --fs-read:13px;
+  --zh:"Noto Sans SC","Microsoft YaHei UI","Microsoft YaHei","PingFang SC",sans-serif;
+  --ja:"Yu Gothic UI","Yu Gothic","Meiryo","Hiragino Sans","Noto Sans JP",sans-serif;
+  --mono:"Cascadia Mono","Consolas","SF Mono",ui-monospace,monospace;
+  --ease:cubic-bezier(.2,.8,.2,1);
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:var(--fs-body)/1.75 var(--zh);min-height:100vh;overflow-x:hidden}
+[lang=ja]{font-family:var(--ja)}
+p,h1,h2,ol,ul{margin:0;padding:0}
+ol,ul{list-style:none}
+.read{font:var(--fs-read)/1.4 var(--mono);font-variant-numeric:tabular-nums;color:var(--dim)}
+.k{font:var(--fs-read)/1.4 var(--zh);color:var(--dim)}
+
+.bg{position:fixed;inset:0;z-index:-1;overflow:hidden;background:
+  radial-gradient(900px 520px at 90% -12%,rgba(255,46,147,.20),transparent 62%),
+  radial-gradient(800px 480px at -6% 108%,rgba(46,166,255,.20),transparent 62%),
+  radial-gradient(700px 420px at 55% 118%,rgba(255,212,0,.18),transparent 60%),
+  var(--bg)}
+.bg::before{content:"";position:absolute;inset:0;
+  background-image:linear-gradient(rgba(60,40,140,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(60,40,140,.05) 1px,transparent 1px);
+  background-size:48px 48px;
+  -webkit-mask-image:radial-gradient(ellipse at 50% 40%,#000 30%,transparent 80%);
+          mask-image:radial-gradient(ellipse at 50% 40%,#000 30%,transparent 80%)}
+
+.app{max-width:1180px;margin:0 auto;padding:20px 16px 28px;display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}
+
+/* 顶栏 */
+.top{display:flex;flex-wrap:wrap;gap:12px 44px;align-items:flex-end}
+.head{display:grid;gap:4px}
+.head h1{font:700 var(--fs-title)/1.1 var(--zh)}
+.stat{display:grid;gap:2px;min-width:88px}
+.stat .v{font:600 var(--fs-title)/1.1 var(--mono);font-variant-numeric:tabular-nums;display:flex;align-items:baseline;gap:4px}
+.n{display:inline-block}
+.bar{display:block;height:6px;background:var(--line);overflow:hidden}
+.bar b{display:block;height:100%;background:linear-gradient(90deg,var(--ok),var(--ok2));transform-origin:left;transform:scaleX(0);transition:transform .5s var(--ease)}
+.dev{margin-left:auto;display:grid;gap:2px;justify-items:end;text-align:right;min-width:0}
+.dev span{overflow-wrap:anywhere}
+
+.btn{background:transparent;border:1px solid var(--line);color:var(--ink);padding:7px 14px;font:var(--fs-body)/1.5 var(--zh);cursor:pointer;transition:transform .12s var(--ease);display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.btn:hover{border-color:var(--ink);transform:translateY(-1px)}
+.btn:active{transform:scale(.96)}
+.btn[aria-pressed=true]{background:var(--solid);border-color:var(--solid);color:var(--on-solid)}
+.btn[aria-pressed=false],.btn:disabled{color:var(--dim)}
+.btn:disabled{cursor:default;transform:none;border-color:var(--line)}
+.btn.go{background:var(--hot);border-color:var(--hot);color:var(--on-fill);font-weight:700;padding:9px 26px}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+
+/* 提示条 */
+.notes{display:grid;gap:10px}
+.note,.alert{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:8px 14px}
+.note{background:var(--panel);border-left:4px solid var(--cool);box-shadow:var(--shadow)}
+.alert{background:var(--no);color:#fff}
+.alert .btn{border-color:#fff;color:#fff}
+.note p,.alert p{flex:1 1 16em;min-width:0;overflow-wrap:anywhere}
+.note .acts,.alert .acts{display:flex;gap:8px;flex-wrap:wrap}
+
+.main{display:grid;gap:18px;grid-template-columns:minmax(0,1fr) 250px;align-items:start}
+
+/* 练习卡 */
+.q{position:relative;background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--ink);padding:22px;min-height:440px;min-width:0;display:flex;flex-direction:column;gap:14px;
+  clip-path:polygon(0 0,calc(100% - 18px) 0,100% 18px,100% 100%,0 100%)}
+.q-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}
+.tag{font:700 var(--fs-read)/1.4 var(--zh);color:var(--on-fill);background:var(--hot);padding:3px 12px}
+.q-no{margin-left:auto}
+.prompt{color:var(--dim)}
+.q-text{font:600 var(--fs-title)/1.6 var(--ja);max-width:26em;overflow-wrap:anywhere}
+.q-text rt{font:400 var(--fs-read)/1 var(--ja);color:var(--dim)}
+.zh{color:var(--dim);max-width:40em}
+.hint{max-width:40em;border-left:4px solid var(--cool);padding-left:12px}
+.hint b{font:700 var(--fs-body)/1.75 var(--ja);margin-right:10px}
+
+/* 状态行：示范、录音中、反馈。高度先留好，换状态时下面的东西不跳 */
+.status{min-height:96px;display:grid;align-content:start;gap:10px}
+.line{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.bars{display:flex;gap:3px;align-items:center;height:28px;padding:0 10px;background:var(--hot)}
+.bars i{width:3px;height:20px;background:var(--on-fill);transform:scaleY(.25)}
+.bars.on i{animation:bar .45s ease-in-out infinite alternate}
+.bars i:nth-child(2){animation-delay:-.15s}
+.bars i:nth-child(3){animation-delay:-.3s}
+.bars i:nth-child(4){animation-delay:-.05s}
+@keyframes bar{from{transform:scaleY(.25)}to{transform:scaleY(1)}}
+.dot{width:12px;height:12px;border-radius:50%;background:var(--no);animation:blink 1s ease-in-out infinite alternate}
+@keyframes blink{from{opacity:1}to{opacity:.35}}
+.meter{display:block;flex:1 1 120px;max-width:280px;height:8px;background:var(--line);overflow:hidden}
+.meter b{display:block;height:100%;background:var(--hot);transform-origin:left;transform:scaleX(0)}
+.fb{max-width:40em}
+.fb.warn{border-left:4px solid var(--no);padding-left:12px}
+
+/* 声音条：一格是一段在说话的时间 */
+.strip{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 10px;align-items:center;max-width:560px}
+.track{position:relative;height:12px;background:var(--panel2);transform-origin:left}
+.track i{position:absolute;top:0;bottom:0;background:var(--hot)}
+.track i.gap{top:5px;bottom:5px;background:var(--no)}
+.track.demo i{background:var(--hot2)}
+
+.ref{display:grid;gap:4px;border-left:4px solid var(--ok);padding-left:12px;max-width:40em}
+.ref b{font:700 var(--fs-body)/1.75 var(--ja)}
+
+/* 底部：左边是次要的，右边固定放主要动作 */
+.foot{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-top:auto}
+.sec{display:flex;flex-wrap:wrap;gap:8px}
+.pri{margin-left:auto;display:flex;flex-wrap:wrap;gap:10px;justify-content:flex-end}
+.rate{position:relative;overflow:hidden;min-width:96px;padding:10px 16px;background:var(--panel2);border:2px solid var(--line);color:var(--ink);font:600 var(--fs-body)/1.5 var(--zh);cursor:pointer;transition:transform .12s var(--ease)}
+.rate::before{content:"";position:absolute;inset:0;background:var(--c);transform:scaleX(0);transform-origin:left;transition:transform .28s var(--ease)}
+.rate span{position:relative}
+.rate:hover{transform:translateY(-2px);border-color:var(--ink)}
+.rate:active{transform:scale(.96)}
+.rate[data-r="0"]{--c:var(--ok)}
+.rate[data-r="1"]{--c:var(--lv3)}
+.rate[data-r="2"]{--c:var(--no)}
+.rate.on{border-color:var(--c);color:var(--on-fill)}
+.rate[data-r="2"].on{color:#fff}
+.rate.on::before{transform:scaleX(1)}
+.rate:disabled{cursor:default;transform:none}
+
+/* 开始前和小结：每行一个大数字加一句结论 */
+.sum{display:grid;gap:10px}
+.sum li{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px}
+.sum .num{font:600 var(--fs-title)/1.1 var(--mono);font-variant-numeric:tabular-nums;min-width:3.4em;text-align:right}
+.sum .num.good{color:var(--ok-ink)}
+.sum .num.bad{color:var(--no)}
+.sub{font:700 var(--fs-body)/1.5 var(--zh);margin-top:6px}
+.stuck{display:grid;gap:12px}
+.stuck li{display:grid;gap:4px;border-left:4px solid var(--no);padding-left:12px}
+.stuck li.mid{border-left-color:var(--lv3)}
+.stuck .row{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center}
+.stuck .ja{font:600 var(--fs-body)/1.75 var(--ja);overflow-wrap:anywhere}
+.stuck .btn{padding:3px 12px}
+
+/* 右栏 */
+.side{display:grid;gap:10px;align-content:start}
+.side h2{font:700 var(--fs-body)/1.5 var(--zh)}
+.rp{display:flex;flex-wrap:wrap;gap:8px}
+
+/* 启动画面：小过场，不挡操作，任何输入都让它结束 */
+.intro{position:fixed;inset:0;pointer-events:none;z-index:20}
+.intro .band{position:absolute;left:0;right:0;top:34%;height:128px;display:flex;align-items:center}
+.intro .plate{position:absolute;inset:0;transform:scaleY(0);background:linear-gradient(100deg,var(--hot),var(--hot2));box-shadow:0 0 70px -4px var(--hot)}
+.intro .txt{position:relative;margin-left:min(14vw,160px);display:flex;align-items:baseline;gap:18px;opacity:0}
+.intro .t{font:900 var(--fs-title)/1.2 var(--zh);color:var(--on-hot)}
+.intro .read{color:var(--on-fill);background:#fff;padding:2px 10px}
+
+/* 小结的回放预览 */
+.sheet{position:fixed;inset:0;z-index:15;background:rgba(28,23,51,.28);display:grid;place-items:center;padding:16px}
+.sheet .q{width:min(720px,100%);min-height:0;max-height:calc(100vh - 32px);overflow:auto;box-shadow:var(--shadow)}
+
+@media (max-width:820px){
+  .main{grid-template-columns:minmax(0,1fr)}
+  .dev{margin-left:0;justify-items:start;text-align:left}
+}
+@media (max-width:520px){
+  .q{padding:18px 16px;min-height:0}
+  .pri{width:100%}
+  .rate{flex:1 1 0;min-width:0;padding:10px 6px}
+}
+@media (prefers-reduced-motion:reduce){
+  .bars.on i,.dot{animation:none}
+  .bars.on i{transform:scaleY(.7)}
+}
+</style>
+</head>
+<body>
+<div class="bg" aria-hidden="true"></div>
+<div class="app">
+  <header class="top">
+    <div class="head"><h1>口说</h1><span class="read" id="today"></span></div>
+    <div class="stat">
+      <span class="k">本组</span>
+      <span class="v"><span class="n" id="nNo">0</span><span class="read" id="nOf">/0</span></span>
+      <i class="bar"><b id="pbar"></b></i>
+    </div>
+    <div class="stat">
+      <span class="k">开口</span>
+      <span class="v"><span class="n" id="nTalk">0.0</span><span class="k">秒</span></span>
+    </div>
+    <div class="dev">
+      <span class="read" id="vName">语音</span>
+      <span class="read" id="mState">麦克风 关</span>
+    </div>
+  </header>
+
+  <div class="notes" id="notes" aria-live="polite"></div>
+
+  <div class="main">
+    <article class="q" id="card" aria-live="polite"></article>
+    <aside class="side">
+      <h2>效果回放</h2>
+      <div class="rp">
+        <button class="btn" data-demo="intro">启动画面</button>
+        <button class="btn" data-demo="sum">小结</button>
+        <button class="btn" data-demo="novoice">没有日语语音</button>
+        <button class="btn" data-demo="nomic">找不到麦克风</button>
+        <button class="btn" data-demo="denied">没有授权</button>
+      </div>
+      <h2>试验中</h2>
+      <div class="rp" id="toggles"></div>
+    </aside>
+  </div>
+</div>
+
+<div class="intro" id="intro" aria-hidden="true" hidden>
+  <div class="band"><i class="plate" id="iPlate"></i><div class="txt" id="iTxt"><span class="t">开口</span><span class="read" id="iN"></span></div></div>
+</div>
+<div class="sheet" id="sheet" hidden><article class="q" id="sheetCard"></article></div>
+
+<script>
+(() => {
+'use strict';
+window.addEventListener('error', e => { document.body.dataset.err = (document.body.dataset.err || '') + e.message + ';'; });
+
+const $ = s => document.querySelector(s);
+const Q = new URLSearchParams(location.search);
+const SELFTEST = Q.has('selftest');
+const STUBVOICE = SELFTEST || Q.has('stubvoice');   // 测试用：没有真语音时按字数等一会儿，当作念完了
+const DEBUG = Q.has('debug');                       // 测试用：把最近一次的量测结果写到 body 上
+const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const EASE = 'cubic-bezier(.2,.8,.2,1)', BOUNCE = 'cubic-bezier(.3,1.6,.5,1)', EXIT = 'cubic-bezier(.6,0,.9,.3)';
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+/* ---------- 句子：全部出自现有题库，带原题 id 和出处 ----------
+   ja 是给他看的原文（题目的 script），zh 是题目的中文意思，audio 是交给语音念的文字。
+   audio 照原题；下面几处为了读音不出错改成了假名，原题没动：
+   ls-04 入りました → はいりました；ls-28 店 → みせ；lr-07 回答里的 て形 → てけい。
+   注音只用在朗读，读音全部取自题库的单词题（class-vocab.json、notes-vocab.json）。 */
+const POOL = {
+  // 跟读：class-listening.json「听句子选意思」，从短到长
+  shadow: [
+    {id: 'ls-17', src: 'は與が', ja: '車が欲しいです。', audio: '車が欲しいです。', zh: '想要一辆车。'},
+    {id: 'ls-11', src: '助詞で・に・を', ja: '家族は香港にいます。', audio: '家族は香港にいます。', zh: '家人在香港。'},
+    {id: 'ls-01', src: '助詞で・に・を', ja: '図書館で勉強します。', audio: '図書館で勉強します。', zh: '在图书馆学习。'},
+    {id: 'ls-15', src: '助詞で・に・を', ja: '東京で地震がありました。', audio: '東京で地震がありました。', zh: '东京发生了地震。'},
+    {id: 'ls-04', src: '第18课', ja: '日本で温泉に入りました。', audio: '日本で温泉にはいりました。', zh: '在日本泡了温泉。'},
+    {id: 'ls-02', src: '第18课', ja: '毎日自転車で会社へ行きます。', audio: '毎日、自転車で会社へ行きます。', zh: '每天骑自行车去公司。'},
+    {id: 'ls-13', src: '助詞で・に・を', ja: '明日ロビーで説明会があります。', audio: 'あした、ロビーで説明会があります。', zh: '明天在大厅有说明会。'},
+    {id: 'ls-07', src: '第18课', ja: '交通事故で会社に遅れました。', audio: '交通事故で会社に遅れました。', zh: '因为交通事故，上班迟到了。'},
+  ],
+  // 朗读：同上，另一批句子。ruby 是注音，[汉字, 读音]
+  read: [
+    {id: 'ls-21', src: 'は與が', ja: '財布がない！', audio: '財布がない！', zh: '钱包不见了！',
+      ruby: [['財布', 'さいふ'], 'がない！']},
+    {id: 'ls-32', src: '助詞で・に・を', ja: '公園を散歩する。', audio: '公園を散歩する。', zh: '在公园散步。',
+      ruby: [['公園', 'こうえん'], 'を', ['散歩', 'さんぽ'], 'する。']},
+    {id: 'ls-16', src: 'は與が', ja: '机の上に本があります。', audio: '机の上に本があります。', zh: '桌上有书。',
+      ruby: [['机', 'つくえ'], 'の', ['上', 'うえ'], 'に', ['本', 'ほん'], 'があります。']},
+    {id: 'ls-03', src: '第18课', ja: '大きい声で読んでください。', audio: '大きい声で読んでください。', zh: '请大声朗读。',
+      ruby: [['大', 'おお'], 'きい', ['声', 'こえ'], 'で', ['読', 'よ'], 'んでください。']},
+    {id: 'ls-28', src: '第18课（改写）', ja: 'あの店はちょっと高いと思います。', audio: 'あのみせはちょっと高いと思います。', zh: '我觉得那家店有点贵。',
+      ruby: ['あの', ['店', 'みせ'], 'はちょっと', ['高', 'たか'], 'いと', ['思', 'おも'], 'います。']},
+    {id: 'ls-12', src: '助詞で・に・を', ja: '駅の前に喫茶店がたくさんある。', audio: '駅の前に喫茶店がたくさんある。', zh: '车站前面有很多咖啡店。',
+      ruby: [['駅', 'えき'], 'の', ['前', 'まえ'], 'に', ['喫茶店', 'きっさてん'], 'がたくさんある。']},
+    {id: 'ls-10', src: '第18课', ja: 'いろいろな国の人と話すのは楽しいです。', audio: 'いろいろな国の人と話すのは楽しいです。', zh: '和各国的人说话很愉快。',
+      ruby: ['いろいろな', ['国', 'くに'], 'の', ['人', 'ひと'], 'と', ['話', 'はな'], 'すのは', ['楽', 'たの'], 'しいです。']},
+    {id: 'ls-23', src: '自他動詞', ja: 'このカメラは重いし、色もよくないから、売れないかもしれません。', audio: 'このカメラは重いし、色もよくないから、売れないかもしれません。', zh: '这台相机又重，颜色也不好，可能卖不好。',
+      ruby: ['このカメラは', ['重', 'おも'], 'いし、', ['色', 'いろ'], 'もよくないから、', ['売', 'う'], 'れないかもしれません。']},
+  ],
+  // 应答：class-listening.json「听问题选回答」。a 是原题的正确选项，why 是原题的解释。
+  // 没用 lr-05（原题自己说合成语音的上扬听不出是问句）和 lr-03（林 读 はやし 还是 りん 定不了）
+  reply: [
+    {id: 'lr-01', src: 'は與が', ja: '社長は何時に来ますか。', audio: '社長はなんじに来ますか。', zh: '社长几点来？',
+      a: '三時です。', aAudio: '三時です。', why: 'は 的重点在后面的「何時」，问的是时间。'},
+    {id: 'lr-02', src: 'は與が', ja: '誰が三時に来ますか。', audio: '誰が三時に来ますか。', zh: '谁三点来？',
+      a: '田中社長です。', aAudio: '田中社長です。', why: 'が 的重点在前面的「誰」，问的是人。'},
+    {id: 'lr-04', src: 'は與が', ja: '誰が作ったんですか。', audio: '誰が作ったんですか。', zh: '是谁做的？',
+      a: '母が作りました。', aAudio: '母が作りました。', why: '问的是谁。人家用が问，就用が答。'},
+    {id: 'lr-07', src: '第18课', ja: '昨日授業で何を習いましたか。', audio: 'きのう、授業で何を習いましたか。', zh: '昨天在课堂上学了什么？',
+      a: 'て形を習いました。', aAudio: 'てけいを習いました。', why: '何を 问的是学了什么，要回答学的内容。'},
+    {id: 'lr-08', src: '第18课', ja: '日本料理について、どう思いますか。', audio: '日本料理について、どう思いますか。', zh: '你对日本料理有什么看法？',
+      a: 'おいしいと思います。', aAudio: 'おいしいと思います。', why: 'について、どう思いますか 问的是看法，用「〜と思います」回答。'},
+    {id: 'lr-06', src: '第18课', ja: 'あのレストランをどう思いますか。', audio: 'あのレストランをどう思いますか。', zh: '你觉得那家餐厅怎么样？',
+      a: '雰囲気はいいですが、店員はあまり親切じゃないと思います。', aAudio: '雰囲気はいいですが、店員はあまり親切じゃないと思います。', why: 'どう思いますか 问的是看法，要回答自己的意见。'},
+  ],
+};
+const MODES = ['shadow', 'read', 'reply'];
+const NAME = {shadow: '跟读', read: '朗读', reply: '应答'};
+const LEAD = {shadow: '示范放完', read: '句子出来', reply: '问题问完'};   // 「开口前」从哪一刻算起
+const MAX_REC = {shadow: 15000, read: 15000, reply: 20000};             // 录到这么长自动停
+const SET_SIZE = 10;
+
+/* ---------- 量测：只看麦克风的音量，不认字 ----------
+   每 1024 个采样算一次音量（48 kHz 时一帧 21 毫秒），单位是相对满刻度的分贝。
+   门槛 = 底噪 + 12，且不低于 -60，也不低于这一遍最响那部分减 30。
+   底噪取录音前安静时刻的低位数，和这一遍录音里最安静的一成，取较低的那个。 */
+const M = {
+  ignoreMs: 150,   // 录音开头这一段不算：示范的尾音、点按钮的声音
+  minOnMs: 120,    // 一段声音要累计响够这么久才算开口，咔哒、碰桌子不算
+  mergeMs: 200,    // 两段声音之间空不到这么久，当成一口气（促音、塞音本身就有空白）
+  pauseMs: 400,    // 空到这么久才算一次停顿
+  aboveFloor: 12, absMin: -60, belowLoud: 30,
+  deadDb: -90,     // 整遍都低于这个，是麦克风没有声音进来
+  noisyDb: -45,    // 底噪高过这个，说周围有点吵
+  autoStopMs: 2500 // 试验中的「静音自动停」：开口以后安静这么久就停
+};
+function pct(arr, p) {
+  if (!arr.length) return NaN;
+  const a = arr.slice().sort((x, y) => x - y);
+  return a[Math.min(a.length - 1, Math.max(0, Math.round(p * (a.length - 1))))];
+}
+// db：每帧的音量；frameMs：一帧多少毫秒；floorEst：录音前量到的底噪（没有就是 NaN）
+function analyze(db, frameMs, floorEst) {
+  const n = db.length;
+  const r = {speech: false, dead: false, noisy: false, quiet: false, totalMs: n * frameMs};
+  if (!n) return r;
+  let max = -Infinity;
+  for (const v of db) if (v > max) max = v;
+  if (max < M.deadDb) { r.dead = true; return r; }
+  const skip = Math.min(n, Math.ceil(M.ignoreMs / frameMs));
+  const body = skip < n ? db.slice(skip) : db;
+  const p10 = pct(body, 0.1);
+  const floor = Number.isFinite(floorEst) ? Math.min(floorEst, p10) : p10;
+  const loudish = body.filter(v => v >= floor + M.aboveFloor);
+  const loud = loudish.length ? pct(loudish, 0.9) : max;
+  const thr = Math.max(floor + M.aboveFloor, M.absMin, loud - M.belowLoud);
+  Object.assign(r, {floor, loud, thr, noisy: floor >= M.noisyDb});
+  const runs = [];
+  let s = -1;
+  for (let i = skip; i <= n; i++) {
+    const on = i < n && db[i] >= thr;
+    if (on && s < 0) s = i;
+    if (!on && s >= 0) { runs.push([s, i, i - s]); s = -1; }
+  }
+  const merged = [];
+  for (const g of runs) {
+    const last = merged[merged.length - 1];
+    if (last && (g[0] - last[1]) * frameMs < M.mergeMs) { last[1] = g[1]; last[2] += g[2]; }
+    else merged.push(g.slice());
+  }
+  const kept = merged.filter(g => g[2] * frameMs >= M.minOnMs);
+  if (!kept.length) return r;
+  r.speech = true;
+  r.quiet = loud < -50;
+  r.onsetMs = kept[0][0] * frameMs;
+  r.offsetMs = kept[kept.length - 1][1] * frameMs;
+  r.durMs = r.offsetMs - r.onsetMs;
+  r.segs = kept.map(g => [g[0] * frameMs, g[1] * frameMs]);
+  r.pauses = [];
+  for (let i = 1; i < kept.length; i++) {
+    const gap = (kept[i][0] - kept[i - 1][1]) * frameMs;
+    if (gap >= M.pauseMs) r.pauses.push({at: kept[i - 1][1] * frameMs, ms: gap});
+  }
+  r.longestMs = r.pauses.reduce((m, p) => Math.max(m, p.ms), 0);
+  return r;
+}
+
+/* ---------- 一句话的反馈 ---------- */
+const sec = ms => (ms / 1000).toFixed(1);
+const CN = ['零', '一', '两', '三', '四', '五', '六', '七', '八', '九', '十'];
+const times = k => (CN[k] || String(k)) + '次';
+function feedback(mode, a, demoMs) {
+  if (!a) return '这一句没有录音。';
+  if (a.dead) return '这一遍麦克风没有声音进来，可能被静音了，或者用的不是你说话的那个麦克风。';
+  if (!a.speech) return a.noisy ? '这一遍没有分出你的声音，周围的声音太大。' : '这一遍没有听到你的声音。';
+  let s = `${LEAD[mode]} ${sec(a.onsetMs)} 秒后开口`;
+  const k = a.pauses.length;
+  s += k === 0 ? '，中途没有停' : k === 1 ? `，中途停了一次，停了 ${sec(a.longestMs)} 秒` : `，中途停了${times(k)}，最长一次 ${sec(a.longestMs)} 秒`;
+  s += `；${mode === 'reply' ? '说' : '念'}了 ${sec(a.durMs)} 秒`;
+  if (mode !== 'reply' && demoMs) {
+    const d = a.durMs - demoMs;
+    s += Math.abs(d) <= demoMs * 0.15 ? '，和示范差不多长' : d > 0 ? `，比示范长 ${sec(d)} 秒` : `，比示范短 ${sec(-d)} 秒`;
+  }
+  s += '。';
+  if (a.cut) s += `录满 ${MAX_REC[mode] / 1000} 秒自动停了。`;
+  if (a.noisy) s += '周围有点吵，数字可能不准。';
+  else if (a.quiet) s += '声音很小，数字可能不准。';
+  return s;
+}
+
+/* ---------- 开关（试验中）。不存到任何地方，刷新后回到默认 ---------- */
+const T = {shadow: true, read: true, reply: true, ruby: true, strip: true, autostop: false};
+const TOGGLES = [['shadow', '跟读'], ['read', '朗读'], ['reply', '应答'], ['ruby', '注音'], ['strip', '声音条'], ['autostop', '静音自动停']];
+const togBox = $('#toggles');
+const togBtn = {};
+for (const [k, label] of TOGGLES) {
+  const b = document.createElement('button');
+  b.className = 'btn'; b.dataset.t = k;
+  b.addEventListener('click', () => { T[k] = !T[k]; paintToggles(); onToggle(k); });
+  togBox.appendChild(b); togBtn[k] = b;
+}
+let voiceless = false;   // 浏览器没有日语语音
+function paintToggles() {
+  for (const [k, label] of TOGGLES) {
+    const b = togBtn[k];
+    const off = voiceless && (k === 'shadow' || k === 'reply');
+    b.disabled = off;
+    b.setAttribute('aria-pressed', String(!off && T[k]));
+    b.textContent = off ? `${label} 没有语音` : `${label} ${T[k] ? '开' : '关'}`;
+  }
+}
+
+/* ---------- 一组句子：按日期挑，同一天打开是同一组，「再来一组」换下一组 ---------- */
+const now = new Date();
+const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+const daySeed = Math.floor(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 864e5);
+let setNo = 0;
+function hash(a, b) { let x = (a * 2654435761 + b * 40503 + 12345) >>> 0; x ^= x >>> 15; x = Math.imul(x, 2246822519) >>> 0; x ^= x >>> 13; return x >>> 0; }
+function activeModes() { return MODES.filter(m => T[m] && !(voiceless && m !== 'read')); }
+function counts(modes) {
+  const c = {};
+  modes.forEach((m, i) => { c[m] = Math.floor(SET_SIZE / modes.length) + (i < SET_SIZE % modes.length ? 1 : 0); });
+  for (const m of modes) c[m] = Math.min(c[m], POOL[m].length);
+  return c;
+}
+// 把题库按从易到难分成 k 段，每段挑一句，挑出来仍是从易到难
+function pick(pool, k, seed) {
+  const out = [];
+  for (let j = 0; j < k; j++) {
+    const a = Math.floor(j * pool.length / k), b = Math.floor((j + 1) * pool.length / k);
+    out.push(pool[a + hash(seed, j) % Math.max(1, b - a)]);
+  }
+  return out;
+}
+function buildSet() {
+  const modes = activeModes(), c = counts(modes), seed = daySeed * 7 + setNo;
+  const set = [];
+  for (const m of modes) for (const it of pick(POOL[m], c[m], seed + m.length)) set.push({mode: m, it});
+  return set;
+}
+
+/* ---------- 语音 ---------- */
+let jaVoice = null;
+function pickVoice() {
+  try {
+    const js = speechSynthesis.getVoices().filter(v => /^ja/i.test(v.lang));
+    jaVoice = js.find(v => /natural/i.test(v.name)) || js.find(v => /online/i.test(v.name)) || js[0] || null;
+  } catch (e) { jaVoice = null; }
+  $('#vName').textContent = jaVoice ? '语音 ' + jaVoice.name.replace(/^Microsoft\s+/, '').replace(/\s*-\s*Japanese.*$/i, '').slice(0, 32) + (jaVoice.localService ? '' : ' 在线') : STUBVOICE ? '语音 测试用' : '语音 没有';
+}
+const voicesReady = new Promise(res => {
+  if (STUBVOICE || !('speechSynthesis' in window)) { pickVoice(); return res(); }
+  let done = false;
+  const fin = () => { if (!done) { done = true; pickVoice(); res(); } };
+  try { if (speechSynthesis.getVoices().length) return fin(); } catch (e) { return fin(); }
+  speechSynthesis.addEventListener('voiceschanged', fin, {once: true});
+  setTimeout(fin, 1500);
+});
+if ('speechSynthesis' in window && !STUBVOICE) speechSynthesis.addEventListener('voiceschanged', () => {
+  pickVoice();
+  if (jaVoice && voiceless) {   // 语音列表晚到了：把跟读和应答放回来
+    voiceless = false; paintToggles(); unnote('n-voice');
+    if (state === 'home') renderHome();
+  }
+});
+
+// 放出来的声音会漏进麦克风。放的时候和放完 300 毫秒内的音量不拿来估底噪
+let busyUntil = 0;
+const busy = on => { busyUntil = on ? Infinity : performance.now() + 300; };
+let playTok = 0, playSrc = null;
+function stopPlay() {
+  playTok++;
+  if (playSrc) { try { playSrc.stop(); } catch (e) {} playSrc = null; }
+  if ('speechSynthesis' in window && !STUBVOICE) { try { speechSynthesis.cancel(); } catch (e) {} }
+  bars(false); busy(false);
+}
+// 念一句。返回 {measured, ms}：只有开始和结束两个通知都真的来了，时长才算量到的
+function speak(text) {
+  return new Promise(res => {
+    const tok = playTok;
+    let t0 = 0, done = false, guard = 0;
+    const fin = ok => {
+      if (done) return;
+      done = true; clearTimeout(guard);
+      if (tok === playTok) { busy(false); bars(false); }
+      res({measured: ok && t0 > 0 && tok === playTok, ms: t0 ? performance.now() - t0 : 0});
+    };
+    busy(true); bars(true);
+    guard = setTimeout(() => fin(false), Math.max(2000, [...text].length * 220) + 2500);   // 结束通知不来时的兜底
+    if (STUBVOICE) { t0 = performance.now(); setTimeout(() => fin(true), [...text].length * 140 + 300); return; }
+    if (!jaVoice) return fin(false);
+    try {
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.voice = jaVoice; u.lang = jaVoice.lang; u.rate = 1;
+      u.onstart = () => { t0 = performance.now(); };
+      u.onend = () => fin(true);
+      u.onerror = () => fin(false);
+      speechSynthesis.speak(u);
+    } catch (e) { fin(false); }
+  });
+}
+function playPcm(pcm) {
+  return new Promise(res => {
+    if (!pcm || !mic || !mic.ctx) return res(false);
+    const tok = playTok;
+    try {
+      const buf = mic.ctx.createBuffer(1, pcm.length, mic.rate);
+      buf.copyToChannel(pcm, 0);
+      const s = mic.ctx.createBufferSource();
+      s.buffer = buf; s.connect(mic.ctx.destination);
+      busy(true); playSrc = s;
+      s.onended = () => { if (playSrc === s) playSrc = null; if (tok === playTok) busy(false); res(true); };
+      s.start();
+    } catch (e) { busy(false); res(false); }
+  });
+}
+
+/* ---------- 麦克风：一组只开一次，到小结时关掉 ---------- */
+let mic = null, rec = null, frameCount = 0;
+const floorRing = [];
+function floorNow() { return floorRing.length >= 10 ? pct(floorRing, 0.2) : NaN; }
+function onFrame(db, samples) {
+  frameCount++;
+  if (rec) {
+    rec.db.push(db);
+    if (samples) rec.pcm.push(new Float32Array(samples));
+    meter(db);
+    live(db);
+  } else if (performance.now() > busyUntil) {
+    floorRing.push(db);
+    if (floorRing.length > 100) floorRing.shift();
+  }
+}
+function openMic(ctx) {
+  const md = navigator.mediaDevices;
+  if (!md || !md.getUserMedia) return Promise.reject(Object.assign(new Error('unsupported'), {name: 'Unsupported'}));
+  return md.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: false}}).then(stream => {
+    if (ctx.state !== 'running') ctx.resume().catch(() => {});
+    const src = ctx.createMediaStreamSource(stream);
+    const proc = ctx.createScriptProcessor(1024, 1, 1);
+    const sink = ctx.createGain(); sink.gain.value = 0;   // 只为让处理节点跑起来，不把麦克风放到喇叭里
+    src.connect(proc); proc.connect(sink); sink.connect(ctx.destination);
+    proc.onaudioprocess = e => {
+      const d = e.inputBuffer.getChannelData(0);
+      let s = 0;
+      for (let i = 0; i < d.length; i++) s += d[i] * d[i];
+      onFrame(s > 0 ? Math.max(-120, 10 * Math.log10(s / d.length)) : -120, d);
+    };
+    frameCount = 0; floorRing.length = 0;
+    return {
+      ctx, rate: ctx.sampleRate, frameMs: 1024 / ctx.sampleRate * 1000,
+      close() {
+        proc.onaudioprocess = null;
+        try { src.disconnect(); proc.disconnect(); sink.disconnect(); } catch (e) {}
+        stream.getTracks().forEach(t => t.stop());
+        ctx.close().catch(() => {});
+      },
+    };
+  });
+}
+function closeMic() {
+  if (mic) { mic.close(); mic = null; }
+  $('#mState').textContent = noMic ? '麦克风 不用' : '麦克风 关';
+}
+addEventListener('pagehide', () => { if (mic) mic.close(); });
+
+/* ---------- 状态 ---------- */
+let state = 'home';     // home 开始前，demo 正在放示范或问题，rec 录音中，review 录完，sum 小结
+let set = [], idx = 0, takes = [], noMic = false, flow = 0, talkMs = 0;
+const demoMs = {};      // 量到的示范时长，按题目 id 记
+const card = $('#card');
+const cur = () => set[idx];
+
+/* ---------- 动效 ---------- */
+function enter(nodes) {
+  nodes.forEach((n, i) => n.animate(RM ? [{opacity: 0}, {opacity: 1}] : [{opacity: 0, transform: 'translateY(14px)'}, {opacity: 1, transform: 'none'}],
+    {duration: 320, delay: i * 50, easing: EASE, fill: 'backwards'}));
+}
+function fadeIn(n, delay = 0) { n.animate([{opacity: 0}, {opacity: 1}], {duration: 260, delay, easing: EASE, fill: 'backwards'}); }
+function roll(el, txt) {
+  if (el.textContent === txt) return;
+  if (RM) { el.textContent = txt; return; }
+  const out = el.animate([{transform: 'none', opacity: 1}, {transform: 'translateY(-40%)', opacity: 0}], {duration: 70, easing: EXIT, fill: 'forwards'});
+  setTimeout(() => {   // 换数字用定时器，不等动画结束的通知
+    out.cancel();
+    el.textContent = txt;
+    el.animate([{transform: 'translateY(50%)', opacity: 0}, {transform: 'none', opacity: 1}], {duration: 150, easing: BOUNCE, fill: 'backwards'});
+  }, 70);
+}
+let barsEl = null, meterEl = null;
+function bars(on) { if (barsEl) barsEl.classList.toggle('on', on); }
+let meterShown = 0;
+function meter(db) {
+  if (!meterEl) return;
+  const f = Number.isFinite(rec && rec.floor0) ? rec.floor0 : -75;
+  const v = Math.max(0, Math.min(1, (db - f - 3) / 40));
+  meterShown = Math.max(v, meterShown * 0.85);   // 落下来慢一点，看得清
+  meterEl.style.transform = `scaleX(${meterShown.toFixed(3)})`;
+}
+function topBar() {
+  roll($('#nNo'), String(state === 'sum' ? set.length : Math.min(idx + (state === 'home' ? 0 : 1), set.length)));
+  $('#nOf').textContent = '/' + set.length;
+  const done = state === 'sum' ? set.length : takes.filter(t => t && t.rated != null).length;
+  $('#pbar').style.transform = `scaleX(${set.length ? done / set.length : 0})`;
+  roll($('#nTalk'), sec(talkMs));
+}
+
+/* ---------- DOM 小工具 ---------- */
+function el(tag, cls, text, attrs) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text != null) n.textContent = text;
+  if (attrs) for (const k in attrs) n.setAttribute(k, attrs[k]);
+  return n;
+}
+function btn(label, fn, cls) { const b = el('button', 'btn' + (cls ? ' ' + cls : ''), label); b.addEventListener('click', fn); return b; }
+function jaLine(it, withRuby) {
+  const p = el('p', 'q-text', null, {lang: 'ja'});
+  if (withRuby && it.ruby) {
+    for (const part of it.ruby) {
+      if (typeof part === 'string') p.appendChild(document.createTextNode(part));
+      else { const r = el('ruby', null, part[0]); r.appendChild(el('rt', null, part[1])); p.appendChild(r); }
+    }
+  } else p.textContent = it.ja;
+  return p;
+}
+
+/* ---------- 开始前 ---------- */
+function renderHome() {
+  state = 'home';
+  set = buildSet();
+  takes = []; idx = 0;
+  card.replaceChildren();
+  const meta = el('div', 'q-meta');
+  meta.append(el('span', 'tag', '今天这组'), el('span', 'read q-no', todayStr));
+  const list = el('ol', 'sum');
+  const c = {};
+  for (const s of set) c[s.mode] = (c[s.mode] || 0) + 1;
+  for (const m of MODES) if (c[m]) {
+    const li = el('li');
+    li.append(el('span', 'num', String(c[m])), el('span', null, `句${NAME[m]}`));
+    list.appendChild(li);
+  }
+  if (!set.length) list.appendChild(el('li', null, '三种练习都关掉了。'));
+  const foot = el('div', 'foot');
+  const pri = el('div', 'pri');
+  const go = btn('开始', () => start(), 'go'); go.id = 'go';
+  go.disabled = !set.length;
+  pri.appendChild(go);
+  foot.appendChild(pri);
+  card.append(meta, list, foot);
+  enter([meta, list, foot]);
+  topBar();
+}
+function onToggle(k) {
+  if (MODES.includes(k) && state === 'home') renderHome();
+  if (k === 'ruby' && state !== 'home' && state !== 'sum' && cur() && cur().mode === 'read') {
+    const old = card.querySelector('.q-text');
+    if (old) old.replaceWith(jaLine(cur().it, T.ruby));
+  }
+  if (k === 'strip' && state === 'review') renderStatus();
+}
+
+/* ---------- 提示条 ---------- */
+const notes = $('#notes');
+function note(id, kind, text, acts) {
+  let n = document.getElementById(id);
+  if (!n) { n = el('div', kind); n.id = id; notes.appendChild(n); fadeIn(n); }
+  n.className = kind;
+  n.replaceChildren(el('p', null, text));
+  if (acts && acts.length) { const a = el('div', 'acts'); acts.forEach(b => a.appendChild(b)); n.appendChild(a); }
+  return n;
+}
+function unnote(id) { const n = document.getElementById(id); if (n) n.remove(); }
+const MIC_TEXT = {
+  NotAllowedError: '麦克风没有授权。点地址栏左边的图标，把麦克风改成允许，再点「重试」。',
+  SecurityError: '麦克风没有授权。点地址栏左边的图标，把麦克风改成允许，再点「重试」。',
+  NotFoundError: '找不到麦克风。插上麦克风或耳机以后点「重试」。',
+  OverconstrainedError: '找不到麦克风。插上麦克风或耳机以后点「重试」。',
+  NotReadableError: '麦克风被别的程序占着。关掉那个程序以后点「重试」。',
+  Unsupported: '这样打开的页面录不了音。在项目文件夹里运行 python -m http.server 8790 --bind 127.0.0.1，再打开 http://127.0.0.1:8790/style-sample/speaking.html。',
+};
+function micProblem(name, preview) {
+  const text = MIC_TEXT[name] || '麦克风打不开。点「重试」再试一次。';
+  const close = () => unnote('n-mic');
+  note('n-mic', 'alert', text, [
+    btn('重试', preview ? close : () => { close(); start(); }),
+    btn('不录音练', preview ? close : () => { close(); noMic = true; start(); }),
+  ]);
+}
+
+/* ---------- 一组开始 ---------- */
+let starting = false;
+async function start() {
+  if (starting || !set.length) return;
+  starting = true;
+  if (!noMic) {
+    if (SELFTEST) {
+      mic = FAKE_MIC.open();
+      if (!mic) { starting = false; return; }
+    } else {
+      let ctx = null;
+      try {
+        ctx = new (window.AudioContext || window.webkitAudioContext)();   // 在点击里建，免得被当成自动播放
+        mic = await openMic(ctx);
+      } catch (e) {
+        if (ctx) ctx.close().catch(() => {});
+        starting = false;
+        micProblem(e.name);
+        $('#mState').textContent = '麦克风 打不开';
+        return;
+      }
+    }
+    if (DEBUG) mic.openedAt = performance.now();
+    $('#mState').textContent = '麦克风 开';
+  } else $('#mState').textContent = '麦克风 不用';
+  starting = false;
+  set = buildSet(); takes = set.map(() => null); idx = 0; talkMs = 0;
+  intro(set.length, () => show(0));   // 启动画面这段时间正好量一下安静时的底噪
+}
+
+/* ---------- 启动画面 ---------- */
+let introEnd = null;
+function intro(n, then) {
+  const box = $('#intro'), plate = $('#iPlate'), txt = $('#iTxt');
+  $('#iN').textContent = `${n} 句`;
+  box.hidden = false;
+  const D = RM ? 1000 : 1500;
+  const anims = [
+    plate.animate([{transform: 'scaleY(0)'}, {transform: 'scaleY(1)', offset: .14, easing: 'linear'}, {transform: 'scaleY(1)', offset: .86, easing: EXIT}, {transform: 'scaleY(0)'}], {duration: D, easing: EASE, fill: 'forwards'}),
+    txt.animate(RM ? [{opacity: 0}, {opacity: 1, offset: .2}, {opacity: 1, offset: .8}, {opacity: 0}]
+      : [{opacity: 0, transform: 'translateX(-24px)'}, {opacity: 1, transform: 'none', offset: .2}, {opacity: 1, transform: 'none', offset: .8}, {opacity: 0, transform: 'translateX(24px)'}], {duration: D, easing: EASE, fill: 'forwards'}),
+  ];
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true; introEnd = null;
+    clearTimeout(t);
+    removeEventListener('pointerdown', finish, true); removeEventListener('keydown', finish, true);
+    anims.forEach(a => a.cancel());
+    box.hidden = true;
+    then();
+  };
+  const t = setTimeout(finish, D);
+  addEventListener('pointerdown', finish, true); addEventListener('keydown', finish, true);
+  introEnd = finish;
+}
+
+/* ---------- 一句 ---------- */
+let refShown = false;
+function show(i) {
+  idx = i; flow++; stopPlay(); rec = null; refShown = false;
+  const c = cur();
+  card.replaceChildren();
+  const meta = el('div', 'q-meta');
+  meta.append(el('span', 'tag', NAME[c.mode]), el('span', 'k', c.it.src), el('span', 'read', c.it.id), el('span', 'read q-no', `${i + 1}/${set.length}`));
+  const parts = [meta];
+  if (c.mode === 'reply') {
+    const p = el('p', 'prompt', '听问题，用日语回答');
+    const h = el('div', 'hint'); h.id = 'qText'; h.hidden = true;
+    h.append(el('b', null, c.it.ja), el('span', null, c.it.zh));
+    h.firstChild.setAttribute('lang', 'ja');
+    parts.push(p, h);
+  } else {
+    parts.push(jaLine(c.it, c.mode === 'read' && T.ruby), el('p', 'zh', c.it.zh));
+  }
+  const st = el('div', 'status'); st.id = 'status';
+  const ref = el('div', 'ref'); ref.id = 'ref'; ref.hidden = true;
+  const foot = el('div', 'foot');
+  const sec_ = el('div', 'sec'); sec_.id = 'sec';
+  const pri = el('div', 'pri'); pri.id = 'pri';
+  foot.append(sec_, pri);
+  parts.push(st, ref, foot);
+  card.append(...parts);
+  enter(parts);
+  topBar();
+  lead();
+}
+// 先放示范或问题，放完马上开始录；朗读直接开始录
+async function lead() {
+  const my = ++flow;
+  const c = cur();
+  if (c.mode === 'read') {
+    state = 'demo'; renderStatus();
+    await wait(RM ? 200 : 380);
+    if (my !== flow) return;
+    return startRec();
+  }
+  stopPlay();
+  state = 'demo'; renderStatus();
+  await wait(RM ? 200 : 400);
+  if (my !== flow) return;
+  const r = await speak(c.it.audio);
+  if (my !== flow) return;
+  if (r.measured && c.mode === 'shadow') demoMs[c.it.id] = r.ms;
+  startRec();
+}
+function startRec() {
+  stopPlay();
+  rec = {db: [], pcm: [], floor0: floorNow(), heard: false, runOn: 0, silent: 0, f0: frameCount, at: performance.now()};
+  state = 'rec';
+  renderStatus();
+}
+// 录音中：电平条、秒数、静音自动停（试验中）和录满自动停
+function live(db) {
+  const fm = mic.frameMs, t = rec.db.length * fm;
+  if (t >= MAX_REC[cur().mode]) return stopRec('cut');
+  if (t < M.ignoreMs) return;
+  const thr = Math.max((Number.isFinite(rec.floor0) ? rec.floor0 : -72) + M.aboveFloor, M.absMin);
+  if (db >= thr) { rec.runOn += fm; rec.silent = 0; if (rec.runOn >= M.minOnMs) rec.heard = true; }
+  else { rec.runOn = 0; if (rec.heard) rec.silent += fm; }
+  if (T.autostop && rec.heard && rec.silent >= M.autoStopMs) stopRec('auto');
+}
+function stopRec(why) {
+  if (state !== 'rec') return;
+  const r = rec; rec = null;
+  const c = cur();
+  let take = takes[idx] || (takes[idx] = {n: 0, first: null, last: null, pcm: null, rated: null});
+  take.n++;
+  let a = null;
+  if (r && mic) {
+    a = analyze(r.db, mic.frameMs, r.floor0);
+    a.cut = why === 'cut';
+    if (DEBUG) document.body.dataset.last = JSON.stringify({a, frameMs: mic.frameMs, f0: r.f0, n: r.db.length, floor0: r.floor0, why});
+    // 只留说话的那一段（前后各多留一点），连着放的时候不用先听自己的沉默
+    take.pcm = null;
+    if (a.speech && r.pcm.length) {
+      const fm = mic.frameMs;
+      const s = Math.max(0, Math.floor((a.onsetMs - 250) / fm)), e = Math.min(r.pcm.length, Math.ceil((a.offsetMs + 350) / fm));
+      const out = new Float32Array((e - s) * 1024);
+      for (let i = s; i < e; i++) out.set(r.pcm[i], (i - s) * 1024);
+      take.pcm = out;
+    }
+    if (a.speech) talkMs += a.durMs;
+  }
+  if (!take.first) take.first = a;
+  take.last = a;
+  if (mic) pcmRate = mic.rate;
+  state = 'review';
+  renderStatus();
+  topBar();
+  autoPlay(playTok);
+}
+// 录完自动放：跟读是示范接着他的录音，朗读是他的录音，应答是参考回答。他先点了别的就不放
+async function autoPlay(tok) {
+  const c = cur(), my = flow;
+  await wait(RM ? 120 : 300);
+  if (my !== flow || state !== 'review' || tok !== playTok) return;
+  if (c.mode === 'shadow') compare();
+  else if (c.mode === 'read') playMine();
+  else playRef();
+}
+function gotDemo(c, r) {   // 示范真的完整放了一遍，记下时长；第一次量到时把反馈补上「和示范比」
+  if (!r.measured || c.mode === 'reply') return;
+  const had = demoMs[c.it.id];
+  demoMs[c.it.id] = r.ms;
+  if (!had) renderFeedback();
+}
+async function compare() {
+  const c = cur(), t = takes[idx];
+  stopPlay();
+  const tok = playTok;
+  const r = await speak(c.it.audio);
+  if (tok !== playTok) return;
+  gotDemo(c, r);
+  await wait(250);
+  if (tok !== playTok || !t) return;
+  playPcm(t.pcm);
+}
+function playMine() { stopPlay(); const t = takes[idx]; if (t) playPcm(t.pcm); }
+async function hearDemo() {
+  const c = cur();
+  stopPlay();
+  const tok = playTok;
+  const r = await speak(c.it.audio);
+  if (tok === playTok) gotDemo(c, r);
+}
+function playRef() { stopPlay(); speak(cur().it.aAudio); }
+function replayLead() {   // 录音中点「再听一遍」：这一遍不算，重新放，放完重新录
+  if (state !== 'rec') return;
+  rec = null;
+  lead();
+}
+function redo() {
+  if (state !== 'review') return;
+  const c = cur();
+  if (c.mode === 'read') { flow++; startRec(); }
+  else lead();
+}
+function rate(k) {
+  if (state !== 'review') return;
+  const t = takes[idx];
+  t.rated = k;
+  state = 'rated';
+  card.querySelectorAll('.rate').forEach(b => { b.disabled = true; b.classList.toggle('on', +b.dataset.r === k); });
+  topBar();
+  const my = ++flow;
+  setTimeout(() => { if (my !== flow) return; if (idx + 1 < set.length) show(idx + 1); else summary(); }, RM ? 200 : 420);
+}
+function revealQ() { const h = $('#qText'); if (h && h.hidden) { h.hidden = false; fadeIn(h); } }
+
+/* ---------- 状态行和按钮 ---------- */
+function renderStatus() {
+  const st = $('#status'), sec_ = $('#sec'), pri = $('#pri');
+  if (!st) return;
+  const c = cur();
+  st.replaceChildren(); sec_.replaceChildren(); pri.replaceChildren();
+  barsEl = null; meterEl = null; meterShown = 0;
+  if (state === 'demo') {
+    if (c.mode !== 'read') {
+      const line = el('div', 'line');
+      barsEl = el('span', 'bars on', null, {'aria-hidden': 'true'});
+      for (let i = 0; i < 4; i++) barsEl.appendChild(el('i'));
+      line.append(barsEl, el('span', null, c.mode === 'reply' ? '问题' : '示范'));
+      st.appendChild(line);
+    }
+  } else if (state === 'rec') {
+    const line = el('div', 'line');
+    if (noMic) line.append(el('span', null, '没有录音'));
+    else {
+      meterEl = el('b');
+      const m = el('i', 'meter'); m.appendChild(meterEl);
+      const tm = el('span', 'read', '0.0'); tm.id = 'recT';
+      line.append(el('i', 'dot'), el('span', null, '录音中'), m, tm);
+    }
+    st.appendChild(line);
+    fadeIn(line);
+    if (c.mode !== 'read') sec_.appendChild(btn('再听一遍', replayLead));
+    if (c.mode === 'reply') sec_.appendChild(btn('看原文', revealQ));
+    const done = btn('说完了', () => stopRec('button'), 'go'); done.id = 'stop';
+    pri.appendChild(done);
+  } else if (state === 'review') {
+    renderFeedback();
+    if (c.mode === 'shadow') sec_.append(btn('对比再听', compare), btn('只听我的', playMine));
+    if (c.mode === 'read') sec_.append(btn('只听我的', playMine), btn('听示范', hearDemo), btn('对比再听', compare));
+    if (c.mode === 'reply') {
+      revealQ();
+      sec_.append(btn('听参考', playRef), btn('只听我的', playMine));
+      const ref = $('#ref');
+      if (ref.hidden) {
+        ref.replaceChildren(el('span', 'k', '参考回答'), el('b', null, c.it.a, {lang: 'ja'}), el('span', 'zh', c.it.why));
+        ref.hidden = false; fadeIn(ref);
+      }
+    }
+    if (noMic) sec_.querySelectorAll('.btn').forEach(b => { if (/我的|对比/.test(b.textContent)) b.remove(); });
+    sec_.appendChild(btn('重录', redo));
+    ['顺', '有点卡', '说不出来'].forEach((label, k) => {
+      const b = el('button', 'rate', null, {'data-r': String(k)});
+      b.appendChild(el('span', null, label));
+      b.addEventListener('click', () => rate(k));
+      pri.appendChild(b);
+    });
+  }
+}
+function renderFeedback() {
+  const st = $('#status');
+  if (!st || (state !== 'review' && state !== 'rated')) return;
+  const c = cur(), t = takes[idx], a = t && t.last;
+  st.replaceChildren();
+  const p = el('p', 'fb' + (a && a.speech ? '' : ' warn'), noMic ? '这一句没有录音。' : feedback(c.mode, a, demoMs[c.it.id]));
+  p.id = 'fb';
+  st.appendChild(p);
+  fadeIn(p);
+  if (T.strip && a && a.speech) st.appendChild(strip(a, c.mode === 'reply' ? 0 : demoMs[c.it.id]));
+}
+// 声音条：上面一行是他（粉块是在说话，红线是停顿），下面一行是示范有多长，从他开口那一刻对齐
+function strip(a, dm) {
+  const total = Math.max(a.totalMs, dm ? a.onsetMs + dm : 0) || 1;
+  const pc = v => (v / total * 100).toFixed(2) + '%';
+  const box = el('div', 'strip'); box.id = 'strip';
+  const me = el('div', 'track');
+  for (const [s, e] of a.segs) { const i = el('i'); i.style.left = pc(s); i.style.width = pc(e - s); me.appendChild(i); }
+  for (const p of a.pauses) { const i = el('i', 'gap'); i.style.left = pc(p.at); i.style.width = pc(p.ms); me.appendChild(i); }
+  box.append(el('span', 'k', '你'), me);
+  const tracks = [me];
+  if (dm) {
+    const d = el('div', 'track demo');
+    const i = el('i'); i.style.left = pc(a.onsetMs); i.style.width = pc(dm); d.appendChild(i);
+    box.append(el('span', 'k', '示范'), d);
+    tracks.push(d);
+  }
+  if (!RM) tracks.forEach((tr, k) => tr.animate([{transform: 'scaleX(0)'}, {transform: 'scaleX(1)'}], {duration: 450, delay: 80 + k * 50, easing: EASE, fill: 'backwards'}));
+  return box;
+}
+setInterval(() => {   // 录音中的秒数
+  const t = $('#recT');
+  if (t && rec && mic) t.textContent = sec(rec.db.length * mic.frameMs);
+}, 100);
+
+/* ---------- 小结 ---------- */
+function stuckList(rows) {
+  const w = r => r.rated * 1000 + (r.a && r.a.speech ? (r.a.longestMs || 0) / 10 + r.a.onsetMs / 20 : 500);
+  return rows.filter(r => r.rated >= 1).sort((x, y) => w(y) - w(x)).slice(0, 3);
+}
+function summaryData() {
+  const rows = set.map((s, i) => ({...s, i, t: takes[i], a: takes[i] && takes[i].last, rated: takes[i] ? takes[i].rated : null}));
+  const said = rows.filter(r => r.a && r.a.speech).length;
+  const n = rows.reduce((m, r) => m + (r.t ? r.t.n : 0), 0);
+  const smooth = rows.filter(r => r.rated === 0).length;
+  const mid = rows.filter(r => r.rated === 1).length, bad = rows.filter(r => r.rated === 2).length;
+  const better = rows.filter(r => r.t && r.t.n > 1 && r.a && r.a.speech && r.t.first && (!r.t.first.speech || r.a.pauses.length < r.t.first.pauses.length)).length;
+  return {rows, said, n, smooth, mid, bad, better, talk: talkMs, noMic, stuck: stuckList(rows)};
+}
+function summary() {
+  state = 'sum'; flow++; stopPlay();
+  closeMic();
+  renderSummary(card, summaryData(), true);
+  topBar();
+}
+function renderSummary(box, d, live_) {
+  box.replaceChildren();
+  const meta = el('div', 'q-meta');
+  meta.append(el('span', 'tag', '小结'), el('span', 'read q-no', todayStr));
+  const list = el('ol', 'sum');
+  const lines = [];
+  const add = (num, dec, cls, text, tag) => {
+    const li = el('li');
+    const nEl = el('span', 'num' + (cls ? ' ' + cls : ''), RM ? num.toFixed(dec) : (0).toFixed(dec));
+    li.append(nEl, el('span', null, text));
+    if (tag) li.appendChild(el('span', 'k', tag));
+    list.appendChild(li);
+    lines.push([li, nEl, num, dec]);
+  };
+  if (d.noMic) add(d.rows.length, 0, '', '句练完了', '没有录音');
+  else {
+    add(d.said, 0, '', '句说出口了', `一共 ${d.rows.length} 句 · 录了 ${d.n} 遍`);
+    add(d.talk / 1000, 1, '', '秒，一共开口的时间');
+  }
+  add(d.smooth, 0, 'good', '句顺', `有点卡 ${d.mid} · 说不出来 ${d.bad}`);
+  if (!d.noMic && d.better) add(d.better, 0, 'good', '句重录以后停顿变少了');
+  const parts = [meta, list];
+  const h = el('h2', 'sub', '最卡的几句');
+  parts.push(h);
+  if (d.stuck.length) {
+    const ul = el('ol', 'stuck');
+    for (const r of d.stuck) {
+      const li = el('li', r.rated === 1 ? 'mid' : '');
+      const row = el('div', 'row');
+      row.append(el('span', 'tag', NAME[r.mode]), el('span', 'k', r.rated === 2 ? '说不出来' : '有点卡'), el('span', 'read', r.it.id));
+      if (r.t && r.t.pcm && live_) row.appendChild(btn('回放', () => playStored(r.t.pcm)));
+      li.append(row, el('span', 'ja', r.it.ja, {lang: 'ja'}));
+      if (!d.noMic) li.appendChild(el('span', 'zh', feedback(r.mode, r.a, r.mode === 'reply' ? 0 : demoMs[r.it.id])));
+      ul.appendChild(li);
+    }
+    parts.push(ul);
+  } else parts.push(el('p', 'zh', '这组每句都顺。'));
+  const foot = el('div', 'foot');
+  const pri = el('div', 'pri');
+  if (live_) { const again = btn('再来一组', () => { setNo++; renderHome(); start(); }, 'go'); again.id = 'again'; pri.appendChild(again); }
+  else pri.appendChild(btn('收起', () => { $('#sheet').hidden = true; }, 'go'));
+  foot.appendChild(pri);
+  parts.push(foot);
+  box.append(...parts);
+  enter(parts);
+  // 一行一行数出来：每行隔 380 毫秒，从 0 数到结果，最多 8 步、每步 45 毫秒
+  if (!RM) lines.forEach(([li, nEl, num, dec], k) => {
+    for (let s = 1; s <= 8; s++) setTimeout(() => { nEl.textContent = (num * s / 8).toFixed(dec); }, 380 * k + 45 * s);
+  });
+}
+// 小结里回放存着的录音。麦克风已经关了，借一个只用来放声音的环境
+let outCtx = null;
+function playStored(pcm) {
+  stopPlay();
+  try {
+    if (!outCtx) outCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const buf = outCtx.createBuffer(1, pcm.length, pcmRate);
+    buf.copyToChannel(pcm, 0);
+    const s = outCtx.createBufferSource(); s.buffer = buf; s.connect(outCtx.destination); s.start();
+    playSrc = s;
+  } catch (e) {}
+}
+let pcmRate = 48000;
+
+/* ---------- 键盘 ---------- */
+addEventListener('keydown', e => {
+  if (introEnd) return;
+  const onBtn = e.target.closest && e.target.closest('button');
+  if (onBtn && (e.key === 'Enter' || e.key === ' ')) return;
+  if (e.key === ' ' || e.key === 'Enter') {
+    if (state === 'home') { e.preventDefault(); start(); }
+    else if (state === 'rec') { e.preventDefault(); stopRec('button'); }
+    else if (state === 'sum' && $('#again')) { e.preventDefault(); $('#again').click(); }
+  } else if (state === 'review' && ['1', '2', '3'].includes(e.key)) rate(+e.key - 1);
+  else if (state === 'review' && (e.key === 'r' || e.key === 'R')) redo();
+});
+
+/* ---------- 效果回放 ---------- */
+function sampleSummary() {
+  const s = buildSet();
+  const fake = (on, ps, dur) => ({speech: true, onsetMs: on, durMs: dur, offsetMs: on + dur, pauses: ps.map(ms => ({at: 0, ms})), longestMs: Math.max(0, ...ps), segs: [], totalMs: on + dur + 500});
+  const rated = [0, 0, 1, 0, 0, 2, 1, 0, 1, 0];
+  const rows = s.map((x, i) => ({...x, i, rated: rated[i % rated.length], t: {n: i % 3 === 0 ? 2 : 1, pcm: null},
+    a: fake(600 + i * 180, rated[i % rated.length] ? [700 + i * 60, 450] : [], 1800 + i * 200)}));
+  return {rows, said: rows.length, n: rows.reduce((m, r) => m + r.t.n, 0), smooth: rows.filter(r => r.rated === 0).length,
+    mid: rows.filter(r => r.rated === 1).length, bad: rows.filter(r => r.rated === 2).length, better: 2,
+    talk: rows.reduce((m, r) => m + r.a.durMs, 0), noMic: false, stuck: stuckList(rows)};
+}
+document.querySelectorAll('[data-demo]').forEach(b => b.addEventListener('click', () => {
+  const k = b.dataset.demo;
+  if (k === 'intro') intro(set.length || SET_SIZE, () => {});
+  if (k === 'sum') { $('#sheet').hidden = false; renderSummary($('#sheetCard'), sampleSummary(), false); }
+  if (k === 'novoice') note('n-voice-demo', 'note', '没有找到日语语音，这组只练朗读。', [btn('收起', () => unnote('n-voice-demo'))]);
+  if (k === 'nomic') micProblem('NotFoundError', true);
+  if (k === 'denied') micProblem('NotAllowedError', true);
+}));
+
+/* ---------- 测试用的假麦克风：按给定的音量包络一帧一帧喂进去 ---------- */
+const FAKE_MIC = {
+  fail: null,
+  open() {
+    if (this.fail) { micProblem(this.fail); return null; }
+    frameCount = 0; floorRing.length = 0;
+    for (let i = 0; i < 40; i++) onFrame(-78 + (i % 3), null);   // 启动时的安静
+    return {ctx: null, rate: 48000, frameMs: 1024 / 48000 * 1000, close() {}};
+  },
+  // env：[[音量, 毫秒], ...]
+  feed(env) {
+    if (!mic) return;
+    for (const [db, ms] of env) for (let t = 0; t < ms; t += mic.frameMs) { if (state !== 'rec') return; onFrame(db + ((t / mic.frameMs) % 2 ? .5 : -.5), null); }
+  },
+};
+
+/* ---------- 启动 ---------- */
+$('#today').textContent = todayStr;
+paintToggles();
+if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+  if (!SELFTEST) note('n-secure', 'alert', MIC_TEXT.Unsupported, [btn('不录音练', () => { unnote('n-secure'); noMic = true; renderHome(); })]);
+}
+renderHome();
+voicesReady.then(() => {
+  if (!jaVoice && !STUBVOICE) {
+    voiceless = true;
+    paintToggles();
+    note('n-voice', 'note', '没有找到日语语音，这组只练朗读。');
+    if (state === 'home') renderHome();
+  }
+});
+
+/* ---------- 自检：?selftest ---------- */
+if (SELFTEST) (async () => {
+  const fails = [];
+  const ok = (c, name) => { if (!c) fails.push(name); };
+  const until = async (fn, ms = 20000) => { const t0 = Date.now(); while (!fn()) { if (Date.now() - t0 > ms) throw new Error('等不到 ' + fn); await wait(30); } };
+  try {
+    await voicesReady;
+    const F = 1024 / 48000 * 1000;
+    const env = list => { const out = []; for (const [db, ms] of list) for (let t = 0; t < ms; t += F) out.push(db); return out; };
+    const near = (x, y, tol) => Math.abs(x - y) <= tol;
+    // 1. 量测：安静 1 秒，说 0.9 秒，空 0.15 秒（不算停），说 0.6 秒，停 0.7 秒，说 1 秒，安静 1 秒
+    let a = analyze(env([[-78, 1000], [-24, 900], [-78, 150], [-24, 600], [-78, 700], [-24, 1000], [-78, 1000]]), F, -78);
+    ok(a.speech && near(a.onsetMs, 1000, 2 * F) && a.pauses.length === 1 && near(a.longestMs, 700, 2 * F) && near(a.durMs, 3350, 4 * F), 'analyze-basic');
+    // 2. 开口前有一声咔哒（40 毫秒），不算开口
+    a = analyze(env([[-78, 500], [-20, 40], [-78, 600], [-24, 900], [-78, 800]]), F, -78);
+    ok(a.speech && near(a.onsetMs, 1140, 2 * F) && a.pauses.length === 0, 'analyze-click');
+    // 3. 底噪 -45 的吵环境，说话 -22
+    a = analyze(env([[-45, 800], [-22, 700], [-45, 500], [-22, 800], [-45, 900]]), F, NaN);
+    ok(a.speech && a.noisy && near(a.onsetMs, 800, 2 * F) && a.pauses.length === 1 && near(a.durMs, 2000, 2 * F), 'analyze-noisy');
+    // 4. 只有底噪；5. 麦克风全是 0；6. 开头 150 毫秒的示范尾音不算
+    ok(!analyze(env([[-70, 3000]]), F, -70).speech, 'analyze-silent');
+    ok(analyze(env([[-120, 2000]]), F, NaN).dead, 'analyze-dead');
+    a = analyze(env([[-30, 120], [-78, 900], [-24, 800], [-78, 600]]), F, -78);
+    ok(a.speech && near(a.onsetMs, 1020, 2 * F), 'analyze-tail');
+    // 7. 声音很小（-48）、底噪 -72：也要量得到
+    a = analyze(env([[-72, 700], [-48, 900], [-72, 900]]), F, -72);
+    ok(a.speech && near(a.durMs, 900, 2 * F), 'analyze-quiet');
+    // 8. 两次停顿的反馈句子
+    ok(feedback('shadow', {speech: true, onsetMs: 1800, pauses: [{ms: 900}, {ms: 600}], longestMs: 900, durMs: 3100}, 2200) === '示范放完 1.8 秒后开口，中途停了两次，最长一次 0.9 秒；念了 3.1 秒，比示范长 0.9 秒。', 'feedback-text');
+
+    // 题库：注音拼起来要和原文一样；一组 10 句、从易到难
+    ok(POOL.read.every(it => it.ruby.map(p => typeof p === 'string' ? p : p[0]).join('') === it.ja), 'ruby-matches');
+    let s = buildSet();
+    ok(s.length === 10 && s.map(x => x.mode).join() === 'shadow,shadow,shadow,shadow,read,read,read,reply,reply,reply', 'set-shape');
+    ok(MODES.every(m => { const ids = s.filter(x => x.mode === m).map(x => POOL[m].indexOf(x.it)); return ids.every((v, i) => !i || v > ids[i - 1]); }), 'set-easy-to-hard');
+    // 开关：只留一种
+    T.shadow = false; T.reply = false; ok(buildSet().length === 8, 'only-read');
+    T.read = false; T.reply = true; ok(buildSet().length === 6, 'only-reply');
+    T.shadow = true; ok(buildSet().length === 10 && buildSet().filter(x => x.mode === 'shadow').length === 5, 'two-modes');
+    T.read = true; paintToggles(); renderHome();
+    ok(card.querySelectorAll('.sum li').length === 3, 'home-rows');
+
+    // 走一整组：每句喂一段假的声音，评分，最后看小结
+    const speechEnv = [[-78, 700], [-24, 900], [-78, 150], [-24, 600], [-78, 700], [-24, 1000], [-78, 500]];
+    start();
+    await until(() => state === 'demo' || state === 'rec');
+    ok(!!introEnd || state !== 'home', 'intro-started');
+    const plan = [0, 0, 1, 0, 0, 2, 1, 0, 0, 0];
+    for (let i = 0; i < set.length; i++) {
+      await until(() => state === 'rec' && idx === i);
+      const c = cur();
+      if (i === 0) ok(!!$('#stop') && card.querySelector('.meter'), 'rec-ui');
+      FAKE_MIC.feed(i === 2 ? [[-78, 3000]] : speechEnv);
+      stopRec('button');
+      const fb = $('#fb').textContent;
+      if (i === 0) ok(/^示范放完 0\.7 秒后开口，中途停了一次，停了 0\.7 秒；念了 3\.4 秒，/.test(fb) && $('#strip') && $('#strip').querySelectorAll('.track').length === 2, 'fb-shadow:' + fb);
+      if (i === 2) {   // 第一遍没出声，重录一遍
+        ok(fb === '这一遍没有听到你的声音。', 'fb-nospeech:' + fb);
+        redo();
+        await until(() => state === 'rec');
+        FAKE_MIC.feed([[-78, 500], [-24, 2000], [-78, 400]]);
+        stopRec('button');
+        ok(takes[2].n === 2 && /0\.5 秒后开口，中途没有停/.test($('#fb').textContent), 'redo-last-counts');
+      }
+      if (c.mode === 'read' && i === 4) {
+        ok(/^句子出来 0\.7 秒后开口/.test(fb) && !/示范/.test(fb.replace('句子出来', '')), 'fb-read-before-demo:' + fb);
+        ok(card.querySelectorAll('.q-text ruby').length > 0, 'ruby-on');
+        await wait(500);   // 先让录完自动放的那一下过去
+        hearDemo();
+        await until(() => /示范/.test($('#fb').textContent.replace('句子出来', '')));
+        ok(true, 'fb-read-after-demo');
+        T.ruby = false; onToggle('ruby'); ok(card.querySelectorAll('.q-text ruby').length === 0, 'ruby-off'); T.ruby = true;
+        T.strip = false; onToggle('strip'); ok(!$('#strip'), 'strip-off'); T.strip = true; onToggle('strip');
+      }
+      if (c.mode === 'reply') ok(/^问题问完 /.test(fb) && !/示范/.test(fb) && !$('#ref').hidden && $('#ref').textContent.includes(c.it.a) && !$('#qText').hidden, 'fb-reply:' + fb);
+      rate(plan[i]);
+      await until(() => (idx > i && state !== 'rated') || state === 'sum');
+    }
+    await until(() => state === 'sum');
+    await wait(1600);
+    const d = summaryData();
+    ok(d.said === 10 && d.n === 11 && d.smooth === 7 && d.mid === 2 && d.bad === 1 && d.better === 1, 'summary-data:' + JSON.stringify([d.said, d.n, d.smooth, d.mid, d.bad, d.better]));
+    ok(d.stuck.length === 3 && d.stuck[0].i === 5, 'stuck-order');
+    const nums = [...card.querySelectorAll('.sum .num')].map(n => n.textContent);
+    ok(nums[0] === '10' && nums[1] === sec(talkMs) && nums[2] === '7', 'summary-counted:' + nums.join(','));
+    ok(!mic && $('#mState').textContent === '麦克风 关', 'mic-closed');
+
+    // 没有日语语音：只剩朗读
+    voiceless = true; paintToggles(); renderHome();
+    ok(set.length === 8 && set.every(x => x.mode === 'read') && togBtn.shadow.disabled && togBtn.reply.disabled, 'voiceless');
+    voiceless = false; paintToggles();
+    // 麦克风没有授权：出提示，可以不录音练
+    FAKE_MIC.fail = 'NotAllowedError'; renderHome(); start();
+    const n1 = document.getElementById('n-mic');
+    ok(n1 && /没有授权/.test(n1.textContent) && state === 'home', 'denied');
+    n1.querySelectorAll('button')[1].click();   // 不录音练
+    FAKE_MIC.fail = null;
+    await until(() => state === 'rec' && idx === 0);
+    ok($('#stop') && !card.querySelector('.meter'), 'nomic-rec');
+    stopRec('button');
+    ok($('#fb').textContent === '这一句没有录音。', 'nomic-fb');
+    noMic = false; flow++;
+    // 找不到麦克风
+    FAKE_MIC.fail = 'NotFoundError'; renderHome(); start();
+    ok(/找不到麦克风/.test(document.getElementById('n-mic').textContent), 'notfound');
+    FAKE_MIC.fail = null; unnote('n-mic'); renderHome();
+
+    ok(!document.body.dataset.err, 'no-errors:' + document.body.dataset.err);
+  } catch (e) { fails.push('crash ' + e.message); }
+  document.body.dataset.selftest = fails.length ? 'fail ' + fails.join(' | ') : 'ok';
+})();
+})();
+</script>
+</body>
+</html>
