@@ -94,6 +94,9 @@ def main():
             recs = [json.loads(x) for x in (Path(tmp) / "reviews.jsonl").read_text(encoding="utf-8").splitlines()]
             check("听力的播放次数和慢速次数会记下", codes[0] == 200 and recs[2].get("plays") == 3 and recs[2].get("slow") == 1)
             check("加练的标记 drill 也收", server.clean_review({**listen, "drill": 1}).get("drill") == 1 and "drill" not in server.clean_review({**listen, "drill": "是"}))
+            check("摸底的标记 place 也收，类型不对只丢掉它", server.clean_review({**listen, "place": 1}).get("place") == 1
+                  and "place" not in server.clean_review({**listen, "place": "是"}) and "place" not in server.clean_review({**listen, "place": True})
+                  and server.clean_review({**listen, "place": "是"})["item"] == "lw-01")
             check("次数不对只丢掉这两个字段，整条记录照收", codes[1:] == [200, 200] and len(recs) == 5
                   and all("plays" not in r and "slow" not in r for r in recs[3:]) and "plays" not in recs[0])
 
