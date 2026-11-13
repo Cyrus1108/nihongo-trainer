@@ -90,12 +90,19 @@
     let h = 2166136261; for (const c of String(id)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); }
     return PLACE_MIN + ((h >>> 0) % PLACE_SPAN);
   }
-  // 题库里摸底要用的关系：哪道题属于哪个词、哪个词的摸底题是哪道、哪些题被摸底题盖住。只看有摸底题的词。
+  // 一个单词的题靠什么认成同一个词：有 word 看 word，没有看题干。摸底、对照计划、学习页的单词页都用这一处
+  const wordKey = it => it.word || it.q;
+  // 单词题按词分组：Map(词 -> 这个词的题，按题库的先后)
+  function wordGroups(items) {
+    const words = new Map();
+    for (const it of items) if (it.skill === 'vocab') { const k = wordKey(it); if (!words.has(k)) words.set(k, []); words.get(k).push(it); }
+    return words;
+  }
   const ctxMemo = new WeakMap();
+  // 题库里摸底要用的关系：哪道题属于哪个词、哪个词的摸底题是哪道、哪些题被摸底题盖住。只看有摸底题的词。
   function placeCtx(items, eng) {
     if (!placeOn(eng) || !Array.isArray(items)) return null;
     let pc = ctxMemo.get(items); if (pc) return pc;
-    const wordKey = it => it.word || it.q;
     const probe = new Map();
     for (const it of items) if (it.probe && it.skill === 'vocab' && !probe.has(wordKey(it))) probe.set(wordKey(it), it.id);
     const word = new Map(), covered = new Set(), probeIds = new Set(probe.values());
@@ -440,8 +447,7 @@
   // 摸底开着时（state 是带题库重算的），摸底认得的词不算「学会」：起点词汇量本来就假设他认得这些词，再加就重复了。
   // 这时另外给 placed：现在还算认得的词有几个。
   function wordStats(items, state) {
-    const words = new Map(), pl = state.place || null;
-    for (const it of items) if (it.skill === 'vocab') { const k = it.word || it.q; if (!words.has(k)) words.set(k, []); words.get(k).push(it); }
+    const words = wordGroups(items), pl = state.place || null;
     let learned = 0, started = 0, placed = 0;
     const good = i => { const s = state.get(i.id); return s && s.interval >= LEARNED_AT; };
     for (const [k, list] of words) {
@@ -700,11 +706,14 @@
      和上面的加练一样只出学过的题、今天到期还没做的不出、作答记 drill: 1。不同的是：今天已经加练过的题不再挑，
      所以连着做几组、或者先做了加练再来自选，每一组都是新的一组，进度从 0 起（drillState 按今天的加练记录数进度）。
      这一组的阶段按技能命名（key 是技能），页面拿它上阶段的颜色。opts.size 可以是 Infinity，用来数这个范围里一共有几题。
-     两个都不给时和原来的加练一模一样。 */
+     两个都不给时和原来的加练一模一样。
+     opts.ids（2026-11-14 学习页的「练这 N 题」加的）：只出这几道题（id 的数组或 Set）。范围当作「全部」，口径和自选练习一样：
+     只出学过的、今天没到期的、今天没加练过的；没做过的题不出（出了会改变他每天的新题）。可以和 skill 一起给。 */
   const SKILL_NAME = {vocab: '单词', grammar: '文法', listening: '听力'};
   function buildDrill(items, log, today, cfg, opts) {
     const o = opts || {}, eng = (cfg && cfg.engine) || null;
-    const custom = o.scope !== undefined || o.skill !== undefined, scope = o.scope || 'weak';
+    const ids = o.ids === undefined ? null : new Set(o.ids);
+    const custom = o.scope !== undefined || o.skill !== undefined || !!ids, scope = ids ? 'all' : o.scope || 'weak';
     const size = Math.max(1, o.size || (eng && eng.drillSize) || 10), round = Math.max(0, o.round || 0);
     const base = log.filter(r => r.d <= today && !(isDrill(r) && r.d === today));
     const st = replay(base, undefined, eng, items), pon = !!st.place;   // 摸底开着时，摸底的作答不算弱项、难题和「今天答错」
@@ -719,7 +728,7 @@
     const lesson = custom && scope === 'week' ? activeLessons(eng, today) : null;
     const cand = [];
     for (const it of items) {
-      if (custom && ((o.skill && it.skill !== o.skill) || drilledToday.has(it.id) || (lesson && !it.points.some(p => lesson.has(p))))) continue;
+      if (custom && ((ids && !ids.has(it.id)) || (o.skill && it.skill !== o.skill) || drilledToday.has(it.id) || (lesson && !it.points.some(p => lesson.has(p))))) continue;
       const s = st.get(it.id); if (!s || s.due <= today) continue;
       const pw = Math.max(-1, ...it.points.map(p => (weak.has(p) ? weak.get(p) : -1)));
       const dr = drilled.get(it.id), recent = dr && dayDiff(dr.d, today) <= 3;
@@ -735,7 +744,9 @@
       pick = ordered.slice(start, start + size);
       if (pick.length < size) pick = pick.concat(ordered.slice(0, size - pick.length));
     }
-    const phase = custom && o.skill ? {key: o.skill, name: SKILL_NAME[o.skill] || '加练'} : {key: 'drill', name: '加练'};
+    // 这一组的阶段：给了技能、或者给了题目而挑出来的都是同一种技能，按技能命名；不然叫加练
+    const one = ids && !o.skill && pick.length && pick.every(it => it.skill === pick[0].skill) ? pick[0].skill : null;
+    const phase = custom && o.skill ? {key: o.skill, name: SKILL_NAME[o.skill] || '加练'} : one && SKILL_NAME[one] ? {key: one, name: SKILL_NAME[one]} : {key: 'drill', name: '加练'};
     return {
       phases: pick.length ? [Object.assign(phase, {items: pick})] : [], total: pick.length, moreNew: 0,
       note: pick.length ? '' : '还没有看得出来的弱项，也没有反复答错的题', points: [...weak.keys()],
@@ -899,7 +910,7 @@
 
   const ENGINE = {HALF_LIFE, FRESH_WEIGHT, LAPSE_COST, SOFT_COST, PRIOR, MIN_ANSWERS, MIN_REPEAT, WEAK, WATCH, MS_AWAY, MS_CAP, MIN_SPEED};
 
-  return {LEARNED_AT, wordStats, planValue, planDayFor, planStatus, planReport,
+  return {LEARNED_AT, wordStats, wordKey, wordGroups, planValue, planDayFor, planStatus, planReport,
           INTERVALS, MATURE, LEVELS, localDay, addDays, dayDiff, nextInterval, replay, itemMastery, levelOf, levelProgress,
           pointStats, focusOrder, buildPlan, sessionState, streak, norm, checkAnswer, seededShuffle, mergePacks, validateContent, checkLearn, LEARN,
           ENGINE, isDrill, drillMode, weakness, activeLessons, buildDrill, drillState, leeches, retention, forecast, dailyStats,
