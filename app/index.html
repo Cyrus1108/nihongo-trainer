@@ -25,7 +25,7 @@
     </div>
 
     <div class="hd" data-v="map" hidden><p class="stepno"><b class="s-name">知识点地图</b></p></div>
-    <div class="hd" data-v="learn" hidden><p class="stepno"><b class="s-name">知识点</b><span class="read" id="lHdr"></span></p></div>
+    <div class="hd" data-v="learn" hidden><p class="stepno"><b class="s-name" id="lName">知识点</b><span class="read" id="lHdr"></span></p></div>
 
     <div class="hd" data-v="play" hidden>
       <div class="stat"><span class="k" id="kDone">今日进度</span><span class="vrow"><span class="v" id="vDone"><b class="n" id="nDone">0</b>/<span id="nTotal">0</span></span><span class="delta" id="dDone" hidden></span></span><i class="bar"><b id="barDone"></b></i></div>
@@ -127,6 +127,7 @@
     <div class="foot-l">
       <p class="sum3" id="sum3" hidden><b class="n" data-s="scope"></b><span class="sep">·</span><b class="n" data-s="skill"></b><span class="sep">·</span><b class="n" data-s="len"></b></p>
       <p class="read" id="sumMin" hidden></p>
+      <p class="k" id="goWhy" hidden></p>
     </div>
     <button class="cta" id="go" type="button"><span class="cta-t" id="goTxt">开始</span><i class="cta-fill" id="goFill"></i></button>
   </footer>

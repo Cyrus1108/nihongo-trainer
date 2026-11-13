@@ -1036,6 +1036,57 @@ test('估时间：单词 12 秒、文法 13 秒、听力 18 秒；题数和分�
   assert.equal(Core.minutesFor([...many('x', 'p', 30, 'vocab'), ...many('y', 'p', 10, 'listening')]), 9);   // 360 + 180 秒
 });
 
+/* ==================== 学习页的「练这 N 题」（buildDrill 的 ids）、按词分组 ==================== */
+const OldI = coreAt('acb126f605d9e6df4273b445d87858f9174e7eec');   // 加 ids 之前的 core.js（main 上第三段开工时）
+test('练这 N 题：只出给的这几道题里学过的、今天没到期的、今天没加练过的；给全集时和「全部」一样，给子集时是交集', () => {
+  const cfgD = {newPerDay: 6, reviewCap: 60, engine: {drillSize: 4}};
+  const st = Core.replay(MONTH);
+  const ids = it => it.phases.flatMap(p => p.items).map(i => i.id);
+  const all = Core.buildDrill(POOL, MONTH, M_END, cfgD, {scope: 'all', size: Infinity});
+  assert.deepEqual(ids(Core.buildDrill(POOL, MONTH, M_END, cfgD, {ids: POOL.map(i => i.id), size: Infinity})), ids(all), '全集等于全部');
+  // 一个知识点：交集，先后和「全部」里的先后一样；没做过的、今天到期的都不出
+  const pB = POOL.filter(i => i.points.includes('pB')).map(i => i.id);
+  const b = Core.buildDrill(POOL, MONTH, M_END, cfgD, {ids: pB, size: Infinity});
+  const want = ids(all).filter(id => pB.includes(id));
+  assert.ok(want.length > 0);
+  assert.equal(want.length, pB.filter(id => st.has(id) && st.get(id).due > M_END).length, '学过的、今天没到期的都在');
+  assert.deepEqual(ids(b), want);
+  assert.ok(ids(b).every(id => st.has(id) && st.get(id).due > M_END), '只出学过的、今天没到期的');
+  assert.equal(b.phases[0].key, 'grammar', '都是文法：阶段按技能命名');
+  assert.equal(b.total, want.length);
+  // Set 也行；混着技能时阶段叫加练
+  const mixed = [...pB, ...POOL.filter(i => i.skill === 'vocab').map(i => i.id)];
+  const m = Core.buildDrill(POOL, MONTH, M_END, cfgD, {ids: new Set(mixed), size: Infinity});
+  assert.deepEqual(ids(m), ids(all).filter(id => mixed.includes(id)));
+  if (m.phases[0].items.some(i => i.skill !== m.phases[0].items[0].skill)) assert.equal(m.phases[0].key, 'drill');
+  // 做过几题以后：今天加练过的不再出，进度从 0 起
+  const done = b.phases[0].items.slice(0, 2).map(it => rx(M_END, it.id, true, {drill: 1}));
+  const after = MONTH.concat(done), b2 = Core.buildDrill(POOL, after, M_END, cfgD, {ids: pB, size: Infinity});
+  assert.deepEqual(ids(b2), want.slice(2));
+  assert.equal(Core.drillState(b2, after, M_END).cleared, 0);
+  // 没做过的题一道都不出；空的、不存在的 id 也不出
+  assert.equal(Core.buildDrill(POOL, [], D1, cfgD, {ids: pB, size: Infinity}).total, 0);
+  assert.equal(Core.buildDrill(POOL, MONTH, M_END, cfgD, {ids: [], size: Infinity}).total, 0);
+  assert.equal(Core.buildDrill(POOL, MONTH, M_END, cfgD, {ids: ['没有这题'], size: Infinity}).total, 0);
+  // 不给 ids 时和加这个选项之前一模一样（自选练习的几种也比）
+  for (const o of [undefined, {}, {round: 2}, {scope: 'all', skill: 'grammar', size: 7}, {scope: 'weak', size: Infinity}, {scope: 'all', size: Infinity}, {skill: 'vocab'}])
+    for (const lg of [MONTH, after]) assert.deepEqual(Core.buildDrill(POOL, lg, M_END, cfgD, o), OldI.buildDrill(POOL, lg, M_END, cfgD, o));
+});
+
+test('按词分组：有 word 看 word，没有看题干；和对照计划数的词一样多；真实题库里一个词的题都在同一个知识点里', () => {
+  const its = [mk('x1', 'pV', 'vocab'), Object.assign(mk('x2', 'pV', 'vocab'), {word: 'x1'}), mk('x3', 'pV', 'vocab'), mk('g1', 'pA')];
+  its[0].q = 'x1'; its[2].q = 'x3';
+  const g = Core.wordGroups(its);
+  assert.deepEqual([...g.keys()], ['x1', 'x3']);
+  assert.deepEqual(g.get('x1').map(i => i.id), ['x1', 'x2']);
+  const real = realItems(), rg = Core.wordGroups(real);
+  assert.equal(rg.size, Core.wordStats(real, Core.replay([])).collected);
+  for (const [w, list] of rg) {
+    assert.ok(list.every(i => Core.wordKey(i) === w));
+    assert.equal(new Set(list.map(i => i.points[0])).size, 1, `${w} 的题分在了几个知识点里`);
+  }
+});
+
 /* ==================== 学习页的讲解 ==================== */
 test('讲解的内容检查：篇幅超了、一条写了两句、没有出处、表格栏数不齐都要拦下', () => {
   const pack = learn => [{pack: 'p', points: [{id: 'pA', name: 'A', group: 'G', learn}, {id: 'pB', name: 'B', group: 'G'}], items: [mk('x1', 'pA'), mk('x2', 'pB')]}];
