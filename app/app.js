@@ -163,6 +163,8 @@ function hush() {
   if ('speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch (e) {} }
 }
 function speakJa(text, rate) {
+  // 自检和走查用的是假语音：浏览器自带的语音一句都不念。无界面的 Edge 里有联网的语音（七海 Online），念了就是把题目的字交给微软（2026-11-13 发现）
+  if (stubVoice) { document.body.dataset.spoke = (+document.body.dataset.spoke || 0) + 1; return null; }
   try { const u = new SpeechSynthesisUtterance(text); u.voice = jaVoice; u.lang = jaVoice.lang; u.rate = rate || 1; speechSynthesis.speak(u); return u; } catch (e) { return null; }
 }
 /* 答完题，念一遍正确的说法（2026-11-13 他要的：先是单词题，当天又要求文法题和听力题也加上）。跟「语音」开关走。
@@ -987,7 +989,7 @@ function nav(v, {dir = 1, instant = false} = {}) {
       setTimeout(() => { if (shown !== 'home') return; setNum(hStreak, r.to); delta(dStreak, r.to - r.from); }, dur + (RM ? 0 : 350));
     }
   };
-  if (instant || RM || !from || from === v) return swap();
+  if (instant || RM || !from) return swap();
   leave(from, dir);
   navT = setTimeout(swap, OUT_MS);
 }
@@ -999,8 +1001,9 @@ function chrome() {
   screenEl.classList.toggle('nofoot', foot.hidden);
   if (view === 'home') {
     const d = dayState();
-    goTxt.textContent = d === 'done' || d === 'none' ? '再来一组' : d === 'half' ? '继续' : '开始';
-    go.disabled = !ready || d === 'none' && !(dayPlan.moreNew > 0) || !content.items.length;
+    const noMore = (d === 'done' || d === 'none') && !(dayPlan.moreNew > 0);   // 做完了、题库里也没有新题了
+    goTxt.textContent = noMore ? '没有新题了' : d === 'done' || d === 'none' ? '再来一组' : d === 'half' ? '继续' : '开始';
+    go.disabled = !ready || noMore || !content.items.length;
   } else { goTxt.textContent = step < 2 ? '下一步' : '开始'; go.disabled = false; }
   sum3.hidden = sumMin.hidden = view !== 'steps';
   if (view === 'steps') renderSum();
@@ -1042,7 +1045,7 @@ function renderHome() {
   }
   // 今天的课表
   const d = dayState(), s = daySess;
-  tCard.disabled = !content.items.length || (d === 'none' && !(dayPlan.moreNew > 0));
+  tCard.disabled = !content.items.length || ((d === 'none' || d === 'done') && !(dayPlan.moreNew > 0));
   if (!content.items.length) tCard.innerHTML = `<span class="t-head"><span class="t-name">题库是空的</span></span><span class="t-nums"><span class="k">content 文件夹里还没有题目。</span></span><span></span>`;
   else if (d === 'none') tCard.innerHTML = `<span class="t-head"><span class="t-name">今天的课表</span><span class="t-state">没有要做的题</span></span><span class="t-nums">${numHTML(0, '到期的复习')}${numHTML(dayPlan.moreNew, '道新题还没学')}</span><span></span>`;
   else {
@@ -1281,7 +1284,10 @@ addEventListener('click', e => {
   const t = performance.now(), stop = () => { e.stopPropagation(); e.preventDefault(); };
   if (t < swallowPtr) { swallowPtr = 0; return stop(); }
   if (t < swallowUntil && e.detail === 0) return stop();
-  if (launching) { stop(); endLaunch(); }
+  if (launching) { stop(); endLaunch(); return; }
+  // 鼠标点过的按钮不留焦点：不然接着按回车，又点了一次那个按钮，而不是右下角的确认（用 Tab 移过去的焦点照旧留着）
+  const b = e.detail > 0 && e.target.closest && e.target.closest('button');
+  if (b) setTimeout(() => { if (document.activeElement === b) b.blur(); }, 0);
 }, true);
 addEventListener('keydown', e => {
   gesture = true;
@@ -1566,7 +1572,7 @@ async function selfTest() {
     Object.assign(out, {done: sess.done, cleared: sess.cleared, planned: plan.total, answered: sess.answered, wrong: sess.wrongItems.length, summary: !sumEl.hidden});
     const doneDistinct = sess.distinct;
     press('Enter'); await tick(OUT_MS + 60);   // 结算时按确认就是回主界面
-    ck('done-home', shown === 'home' && dayState() === 'done' && goTxt.textContent === (plan.moreNew > 0 ? '再来一组' : '再来一组') && tCard.textContent.includes('做完了') &&
+    ck('done-home', shown === 'home' && dayState() === 'done' && goTxt.textContent === (dayPlan.moreNew > 0 ? '再来一组' : '没有新题了') && go.disabled === !(dayPlan.moreNew > 0) && tCard.textContent.includes('做完了') &&
       tNums()[0] === String(doneDistinct), tNums().join());
     await checkStreak();
     // 做完以后做一组加练：记录带 drill，今天课表的进度不动
@@ -1594,6 +1600,7 @@ async function selfTest() {
       const ks = scopeKeys();
       ck('step1', shown === 'steps' && sNo._v === '1' && sName._v === '选范围' && !back.hidden && $$('.pick', picks).length === ks.length && picks.classList.contains('two') === (ks.length === 2), `${shown} ${sNo._v} ${$$('.pick', picks).length}`);
       goBoxes.s1 = box(go); backBoxes.s1 = box(back);
+      { const pk = $$('.pick', picks)[0]; pk.focus(); click(pk); await tick(20); ck('blur-after-click', document.activeElement !== pk); }   // 鼠标点过的卡片不留焦点，回车才落到确认键上
       press(String(ks.indexOf('all') + 1)); ck('pick-key', sel.scope === 'all' && $$('.pick', picks)[ks.indexOf('all')].classList.contains('on'), sel.scope);
       await tick(120); ck('sum-roll', $$('.n', sum3)[0].textContent === '全部', $$('.n', sum3)[0].textContent);
       click(go); await tick(OUT_MS + 60);
@@ -1683,6 +1690,7 @@ async function selfTest() {
     out.readOk = used.read > 0 && used.readG > 0 && used.readL > 0 && !readBad.length; if (readBad.length) out.readBad = readBad.slice(0, 5);
     out.skipOk = out.skip.length > 0 && out.skip.every(x => x === true);
     out.phaseOk = phaseChecked;
+    out.spoke = +document.body.dataset.spoke || 0;   // 假语音挡下了几次浏览器语音（一次都没交出去）
     if (fails.length) out.fails = fails;
     out.ok = out.done && out.cleared === out.planned && out.firstRound === out.total && used.click > 0 && used.key > 0 && used.form > 0 && used.nextBtn > 0 && used.enter > 0 && used.listen > 0 && out.listenLogged && out.topOk && out.sumOk && out.flagOk && used.down > 0 && planShown &&
       wrongChoice && wrongTyped && digitIgnored === true && saveFail === true && out.onDisk && out.pending === 0 && out.wrong === 2 && out.mapShown &&

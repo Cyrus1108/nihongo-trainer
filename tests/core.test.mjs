@@ -964,7 +964,7 @@ test('开关关着时和加摸底之前一模一样：编出来的记录（混�
 
 /* ==================== 自选练习（buildDrill 的范围和技能）、估时间 ==================== */
 // 加自选练习之前的 core.js：不给范围和技能时，buildDrill 要和它一模一样
-const BEFORE_CUSTOM = 'b11a267';
+const BEFORE_CUSTOM = 'b11a267d302dce1eae9e4720c953a1486b45a345';   // main 上合并 N4 单词题库的那次提交，app/core.js 和开工时一样
 const OldD = coreAt(BEFORE_CUSTOM);
 
 test('自选练习：不给范围和技能时，加练和之前一模一样（编出来的记录、真实题库、几种配置）', () => {
