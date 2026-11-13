@@ -1063,10 +1063,10 @@ test('讲解的内容检查：篇幅超了、一条写了两句、没有出处�
   assert.deepEqual(Core.validateContent([{pack: 'p', points: [{id: 'pA', name: 'A', group: 'G'}], items: [mk('x1', 'pA')]}]), []);
 });
 
-test('题库里三个知识点的讲解都过内容检查', () => {
+test('题库里 27 个文法知识点都有讲解，而且都过内容检查', () => {
   const g = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'content', 'class-grammar.json'), 'utf8'));
-  const withLearn = g.points.filter(p => p.learn).map(p => p.id);
-  assert.deepEqual(withLearn, ['v-te', 'v-nai', 'p-place']);
+  assert.equal(g.points.length, 27);
+  assert.deepEqual(g.points.filter(p => !p.learn).map(p => p.id), []);
   const ids = new Set(g.points.map(p => p.id));
   for (const p of g.points.filter(x => x.learn)) assert.deepEqual(Core.checkLearn(p, ids), [], p.id);
 });
