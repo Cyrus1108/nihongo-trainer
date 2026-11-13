@@ -117,6 +117,19 @@ ol,ul{list-style:none}
 .ref{display:grid;gap:4px;border-left:4px solid var(--ok);padding-left:12px;max-width:40em}
 .ref b{font:700 var(--fs-body)/1.75 var(--ja)}
 
+/* 系统的评价：色块写结论，后面一句写依据 */
+.verdict{display:grid;gap:6px;max-width:40em}
+.verdict .line{gap:6px 12px;align-items:baseline}
+.g{font:700 var(--fs-read)/1.4 var(--zh);padding:3px 12px;color:var(--on-fill);background:var(--line);white-space:nowrap}
+.g.g0{background:var(--ok)}
+.g.g1{background:var(--lv3)}
+.g.g2{background:var(--no);color:#fff}
+.verdict .why{flex:1 1 14em;min-width:0;overflow-wrap:anywhere}
+.mk{font:600 var(--fs-body)/1.75 var(--ja);overflow-wrap:anywhere}
+.mk .miss{color:var(--no);text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:4px}
+.heard{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline}
+.heard b{font:600 var(--fs-body)/1.75 var(--ja);overflow-wrap:anywhere;min-width:0}
+
 /* 底部：左边是次要的，右边固定放主要动作 */
 .foot{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-top:auto}
 .sec{display:flex;flex-wrap:wrap;gap:8px}
@@ -242,18 +255,29 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
    ja 是给他看的原文（题目的 script），zh 是题目的中文意思，audio 是交给语音念的文字。
    audio 照原题；下面几处为了读音不出错改成了假名，原题没动：
    ls-04 入りました → はいりました；ls-28 店 → みせ；lr-07 回答里的 て形 → てけい。
-   注音只用在朗读，读音全部取自题库的单词题（class-vocab.json、notes-vocab.json）。 */
+   ruby 是朗读显示的注音；rd 和 aRd 只给语音识别对比用，不显示。格式都是 [写法, 读音, 另一个读音…]。
+   读音大多取自题库的单词题（class-vocab.json、notes-vocab.json）。题库里没有、按句子补的：
+   欲(ほ)しい、入(はい)り（照原题 audio）、行(い)き、遅(おく)れ、三時(さんじ)、田中(たなか)、作(つく)り、習(なら)い、て形(てけい)（照原题 audio），
+   以及朗读原有注音里的 大(おお)きい、読(よ)んで、高(たか)い、思(おも)い、上(うえ)、前(まえ)、国(くに)、人(ひと)、話(はな)す、楽(たの)しい、重(おも)い、色(いろ)、売(う)れ。 */
 const POOL = {
   // 跟读：class-listening.json「听句子选意思」，从短到长
   shadow: [
-    {id: 'ls-17', src: 'は與が', ja: '車が欲しいです。', audio: '車が欲しいです。', zh: '想要一辆车。'},
-    {id: 'ls-11', src: '助詞で・に・を', ja: '家族は香港にいます。', audio: '家族は香港にいます。', zh: '家人在香港。'},
-    {id: 'ls-01', src: '助詞で・に・を', ja: '図書館で勉強します。', audio: '図書館で勉強します。', zh: '在图书馆学习。'},
-    {id: 'ls-15', src: '助詞で・に・を', ja: '東京で地震がありました。', audio: '東京で地震がありました。', zh: '东京发生了地震。'},
-    {id: 'ls-04', src: '第18课', ja: '日本で温泉に入りました。', audio: '日本で温泉にはいりました。', zh: '在日本泡了温泉。'},
-    {id: 'ls-02', src: '第18课', ja: '毎日自転車で会社へ行きます。', audio: '毎日、自転車で会社へ行きます。', zh: '每天骑自行车去公司。'},
-    {id: 'ls-13', src: '助詞で・に・を', ja: '明日ロビーで説明会があります。', audio: 'あした、ロビーで説明会があります。', zh: '明天在大厅有说明会。'},
-    {id: 'ls-07', src: '第18课', ja: '交通事故で会社に遅れました。', audio: '交通事故で会社に遅れました。', zh: '因为交通事故，上班迟到了。'},
+    {id: 'ls-17', src: 'は與が', ja: '車が欲しいです。', audio: '車が欲しいです。', zh: '想要一辆车。',
+      rd: [['車', 'くるま'], 'が', ['欲', 'ほ'], 'しいです。']},
+    {id: 'ls-11', src: '助詞で・に・を', ja: '家族は香港にいます。', audio: '家族は香港にいます。', zh: '家人在香港。',
+      rd: [['家族', 'かぞく'], 'は', ['香港', 'ほんこん'], 'にいます。']},
+    {id: 'ls-01', src: '助詞で・に・を', ja: '図書館で勉強します。', audio: '図書館で勉強します。', zh: '在图书馆学习。',
+      rd: [['図書館', 'としょかん'], 'で', ['勉強', 'べんきょう'], 'します。']},
+    {id: 'ls-15', src: '助詞で・に・を', ja: '東京で地震がありました。', audio: '東京で地震がありました。', zh: '东京发生了地震。',
+      rd: [['東京', 'とうきょう'], 'で', ['地震', 'じしん'], 'がありました。']},
+    {id: 'ls-04', src: '第18课', ja: '日本で温泉に入りました。', audio: '日本で温泉にはいりました。', zh: '在日本泡了温泉。',
+      rd: [['日本', 'にほん', 'にっぽん'], 'で', ['温泉', 'おんせん'], 'に', ['入', 'はい'], 'りました。']},
+    {id: 'ls-02', src: '第18课', ja: '毎日自転車で会社へ行きます。', audio: '毎日、自転車で会社へ行きます。', zh: '每天骑自行车去公司。',
+      rd: [['毎日', 'まいにち'], ['自転車', 'じてんしゃ'], 'で', ['会社', 'かいしゃ'], 'へ', ['行', 'い'], 'きます。']},
+    {id: 'ls-13', src: '助詞で・に・を', ja: '明日ロビーで説明会があります。', audio: 'あした、ロビーで説明会があります。', zh: '明天在大厅有说明会。',
+      rd: [['明日', 'あした', 'あす'], 'ロビーで', ['説明会', 'せつめいかい'], 'があります。']},
+    {id: 'ls-07', src: '第18课', ja: '交通事故で会社に遅れました。', audio: '交通事故で会社に遅れました。', zh: '因为交通事故，上班迟到了。',
+      rd: [['交通事故', 'こうつうじこ'], 'で', ['会社', 'かいしゃ'], 'に', ['遅', 'おく'], 'れました。']},
   ],
   // 朗读：同上，另一批句子。ruby 是注音，[汉字, 读音]
   read: [
@@ -278,19 +302,26 @@ const POOL = {
   // 没用 lr-05（原题自己说合成语音的上扬听不出是问句）和 lr-03（林 读 はやし 还是 りん 定不了）
   reply: [
     {id: 'lr-01', src: 'は與が', ja: '社長は何時に来ますか。', audio: '社長はなんじに来ますか。', zh: '社长几点来？',
-      a: '三時です。', aAudio: '三時です。', why: 'は 的重点在后面的「何時」，问的是时间。'},
+      a: '三時です。', aAudio: '三時です。', why: 'は 的重点在后面的「何時」，问的是时间。',
+      aRd: [['三時', 'さんじ'], 'です。']},
     {id: 'lr-02', src: 'は與が', ja: '誰が三時に来ますか。', audio: '誰が三時に来ますか。', zh: '谁三点来？',
-      a: '田中社長です。', aAudio: '田中社長です。', why: 'が 的重点在前面的「誰」，问的是人。'},
+      a: '田中社長です。', aAudio: '田中社長です。', why: 'が 的重点在前面的「誰」，问的是人。',
+      aRd: [['田中', 'たなか'], ['社長', 'しゃちょう'], 'です。']},
     {id: 'lr-04', src: 'は與が', ja: '誰が作ったんですか。', audio: '誰が作ったんですか。', zh: '是谁做的？',
-      a: '母が作りました。', aAudio: '母が作りました。', why: '问的是谁。人家用が问，就用が答。'},
+      a: '母が作りました。', aAudio: '母が作りました。', why: '问的是谁。人家用が问，就用が答。',
+      aRd: [['母', 'はは'], 'が', ['作', 'つく'], 'りました。']},
     {id: 'lr-07', src: '第18课', ja: '昨日授業で何を習いましたか。', audio: 'きのう、授業で何を習いましたか。', zh: '昨天在课堂上学了什么？',
-      a: 'て形を習いました。', aAudio: 'てけいを習いました。', why: '何を 问的是学了什么，要回答学的内容。'},
+      a: 'て形を習いました。', aAudio: 'てけいを習いました。', why: '何を 问的是学了什么，要回答学的内容。',
+      aRd: ['て', ['形', 'けい'], 'を', ['習', 'なら'], 'いました。']},
     {id: 'lr-08', src: '第18课', ja: '日本料理について、どう思いますか。', audio: '日本料理について、どう思いますか。', zh: '你对日本料理有什么看法？',
-      a: 'おいしいと思います。', aAudio: 'おいしいと思います。', why: 'について、どう思いますか 问的是看法，用「〜と思います」回答。'},
+      a: 'おいしいと思います。', aAudio: 'おいしいと思います。', why: 'について、どう思いますか 问的是看法，用「〜と思います」回答。',
+      aRd: ['おいしいと', ['思', 'おも'], 'います。']},
     {id: 'lr-06', src: '第18课', ja: 'あのレストランをどう思いますか。', audio: 'あのレストランをどう思いますか。', zh: '你觉得那家餐厅怎么样？',
-      a: '雰囲気はいいですが、店員はあまり親切じゃないと思います。', aAudio: '雰囲気はいいですが、店員はあまり親切じゃないと思います。', why: 'どう思いますか 问的是看法，要回答自己的意见。'},
+      a: '雰囲気はいいですが、店員はあまり親切じゃないと思います。', aAudio: '雰囲気はいいですが、店員はあまり親切じゃないと思います。', why: 'どう思いますか 问的是看法，要回答自己的意见。',
+      aRd: [['雰囲気', 'ふんいき'], 'はいいですが、', ['店員', 'てんいん'], 'はあまり', ['親切', 'しんせつ'], 'じゃないと', ['思', 'おも'], 'います。']},
   ],
 };
+for (const it of POOL.read) it.rd = it.ruby;
 const MODES = ['shadow', 'read', 'reply'];
 const NAME = {shadow: '跟读', read: '朗读', reply: '应答'};
 const LEAD = {shadow: '示范放完', read: '句子出来', reply: '问题问完'};   // 「开口前」从哪一刻算起
@@ -385,9 +416,179 @@ function feedback(mode, a, demoMs) {
   return s;
 }
 
+/* ---------- 顺不顺：系统按本机量的数字判，不靠识别 ----------
+   门槛都在这里，等他用过再调。每一项三档：不超过第一个数是「顺」，不超过第二个数是「有点卡」，再多是「卡」。
+   lead 开口前停了几秒；pauses 中途停了几次（空 0.4 秒以上才算一次）；longest 最长一次停了几秒；
+   slow 念的时长是示范的几倍（只有录音那一刻已经量到示范时长才比，朗读第一遍没有）。应答要想，开口和停顿放宽。
+   这一句的结论在录完那一刻定下，之后点「听示范」量到时长也不改。 */
+const GRADE = {
+  shadow: {lead: [1.0, 2.0], pauses: [0, 2], longest: [0.8, 1.2], slow: [1.4, 1.8]},
+  read:   {lead: [2.0, 4.0], pauses: [0, 2], longest: [0.8, 1.2], slow: [1.4, 1.8]},
+  reply:  {lead: [2.0, 4.0], pauses: [1, 3], longest: [1.0, 2.0]},
+};
+const FLU = ['顺', '有点卡', '卡'];
+function fluency(mode, a, demo) {
+  if (!a) return {g: null, why: '这一句没有录音，不判顺不顺。'};
+  if (a.dead) return {g: null, why: '麦克风没有声音进来，不判顺不顺。'};
+  if (!a.speech) return a.noisy ? {g: null, why: '周围太吵，分不出你的声音，不判顺不顺。'} : {g: 2, why: '没有听到你开口。'};
+  if (a.noisy) return {g: null, why: '周围有点吵，量出来的数字不可靠，这句不判顺不顺。'};
+  if (a.quiet) return {g: null, why: '声音很小，量出来的数字不可靠，这句不判顺不顺。'};
+  const G = GRADE[mode], lvl = (v, [x, y]) => v <= x ? 0 : v <= y ? 1 : 2;
+  const k = a.pauses.length;
+  const items = [
+    [lvl(a.onsetMs / 1000, G.lead), `${LEAD[mode]} ${sec(a.onsetMs)} 秒后才开口`],
+    [lvl(k, G.pauses), `中途停了${times(k)}`],
+    [lvl(a.longestMs / 1000, G.longest), `最长一次停了 ${sec(a.longestMs)} 秒`],
+  ];
+  const ratio = G.slow && demo ? a.durMs / demo : 0;
+  if (ratio) items.push([lvl(ratio, G.slow), `念的时间是示范的 ${ratio.toFixed(1)} 倍`]);
+  const g = Math.max(...items.map(x => x[0]));
+  if (g) return {g, why: items.filter(x => x[0]).map(x => x[1]).join('，') + '。', ratio};
+  let why = `${LEAD[mode]} ${sec(a.onsetMs)} 秒后开口，` + (k ? `中途停了${times(k)}，都不长` : '中途没有停');
+  if (ratio) why += '，和示范差不多快';
+  return {g, why: why + '。', ratio};
+}
+
+/* ---------- 念得对不对：把识别出的文字和目标句对比 ----------
+   两边先统一写法：全角半角统一（NFKC），阿拉伯数字换成汉字数字，常见的另一种写法换成题目的写法，去掉标点和空白，片假名换成平假名。
+   目标句拆成单元：注音里的一个词是一个单元，写成汉字或写成它的读音都算对上；其余假名一个字一个单元。
+   然后在「目标的单元」和「听到的字」之间找代价最小的对法：对上不扣，漏掉一个单元扣它的读音长度，多出一个字扣 1，念成别的按较长的一边扣。 */
+const MATCH = {okMiss: 0, okExtra: 1};   // 念对：漏掉的读音不超过 okMiss 个字，多出来的不超过 okExtra 个字
+const VARIANTS = [['下さい', 'ください'], ['沢山', 'たくさん'], ['色々', 'いろいろ'], ['良く', 'よく'], ['良い', 'いい'], ['有ります', 'あります'], ['有る', 'ある'],
+  ['無い', 'ない'], ['美味しい', 'おいしい'], ['一寸', 'ちょっと'], ['余り', 'あまり'], ['此の', 'この'], ['彼の', 'あの'], ['居ます', 'います']];
+const KNUM = '〇一二三四五六七八九';
+const kanjiNum = n => n < 10 ? KNUM[n] : n < 100 ? (n >= 20 ? KNUM[Math.floor(n / 10)] : '') + '十' + (n % 10 ? KNUM[n % 10] : '') : String(n);
+function norm(s) {
+  s = String(s || '').normalize('NFKC').replace(/\d+/g, d => kanjiNum(+d));
+  for (const [a, b] of VARIANTS) s = s.split(a).join(b);
+  return s.replace(/[\s。、，,．.！!？?「」『』（）()・…〜~\-]/g, '').replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60));
+}
+// 显示用的格子：每个格子是原文的一段，带一个对比单元（标点没有单元）
+function cellsOf(rd) {
+  const cells = [];
+  for (const part of rd) {
+    if (typeof part === 'string') {
+      for (const ch of part) { const n = norm(ch); cells.push({disp: ch, u: n ? {alts: [n], w: n.length} : null}); }
+    } else {
+      const [surf, ...yomi] = part;
+      cells.push({disp: surf, u: {alts: [norm(surf), ...yomi.map(norm)], w: norm(yomi[0]).length}});
+    }
+  }
+  return cells;
+}
+function matchText(rd, heardRaw) {
+  const cells = cellsOf(rd), U = cells.filter(c => c.u).map(c => c.u);
+  const h = [...norm(heardRaw)], n = U.length, m = h.length, W = m + 1;
+  const D = new Float64Array((n + 1) * W).fill(Infinity), B = new Array((n + 1) * W);
+  D[0] = 0;
+  const relax = (i, j, d, op) => { if (d < D[i * W + j]) { D[i * W + j] = d; B[i * W + j] = op; } };
+  for (let i = 0; i <= n; i++) for (let j = 0; j <= m; j++) {
+    const d = D[i * W + j];
+    if (d === Infinity) continue;
+    if (i < n) {
+      const u = U[i];
+      for (const a of u.alts) if (a && h.slice(j, j + [...a].length).join('') === a) relax(i + 1, j + [...a].length, d, ['hit', [...a].length]);
+      for (let L = 1; L <= u.w + 1 && j + L <= m; L++) relax(i + 1, j + L, d + Math.max(u.w, L), ['sub', L]);
+      relax(i + 1, j, d + u.w, ['del', 0]);
+    }
+    if (j < m) relax(i, j + 1, d + 1, ['ins', 1]);
+  }
+  let i = n, j = m, extra = 0;
+  while (i > 0 || j > 0) {
+    const [op, L] = B[i * W + j];
+    if (op === 'ins') { extra++; j--; continue; }
+    U[i - 1].ok = op === 'hit';
+    i--; j -= L;
+  }
+  const total = U.reduce((s, u) => s + u.w, 0), hit = U.reduce((s, u) => s + (u.ok ? u.w : 0), 0);
+  const miss = total - hit;
+  return {cells, total, hit, miss, extra, ratio: total ? hit / total : 0, empty: !m,
+    verdict: !m ? 'none' : miss <= MATCH.okMiss && extra <= MATCH.okExtra ? 'ok' : 'diff'};
+}
+const isJa = s => (norm(s).match(/[぀-ゟ一-鿿]/g) || []).length >= 2;
+
+/* ---------- 语音识别：浏览器自带的识别，和录音同时开、同时停 ----------
+   录音开始的同一刻开始识别，点「说完了」或自动停的同一刻叫它收尾，最多等 wait 毫秒，等不到就用已经听到的字。
+   录音还没停它自己先结束了（想太久、它自己断了），就再开一次，把字接上，最多 restarts 次。
+   network、not-allowed 这几种出错说明识别用不了，这组接下来改成自评。 */
+const ASR = {wait: 3000, restarts: 3, hard: ['network', 'not-allowed', 'service-not-allowed', 'language-not-supported', 'audio-capture']};
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let asrDown = '';    // 这组识别用不了的原因（错误码）
+let curAsr = null;   // 正在录的这一遍的识别
+function asrSupported() { return SELFTEST ? !FAKE_ASR.unsupported : !!SR; }
+function asrUsable() { return T.asr && !noMic && !asrDown && asrSupported(); }
+function asrSession() {
+  const s = {text: '', cur: '', mid: '', err: '', hard: false, stopping: false, restarts: 0, final: null, r: null};
+  let resolve;
+  s.result = new Promise(r => { resolve = r; });
+  const finish = status => {
+    if (s.final) return;
+    clearTimeout(s.guard);
+    const text = (s.text + s.cur + s.mid).trim();
+    s.final = {status: s.hard ? 'error' : text ? 'ok' : status, text, err: s.err, hard: s.hard};
+    try { s.r && s.r.abort(); } catch (e) {}
+    resolve(s.final);
+  };
+  const make = () => {
+    const r = SELFTEST ? FAKE_ASR.make() : new SR();
+    s.r = r;
+    r.lang = 'ja-JP'; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
+    r.onresult = e => {
+      if (s.final || s.r !== r) return;
+      let fin = '', mid = '';
+      for (let i = 0; i < e.results.length; i++) { const x = e.results[i]; if (x.isFinal) fin += x[0].transcript; else mid += x[0].transcript; }
+      s.cur = fin; s.mid = mid;
+    };
+    r.onerror = e => {
+      if (s.final || s.r !== r) return;
+      s.err = e.error || 'error';
+      if (ASR.hard.includes(s.err)) { s.hard = true; asrFail(s.err); }
+    };
+    r.onend = () => {
+      if (s.final || s.r !== r) return;
+      s.text += s.cur + s.mid; s.cur = s.mid = '';
+      if (s.hard) return finish('error');
+      if (s.stopping) return finish(s.err && s.err !== 'no-speech' ? 'error' : 'empty');
+      if (s.restarts < ASR.restarts) { s.restarts++; try { make(); } catch (e) { s.err = 'start'; finish('error'); } }
+      else s.ended = true;   // 还在录，但不再重开；停的时候直接收尾
+    };
+    r.start();
+  };
+  s.start = () => { try { make(); } catch (e) { s.err = 'start'; finish('error'); } };
+  s.stop = () => {
+    if (s.final) return;
+    s.stopping = true;
+    if (s.ended) return finish('empty');
+    s.guard = setTimeout(() => { if (!s.err) s.err = 'timeout'; finish('timeout'); }, ASR.wait);
+    try { s.r.stop(); } catch (e) { finish('error'); }
+  };
+  s.abort = () => { if (!s.final) { s.final = {status: 'aborted', text: '', err: ''}; clearTimeout(s.guard); try { s.r && s.r.abort(); } catch (e) {} resolve(s.final); } };
+  return s;
+}
+function abortAsr() { if (curAsr) { curAsr.abort(); curAsr = null; } }
+function asrFail(err) {
+  if (asrDown) return;
+  asrDown = err;
+  paintToggles(); asrNote();
+}
+function asrNote() {
+  if (!asrSupported()) return note('n-asr', 'note', '这个浏览器不能识别语音，每句改成自评。');
+  if (asrDown) return note('n-asr', 'alert', `语音识别用不了（${asrDown}），这组接下来改成自评。`);
+  if (T.asr) return note('n-asr', 'note', '语音识别开着：识别时，声音由浏览器交给它的厂商转成文字，Chrome 交给 Google。录音本身只留在这台电脑上。关掉以后不联网，每句改成自评。');
+  unnote('n-asr');
+}
+// 识别的结果换成这一句的评价
+function judge(c, res, take) {
+  if (res.hard) { take.mode = 'self'; return {status: 'down', err: res.err}; }
+  if (!res.text) return {status: 'none', err: res.err || 'empty'};
+  if (c.mode === 'reply') return {status: 'reply', text: res.text, spoke: isJa(res.text), m: matchText(c.it.aRd, res.text)};
+  const m = matchText(c.it.rd, res.text);
+  return {status: m.verdict, text: res.text, m};
+}
+
 /* ---------- 开关（试验中）。不存到任何地方，刷新后回到默认 ---------- */
-const T = {shadow: true, read: true, reply: true, ruby: true, strip: true, autostop: false};
-const TOGGLES = [['shadow', '跟读'], ['read', '朗读'], ['reply', '应答'], ['ruby', '注音'], ['strip', '声音条'], ['autostop', '静音自动停']];
+const T = {shadow: true, read: true, reply: true, ruby: true, strip: true, autostop: false, asr: true};
+const TOGGLES = [['shadow', '跟读'], ['read', '朗读'], ['reply', '应答'], ['ruby', '注音'], ['strip', '声音条'], ['autostop', '静音自动停'], ['asr', '语音识别']];
 const togBox = $('#toggles');
 const togBtn = {};
 for (const [k, label] of TOGGLES) {
@@ -401,9 +602,10 @@ function paintToggles() {
   for (const [k, label] of TOGGLES) {
     const b = togBtn[k];
     const off = voiceless && (k === 'shadow' || k === 'reply');
-    b.disabled = off;
-    b.setAttribute('aria-pressed', String(!off && T[k]));
-    b.textContent = off ? `${label} 没有语音` : `${label} ${T[k] ? '开' : '关'}`;
+    const noAsr = k === 'asr' && (!asrSupported() || asrDown);
+    b.disabled = off || noAsr;
+    b.setAttribute('aria-pressed', String(!off && !noAsr && T[k]));
+    b.textContent = off ? `${label} 没有语音` : noAsr ? `${label} 用不了` : `${label} ${T[k] ? '开' : '关'}`;
   }
 }
 
@@ -470,6 +672,7 @@ function stopPlay() {
   if (playSrc) { try { playSrc.stop(); } catch (e) {} playSrc = null; }
   if ('speechSynthesis' in window && !STUBVOICE) { try { speechSynthesis.cancel(); } catch (e) {} }
   bars(false); busy(false);
+  card.querySelectorAll('[data-play][aria-pressed]').forEach(b => b.removeAttribute('aria-pressed'));
 }
 // 念一句。返回 {measured, ms}：只有开始和结束两个通知都真的来了，时长才算量到的
 function speak(text) {
@@ -598,7 +801,7 @@ function meter(db) {
 function topBar() {
   roll($('#nNo'), String(state === 'sum' ? set.length : Math.min(idx + (state === 'home' ? 0 : 1), set.length)));
   $('#nOf').textContent = '/' + set.length;
-  const done = state === 'sum' ? set.length : takes.filter(t => t && t.rated != null).length;
+  const done = state === 'sum' ? set.length : takes.filter(t => t && t.done).length;
   $('#pbar').style.transform = `scaleX(${set.length ? done / set.length : 0})`;
   roll($('#nTalk'), sec(talkMs));
 }
@@ -656,7 +859,8 @@ function onToggle(k) {
     const old = card.querySelector('.q-text');
     if (old) old.replaceWith(jaLine(cur().it, T.ruby));
   }
-  if (k === 'strip' && state === 'review') renderStatus();
+  if (k === 'strip' && state === 'review') renderFeedback();
+  if (k === 'asr') { if (state === 'rec') abortAsr(); asrNote(); }
 }
 
 /* ---------- 提示条 ---------- */
@@ -713,6 +917,7 @@ async function start() {
     $('#mState').textContent = '麦克风 开';
   } else $('#mState').textContent = '麦克风 不用';
   starting = false;
+  asrDown = ''; paintToggles(); asrNote();
   set = buildSet(); takes = set.map(() => null); idx = 0; talkMs = 0;
   intro(set.length, () => show(0));   // 启动画面这段时间正好量一下安静时的底噪
 }
@@ -745,9 +950,8 @@ function intro(n, then) {
 }
 
 /* ---------- 一句 ---------- */
-let refShown = false;
 function show(i) {
-  idx = i; flow++; stopPlay(); rec = null; refShown = false;
+  idx = i; flow++; stopPlay(); abortAsr(); rec = null;
   const c = cur();
   card.replaceChildren();
   const meta = el('div', 'q-meta');
@@ -778,6 +982,7 @@ function show(i) {
 async function lead() {
   const my = ++flow;
   const c = cur();
+  abortAsr();
   if (c.mode === 'read') {
     state = 'demo'; renderStatus();
     await wait(RM ? 200 : 380);
@@ -793,9 +998,12 @@ async function lead() {
   if (r.measured && c.mode === 'shadow') demoMs[c.it.id] = r.ms;
   startRec();
 }
+// 录音和识别同一刻开始。放示范时不识别，免得把喇叭里的示范也认进去
 function startRec() {
   stopPlay();
+  abortAsr();
   rec = {db: [], pcm: [], floor0: floorNow(), heard: false, runOn: 0, silent: 0, f0: frameCount, at: performance.now()};
+  if (asrUsable()) { curAsr = asrSession(); curAsr.start(); }
   state = 'rec';
   renderStatus();
 }
@@ -809,12 +1017,14 @@ function live(db) {
   else { rec.runOn = 0; if (rec.heard) rec.silent += fm; }
   if (T.autostop && rec.heard && rec.silent >= M.autoStopMs) stopRec('auto');
 }
+// 录音和识别同一刻停（点「说完了」、静音自动停、录满自动停都走这里）。本机量的那部分马上出，识别的那部分等它收尾
 function stopRec(why) {
   if (state !== 'rec') return;
   const r = rec; rec = null;
   const c = cur();
-  let take = takes[idx] || (takes[idx] = {n: 0, first: null, last: null, pcm: null, rated: null});
+  const take = takes[idx] || (takes[idx] = {n: 0, att: 0, first: null, last: null, pcm: null, rated: null, mode: null, flu: null, asr: null, asrP: null, done: false});
   take.n++;
+  const att = ++take.att;
   let a = null;
   if (r && mic) {
     a = analyze(r.db, mic.frameMs, r.floor0);
@@ -833,20 +1043,31 @@ function stopRec(why) {
   }
   if (!take.first) take.first = a;
   take.last = a;
+  take.flu = noMic ? null : fluency(c.mode, a, c.mode === 'reply' ? 0 : demoMs[c.it.id]);
+  take.rated = null;
+  const s = curAsr; curAsr = null;
+  if (s) {
+    take.mode = 'asr'; take.asr = {status: 'wait'};
+    take.asrP = s.result.then(res => {
+      if (take.att !== att) return;
+      take.asr = judge(c, res, take);
+      take.asrP = null;
+      if (takes[idx] === take && (state === 'review' || state === 'leaving')) { renderAsr(); if (take.mode === 'self') renderPri(); }
+    });
+    s.stop();
+  } else { take.mode = 'self'; take.asr = null; take.asrP = null; }
   if (mic) pcmRate = mic.rate;
   state = 'review';
   renderStatus();
   topBar();
   autoPlay(playTok);
 }
-// 录完自动放：跟读是示范接着他的录音，朗读是他的录音，应答是参考回答。他先点了别的就不放
+// 录完自动放他自己的录音，「听我的」同时亮着。他先点了别的就不放
 async function autoPlay(tok) {
-  const c = cur(), my = flow;
+  const my = flow, t = takes[idx];
   await wait(RM ? 120 : 300);
-  if (my !== flow || state !== 'review' || tok !== playTok) return;
-  if (c.mode === 'shadow') compare();
-  else if (c.mode === 'read') playMine();
-  else playRef();
+  if (my !== flow || state !== 'review' || tok !== playTok || !t || !t.pcm) return;
+  play('mine');
 }
 function gotDemo(c, r) {   // 示范真的完整放了一遍，记下时长；第一次量到时把反馈补上「和示范比」
   if (!r.measured || c.mode === 'reply') return;
@@ -854,46 +1075,74 @@ function gotDemo(c, r) {   // 示范真的完整放了一遍，记下时长；�
   demoMs[c.it.id] = r.ms;
   if (!had) renderFeedback();
 }
-async function compare() {
+/* ---------- 播放：每样能听的东西一个按钮，正在放的那个亮着 ----------
+   lead 是原句（跟读、朗读是示范，应答是问题），mine 是他刚录的，ref 是参考回答（只有应答有） */
+const PLAY_LABEL = {lead: m => m === 'reply' ? '听问题' : '听示范', mine: () => '听我的', ref: () => '听参考回答'};
+function markPlay(kind) {
+  card.querySelectorAll('[data-play]').forEach(b => { if (b.dataset.play === kind) b.setAttribute('aria-pressed', 'true'); else b.removeAttribute('aria-pressed'); });
+}
+async function play(kind) {
   const c = cur(), t = takes[idx];
+  if (!c || (kind === 'mine' && !(t && t.pcm)) || (kind === 'ref' && c.mode !== 'reply')) return;
   stopPlay();
   const tok = playTok;
-  const r = await speak(c.it.audio);
-  if (tok !== playTok) return;
-  gotDemo(c, r);
-  await wait(250);
-  if (tok !== playTok || !t) return;
-  playPcm(t.pcm);
+  markPlay(kind);
+  if (kind === 'lead') { const r = await speak(c.it.audio); if (tok === playTok) gotDemo(c, r); }
+  else if (kind === 'ref') await speak(c.it.aAudio);
+  else await playPcm(t.pcm);
+  if (tok === playTok) markPlay(null);
 }
-function playMine() { stopPlay(); const t = takes[idx]; if (t) playPcm(t.pcm); }
-async function hearDemo() {
-  const c = cur();
-  stopPlay();
-  const tok = playTok;
-  const r = await speak(c.it.audio);
-  if (tok === playTok) gotDemo(c, r);
+function pbtn(kind) {
+  const b = btn(PLAY_LABEL[kind](cur().mode), () => play(kind));
+  b.dataset.play = kind;
+  if (kind === 'mine' && (noMic || !(takes[idx] && takes[idx].pcm))) b.disabled = true;
+  return b;
 }
-function playRef() { stopPlay(); speak(cur().it.aAudio); }
-function replayLead() {   // 录音中点「再听一遍」：这一遍不算，重新放，放完重新录
+function replayLead() {   // 录音中点「再听示范」「再听问题」：这一遍不算，重新放，放完重新录
   if (state !== 'rec') return;
   rec = null;
   lead();
 }
 function redo() {
   if (state !== 'review') return;
-  const c = cur();
+  const c = cur(), t = takes[idx];
+  if (t) { t.att++; t.asrP = null; }
   if (c.mode === 'read') { flow++; startRec(); }
   else lead();
+}
+function advance() {
+  const t = takes[idx];
+  if (t) t.done = true;
+  topBar();
+  const my = ++flow;
+  setTimeout(() => { if (my !== flow) return; if (idx + 1 < set.length) show(idx + 1); else summary(); }, RM ? 200 : 420);
+}
+// 下一句：识别还没收尾就等它（最多 ASR.wait 毫秒），免得这一句被记成没识别
+async function next() {
+  if (state !== 'review') return;
+  const t = takes[idx];
+  if (t && t.mode === 'self') return;
+  state = 'leaving';
+  const my = flow;
+  if (t && t.asrP) {
+    const b = $('#next');
+    if (b) { b.disabled = true; b.textContent = '识别中'; }
+    await t.asrP;
+    if (my !== flow) return;
+    if (t.mode === 'self') { state = 'review'; return renderPri(); }   // 识别这时才报用不了：这一句改成自评
+  }
+  stopPlay();
+  advance();
 }
 function rate(k) {
   if (state !== 'review') return;
   const t = takes[idx];
+  if (!t || t.mode !== 'self') return;
   t.rated = k;
   state = 'rated';
   card.querySelectorAll('.rate').forEach(b => { b.disabled = true; b.classList.toggle('on', +b.dataset.r === k); });
-  topBar();
-  const my = ++flow;
-  setTimeout(() => { if (my !== flow) return; if (idx + 1 < set.length) show(idx + 1); else summary(); }, RM ? 200 : 420);
+  stopPlay();
+  advance();
 }
 function revealQ() { const h = $('#qText'); if (h && h.hidden) { h.hidden = false; fadeIn(h); } }
 
@@ -923,43 +1172,106 @@ function renderStatus() {
     }
     st.appendChild(line);
     fadeIn(line);
-    if (c.mode !== 'read') sec_.appendChild(btn('再听一遍', replayLead));
+    if (c.mode !== 'read') { const b = btn(c.mode === 'reply' ? '再听问题' : '再听示范', replayLead); b.id = 'relead'; sec_.appendChild(b); }
     if (c.mode === 'reply') sec_.appendChild(btn('看原文', revealQ));
     const done = btn('说完了', () => stopRec('button'), 'go'); done.id = 'stop';
     pri.appendChild(done);
   } else if (state === 'review') {
     renderFeedback();
-    if (c.mode === 'shadow') sec_.append(btn('对比再听', compare), btn('只听我的', playMine));
-    if (c.mode === 'read') sec_.append(btn('只听我的', playMine), btn('听示范', hearDemo), btn('对比再听', compare));
+    // 左边永远是：原句、我的、参考回答（只有应答有）；右边永远是：重录、下一句（识别用不了时是自评）
+    sec_.append(pbtn('lead'), pbtn('mine'));
     if (c.mode === 'reply') {
+      sec_.append(pbtn('ref'));
       revealQ();
-      sec_.append(btn('听参考', playRef), btn('只听我的', playMine));
       const ref = $('#ref');
       if (ref.hidden) {
         ref.replaceChildren(el('span', 'k', '参考回答'), el('b', null, c.it.a, {lang: 'ja'}), el('span', 'zh', c.it.why));
         ref.hidden = false; fadeIn(ref);
       }
     }
-    if (noMic) sec_.querySelectorAll('.btn').forEach(b => { if (/我的|对比/.test(b.textContent)) b.remove(); });
-    sec_.appendChild(btn('重录', redo));
+    renderPri();
+  }
+}
+function renderPri() {
+  const pri = $('#pri'), t = takes[idx];
+  if (!pri) return;
+  pri.replaceChildren();
+  const r = btn('重录', redo); r.id = 'redo';
+  pri.appendChild(r);
+  if (t && t.mode === 'self') {
     ['顺', '有点卡', '说不出来'].forEach((label, k) => {
       const b = el('button', 'rate', null, {'data-r': String(k)});
       b.appendChild(el('span', null, label));
       b.addEventListener('click', () => rate(k));
       pri.appendChild(b);
     });
+  } else {
+    const b = btn(idx + 1 < set.length ? '下一句' : '看小结', next, 'go'); b.id = 'next';
+    pri.appendChild(b);
   }
 }
 function renderFeedback() {
   const st = $('#status');
-  if (!st || (state !== 'review' && state !== 'rated')) return;
+  if (!st || (state !== 'review' && state !== 'rated' && state !== 'leaving')) return;
   const c = cur(), t = takes[idx], a = t && t.last;
   st.replaceChildren();
-  const p = el('p', 'fb' + (a && a.speech ? '' : ' warn'), noMic ? '这一句没有录音。' : feedback(c.mode, a, demoMs[c.it.id]));
+  // 顺不顺：结论和依据，下面一行是量到的全部数字
+  const f = t && t.flu;
+  const v = el('div', 'verdict'); v.id = 'flu';
+  if (f) {
+    const line = el('div', 'line');
+    line.append(el('span', 'g' + (f.g == null ? '' : ' g' + f.g), f.g == null ? '不判' : FLU[f.g]), el('span', 'why', f.why));
+    v.appendChild(line);
+  }
+  const p = el('p', 'fb k' + (a && a.speech ? '' : ' warn'), noMic ? '这一句没有录音。' : feedback(c.mode, a, demoMs[c.it.id]));
   p.id = 'fb';
-  st.appendChild(p);
-  fadeIn(p);
+  v.appendChild(p);
+  st.appendChild(v);
+  fadeIn(v);
   if (T.strip && a && a.speech) st.appendChild(strip(a, c.mode === 'reply' ? 0 : demoMs[c.it.id]));
+  const box = el('div', 'verdict'); box.id = 'asr';
+  st.appendChild(box);
+  renderAsr();
+}
+// 念得对不对：识别的那部分
+function renderAsr() {
+  const box = $('#asr');
+  if (!box) return;
+  const t = takes[idx], x = t && t.asr;
+  box.replaceChildren();
+  const line = el('div', 'line');
+  const heard = text => {
+    const h = el('div', 'heard');
+    h.append(el('span', 'k', '系统听到的是'), text ? el('b', null, text, {lang: 'ja'}) : el('span', 'k', '没有文字'));
+    return h;
+  };
+  if (!t || t.mode === 'self') {
+    if (noMic) return;
+    const why = x && x.status === 'down' ? `语音识别用不了（${x.err}），这一句自评。` : !asrSupported() ? '这个浏览器不能识别语音，这一句自评。' : '语音识别关着，这一句自评。';
+    line.append(el('span', 'g', '自评'), el('span', 'why', why));
+    box.appendChild(line);
+  } else if (x.status === 'wait') {
+    line.append(el('span', 'g', '识别中'));
+    box.appendChild(line);
+  } else if (x.status === 'none') {
+    line.append(el('span', 'g', '没识别出来'), el('span', 'why', '这一句没识别出文字，只看上面顺不顺。'));
+    if (!['empty', 'no-speech'].includes(x.err)) line.appendChild(el('span', 'read', x.err));   // 错误码留着，他测的时候好对照
+    box.appendChild(line);
+  } else if (x.status === 'reply') {
+    line.append(el('span', 'g' + (x.spoke ? ' g0' : ' g2'), x.spoke ? '说出了日语' : '没听出日语'),
+      el('span', 'why', `和参考回答重合 ${Math.round(x.m.ratio * 100)}%。应答没有唯一答案，这个数只当参考，不算对错。`));
+    box.append(line, heard(x.text));
+  } else {
+    const m = x.m, missN = m.cells.filter(q => q.u && !q.u.ok).length;
+    const bits = [`对上 ${Math.round(m.ratio * 100)}%`];
+    if (missN) bits.push(`标红的 ${missN} 处没对上`);
+    if (m.extra) bits.push(`多出 ${m.extra} 个字`);
+    line.append(el('span', 'g' + (m.verdict === 'ok' ? ' g0' : ' g1'), m.verdict === 'ok' ? '念对' : '有出入'), el('span', 'why', bits.join('，') + '。'));
+    const mk = el('p', 'mk', null, {lang: 'ja'});
+    for (const q of m.cells) mk.appendChild(q.u && !q.u.ok ? el('span', 'miss', q.disp) : document.createTextNode(q.disp));
+    box.append(line, mk, heard(x.text));
+  }
+  fadeIn(box);
 }
 // 声音条：上面一行是他（粉块是在说话，红线是停顿），下面一行是示范有多长，从他开口那一刻对齐
 function strip(a, dm) {
@@ -985,26 +1297,45 @@ setInterval(() => {   // 录音中的秒数
   if (t && rec && mic) t.textContent = sec(rec.db.length * mic.frameMs);
 }, 100);
 
-/* ---------- 小结 ---------- */
+/* ---------- 小结：以系统的评价为准，自评的另算一行 ---------- */
+// 最卡的几句：按系统量的数字排。先看卡的程度，再看最长那次停顿和开口前停了多久，没念对的往前挪一点
 function stuckList(rows) {
-  const w = r => r.rated * 1000 + (r.a && r.a.speech ? (r.a.longestMs || 0) / 10 + r.a.onsetMs / 20 : 500);
-  return rows.filter(r => r.rated >= 1).sort((x, y) => w(y) - w(x)).slice(0, 3);
+  const w = r => r.flu.g * 1000 + (r.a && r.a.speech ? (r.a.longestMs || 0) / 10 + r.a.onsetMs / 20 : 500) + (r.asr && (r.asr.status === 'diff') ? 50 : 0);
+  return rows.filter(r => r.flu && r.flu.g >= 1).sort((x, y) => w(y) - w(x)).slice(0, 3);
+}
+function tally(rows, talk, noMic_) {
+  const has = rows.filter(r => r.t);
+  const said = has.filter(r => r.a && r.a.speech).length;
+  const n = has.reduce((m, r) => m + r.t.n, 0);
+  const sys = has.filter(r => r.t.mode !== 'self');
+  const sysRead = sys.filter(r => r.mode !== 'reply');
+  const ok = sysRead.filter(r => r.asr && r.asr.status === 'ok').length;
+  const diff = sysRead.filter(r => r.asr && r.asr.status === 'diff').length;
+  const sysReply = sys.filter(r => r.mode === 'reply');
+  const rep = sysReply.filter(r => r.asr && r.asr.status === 'reply');
+  const flu = has.filter(r => r.flu);
+  const g = k => flu.filter(r => r.flu.g === k).length;
+  const self = has.filter(r => r.t.mode === 'self');
+  const s = k => self.filter(r => r.t.rated === k).length;
+  const better = has.filter(r => r.t.n > 1 && r.a && r.a.speech && r.t.first && (!r.t.first.speech || r.a.pauses.length < r.t.first.pauses.length)).length;
+  return {rows, said, n, talk, noMic: noMic_, better, stuck: stuckList(rows),
+    read: {all: sysRead.length, ok, diff, none: sysRead.length - ok - diff},
+    reply: {all: sysReply.length, heard: rep.length, spoke: rep.filter(r => r.asr.spoke).length, none: sysReply.length - rep.length,
+      overlap: rep.length ? rep.reduce((m, r) => m + r.asr.m.ratio, 0) / rep.length : 0},
+    flu: {all: flu.length, smooth: g(0), mid: g(1), bad: g(2), unsure: g(null)},
+    self: {all: self.length, smooth: s(0), mid: s(1), bad: s(2)}};
 }
 function summaryData() {
-  const rows = set.map((s, i) => ({...s, i, t: takes[i], a: takes[i] && takes[i].last, rated: takes[i] ? takes[i].rated : null}));
-  const said = rows.filter(r => r.a && r.a.speech).length;
-  const n = rows.reduce((m, r) => m + (r.t ? r.t.n : 0), 0);
-  const smooth = rows.filter(r => r.rated === 0).length;
-  const mid = rows.filter(r => r.rated === 1).length, bad = rows.filter(r => r.rated === 2).length;
-  const better = rows.filter(r => r.t && r.t.n > 1 && r.a && r.a.speech && r.t.first && (!r.t.first.speech || r.a.pauses.length < r.t.first.pauses.length)).length;
-  return {rows, said, n, smooth, mid, bad, better, talk: talkMs, noMic, stuck: stuckList(rows)};
+  const rows = set.map((x, i) => { const t = takes[i]; return {...x, i, t, a: t && t.last, flu: t && t.flu, asr: t && t.asr}; });
+  return tally(rows, talkMs, noMic);
 }
 function summary() {
-  state = 'sum'; flow++; stopPlay();
+  state = 'sum'; flow++; stopPlay(); abortAsr();
   closeMic();
   renderSummary(card, summaryData(), true);
   topBar();
 }
+const dotJoin = a => a.filter(Boolean).join(' · ');
 function renderSummary(box, d, live_) {
   box.replaceChildren();
   const meta = el('div', 'q-meta');
@@ -1024,24 +1355,27 @@ function renderSummary(box, d, live_) {
     add(d.said, 0, '', '句说出口了', `一共 ${d.rows.length} 句 · 录了 ${d.n} 遍`);
     add(d.talk / 1000, 1, '', '秒，一共开口的时间');
   }
-  add(d.smooth, 0, 'good', '句顺', `有点卡 ${d.mid} · 说不出来 ${d.bad}`);
+  if (d.read.all) add(d.read.ok, 0, 'good', '句念对', dotJoin([`跟读和朗读 ${d.read.all} 句由系统判`, `有出入 ${d.read.diff}`, d.read.none && `没识别出来 ${d.read.none}`]));
+  if (d.reply.all) add(d.reply.spoke, 0, 'good', '句应答说出了日语', dotJoin([d.reply.heard && `和参考回答平均重合 ${Math.round(d.reply.overlap * 100)}%，只当参考`, d.reply.none && `没识别出来 ${d.reply.none}`]));
+  if (d.flu.all) add(d.flu.smooth, 0, 'good', '句顺', dotJoin([`有点卡 ${d.flu.mid}`, `卡 ${d.flu.bad}`, d.flu.unsure && `不判 ${d.flu.unsure}`]));
+  if (d.self.all) add(d.self.all, 0, '', d.self.all === d.rows.length ? '句都是自评的，这一组没有用语音识别' : '句是自评的，不算进上面的数', `自评顺 ${d.self.smooth} · 有点卡 ${d.self.mid} · 说不出来 ${d.self.bad}`);
   if (!d.noMic && d.better) add(d.better, 0, 'good', '句重录以后停顿变少了');
   const parts = [meta, list];
-  const h = el('h2', 'sub', '最卡的几句');
-  parts.push(h);
-  if (d.stuck.length) {
-    const ul = el('ol', 'stuck');
-    for (const r of d.stuck) {
-      const li = el('li', r.rated === 1 ? 'mid' : '');
-      const row = el('div', 'row');
-      row.append(el('span', 'tag', NAME[r.mode]), el('span', 'k', r.rated === 2 ? '说不出来' : '有点卡'), el('span', 'read', r.it.id));
-      if (r.t && r.t.pcm && live_) row.appendChild(btn('回放', () => playStored(r.t.pcm)));
-      li.append(row, el('span', 'ja', r.it.ja, {lang: 'ja'}));
-      if (!d.noMic) li.appendChild(el('span', 'zh', feedback(r.mode, r.a, r.mode === 'reply' ? 0 : demoMs[r.it.id])));
-      ul.appendChild(li);
-    }
-    parts.push(ul);
-  } else parts.push(el('p', 'zh', '这组每句都顺。'));
+  if (d.flu.all) {
+    parts.push(el('h2', 'sub', '最卡的几句'));
+    if (d.stuck.length) {
+      const ul = el('ol', 'stuck');
+      for (const r of d.stuck) {
+        const li = el('li', r.flu.g === 1 ? 'mid' : '');
+        const row = el('div', 'row');
+        row.append(el('span', 'tag', NAME[r.mode]), el('span', 'k', FLU[r.flu.g]), el('span', 'read', r.it.id));
+        if (r.t && r.t.pcm && live_) row.appendChild(btn('听我的', () => playStored(r.t.pcm)));
+        li.append(row, el('span', 'ja', r.it.ja, {lang: 'ja'}), el('span', 'zh', r.flu.why));
+        ul.appendChild(li);
+      }
+      parts.push(ul);
+    } else parts.push(el('p', 'zh', '这组每句都顺。'));
+  }
   const foot = el('div', 'foot');
   const pri = el('div', 'pri');
   if (live_) { const again = btn('再来一组', () => { setNo++; renderHome(); start(); }, 'go'); again.id = 'again'; pri.appendChild(again); }
@@ -1069,29 +1403,40 @@ function playStored(pcm) {
 }
 let pcmRate = 48000;
 
-/* ---------- 键盘 ---------- */
+/* ---------- 键盘 ----------
+   开始前：空格或回车开始。录音中：空格或回车「说完了」，Q 再听示范或问题。
+   录完：Q 听示范或问题，W 听我的，E 听参考回答，R 重录，空格或回车下一句；退回自评时 1、2、3 是顺、有点卡、说不出来。 */
 addEventListener('keydown', e => {
-  if (introEnd) return;
+  if (introEnd || e.ctrlKey || e.metaKey || e.altKey) return;
   const onBtn = e.target.closest && e.target.closest('button');
   if (onBtn && (e.key === 'Enter' || e.key === ' ')) return;
+  const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   if (e.key === ' ' || e.key === 'Enter') {
     if (state === 'home') { e.preventDefault(); start(); }
     else if (state === 'rec') { e.preventDefault(); stopRec('button'); }
+    else if (state === 'review') { e.preventDefault(); next(); }
     else if (state === 'sum' && $('#again')) { e.preventDefault(); $('#again').click(); }
-  } else if (state === 'review' && ['1', '2', '3'].includes(e.key)) rate(+e.key - 1);
-  else if (state === 'review' && (e.key === 'r' || e.key === 'R')) redo();
+  } else if (state === 'rec' && k === 'q') replayLead();
+  else if (state === 'review') {
+    if (k === 'q') play('lead');
+    else if (k === 'w') play('mine');
+    else if (k === 'e') play('ref');
+    else if (k === 'r') redo();
+    else if (['1', '2', '3'].includes(k)) rate(+k - 1);
+  }
 });
 
 /* ---------- 效果回放 ---------- */
 function sampleSummary() {
   const s = buildSet();
   const fake = (on, ps, dur) => ({speech: true, onsetMs: on, durMs: dur, offsetMs: on + dur, pauses: ps.map(ms => ({at: 0, ms})), longestMs: Math.max(0, ...ps), segs: [], totalMs: on + dur + 500});
-  const rated = [0, 0, 1, 0, 0, 2, 1, 0, 1, 0];
-  const rows = s.map((x, i) => ({...x, i, rated: rated[i % rated.length], t: {n: i % 3 === 0 ? 2 : 1, pcm: null},
-    a: fake(600 + i * 180, rated[i % rated.length] ? [700 + i * 60, 450] : [], 1800 + i * 200)}));
-  return {rows, said: rows.length, n: rows.reduce((m, r) => m + r.t.n, 0), smooth: rows.filter(r => r.rated === 0).length,
-    mid: rows.filter(r => r.rated === 1).length, bad: rows.filter(r => r.rated === 2).length, better: 2,
-    talk: rows.reduce((m, r) => m + r.a.durMs, 0), noMic: false, stuck: stuckList(rows)};
+  const PS = [[], [], [600], [], [], [1400, 900, 500], [700], [], [600], []];
+  const rows = s.map((x, i) => {
+    const a = fake(500 + i * 120, PS[i % PS.length], 1800 + i * 200);
+    const asr = x.mode === 'reply' ? {status: 'reply', spoke: true, m: {ratio: .35 + i * .04}} : {status: i === 3 ? 'none' : i % 4 === 1 ? 'diff' : 'ok'};
+    return {...x, i, a, asr, flu: fluency(x.mode, a, 0), t: {n: i % 3 === 0 ? 2 : 1, mode: 'asr', first: a, last: a, rated: null, pcm: null}};
+  });
+  return tally(rows, rows.reduce((m, r) => m + r.a.durMs, 0), false);
 }
 document.querySelectorAll('[data-demo]').forEach(b => b.addEventListener('click', () => {
   const k = b.dataset.demo;
@@ -1117,10 +1462,37 @@ const FAKE_MIC = {
     for (const [db, ms] of env) for (let t = 0; t < ms; t += mic.frameMs) { if (state !== 'rec') return; onFrame(db + ((t / mic.frameMs) % 2 ? .5 : -.5), null); }
   },
 };
+/* ---------- 测试用的假识别：只在 ?selftest 时用，按每句排好的脚本吐字 ----------
+   脚本：{text} 停的时候给出这段字；{text: ''} 没有字；{err} 开始后马上报这个错；
+   {early} 录音中途先给出这段字并自己结束（测重开）；{hang} 叫它停也不结束（测超时）。
+   一句的一遍可能用到几个实例（重开），按顺序从 byIdx[这一句] 里取。 */
+const FAKE_ASR = {
+  unsupported: false, byIdx: {}, made: 0,
+  make() {
+    const q = this.byIdx[idx];
+    const sc = (q && q.shift()) || {text: ''};
+    this.made++;
+    const r = {live: true, onresult: null, onerror: null, onend: null};
+    const res = [];
+    const say = (txt, fin) => { res.push(Object.assign([{transcript: txt}], {isFinal: fin})); if (r.onresult) r.onresult({results: res}); };
+    const end = () => { if (!r.live) return; r.live = false; if (r.onend) r.onend(); };
+    r.start = () => {
+      if (sc.err) setTimeout(() => { if (!r.live) return; if (r.onerror) r.onerror({error: sc.err}); end(); }, 30);
+      if (sc.early) setTimeout(() => { if (!r.live) return; say(sc.early, true); end(); }, 60);
+    };
+    r.stop = () => {
+      if (sc.hang || sc.err || !r.live) return;
+      setTimeout(() => { if (!r.live) return; if (sc.text) say(sc.text, true); else if (r.onerror) r.onerror({error: 'no-speech'}); end(); }, sc.delay || 200);
+    };
+    r.abort = () => { r.live = false; };
+    return r;
+  },
+};
 
 /* ---------- 启动 ---------- */
 $('#today').textContent = todayStr;
 paintToggles();
+asrNote();
 if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
   if (!SELFTEST) note('n-secure', 'alert', MIC_TEXT.Unsupported, [btn('不录音练', () => { unnote('n-secure'); noMic = true; renderHome(); })]);
 }
@@ -1134,7 +1506,8 @@ voicesReady.then(() => {
   }
 });
 
-/* ---------- 自检：?selftest ---------- */
+/* ---------- 自检：?selftest ----------
+   无界面浏览器要快进 90000 毫秒：msedge --headless=new --virtual-time-budget=90000 --dump-dom "<网址>?selftest"，结果在 body 的 data-selftest 上 */
 if (SELFTEST) (async () => {
   const fails = [];
   const ok = (c, name) => { if (!c) fails.push(name); };
@@ -1164,6 +1537,60 @@ if (SELFTEST) (async () => {
     // 8. 两次停顿的反馈句子
     ok(feedback('shadow', {speech: true, onsetMs: 1800, pauses: [{ms: 900}, {ms: 600}], longestMs: 900, durMs: 3100}, 2200) === '示范放完 1.8 秒后开口，中途停了两次，最长一次 0.9 秒；念了 3.1 秒，比示范长 0.9 秒。', 'feedback-text');
 
+    // 对比函数
+    const IT = id => [...POOL.shadow, ...POOL.read, ...POOL.reply].find(x => x.id === id);
+    const kanaOf = rd => rd.map(p => typeof p === 'string' ? p : p[1]).join('');
+    const surfOf = rd => rd.map(p => typeof p === 'string' ? p : p[0]).join('');
+    const missOf = m => m.cells.filter(q => q.u && !q.u.ok).map(q => q.disp).join('');
+    const R1 = IT('ls-01').rd;   // 図書館で勉強します。
+    let m = matchText(R1, '図書館で勉強します。');
+    ok(m.verdict === 'ok' && m.ratio === 1 && m.extra === 0, 'match-same');
+    m = matchText(R1, 'としょかんでべんきょうします');
+    ok(m.verdict === 'ok' && m.ratio === 1, 'match-kana-for-kanji');                 // 写法不同：汉字写成读音
+    m = matchText(R1, 'としょかんで勉強します');
+    ok(m.verdict === 'ok', 'match-mixed');
+    m = matchText(IT('ls-23').rd, 'このカメラは重いし色も良くないから売れないかもしれません');
+    ok(m.verdict === 'ok', 'match-kanji-for-kana');                                   // 写法不同：假名写成汉字（良く）
+    m = matchText(IT('ls-03').rd, '大きい声で読んで下さい');
+    ok(m.verdict === 'ok', 'match-kudasai');
+    m = matchText(IT('ls-13').rd, 'あすロビーで説明会があります');
+    ok(m.verdict === 'ok', 'match-second-reading');                                   // 明日 念 あす 也算
+    m = matchText(IT('ls-13').rd, '明日ろびーでせつめいかいがあります');
+    ok(m.verdict === 'ok', 'match-hira-for-kata');
+    m = matchText(IT('lr-01').aRd, '3時です');
+    ok(m.verdict === 'ok', 'match-digits');
+    m = matchText(R1, '図書館に勉強します');
+    ok(m.verdict === 'diff' && missOf(m) === 'で' && m.extra === 0, 'match-particle:' + missOf(m));   // 助词换错，只标那一个字
+    m = matchText(R1, '図書館で');
+    ok(m.verdict === 'diff' && missOf(m) === '勉強します', 'match-short:' + missOf(m));              // 少念一段
+    m = matchText(R1, '図書館で勉強しますよね');
+    ok(m.verdict === 'diff' && m.extra === 2 && m.miss === 0, 'match-long');                         // 多念一段
+    m = matchText(R1, '今日はいい天気ですね');
+    ok(m.verdict === 'diff' && m.ratio < .4, 'match-unrelated:' + m.ratio.toFixed(2));             // 完全不相干
+    ok(matchText(R1, '').verdict === 'none' && matchText(R1, '。').verdict === 'none', 'match-empty');
+    ok(isJa('はい') && !isJa('OK') && !isJa(''), 'is-ja');
+    ok([...POOL.shadow, ...POOL.read].every(it => surfOf(it.rd) === it.ja) && POOL.reply.every(it => surfOf(it.aRd) === it.a), 'rd-matches-text');
+    ok([...POOL.shadow, ...POOL.read].every(it => matchText(it.rd, kanaOf(it.rd)).verdict === 'ok' && matchText(it.rd, it.ja).verdict === 'ok')
+      && POOL.reply.every(it => matchText(it.aRd, it.a).ratio === 1), 'rd-every-item');
+
+    // 顺不顺的门槛
+    const A = (on, ps, dur) => ({speech: true, onsetMs: on, pauses: ps.map(ms => ({at: 0, ms})), longestMs: Math.max(0, ...ps), durMs: dur});
+    let f = fluency('shadow', A(600, [], 2000), 1800);
+    ok(f.g === 0 && f.why === '示范放完 0.6 秒后开口，中途没有停，和示范差不多快。', 'flu-smooth:' + f.why);
+    f = fluency('shadow', A(600, [600], 2000), 1800);
+    ok(f.g === 1 && f.why === '中途停了一次。', 'flu-one-pause:' + f.why);
+    f = fluency('shadow', A(600, [1600, 700, 500], 2000), 1800);
+    ok(f.g === 2 && f.why === '中途停了三次，最长一次停了 1.6 秒。', 'flu-three:' + f.why);
+    f = fluency('shadow', A(2500, [], 2000), 1800);
+    ok(f.g === 2 && f.why === '示范放完 2.5 秒后才开口。', 'flu-late:' + f.why);
+    f = fluency('shadow', A(600, [], 3500), 1800);
+    ok(f.g === 2 && f.why === '念的时间是示范的 1.9 倍。', 'flu-slow:' + f.why);
+    f = fluency('reply', A(1800, [700], 3000), 0);
+    ok(f.g === 0 && f.why === '问题问完 1.8 秒后开口，中途停了一次，都不长。', 'flu-reply:' + f.why);
+    f = fluency('read', A(1500, [], 3000), 0);
+    ok(f.g === 0 && !/示范/.test(f.why), 'flu-read-no-demo:' + f.why);
+    ok(fluency('shadow', {...A(600, [], 2000), noisy: true}, 1800).g === null && fluency('shadow', {speech: false}, 0).g === 2 && fluency('shadow', {dead: true}, 0).g === null, 'flu-edge');
+
     // 题库：注音拼起来要和原文一样；一组 10 句、从易到难
     ok(POOL.read.every(it => it.ruby.map(p => typeof p === 'string' ? p : p[0]).join('') === it.ja), 'ruby-matches');
     let s = buildSet();
@@ -1175,51 +1602,147 @@ if (SELFTEST) (async () => {
     T.shadow = true; ok(buildSet().length === 10 && buildSet().filter(x => x.mode === 'shadow').length === 5, 'two-modes');
     T.read = true; paintToggles(); renderHome();
     ok(card.querySelectorAll('.sum li').length === 3, 'home-rows');
+    ok(togBtn.asr.textContent === '语音识别 开' && /Google/.test(document.getElementById('n-asr').textContent), 'asr-note-on');
 
-    // 走一整组：每句喂一段假的声音，评分，最后看小结
-    const speechEnv = [[-78, 700], [-24, 900], [-78, 150], [-24, 600], [-78, 700], [-24, 1000], [-78, 500]];
+    // 走一整组：每句喂一段假的声音和一段假的识别结果，最后看小结
+    const smooth = [[-78, 500], [-24, 1500], [-78, 500]];
+    const paused = [[-78, 700], [-24, 900], [-78, 150], [-24, 600], [-78, 700], [-24, 1000], [-78, 500]];
     start();
+    const S = set.map(x => x.it);
+    FAKE_ASR.byIdx = {
+      0: [{text: kanaOf(S[0].rd)}],                                   // 写成读音：念对
+      1: [{text: surfOf(S[1].rd.slice(0, -2))}],                      // 少念后半句：有出入
+      2: [{text: ''}, {text: surfOf(S[2].rd)}],                       // 第一遍没出声、没有字；重录后念对
+      3: [{hang: true}],                                              // 识别迟迟不结束：超时，算没识别出来
+      4: [{early: surfOf(S[4].rd.slice(0, 2))}, {text: surfOf(S[4].rd.slice(2))}],   // 录音中途识别自己断了一次，重开后接上：念对
+      5: [{text: '今日はいい天気ですね'}],                              // 不相干：有出入
+      6: [],                                                          // 录音中关掉识别：自评
+      7: [{text: S[7].a}],                                            // 应答照参考回答说
+      8: [{text: 'はい'}],                                            // 应答说了别的
+      9: [{err: 'network'}],                                          // 没联网：这组改成自评
+    };
     await until(() => state === 'demo' || state === 'rec');
     ok(!!introEnd || state !== 'home', 'intro-started');
-    const plan = [0, 0, 1, 0, 0, 2, 1, 0, 0, 0];
     for (let i = 0; i < set.length; i++) {
       await until(() => state === 'rec' && idx === i);
       const c = cur();
-      if (i === 0) ok(!!$('#stop') && card.querySelector('.meter'), 'rec-ui');
-      FAKE_MIC.feed(i === 2 ? [[-78, 3000]] : speechEnv);
+      if (i === 0) ok($('#stop') && card.querySelector('.meter') && $('#relead') && $('#relead').textContent === '再听示范', 'rec-ui');
+      if (i === 7) ok($('#relead') && $('#relead').textContent === '再听问题', 'rec-ui-reply');
+      if (i === 4) await wait(150);
+      if (i === 6) { togBtn.asr.click(); ok(!T.asr && !curAsr && !document.getElementById('n-asr'), 'asr-off-mid-rec'); }
+      FAKE_MIC.feed(i === 2 ? [[-78, 3000]] : i === 1 ? paused : smooth);
       stopRec('button');
-      const fb = $('#fb').textContent;
-      if (i === 0) ok(/^示范放完 0\.7 秒后开口，中途停了一次，停了 0\.7 秒；念了 3\.4 秒，/.test(fb) && $('#strip') && $('#strip').querySelectorAll('.track').length === 2, 'fb-shadow:' + fb);
-      if (i === 2) {   // 第一遍没出声，重录一遍
-        ok(fb === '这一遍没有听到你的声音。', 'fb-nospeech:' + fb);
-        redo();
-        await until(() => state === 'rec');
-        FAKE_MIC.feed([[-78, 500], [-24, 2000], [-78, 400]]);
-        stopRec('button');
-        ok(takes[2].n === 2 && /0\.5 秒后开口，中途没有停/.test($('#fb').textContent), 'redo-last-counts');
+      const t = takes[i];
+      ok($('#flu .g').textContent === (t.flu.g == null ? '不判' : FLU[t.flu.g]) && $('#flu .why').textContent === t.flu.why, 'flu-shown:' + i);
+      const labels = [...$('#sec').querySelectorAll('button')].map(b => b.textContent).join();
+      ok(labels === (c.mode === 'reply' ? '听问题,听我的,听参考回答' : '听示范,听我的'), 'play-buttons:' + i + ':' + labels);
+      ok($('#pri').firstChild.id === 'redo', 'redo-first:' + i);
+      if (i === 0) {
+        ok(t.flu.g === 0 && /^示范放完 0\.5 秒后开口，中途没有停；念了 1\.5 秒/.test($('#fb').textContent), 'flu-0:' + $('#fb').textContent);
+        ok(/识别中/.test($('#asr').textContent), 'asr-wait');
+        await until(() => t.asr.status !== 'wait');
+        ok(t.asr.status === 'ok' && /念对/.test($('#asr').textContent) && $('#asr .heard b').textContent === kanaOf(S[0].rd) && !$('#asr .miss'), 'asr-ok');
+        ok(!card.querySelector('.rate') && $('#next') && $('#next').textContent === '下一句', 'no-self-buttons');
+        dispatchEvent(new KeyboardEvent('keydown', {key: 'q'}));
+        ok(card.querySelector('[data-play="lead"]').getAttribute('aria-pressed') === 'true' && card.querySelectorAll('[data-play][aria-pressed]').length === 1, 'key-q-marks-lead');
+        await until(() => !card.querySelector('[data-play][aria-pressed]'), 8000);
       }
-      if (c.mode === 'read' && i === 4) {
-        ok(/^句子出来 0\.7 秒后开口/.test(fb) && !/示范/.test(fb.replace('句子出来', '')), 'fb-read-before-demo:' + fb);
+      if (i === 1) {
+        await until(() => t.asr.status !== 'wait');
+        ok(t.asr.status === 'diff' && $('#asr .miss') && /有出入/.test($('#asr').textContent) && t.flu.g >= 1, 'asr-diff');
+      }
+      if (i === 2) {
+        ok($('#fb').textContent === '这一遍没有听到你的声音。' && t.flu.g === 2 && $('#flu .why').textContent === '没有听到你开口。', 'fb-nospeech:' + $('#fb').textContent);
+        await until(() => t.asr.status !== 'wait');
+        ok(t.asr.status === 'none' && /没识别出来/.test($('#asr').textContent), 'asr-empty');
+        redo();
+        await until(() => state === 'rec' && idx === 2);
+        FAKE_MIC.feed(smooth);
+        stopRec('button');
+        await until(() => t.asr.status !== 'wait');
+        ok(t.n === 2 && t.asr.status === 'ok' && t.flu.g === 0 && /0\.5 秒后开口，中途没有停/.test($('#fb').textContent), 'redo-last-counts');
+      }
+      if (i === 3) {   // 识别迟迟不结束：「下一句」先等它，超时后照常往下走
+        next();
+        ok(state === 'leaving' && $('#next').textContent === '识别中' && $('#next').disabled, 'next-waits');
+        await until(() => idx === 4, 10000);
+        ok(takes[3].asr.status === 'none' && takes[3].asr.err === 'timeout' && takes[3].done, 'asr-timeout:' + JSON.stringify(takes[3].asr));
+        continue;
+      }
+      if (i === 4) {
+        await until(() => t.asr.status !== 'wait');
+        ok(t.asr.status === 'ok' && FAKE_ASR.byIdx[4].length === 0, 'asr-restart:' + JSON.stringify(t.asr.text));
+        ok(/^句子出来 0\.5 秒后开口/.test($('#fb').textContent) && !/示范/.test($('#fb').textContent.replace('句子出来', '')), 'fb-read-before-demo:' + $('#fb').textContent);
         ok(card.querySelectorAll('.q-text ruby').length > 0, 'ruby-on');
-        await wait(500);   // 先让录完自动放的那一下过去
-        hearDemo();
+        await wait(500);
+        play('lead');
         await until(() => /示范/.test($('#fb').textContent.replace('句子出来', '')));
-        ok(true, 'fb-read-after-demo');
+        ok(t.flu.g === 0 && $('#flu .g').textContent === '顺', 'read-grade-frozen');
         T.ruby = false; onToggle('ruby'); ok(card.querySelectorAll('.q-text ruby').length === 0, 'ruby-off'); T.ruby = true;
         T.strip = false; onToggle('strip'); ok(!$('#strip'), 'strip-off'); T.strip = true; onToggle('strip');
+        ok($('#asr .heard') && /念对/.test($('#asr').textContent), 'asr-kept-after-rerender');
       }
-      if (c.mode === 'reply') ok(/^问题问完 /.test(fb) && !/示范/.test(fb) && !$('#ref').hidden && $('#ref').textContent.includes(c.it.a) && !$('#qText').hidden, 'fb-reply:' + fb);
-      rate(plan[i]);
-      await until(() => (idx > i && state !== 'rated') || state === 'sum');
+      if (i === 5) {
+        await until(() => t.asr.status !== 'wait');
+        ok(t.asr.status === 'diff' && t.asr.m.ratio < .4, 'asr-unrelated');
+      }
+      if (i === 6) {
+        ok(t.mode === 'self' && card.querySelectorAll('.rate').length === 3 && !$('#next') && /语音识别关着/.test($('#asr').textContent), 'self-when-off');
+        dispatchEvent(new KeyboardEvent('keydown', {key: '2'}));
+        ok(t.rated === 1, 'self-key');
+        togBtn.asr.click();
+        ok(T.asr && document.getElementById('n-asr'), 'asr-back-on');
+        await until(() => idx > i);
+        continue;
+      }
+      if (c.mode === 'reply') ok(/^问题问完 /.test($('#fb').textContent) && !$('#ref').hidden && $('#ref').textContent.includes(c.it.a) && !$('#qText').hidden, 'fb-reply:' + i);
+      if (i === 7) {
+        await until(() => t.asr.status !== 'wait');
+        ok(t.asr.status === 'reply' && t.asr.spoke && t.asr.m.ratio === 1 && /重合 100%/.test($('#asr').textContent) && /不算对错/.test($('#asr').textContent), 'asr-reply-same');
+      }
+      if (i === 8) {
+        await until(() => t.asr.status !== 'wait');
+        ok(t.asr.status === 'reply' && t.asr.spoke && t.asr.m.ratio < .5 && /说出了日语/.test($('#asr').textContent), 'asr-reply-other');
+      }
+      if (i === 9) {
+        await until(() => t.asr.status !== 'wait');
+        ok(t.asr.status === 'down' && t.mode === 'self' && card.querySelectorAll('.rate').length === 3 && asrDown === 'network'
+          && /用不了（network）/.test(document.getElementById('n-asr').textContent) && togBtn.asr.disabled && /用不了（network）/.test($('#asr').textContent), 'asr-network');
+        rate(0);
+        await until(() => state === 'sum');
+        continue;
+      }
+      dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter'}));   // 回车 = 下一句
+      await until(() => idx > i || state === 'sum');
     }
     await until(() => state === 'sum');
-    await wait(1600);
+    await wait(3200);
     const d = summaryData();
-    ok(d.said === 10 && d.n === 11 && d.smooth === 7 && d.mid === 2 && d.bad === 1 && d.better === 1, 'summary-data:' + JSON.stringify([d.said, d.n, d.smooth, d.mid, d.bad, d.better]));
-    ok(d.stuck.length === 3 && d.stuck[0].i === 5, 'stuck-order');
+    ok(d.read.all === 6 && d.read.ok === 3 && d.read.diff === 2 && d.read.none === 1, 'sum-read:' + JSON.stringify(d.read));
+    ok(d.reply.all === 2 && d.reply.spoke === 2 && d.reply.none === 0, 'sum-reply:' + JSON.stringify(d.reply));
+    ok(d.self.all === 2 && d.self.smooth === 1 && d.self.mid === 1 && d.self.bad === 0, 'sum-self:' + JSON.stringify(d.self));
+    ok(d.said === 10 && d.n === 11 && d.better === 1, 'sum-said:' + JSON.stringify([d.said, d.n, d.better]));
+    // 小结的数要和各句的评价对得上
+    const g = k => takes.filter(t => t.flu && t.flu.g === k).length;
+    ok(d.flu.all === 10 && d.flu.smooth === g(0) && d.flu.mid === g(1) && d.flu.bad === g(2) && d.flu.unsure === g(null), 'sum-flu:' + JSON.stringify(d.flu));
     const nums = [...card.querySelectorAll('.sum .num')].map(n => n.textContent);
-    ok(nums[0] === '10' && nums[1] === sec(talkMs) && nums[2] === '7', 'summary-counted:' + nums.join(','));
+    ok(nums.join() === ['10', sec(talkMs), '3', '2', String(g(0)), '2', '1'].join(), 'summary-counted:' + nums.join());
+    ok(/自评顺 1 · 有点卡 1 · 说不出来 0/.test(card.textContent) && /不算进上面的数/.test(card.textContent), 'summary-self-line');
+    const W = r => r.flu.g * 1000 + (r.a && r.a.speech ? (r.a.longestMs || 0) / 10 + r.a.onsetMs / 20 : 500) + (r.asr && r.asr.status === 'diff' ? 50 : 0);
+    ok(d.stuck.length === Math.min(3, d.rows.filter(r => r.flu && r.flu.g >= 1).length) && d.stuck.every((r, k) => !k || W(r) <= W(d.stuck[k - 1])), 'stuck-order');
+    ok(card.querySelectorAll('.stuck li').length === d.stuck.length, 'stuck-shown');
     ok(!mic && $('#mState').textContent === '麦克风 关', 'mic-closed');
+
+    // 新的一组：识别用不了的标记清掉
+    renderHome(); start();
+    ok(asrDown === '' && !togBtn.asr.disabled && /Google/.test(document.getElementById('n-asr').textContent), 'asr-reset-new-set');
+    // 浏览器不支持识别：开关变灰，每句自评
+    FAKE_ASR.unsupported = true; paintToggles(); asrNote();
+    ok(togBtn.asr.disabled && togBtn.asr.textContent === '语音识别 用不了' && /不能识别语音/.test(document.getElementById('n-asr').textContent), 'asr-unsupported-toggle');
+    await until(() => state === 'rec' && idx === 0);
+    FAKE_MIC.feed(smooth); stopRec('button');
+    ok(takes[0].mode === 'self' && card.querySelectorAll('.rate').length === 3 && /不能识别语音/.test($('#asr').textContent) && takes[0].flu.g === 0, 'asr-unsupported-self');
+    FAKE_ASR.unsupported = false; paintToggles(); asrNote(); flow++; stopPlay(); closeMic();
 
     // 没有日语语音：只剩朗读
     voiceless = true; paintToggles(); renderHome();
@@ -1232,14 +1755,22 @@ if (SELFTEST) (async () => {
     n1.querySelectorAll('button')[1].click();   // 不录音练
     FAKE_MIC.fail = null;
     await until(() => state === 'rec' && idx === 0);
-    ok($('#stop') && !card.querySelector('.meter'), 'nomic-rec');
+    ok($('#stop') && !card.querySelector('.meter') && !curAsr, 'nomic-rec');
     stopRec('button');
-    ok($('#fb').textContent === '这一句没有录音。', 'nomic-fb');
+    ok($('#fb').textContent === '这一句没有录音。' && card.querySelectorAll('.rate').length === 3 && card.querySelector('[data-play="mine"]').disabled, 'nomic-fb');
     noMic = false; flow++;
     // 找不到麦克风
     FAKE_MIC.fail = 'NotFoundError'; renderHome(); start();
     ok(/找不到麦克风/.test(document.getElementById('n-mic').textContent), 'notfound');
     FAKE_MIC.fail = null; unnote('n-mic'); renderHome();
+
+    // 效果回放的按钮都点一遍
+    for (const b of document.querySelectorAll('[data-demo]')) b.click();
+    await wait(1600);
+    ok(!$('#sheet').hidden && $('#sheetCard').querySelectorAll('.sum li').length >= 4 && $('#sheetCard').querySelectorAll('.stuck li').length > 0, 'demo-summary');
+    $('#sheetCard').querySelector('.go').click();
+    ok($('#sheet').hidden, 'demo-summary-close');
+    unnote('n-mic'); unnote('n-voice-demo');
 
     ok(!document.body.dataset.err, 'no-errors:' + document.body.dataset.err);
   } catch (e) { fails.push('crash ' + e.message); }
