@@ -278,22 +278,37 @@ function recompute() {
   else if (mode === 'drill') { plan = group; sess = Core.drillState(group, log, today); }
   else { plan = dayPlan; sess = daySess; }
 }
-// 入口上的数：还剩几个词没摸底、加练凑得出几题。加练要把整份记录过几遍，按记录条数记住上一次的结果
-let drillMemo = null;
+// 入口上的数：还剩几个词没摸底、加练凑得出几题。加练要把整份记录过几遍，记录条数没变就用上一次的结果
+let drillMemo = {n: -1, plans: new Map()};
 function drillPlan(round) {
-  const key = `${log.length}|${round}|${extra}`;
-  if (!drillMemo || drillMemo.key !== key) drillMemo = {key, plan: Core.buildDrill(pool(), log, today, cfg, {round})};
-  return drillMemo.plan;
+  if (drillMemo.n !== log.length) drillMemo = {n: log.length, plans: new Map()};
+  if (!drillMemo.plans.has(round)) drillMemo.plans.set(round, Core.buildDrill(pool(), log, today, cfg, {round}));
+  return drillMemo.plans.get(round);
+}
+// 下一组加练：从现在这一组往后找，第一组今天还有没做完的题。挑题不看今天加练的记录，所以做完的组还会挑出同样的题，要跳过。
+// 返回 {round, plan, left 还没做的题数}，没有就是 null。
+function nextDrill() {
+  for (let r = drillRound; r < drillRound + 4; r++) {
+    const pl = drillPlan(r); if (!pl.total) return null;
+    const left = Core.drillState(pl, log, today).phases.reduce((n, p) => n + p.queue.length, 0);
+    if (left) return {round: r, plan: pl, left};
+  }
+  return null;
 }
 function placeLeft() { return Core.placeOn(cfg.engine) ? Core.buildPlacement(pool(), log, today, cfg).left : 0; }
-function renderEntries() {
-  const left = placeLeft(), dr = drillPlan(drillRound);
+// withDrill：加练的入口只在今天课表一题都没答时和结算时出（做到一半答错的题还排在今天的队尾，不该先拿去加练）
+function renderEntries(withDrill) {
+  const left = placeLeft(), dr = withDrill ? nextDrill() : null;
   toPlaceBtn.hidden = !left; toPlaceBtn.textContent = `摸底 · 还剩 ${left} 个词`;
-  toDrillBtn.hidden = !dr.total; toDrillBtn.textContent = `加练 · ${dr.total} 题`;
+  toDrillBtn.hidden = !dr; if (dr) toDrillBtn.textContent = `加练 · ${dr.left} 题`;
 }
 function startGroup(kind) {
   sfx.tick(); clearTimeout(advT);
-  group = kind === 'place' ? Core.buildPlacement(pool(), log, today, cfg) : drillPlan(drillRound);
+  if (kind === 'drill') {
+    const dr = nextDrill(); if (!dr) return;
+    drillRound = dr.round; group = dr.plan;
+    try { sessionStorage.setItem('drill', JSON.stringify({d: today, n: drillRound})); } catch (e) {}
+  } else group = Core.buildPlacement(pool(), log, today, cfg);
   if (!group.total) { group = null; return; }
   mode = kind; lastPhase = null; groupFired = false;
   recompute(); renderTop(); showCurrent();
@@ -421,7 +436,7 @@ function showCurrent() {
   const tries = log.filter(r => r.d === today && r.item === it.id).length;
   cur = {item: it, shownAt: Date.now(), plays: 0, slow: 0};
   clearPanel();
-  if (mode === 'day') renderEntries(); else backBtn.hidden = false;
+  if (mode === 'day') renderEntries(daySess.answered === 0); else backBtn.hidden = false;
   const pt = pointById.get(it.points[0]);
   qTag.textContent = pt ? pt.name : ''; qTag.hidden = !pt;
   qNo.innerHTML = `<span class="k" lang="ja">${esc(it.src)}</span><span class="read">${Math.min(ph.cleared + 1, ph.total)}/${ph.total}</span>`;
@@ -539,7 +554,7 @@ flagChoices.forEach(b => b.addEventListener('click', async () => {
 function showSummary() {
   cur = null; clearPanel();
   qText.lang = 'zh-Hans';
-  renderEntries();
+  renderEntries(true);
   if (!plan.total) { qText.textContent = '今天没有要做的题'; qHint.textContent = '没有到期的复习，也没有新题了。'; toMapBtn.hidden = false; return; }
   qNo.innerHTML = `<span class="read">${today}</span>`;
   qText.textContent = '今天的份做完了';
@@ -584,7 +599,7 @@ function showGroupSummary() {
     const pct = sess.distinct ? Math.round(100 * sess.firstOk / sess.distinct) : 0;
     qText.textContent = '这一组加练做完了';
     rows = [[sess.distinct, '道题做完', ''], [`${pct}%`, '第一次就答对', pct >= 80 ? 'good' : 'bad']];
-    more = drillPlan(drillRound + 1).total > 0;
+    more = !!nextDrill();
   }
   sumEl.innerHTML = rows.map(([n, t, c]) => `<li><span class="n ${c || ''}">${n}</span><span>${t}</span></li>`).join('');
   sumEl.hidden = false;
@@ -694,9 +709,7 @@ playBtn.addEventListener('click', () => speakQ(1));
 slowBtn.addEventListener('click', () => speakQ(0.7));
 moreBtn.addEventListener('click', () => {
   if (mode !== 'day') {   // 摸底、加练的「再来一组」
-    const kind = mode;
-    if (kind === 'drill') { drillRound++; try { sessionStorage.setItem('drill', JSON.stringify({d: today, n: drillRound})); } catch (e) {} }
-    return startGroup(kind);
+    return startGroup(mode);
   }
   sfx.tick();
   extra += cfg.newPerDay;
@@ -876,16 +889,19 @@ async function selfTest() {
     await settle();
     // 结算以后做一组加练：记录带 drill，今天课表的进度不动
     {
-      const day0 = dayNow(), dn = drillPlan(drillRound).total;
+      const nd = nextDrill(), day0 = dayNow(), dn = nd ? nd.left : 0;
       if (toDrillBtn.hidden || !toDrillBtn.textContent.includes(String(dn))) throw new Error('结算时没有加练入口，或者没写几题');
       click(toDrillBtn);
       if (mode !== 'drill' || phasesEl.textContent !== '加练结算') throw new Error('做加练时阶段条不是这一组的');
       const g = await runGroup('drill', false);
       out.drill = {total: dn, asked: g.seen.length, recs: g.recs.length, fields: g.recs.every(r => r.drill === 1 && r.place === undefined),
         sumShown: !sumEl.hidden && qText.textContent === '这一组加练做完了'};
+      out.drill.again = !moreBtn.hidden;   // 候选只有一组时，做完不该再有「再来一组」
       click(backBtn);
       out.drill.dayKept = mode === 'day' && dayNow() === day0 && !sumEl.hidden;
-      out.drill.ok = dn > 0 && out.drill.asked === dn && out.drill.recs === dn && out.drill.fields && out.drill.sumShown && out.drill.dayKept;
+      out.drill.entryGone = toDrillBtn.hidden;   // 这一组做完了，回到结算不再显示加练入口
+      out.drill.ok = dn > 0 && out.drill.asked === dn && out.drill.recs === dn && out.drill.fields && out.drill.sumShown && out.drill.dayKept &&
+        out.drill.again === false && out.drill.entryGone;
       await settle();
     }
     await tick(900);   // 等最后一次数字滚动和结算计数走完
@@ -893,6 +909,9 @@ async function selfTest() {
     out.topOk = vDone.textContent === `${sess.cleared}/${sess.total}` && nCombo.textContent === String(sess.combo);
     out.sumOk = !sumEl.hidden && sumEl.firstChild.firstChild.textContent === String(sess.distinct);
     const disk = await (await fetch('/api/state')).json();
+    // 存进文件的记录：摸底的带 place、加练的带 drill（服务端会丢掉不认识的字段，所以要看文件里的）
+    out.diskFields = disk.log.filter(r => r.place === 1).length === (out.place === 'off' ? 0 : out.place.total) &&
+      disk.log.filter(r => r.drill === 1).length === out.drill.total && !disk.log.some(r => r.place && r.drill);
     // 那次标记存进了文件，而且没有混进作答记录
     out.flagOk = !!flaggedItem && disk.flags.length === 1 && disk.flags[0].item === flaggedItem && disk.flags[0].kind === 'answer' && disk.flags[0].ans !== '' && disk.log.every(r => r.kind === undefined);
     // 存进文件的听力记录要带播放次数；点过慢速的那一题要带慢速次数；别的题不带这两个字段
@@ -908,7 +927,7 @@ async function selfTest() {
     out.ok = out.done && out.cleared === out.planned && out.firstRound === out.total && used.click > 0 && used.key > 0 && used.form > 0 && used.nextBtn > 0 && used.enter > 0 && used.listen > 0 && out.listenLogged && out.topOk && out.sumOk && out.flagOk && used.down > 0 && !planBox.hidden &&
       wrongChoice && wrongTyped && digitIgnored === true && saveFail === true && out.onDisk && out.pending === 0 && out.wrong === 2 && out.mapShown &&
       out.mapCards === content.points.length && out.summary && out.clips && !out.alert &&
-      (out.place === 'off' || out.place.ok) && out.drill.ok;
+      (out.place === 'off' || out.place.ok) && out.drill.ok && out.diskFields;
   } catch (e) { out.ok = false; out.error = e.message; }
   document.body.dataset.selftest = JSON.stringify(out);
 }

@@ -688,8 +688,8 @@ test('用一年：开着按弱项排课，同一天的到期题里弱项排得�
 /* ==================== 摸底 ==================== */
 import { execFileSync } from 'node:child_process';
 
-// 加摸底之前的 core.js（提交 b1fd5ee，学习引擎已经在里面），从 git 里原样读出来当参照：开关关着时新版必须和它一模一样。
-const BEFORE_PLACEMENT = 'b1fd5ee';
+// 加摸底之前的 core.js（学习引擎已经在里面），从 git 里原样读出来当参照：开关关着时新版必须和它一模一样。
+const BEFORE_PLACEMENT = '08cc46459b6ffb8bd0a1eb45b49f248644790978';   // main 上的提交，app/core.js 和开工时一样
 function coreAt(rev) {
   const src = execFileSync('git', ['show', `${rev}:app/core.js`], {cwd: ROOT, encoding: 'utf8'});
   const m = {exports: {}};
