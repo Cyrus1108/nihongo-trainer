@@ -3921,7 +3921,7 @@ function xDrawPanel() {
 function xApply() {
   document.documentElement.className = Object.keys(X).map(k => `x-${k}-${X[k]}`).join(' ');
   try { history.replaceState(null, '', '#' + Object.keys(X).map(k => `${k}=${X[k]}`).join('&')); } catch (e) { /* 双击打开时有的浏览器不让改地址 */ }
-  xDrawPanel();
+  xDrawPanel(); xTimeBtn();
   if (X.ban !== 'slim') banner.classList.remove('x-slim');
   if (!ready) return;
   if (view === 'home') renderHome();
@@ -3937,7 +3937,7 @@ xPanel.addEventListener('click', e => {
   else if (b.dataset.play === 'combo') { const l = pickLine('streak.5', LINES.streak[5]); return void setTimeout(() => fire({t: l.t, ja: l.ja, zh: l.zh, acc: 'hot', roll: ['x', 4, 5, ''], chime: 'combo'}), 0); }
   else if (b.dataset.play === 'level') { const l = pickLine('levelup', LINES.levelup); return void setTimeout(() => fire({t: 'て形・た形 晋升', ja: l.ja, zh: l.zh, acc: 'hot', roll: ['L', 1, 2, ''], chime: 'levelup'}), 0); }
   else if (b.dataset.play === 'auto') return xAutoPlay();
-  else if (b.dataset.play === 'timeup') { if (xDeadline) xDeadline = 1; return; }   // 要先点过「只做 15 分钟」；到点以后，换下一题时结算
+  else if (b.dataset.play === 'timeup') { if (view === 'play' && mode === 'day' && cur) { xDeadline = 1; if (locked) advance(); } return; }   // 做今天的课表时点：答完手上这一题就结算，已经答完的马上结算
   xApply();
 });
 
@@ -4003,7 +4003,10 @@ const xFoot = document.createElement('footer'); xFoot.className = 'foot x-foot';
 const xCta = document.createElement('button'); xCta.type = 'button'; xCta.id = 'xCta'; xCta.className = 'cta'; xCta.innerHTML = '<span class="cta-t"></span>';
 xFoot.append(xCta); $('screen').append(xFoot);
 xCta.addEventListener('click', () => { if (xCta._act) xCta._act.click(); });
+// 「让 15 分钟现在就到」只在做今天的课表时有用，别的时候灰着（不留点了没反应的按钮）
+function xTimeBtn() { const b = xPanel.querySelector('[data-play=timeup]'); if (b) b.disabled = !(view === 'play' && mode === 'day' && !!cur); }
 function xSync() {
+  xTimeBtn();
   let act = null;
   if (X.cta === 'fixed' && view === 'play' && !launching) act = !nextBtn.hidden ? nextBtn : !toHomeBtn.hidden ? toHomeBtn : null;
   xFoot.hidden = !act; xCta._act = act; if (act) xCta.firstChild.textContent = act.textContent;
@@ -4091,6 +4094,7 @@ function xQuickEnd() {
   const fired = summaryFired, left = queueOf(sess).length;
   xDeadline = 0; xClearRow();
   xMute = true; try { xSum0(); } finally { xMute = false; }
+  moreBtn.hidden = true;   // 没做完，不出「再来一组」
   summaryFired = fired;   // 这不是真的做完：等他真的做完今天的课表，该放的庆祝照放
   qText.textContent = '做了 15 分钟';
   const li = document.createElement('li'); li.className = 'x-left'; li.innerHTML = `<span class="k">还剩 ${left} 题，留到下次</span>`; sumEl.append(li);
@@ -4138,7 +4142,7 @@ async function xTest() {
     ck('quick-btn', vis(xQuick));
     xQuick.click(); await until(() => view === 'play' && !launching && cur && !locked, 9000);
     { const n0 = log.length; answer(cur.item.answer); await wait(60); xDeadline = 1; advance(); await wait(250);
-      ck('quick-end', !cur && qText.textContent === '做了 15 分钟' && vis(sumEl) && !!sumEl.querySelector('.x-left') && log.length === n0 + 1, qText.textContent); }
+      ck('quick-end', !cur && qText.textContent === '做了 15 分钟' && vis(sumEl) && !!sumEl.querySelector('.x-left') && log.length === n0 + 1 && !vis(moreBtn) && xPanel.querySelector('[data-play=timeup]').disabled, qText.textContent); }
     toHomeBtn.click(); await until(() => view === 'home', 3000); await wait(400);
     ck('quick-half', dayState() === 'half' && vis(xQuick) && !summaryFired);
     // 全拨到现在的：这一段什么都不加
