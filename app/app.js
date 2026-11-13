@@ -192,9 +192,13 @@ let itemClips = {};
 let accepts = new Set();   // 服务认得的可选字段（plays、slow、drill、place）；旧服务不报，就是空的
 const qAudio = new Audio(); qAudio.preload = 'auto';
 // 这道听力题放哪个录音：返回文件地址；返回 null 就用浏览器语音念 item.audio。
+// 录音是照当时的 item.audio 生成的，登记表里记着那句话。只有它和题目现在的 audio 一样（不算空白）才放：
+// 以后为了纠正读音改了 audio，旧录音就对不上，自动退回浏览器语音，直到重录。标点、假名和汉字的差别都算不同。
 function pickClip(item, clips) {
-  // TODO(human)
-  return null;
+  const c = clips && clips[item.id];
+  if (!c || typeof c.file !== 'string' || typeof c.text !== 'string') return null;
+  const bare = t => String(t).replace(/\s+/g, '');
+  return bare(c.text) === bare(item.audio) ? c.file : null;
 }
 const canHear = it => !!jaVoice || stubVoice || !!pickClip(it, itemClips);   // 这道听力题出得了声
 function speakTts(text, rate) { if (jaVoice) speakJa(text, rate); }
@@ -851,7 +855,7 @@ async function selfTest() {
   const settle = async () => { for (let i = 0; i < 100 && (pending.length || flushing); i++) await tick(50); };
   try {
     out.total = plan.total; out.cards = cardsEl.children.length;
-    const used = {click: 0, key: 0, form: 0, nextBtn: 0, enter: 0, listen: 0, slow: 0, down: 0, read: 0, readG: 0, readL: 0};
+    const used = {click: 0, key: 0, form: 0, nextBtn: 0, enter: 0, listen: 0, slow: 0, down: 0, read: 0, readG: 0, readL: 0, clip: 0};
     const readBad = [];
     const checkRead = it => {   // 每次作答之后调用：单词题念读法，文法题念整句或答案，听力题再放一遍
       const r = document.body.dataset.read || '';
@@ -874,6 +878,11 @@ async function selfTest() {
         if (listenEl.hidden) throw new Error('听力题没有显示播放按钮');
         delete document.body.dataset.heard; click(playBtn);
         if (document.body.dataset.heard !== it.audio) throw new Error('点播放没有念这道题的文字');
+        {   // 登记了录音、文字也对得上的题，要放的是那段录音；别的题不放录音
+          const c = itemClips[it.id], want = c && c.text.replace(/\s+/g, '') === it.audio.replace(/\s+/g, '') ? c.file : '';
+          if ((document.body.dataset.heardClip || '') !== want) throw new Error(`听力题 ${it.id} 该放的录音不对`);
+          if (want) used.clip++;
+        }
         if (!used.slow) { click(slowBtn); used.slow++; slowItem = it.id; }
         used.listen++;
       }
@@ -1002,10 +1011,17 @@ async function selfTest() {
     Object.assign(out, {done: sess.done, cleared: sess.cleared, planned: plan.total, answered: sess.answered, wrong: sess.wrongItems.length, pending: pending.length, used,
       wrongChoice, wrongTyped, digitIgnored, saveFail, onDisk: disk.log.length === log.length, mapShown: view === 'map' && !$('viewMap').hidden,
       mapCards: mapGroups.querySelectorAll('.card').length, summary: !sumEl.hidden, clips: loaded.every(Boolean), alert: alertEl.hidden ? '' : alertText.textContent});
+    // pickClip：文字一样（不算空白）才放；文字改过、没登记、登记的格式不对，都不放
+    out.clipPick = pickClip({id: 'x', audio: 'あ い。'}, {x: {file: 'f.mp3', text: 'あい。'}}) === 'f.mp3' &&
+      pickClip({id: 'x', audio: 'はいりました。'}, {x: {file: 'f.mp3', text: '入りました。'}}) === null &&
+      pickClip({id: 'x', audio: 'あい'}, {x: {file: 'f.mp3', text: 'あい。'}}) === null &&
+      pickClip({id: 'y', audio: 'あ'}, {x: {file: 'f.mp3', text: 'あ'}}) === null &&
+      pickClip({id: 'x', audio: 'あ'}, {x: 'f.mp3'}) === null && pickClip({id: 'x', audio: 'あ'}, null) === null;
+    out.clipHeard = used.clip;   // 这次自检里有几道听力题放的是录音（题库里有录音的才会大于 0）
     out.readOk = used.read > 0 && used.readG > 0 && used.readL > 0 && !readBad.length; if (readBad.length) out.readBad = readBad.slice(0, 5);
     out.ok = out.done && out.cleared === out.planned && out.firstRound === out.total && used.click > 0 && used.key > 0 && used.form > 0 && used.nextBtn > 0 && used.enter > 0 && used.listen > 0 && out.listenLogged && out.topOk && out.sumOk && out.flagOk && used.down > 0 && !planBox.hidden &&
       wrongChoice && wrongTyped && digitIgnored === true && saveFail === true && out.onDisk && out.pending === 0 && out.wrong === 2 && out.mapShown &&
-      out.mapCards === content.points.length && out.summary && out.clips && !out.alert && out.readOk &&
+      out.mapCards === content.points.length && out.summary && out.clips && !out.alert && out.readOk && out.clipPick &&
       (out.place === 'off' || out.place.ok) && out.drill.ok && out.diskFields;
   } catch (e) { out.ok = false; out.error = e.message; }
   document.body.dataset.selftest = JSON.stringify(out);
