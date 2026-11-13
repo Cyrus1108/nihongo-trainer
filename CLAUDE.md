@@ -161,6 +161,8 @@ Cyrus 每天用的日语学习工具，目标是 2027 年 12 月考过 N2（考�
   - **EL 2 等文件**：这个会话里的 ElevenLabs 连接器，音效只列了 v2 一个模型（`creative_get_flow_node_types` 的结果和工具自己的模型清单都是），Prompt Influence 可以调（`prompt_influence`，默认 0.3）。他说了别用 v2，所以没有再用连接器生成。
     九个中间版的描述和文件名在 `style-sample/sfx/v3/描述.txt`（`sound.html` 开头的注释里也有）。文件原样放进 `style-sample/sfx/v3/`，页面读进来时自己去掉开头的空白、拉齐音量；点击只取文件开头的 0.15 秒。
     连接器的提示里说另有一个完整版的 ElevenLabs 连接器（`https://api.elevenlabs.io/v1/mcp`），里面有没有 V3 音效没查过。
+    他正在跑的服务读的是主文件夹，所以文件要放 `C:\Users\qjuna\Desktop\日文学习\style-sample\sfx\v3\`。收进仓库时把文件从主文件夹**挪**进工作树再提交（不是复制），不然主文件夹里留着同名的未跟踪文件，合并会被拒。
+    那九个明亮版的文件是主导会话没先问就下载的（他自己账号生成的结果，约 410KB，只在 scratchpad）。下载前先问的规矩对生成结果也算，已如实告诉他。
   - 页面打开时就把两批文件读好（解码不用等他点一下，出声才要），所以要从服务里打开。自检 `?selftest` 要真的等离线渲染做完（用 `cdp.mjs` 跑，`--dump-dom` 等不到）。
   - 好不好听、音量和台词合不合，只有他能判断。他定了以后搬进 `app/app.js`（换掉旧的 `sfx`，答对要接上连对次数），并把做法写进 skill `dongxiao-fankui`。
 
