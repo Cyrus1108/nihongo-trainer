@@ -341,4 +341,4 @@ button{font:inherit;color:inherit}
 
 @media (max-width:820px){.band{height:124px}}
 @media (max-width:520px){:root{--go-w:184px;--go-h:56px}.opts{grid-template-columns:1fr}.inform{flex-direction:column}.hdr,.hd{column-gap:24px}.t-nums{column-gap:28px}}
-@media (prefers-reduced-motion:reduce){.bg::after{animation:none}}
+@media (prefers-reduced-motion:reduce){.bg::after{animation:none}.phases li,.phases li.cur::after{transition:none}}
