@@ -1270,16 +1270,16 @@ function startPractice() {
   if (!p.n || !ready || midnight()) return;
   const g = Core.buildDrill(pool(), log, today, cfg, {ids: pageIds(t), size: Infinity});
   if (!g.total) return;
+  const name = t.kind === 'w' ? t.id : pointById.get(t.id).name, was = {mode, group};
+  group = g; mode = 'focus';
+  recompute();
+  const q = queueOf(sess); if (!q.length) { mode = was.mode; group = was.group; recompute(); return; }   // 挑不出题就留在学习页，什么都不动
   // 离开学习页：做题页那边停着的结算放下，和回主界面一样（作答都已经存了）
   clearTimeout(advT); autoAdv = false; pendAdv = false; hush(); stopAnnounce(); skipBanner(); stopCount();
-  const name = t.kind === 'w' ? t.id : pointById.get(t.id).name;
-  learnStack = []; cur = null; locked = false;
-  group = g; mode = 'focus'; lastPhase = null; groupFired = false;
-  recompute();
-  const q = queueOf(sess); if (!q.length) { mode = 'day'; group = null; recompute(); return; }
+  learnStack = []; cur = null; locked = false; lastPhase = null; groupFired = false;
   const l = pickLine('group.focus', LINES.start);
   startPlay({title: '练这几题', nums: [[q.length, '题'], [Core.minutesFor(q), '分钟左右']],
-             chips: [{name}].concat(SKILL_OPTS.map(o => ({key: o.v, name: o.name, n: q.filter(i => i.skill === o.v).length})).filter(c => c.n)),
+             chips: [{name, ja: t.kind === 'w'}].concat(SKILL_OPTS.map(o => ({key: o.v, name: o.name, n: q.filter(i => i.skill === o.v).length})).filter(c => c.n)),
              banner: {t: '练这几题', ja: l.ja, zh: l.zh, acc: 'hot', tag: `${q.length} 题`, short: true}});
 }
 
@@ -1519,7 +1519,7 @@ function launch(o) {
   launching = true; L = {anims: [], timers: [], o, swapped: false, revealed: false};
   lTitle.textContent = o.title;
   lNums.innerHTML = o.nums.map(([n, k]) => `<span class="l-num"><b>${esc(n)}</b><span>${esc(k)}</span></span>`).join('');
-  lChips.innerHTML = o.chips.map(c => `<li class="chip" style="--dc:${c.key ? hueOf(c.key) : 'var(--line)'}">${esc(c.name)}${c.n != null ? `<span class="read">${esc(c.n)}</span>` : ''}</li>`).join('');
+  lChips.innerHTML = o.chips.map(c => `<li class="chip" style="--dc:${c.key ? hueOf(c.key) : 'var(--line)'}"${c.ja ? ' lang="ja"' : ''}>${esc(c.name)}${c.n != null ? `<span class="read">${esc(c.n)}</span>` : ''}</li>`).join('');
   launchEl.hidden = false;
   const D_ = RM ? 1000 : LAUNCH_MS, A = (node, kf) => L.anims.push(node.animate(kf, {duration: D_, fill: 'both', easing: 'linear'}));
   // 一个元素：a 到 b 毫秒进场，c 到 d 毫秒退场
