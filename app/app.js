@@ -20,12 +20,17 @@ const vDone = $('vDone'), barDone = $('barDone'), vCombo = $('vCombo'), vStreak 
       voiceName = $('voiceName'), noteEl = $('note'), listenEl = $('listen'), playBtn = $('play'), slowBtn = $('slow'), qScript = $('qScript'),
       planBox = $('planBox'), planSum = $('planSum'), planNote = $('planNote'),
       nDone = $('nDone'), nTotal = $('nTotal'), nCombo = $('nCombo'), dDone = $('dDone'), dCombo = $('dCombo'),
-      flagBox = $('flagBox'), flagBtn = $('flag'), flagDone = $('flagDone');
+      flagBox = $('flagBox'), flagBtn = $('flag'), flagDone = $('flagDone'),
+      toPlaceBtn = $('toPlace'), toDrillBtn = $('toDrill'), backBtn = $('back');
 
 /* ---------- 台词 ---------- */
 const LINES = {
   start:   {t: '开局', ja: '今日も始めましょう。', zh: '今天也开始吧。', acc: 'hot'},
   phase:   {review: {ja: 'まずは復習です。', zh: '先复习。'}, vocab: {ja: '次は単語です。', zh: '接下来是单词。'}, grammar: {ja: '次は文法です。', zh: '接下来是文法。'}, listening: {ja: '次は聴解です。', zh: '接下来是听力。'}},
+  // 摸底和加练：开头一句、做完一句。摸底一个词只问一次，答错直接下一题
+  group:   {place: {t: '摸底', ja: '知っている単語を確かめましょう。', zh: '看看哪些词已经认得。'},
+            drill: {t: '加练', ja: '苦手なところを練習しましょう。', zh: '练一练弱的地方。'}},
+  groupDone: {t: '这一组做完了', ja: 'お疲れさまでした。', zh: '辛苦了。', acc: 'ok'},
   streak:  {5: {t: '连对五题', ja: '五問連続で正解。その調子です。', zh: '连续答对五题，保持这个状态。'},
             10: {t: '连对十题', ja: '十問連続で正解。すばらしいです。', zh: '连续答对十题，太棒了。'},
             20: {t: '连对二十题', ja: '二十問連続で正解。見事です。', zh: '连续答对二十题，漂亮。'}},
@@ -251,6 +256,8 @@ function shake() {
 /* ---------- 数据 ---------- */
 let cfg = null, content = {points: [], items: [], groups: []}, pointById = new Map(), log = [], today = '';
 let state = new Map(), stats = new Map(), plan = {phases: [], total: 0, moreNew: 0}, sess = null, extra = 0;
+// mode：'day' 今天的课表；'place' 摸底的一组；'drill' 加练的一组。做一组时 plan 和 sess 换成这一组的，今天课表的留在 dayPlan、daySess。
+let mode = 'day', group = null, dayPlan = plan, daySess = null, drillRound = 0, groupFired = false;
 let cur = null, locked = false, advT = 0, lastPhase = null, summaryFired = false, view = 'train', wrongN = 0, ready = false;
 const pending = []; let flushing = false;
 
@@ -260,12 +267,43 @@ function usable(it, ids) {
     ((it.type === 'choice' && Array.isArray(it.options) && it.options.includes(it.answer)) ||
      (it.type === 'input' && Array.isArray(it.accept) && it.accept.length));
 }
+const pool = () => content.items.filter(i => i.skill !== 'listening' || canHear(i));   // 出不了声的听力题不排：没有日语语音、也没有录好的配音
 function recompute() {
-  state = Core.replay(log, undefined, cfg.engine);   // 加练记录算不算进排程，由配置里的 engine 决定；没配置时和以前一样
+  // 加练记录算不算进排程由 engine.drill 定；摸底的规则要题库，只在 engine.placement 开着时才起作用。没配置时和以前一样
+  state = Core.replay(log, undefined, cfg.engine, content.items);
   stats = Core.pointStats(content.points, content.items, state, today);
-  const pool = content.items.filter(i => i.skill !== 'listening' || canHear(i));   // 出不了声的听力题不排：没有日语语音、也没有录好的配音
-  plan = Core.buildPlan(pool, log, today, cfg, extra);
-  sess = Core.sessionState(plan, log, today);
+  dayPlan = Core.buildPlan(pool(), log, today, cfg, extra);
+  daySess = Core.sessionState(dayPlan, log, today, cfg.engine);   // 摸底和加练的记录不算进今天课表的进度
+  if (mode === 'place') { plan = group; sess = Core.placeState(group, log, today); }
+  else if (mode === 'drill') { plan = group; sess = Core.drillState(group, log, today); }
+  else { plan = dayPlan; sess = daySess; }
+}
+// 入口上的数：还剩几个词没摸底、加练凑得出几题。加练要把整份记录过几遍，按记录条数记住上一次的结果
+let drillMemo = null;
+function drillPlan(round) {
+  const key = `${log.length}|${round}|${extra}`;
+  if (!drillMemo || drillMemo.key !== key) drillMemo = {key, plan: Core.buildDrill(pool(), log, today, cfg, {round})};
+  return drillMemo.plan;
+}
+function placeLeft() { return Core.placeOn(cfg.engine) ? Core.buildPlacement(pool(), log, today, cfg).left : 0; }
+function renderEntries() {
+  const left = placeLeft(), dr = drillPlan(drillRound);
+  toPlaceBtn.hidden = !left; toPlaceBtn.textContent = `摸底 · 还剩 ${left} 个词`;
+  toDrillBtn.hidden = !dr.total; toDrillBtn.textContent = `加练 · ${dr.total} 题`;
+}
+function startGroup(kind) {
+  sfx.tick(); clearTimeout(advT);
+  group = kind === 'place' ? Core.buildPlacement(pool(), log, today, cfg) : drillPlan(drillRound);
+  if (!group.total) { group = null; return; }
+  mode = kind; lastPhase = null; groupFired = false;
+  recompute(); renderTop(); showCurrent();
+  const l = LINES.group[kind];
+  fire({t: l.t, ja: l.ja, zh: l.zh, acc: 'hot', tag: `${group.total} 题`, short: true});
+}
+function backToDay() {
+  sfx.tick(); clearTimeout(advT);
+  mode = 'day'; group = null; lastPhase = null;
+  recompute(); renderTop(); showCurrent();
 }
 function showAlert(text, retry) { alertText.textContent = text; alertBtn.hidden = !retry; alertEl.hidden = false; }
 async function flush() {
@@ -357,7 +395,7 @@ function levelUpCard(id) {
 /* ---------- 题目面板 ---------- */
 function clearPanel() {
   clearTimeout(advT); stopCount();
-  for (const n of [qTag, listenEl, opts, inForm, sumEl, weakEl, qScript, qWhy, moreBtn, toMapBtn, nextBtn, flagBox]) n.hidden = true;
+  for (const n of [qTag, listenEl, opts, inForm, sumEl, weakEl, qScript, qWhy, moreBtn, toMapBtn, nextBtn, flagBox, toPlaceBtn, toDrillBtn, backBtn]) n.hidden = true;
   qNo.textContent = ''; qHint.textContent = ''; qWhy.className = 'q-why';
 }
 function message(title, hint) {
@@ -371,9 +409,9 @@ function showCurrent() {
   locked = false; cur = null;
   renderPhases(); renderCards();
   if (!content.items.length) return message('题库是空的', 'content 文件夹里还没有题目。');
-  if (sess.cur === -1) return showSummary();
+  if (sess.cur === -1) return mode === 'day' ? showSummary() : showGroupSummary();
   const ph = sess.phases[sess.cur], it = ph.queue[0];
-  if (lastPhase !== null && lastPhase !== ph.key) {
+  if (lastPhase !== null && lastPhase !== ph.key && LINES.phase[ph.key]) {
     const l = LINES.phase[ph.key];
     const was = sess.phases.findIndex(x => x.key === lastPhase) + 1 || sess.cur + 1;   // 上一个阶段是第几个；找不到就不滚
     fire({t: ph.name, ja: l.ja, zh: l.zh, acc: 'hot', roll: ['', was, sess.cur + 1, `/${plan.phases.length + 1}`], short: true});
@@ -382,6 +420,7 @@ function showCurrent() {
   const tries = log.filter(r => r.d === today && r.item === it.id).length;
   cur = {item: it, shownAt: Date.now(), plays: 0, slow: 0};
   clearPanel();
+  if (mode === 'day') renderEntries(); else backBtn.hidden = false;
   const pt = pointById.get(it.points[0]);
   qTag.textContent = pt ? pt.name : ''; qTag.hidden = !pt;
   qNo.innerHTML = `<span class="k" lang="ja">${esc(it.src)}</span><span class="read">${Math.min(ph.cleared + 1, ph.total)}/${ph.total}</span>`;
@@ -411,6 +450,9 @@ function answer(given) {
   const cleared0 = sess.cleared, combo0 = sess.combo;
   const rec = {t: Date.now(), d: today, item: it.id, ok, ans: String(given).slice(0, 200), ms: Date.now() - cur.shownAt};
   if (it.skill === 'listening') { rec.plays = cur.plays; rec.slow = cur.slow; }
+  if (mode === 'place') rec.place = 1; else if (mode === 'drill') rec.drill = 1;
+  if (mode === 'day') answeredThisVisit = true;
+  toPlaceBtn.hidden = toDrillBtn.hidden = true;
   log.push(rec); save(rec);
   recompute(); renderTop(true);
   delta(dDone, sess.cleared - cleared0);                         // 今日进度旁边的 +1
@@ -441,7 +483,7 @@ function answer(given) {
   let leveled = false;
   it.points.forEach((pid, i) => {
     const s = stats.get(pid); if (!s) return;
-    if (s.level > before[i]) {
+    if (s.level > before[i] && mode !== 'place') {   // 摸底一组四十题差不多都在同一个知识点里，全对会连着晋升两次，摸底时不放
       levelUpCard(pid);
       if (!leveled) {
         leveled = true;
@@ -496,10 +538,11 @@ flagChoices.forEach(b => b.addEventListener('click', async () => {
 function showSummary() {
   cur = null; clearPanel();
   qText.lang = 'zh-Hans';
+  renderEntries();
   if (!plan.total) { qText.textContent = '今天没有要做的题'; qHint.textContent = '没有到期的复习，也没有新题了。'; toMapBtn.hidden = false; return; }
   qNo.innerHTML = `<span class="read">${today}</span>`;
   qText.textContent = '今天的份做完了';
-  const startStats = Core.pointStats(content.points, content.items, Core.replay(log, today, cfg.engine), today);
+  const startStats = Core.pointStats(content.points, content.items, Core.replay(log, today, cfg.engine, content.items), today);
   const promoted = content.points.filter(p => stats.get(p.id).level > startStats.get(p.id).level).length;
   const tomorrow = Core.addDays(today, 1);
   let dueTomorrow = 0; for (const s of state.values()) if (s.due <= tomorrow) dueTomorrow++;
@@ -511,7 +554,7 @@ function showSummary() {
     [dueTomorrow, '道题明天到期', ''],
   ];
   const pi = planInfo(); if (pi) rows.push(pi.row);
-  const justDone = !summaryFired && sess.answered > 0 && answeredThisVisit;   // 刚做完最后一题才数数字；回头再看时直接显示
+  const justDone = !summaryFired && sess.answered > 0 && answeredThisVisit && lastPhase !== null;   // 刚做完最后一题才数数字；回头再看、从加练回来时直接显示
   sumEl.innerHTML = rows.map(([n, t, c]) => `<li><span class="n ${c}">${n}</span><span>${t}</span></li>`).join('');
   sumEl.hidden = false;
   const byId = new Map(content.items.map(i => [i.id, i]));
@@ -523,6 +566,34 @@ function showSummary() {
     summaryFired = true;
     const l = sess.wrongItems.length === 0 ? LINES.perfect : LINES.done;
     fire({t: l.t, ja: l.ja, zh: l.zh, acc: l.acc, seal: l.seal, clip: l.clip, roll: ['', sess.cleared - 1, sess.cleared, `/${sess.total}`]});
+  }
+}
+// 摸底或加练的一组做完：摸底写认得几个、不认得几个、还剩几个；加练写做了几题、第一次就答对多少
+function showGroupSummary() {
+  cur = null; clearPanel();
+  qText.lang = 'zh-Hans';
+  qNo.innerHTML = `<span class="read">${today}</span>`;
+  let rows, more;
+  if (mode === 'place') {
+    const left = placeLeft();
+    qText.textContent = '这一组摸完了';
+    rows = [[sess.known, '个词认得 · 两到四周后再考一次', 'good'], [sess.unknown, '个词不认得 · 明天开始学', sess.unknown ? 'bad' : ''], [left, '个词还没摸']];
+    more = left > 0;
+  } else {
+    const pct = sess.distinct ? Math.round(100 * sess.firstOk / sess.distinct) : 0;
+    qText.textContent = '这一组加练做完了';
+    rows = [[sess.distinct, '道题做完', ''], [`${pct}%`, '第一次就答对', pct >= 80 ? 'good' : 'bad']];
+    more = drillPlan(drillRound + 1).total > 0;
+  }
+  sumEl.innerHTML = rows.map(([n, t, c]) => `<li><span class="n ${c || ''}">${n}</span><span>${t}</span></li>`).join('');
+  sumEl.hidden = false;
+  moreBtn.hidden = !more; backBtn.hidden = false;
+  const justDone = !groupFired && sess.answered > 0;
+  if (justDone && !RM) { enter([qText]); countRows(rows); } else enter([qText, sumEl]);
+  if (justDone) {
+    groupFired = true;
+    const l = LINES.groupDone;
+    fire({t: l.t, ja: l.ja, zh: l.zh, acc: l.acc, roll: ['', sess.cleared - 1, sess.cleared, `/${sess.total}`]});
   }
 }
 // 结算的数字一行一行出来，每行从 0 数到结果。只有整数和百分比会数，「–」这类原样显示。
@@ -570,6 +641,8 @@ function renderPlan() {
     [(Math.ceil(r.perDay * 10) / 10).toFixed(1), `个词每天要新学会 · 到 ${r.next.name}（${r.next.date}）还差 ${r.gap} 个`, ''],
     [`${gDone}/${gPts.length}`, '个文法知识点到了 L4 · 文法没有可对照的公开数字，只看掌握了多少', ''],
   ];
+  const ps = Core.placementStats(content.items, log, cfg.engine);   // 摸底开着时才有
+  if (ps && ps.probed) rows.splice(2, 0, [ps.known, `个词摸底时认得 · 起点已经算过，不再算进学会 · 摸了 ${ps.probed}/${ps.words} 个，不认得 ${ps.unknown} 个`, '']);
   planSum.innerHTML = rows.map(([n, t, c]) => `<li><span class="n ${c}">${n}</span><span>${esc(t)}</span></li>`).join('');
   planNote.textContent = `词汇量是各级的常见估算 · 起点 ${p.baselineWords} · ` + p.milestones.map(m => `${m.name} ${m.words}`).join(' · ');
 }
@@ -604,7 +677,7 @@ function setView(v) {
 const firstInput = () => { gesture = true; skipBanner(); };
 addEventListener('pointerdown', firstInput, true);
 addEventListener('keydown', firstInput, true);
-opts.addEventListener('click', e => { const b = e.target.closest('.opt'); if (b && !b.disabled) { answeredThisVisit = true; answer(b.dataset.v); } });
+opts.addEventListener('click', e => { const b = e.target.closest('.opt'); if (b && !b.disabled) answer(b.dataset.v); });
 let composing = false;
 inBox.addEventListener('compositionstart', () => { composing = true; });
 inBox.addEventListener('compositionend', () => { composing = false; });
@@ -613,18 +686,26 @@ inForm.addEventListener('submit', e => {
   if (locked) return advance();
   if (composing) return;
   const v = inBox.value.trim(); if (!v) return;
-  answeredThisVisit = true; answer(v);
+  answer(v);
 });
 nextBtn.addEventListener('click', () => { sfx.tick(); advance(); });
 playBtn.addEventListener('click', () => speakQ(1));
 slowBtn.addEventListener('click', () => speakQ(0.7));
 moreBtn.addEventListener('click', () => {
+  if (mode !== 'day') {   // 摸底、加练的「再来一组」
+    const kind = mode;
+    if (kind === 'drill') { drillRound++; try { sessionStorage.setItem('drill', JSON.stringify({d: today, n: drillRound})); } catch (e) {} }
+    return startGroup(kind);
+  }
   sfx.tick();
   extra += cfg.newPerDay;
   try { sessionStorage.setItem('extra', JSON.stringify({d: today, n: extra})); } catch (e) {}
   recompute(); renderTop(); summaryFired = false; showCurrent();
 });
 toMapBtn.addEventListener('click', () => { sfx.tick(); setView('map'); });
+toPlaceBtn.addEventListener('click', () => startGroup('place'));
+toDrillBtn.addEventListener('click', () => startGroup('drill'));
+backBtn.addEventListener('click', backToDay);
 alertBtn.addEventListener('click', flush);
 tSfx.addEventListener('click', () => { setToggle(tSfx, '音效', !on(tSfx)); sfx.tick(); });
 tVoice.addEventListener('click', () => { setToggle(tVoice, '语音', !on(tVoice)); if (!on(tVoice)) hush(); });
@@ -634,7 +715,7 @@ addEventListener('keydown', e => {
   const t = e.target, tag = t && t.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA') return;            // 打字时不抢按键
   if (/^[1-4]$/.test(e.key) && cur && cur.item.type === 'choice' && !locked) {
-    const b = $$('.opt')[+e.key - 1]; if (b) { answeredThisVisit = true; answer(b.dataset.v); }
+    const b = $$('.opt')[+e.key - 1]; if (b) answer(b.dataset.v);
   } else if ((e.key === 'Enter' || e.key === ' ') && !nextBtn.hidden) {
     if (t && t.closest && t.closest('button')) return;
     e.preventDefault(); advance();
@@ -665,7 +746,10 @@ async function boot() {
   if (data.backup && data.backup.error) warns.push(data.backup.error);
   if (warns.length) showAlert(warns.join(' '), false);
   try { const x = JSON.parse(sessionStorage.getItem('extra') || 'null'); if (x && x.d === today) extra = x.n | 0; } catch (e) {}
+  try { const x = JSON.parse(sessionStorage.getItem('drill') || 'null'); if (x && x.d === today) drillRound = x.n | 0; } catch (e) {}
   const params = new URLSearchParams(location.search);
+  // 自检时可以加 &placement 打开摸底，不用改 config.json；只在测试进度文件夹上有效
+  if (data.testMode && params.has('placement')) cfg.engine = Object.assign({}, cfg.engine, {placement: true});
   await voicesReady;
   stubVoice = !!data.testMode && (params.has('selftest') || params.has('fakevoice'));   // 测试用的浏览器没有语音，假装有一个
   canListen = content.items.some(i => i.skill === 'listening' && canHear(i));
@@ -744,10 +828,65 @@ async function selfTest() {
       n++;
     };
     const run = async () => { while (cur && n < 2000) await step(); };
+    // 做一组摸底或加练：真实的点击和提交；wrongFirst 时第一题故意答错。返回出过哪些题、这一组存下的记录
+    const runGroup = async (kind, wrongFirst) => {
+      const seen = [], from = log.length;
+      for (let k = 0; cur && k < 300; k++) {
+        const it = cur.item;
+        if (kind === 'place' && !it.probe) throw new Error(`摸底出了不是摸底题的题 ${it.id}`);
+        seen.push(it.id);
+        if (it.skill === 'listening') click(playBtn);
+        const wrong = wrongFirst && k === 0;
+        if (it.type === 'choice') click($$('.opt').find(b => (b.dataset.v === it.answer) !== wrong));
+        else { inBox.value = wrong ? 'まちがい' : it.accept[0]; inForm.requestSubmit(); }
+        if (nextBtn.hidden) throw new Error('答完没有「下一题」');
+        if (kind === 'place' && wrong && qWhy.hidden) throw new Error('摸底答错后没显示答案');
+        click(nextBtn);
+      }
+      return {seen, recs: log.slice(from)};
+    };
+    const dayNow = () => JSON.stringify([dayPlan.total, daySess.cleared, daySess.answered, daySess.combo, daySess.wrongItems]);
+    // 先做一组摸底（摸底开着时）：只出摸底题、不重问、记录带 place，今天课表的进度不动
+    out.place = 'off';
+    if (Core.placeOn(cfg.engine)) {
+      const day0 = dayNow(), left0 = placeLeft();
+      if (toPlaceBtn.hidden || !toPlaceBtn.textContent.includes(String(left0))) throw new Error('开始做题前没有摸底入口，或者没写还剩几个词');
+      click(toPlaceBtn);
+      const total = plan.total;
+      if (mode !== 'place' || phasesEl.textContent !== '摸底结算' || nTotal.textContent !== String(total)) throw new Error('做摸底时阶段条或顶上的进度不是这一组的');
+      const g = await runGroup('place', true);
+      await tick(150);   // 等顶上的数字滚完
+      const sumShown = !sumEl.hidden && !backBtn.hidden && qText.textContent === '这一组摸完了';
+      out.place = {total, asked: g.seen.length, distinct: new Set(g.seen).size, recs: g.recs.length,
+        fields: g.recs.every(r => r.place === 1 && r.drill === undefined), firstWrong: g.recs[0] && g.recs[0].ok === false,
+        known: sess.known, unknown: sess.unknown, left: placeLeft(), left0, sumShown, top: vDone.textContent};
+      let next = null;
+      if (!moreBtn.hidden) { click(moreBtn); next = cur && cur.item.id; }   // 「再来一组」换成下一组
+      out.place.nextNew = !!next && !g.seen.includes(next);
+      click(backBtn);
+      out.place.dayKept = mode === 'day' && dayNow() === day0;
+      out.place.ok = total > 0 && out.place.asked === total && out.place.distinct === total && out.place.recs === total && out.place.fields && out.place.firstWrong &&
+        out.place.known === total - 1 && out.place.unknown === 1 && out.place.left === left0 - total && sumShown && out.place.top === `${total}/${total}` &&
+        out.place.nextNew === (left0 > total) && out.place.dayKept;
+    }
     await run();
     out.firstRound = sess.cleared;
     for (let r = 0; r < 12 && (!used.form || !used.listen || saveFail === null) && plan.moreNew > 0; r++) { click(moreBtn); await run(); }   // 加练到输入题、听力题和存档失败都测到
     await settle();
+    // 结算以后做一组加练：记录带 drill，今天课表的进度不动
+    {
+      const day0 = dayNow(), dn = drillPlan(drillRound).total;
+      if (toDrillBtn.hidden || !toDrillBtn.textContent.includes(String(dn))) throw new Error('结算时没有加练入口，或者没写几题');
+      click(toDrillBtn);
+      if (mode !== 'drill' || phasesEl.textContent !== '加练结算') throw new Error('做加练时阶段条不是这一组的');
+      const g = await runGroup('drill', false);
+      out.drill = {total: dn, asked: g.seen.length, recs: g.recs.length, fields: g.recs.every(r => r.drill === 1 && r.place === undefined),
+        sumShown: !sumEl.hidden && qText.textContent === '这一组加练做完了'};
+      click(backBtn);
+      out.drill.dayKept = mode === 'day' && dayNow() === day0 && !sumEl.hidden;
+      out.drill.ok = dn > 0 && out.drill.asked === dn && out.drill.recs === dn && out.drill.fields && out.drill.sumShown && out.drill.dayKept;
+      await settle();
+    }
     await tick(900);   // 等最后一次数字滚动和结算计数走完
     // 顶栏显示的数和实际的一样；结算第一行数到了做完的题数
     out.topOk = vDone.textContent === `${sess.cleared}/${sess.total}` && nCombo.textContent === String(sess.combo);
@@ -767,7 +906,8 @@ async function selfTest() {
       mapCards: mapGroups.querySelectorAll('.card').length, summary: !sumEl.hidden, clips: loaded.every(Boolean), alert: alertEl.hidden ? '' : alertText.textContent});
     out.ok = out.done && out.cleared === out.planned && out.firstRound === out.total && used.click > 0 && used.key > 0 && used.form > 0 && used.nextBtn > 0 && used.enter > 0 && used.listen > 0 && out.listenLogged && out.topOk && out.sumOk && out.flagOk && used.down > 0 && !planBox.hidden &&
       wrongChoice && wrongTyped && digitIgnored === true && saveFail === true && out.onDisk && out.pending === 0 && out.wrong === 2 && out.mapShown &&
-      out.mapCards === content.points.length && out.summary && out.clips && !out.alert;
+      out.mapCards === content.points.length && out.summary && out.clips && !out.alert &&
+      (out.place === 'off' || out.place.ok) && out.drill.ok;
   } catch (e) { out.ok = false; out.error = e.message; }
   document.body.dataset.selftest = JSON.stringify(out);
 }
