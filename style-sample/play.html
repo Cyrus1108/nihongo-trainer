@@ -10,9 +10,9 @@
    颜色变量和做题页的样式照 app/style.css 原样抄；新加的样式都挂在开关的 class 下面（.sub-top、.fb-up、.fb-side、.zh-ink、.zh-big）。
    字号三档：标题、正文、读数。「正文大一档」是把正文这一档整体从 16 调到 18，不是加第四种。动画只动 transform 和 opacity。
    不出声：没有语音、没有音效、不读服务、不存任何东西。
-   自检：地址加 ?selftest，结果写在 body 的 data-selftest（ok 或出错的清单）。实测要快进约 19 秒，budget 给 30000：
+   自检：地址加 ?selftest，结果写在 body 的 data-selftest（ok 或出错的清单）。实测要快进 19 到 30 秒，budget 给 60000：
      node <dongxiao-fankui 的 scripts/cdp.mjs> <快进场景> <输出文件夹> "file:///.../play.html?selftest"，场景照 tools/selftest_vt.mjs：先打开页面，再发
-     Emulation.setVirtualTimePolicy {policy:'pauseIfNetworkFetchesPending', budget:30000}，每 0.5 秒读一次 data-selftest。
+     Emulation.setVirtualTimePolicy {policy:'pauseIfNetworkFetchesPending', budget:60000}，每 0.5 秒读一次 data-selftest。
      快进时动画不前进，所以量位置前自检会先把做题页上的动画收掉。
    版面检查：window.__sweep() 把所有开关的组合在「答错的选择题、答错的听力题、答错的输入题、答对的选择题、结算」下各量一遍，返回出问题的清单；1280、390、减少动画各调一次。 */
 :root{
@@ -89,17 +89,21 @@ button{font:inherit;color:inherit}
 :focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 #viewTrain{display:grid;gap:18px;grid-template-columns:minmax(0,1fr);align-content:start;min-width:0}
 
-/* 阶段条 */
-.phases{position:relative;border-bottom:2px solid var(--line);overflow-x:auto}
-.phases ol{display:flex;gap:6px;min-width:max-content}
-.phases li{position:relative;z-index:1;padding:8px 18px 10px;color:var(--dim);display:flex;align-items:center;gap:8px;white-space:nowrap;transition:color 0s .16s}
-.phases li::before{content:"";width:7px;height:7px;background:var(--line);transform:rotate(45deg)}
+/* 阶段条（照正式页面 main 80621c6：三段式，底色由当前那一格自己带） */
+.phases{position:relative;border-bottom:2px solid var(--line);overflow:hidden}
+.phases ol{position:relative;height:46px}
+.phases li{position:absolute;left:0;top:0;height:100%;padding:0 14px;color:var(--dim);display:flex;align-items:center;gap:8px;white-space:nowrap;overflow:hidden;
+  transition:transform .45s var(--ease),width .45s var(--ease),background-color .25s,color 0s .16s}
+.phases ol.still li{transition:none}
+.phases li::before{content:"";flex:none;width:7px;height:7px;background:var(--line);transform:rotate(45deg)}
 .phases li.done{color:var(--ink)}
 .phases li.done::before{background:var(--ok)}
-.phases li.cur{color:var(--pon,var(--on-fill));font-weight:700}
+.phases li.cur{z-index:1;padding:0 18px;background:var(--pc,var(--hot));color:var(--pon,var(--on-fill));font-weight:700}
 .phases li.cur::before{background:var(--pon,var(--on-fill))}
+.phases li.cur::after{content:"";position:absolute;left:0;bottom:0;height:4px;width:calc(var(--p,0)*100%);background:var(--pon,var(--on-fill));opacity:.5;transition:width .3s var(--ease)}
+.phases li.tight{padding:0;justify-content:center}
+.phases li.tight .nm{display:none}
 .phases .pc{display:inline-block;text-align:left;color:inherit;font-weight:700}
-.ind{position:absolute;left:0;top:0;bottom:0;width:1px;background:var(--pc,var(--hot));transform-origin:left;transform:scaleX(0);transition:transform .45s var(--ease)}
 
 /* 题目（照正式页面） */
 .stage{display:grid;gap:14px;align-content:start;grid-template-columns:minmax(0,1fr)}
@@ -265,7 +269,7 @@ button{font:inherit;color:inherit}
   <main class="body">
     <section id="viewTrain">
       <div class="stage" id="stage">
-        <nav class="phases" aria-label="阶段"><ol id="phases"></ol><i class="ind" id="ind"></i></nav>
+        <nav class="phases" aria-label="阶段"><ol id="phases"></ol></nav>
         <section class="q" id="q" aria-live="polite">
           <div class="q-meta"><span class="tag" id="qTag" hidden></span><span class="q-src" id="qNo"></span></div>
           <div class="q-top" id="qTop">
@@ -412,7 +416,7 @@ const ORDER = {'vr-01': [2, 0, 1], 'vm-01': [1, 2, 0], 'pa-01': [1, 0], 'ls-23':
 const LONGEST = {ja: '全問正解です。お見事！その調子で、次も頑張りましょう。', zh: '全部答对，漂亮！保持这个状态，下一组也加油。'};   // 正式页面 LINES 里最长的一对台词
 
 const nDone = $('nDone'), nTotal = $('nTotal'), barDone = $('barDone'), dDone = $('dDone'), nCombo = $('nCombo'), vCombo = $('vCombo'), dCombo = $('dCombo'),
-      phasesEl = $('phases'), ind = $('ind'), stage = $('stage'), qBox = $('q'), qTag = $('qTag'), qNo = $('qNo'), qTop = $('qTop'), qLead = $('qLead'), qAside = $('qAside'),
+      phasesEl = $('phases'), stage = $('stage'), qBox = $('q'), qTag = $('qTag'), qNo = $('qNo'), qTop = $('qTop'), qLead = $('qLead'), qAside = $('qAside'),
       qText = $('qText'), qHint = $('qHint'), listenEl = $('listen'), opts = $('opts'), inForm = $('inForm'), inBox = $('inBox'), inGo = $('inGo'),
       sumEl = $('sum'), weakEl = $('weak'), qScript = $('qScript'), qWhy = $('qWhy'), qFoot = $('qFoot'), flagBox = $('flagBox'),
       moreBtn = $('more'), toHomeBtn = $('toHome'), nextBtn = $('next'), voice = $('voice'), vJa = $('vJa'), vZh = $('vZh'), cardsEl = $('cards'),
@@ -542,7 +546,9 @@ function renderTop() {
   setNum(nCombo, S.combo); vCombo.classList.toggle('lit', S.combo > 0);
 }
 
-/* ---------- 阶段条（照正式页面：当前阶段带进度，换阶段时滑到位、伸长宣布、缩回） ---------- */
+/* ---------- 阶段条（照正式页面 main 80621c6：三段式） ----------
+   做完的阶段靠左排，正在做的占中间一段、带「做了几题/共几题」和一条进度，还没到的排在右边。
+   底色是当前那一格自己的；位置和宽度算出来写在每一格上，换阶段时靠 CSS 过渡滑过去（450），再写「共 N 题」并弹一下（300），停 900，换成进度。 */
 let phaseKey = '', phaseIdx = -1, annT = [], announcing = false;
 const barNames = () => PHASES.map(p => p.name).concat(['结算']);
 const keyAt = k => (k < S.phases.length ? S.phases[k].key : 'end');
@@ -554,65 +560,75 @@ function phChip(li, k, kind) {
   const pc = document.createElement('span'), n = document.createElement('b'), rest = document.createElement('span');
   pc.className = 'pc read'; n.className = 'n';
   if (kind === 'count') n.textContent = `共 ${phTotal(k)} 题`;
-  else { pc.style.minWidth = `max(2.4em, ${String(phTotal(k)).length * 2 + 1.2}ch)`; put(n, phDone(k)); rest.textContent = `/${phTotal(k)}`; }
+  else { put(n, phDone(k)); rest.textContent = `/${phTotal(k)}`; }
   pc.append(n, rest); li.append(pc);
   return pc;
 }
-function placeInd(li, dur, easing) {
-  if (!li) { ind.style.transform = 'scaleX(0)'; return; }
-  const to = `translateX(${li.offsetLeft}px) scaleX(${li.offsetWidth})`;
-  if (dur && !RM && !INSTANT) {
-    const from = getComputedStyle(ind).transform;
-    ind.style.transition = 'none'; ind.style.transform = to;
-    ind.animate([{transform: from}, {transform: to}], {duration: dur, easing});
-  } else { ind.style.transition = INSTANT ? 'none' : ''; ind.style.transform = to; }
+function layBar() {
+  const W = phasesEl.clientWidth, lis = [...phasesEl.children]; if (!W || !lis.length || phaseIdx < 0) return;
+  const em = parseFloat(getComputedStyle(phasesEl).fontSize) || 16;
+  const gap = 6, curW = Math.round(Math.min(340, Math.max(170, W * .27))), curX = Math.round(Math.min(W * .36, W - curW));
+  const pack = (list, x0, room) => {
+    const nat = list.map(li => 43 + em * [...(li.firstChild ? li.firstChild.textContent : '')].length);   // 正式页面写死 16；这里按实际字号，正文调到 18 时名字才不被截
+    const tight = nat.reduce((a, b) => a + b, 0) + gap * Math.max(0, list.length - 1) > room;
+    const w = tight ? Math.max(14, Math.floor((room - gap * Math.max(0, list.length - 1)) / list.length)) : 0;
+    let x = x0;
+    list.forEach((li, j) => { const ww = tight ? w : nat[j]; li.classList.toggle('tight', tight); li.style.width = `${ww}px`; li.style.transform = `translateX(${x}px)`; x += ww + gap; });
+  };
+  pack(lis.slice(0, phaseIdx), 0, curX - gap);
+  pack(lis.slice(phaseIdx + 1), curX + curW + gap, W - curX - curW - gap);
+  const cur = lis[phaseIdx];
+  if (cur) { cur.classList.remove('tight'); cur.style.width = `${curW}px`; cur.style.transform = `translateX(${curX}px)`; }
 }
-function flip(mutate, dur, easing = EASE) {
-  const lis = [...phasesEl.children], before = lis.map(li => li.offsetLeft);
-  mutate();
-  if (RM || INSTANT) return;
-  lis.forEach((li, k) => { const d = before[k] - li.offsetLeft; if (d) li.animate([{transform: `translateX(${d}px)`}, {transform: 'none'}], {duration: dur, easing}); });
+function fillBar() {
+  const li = phasesEl.children[phaseIdx]; if (!li) return;
+  li.style.setProperty('--p', phTotal(phaseIdx) ? Math.min(1, phDone(phaseIdx) / phTotal(phaseIdx)) : 0);
 }
 function paintHue() {
-  const hue = HUE[keyAt(phaseIdx)];
-  for (const [k, v] of [['--pc', hue && hue[0]], ['--pon', hue && hue[1]]]) v ? $('viewTrain').style.setProperty(k, v) : $('viewTrain').style.removeProperty(k);
+  const hue = HUE[keyAt(phaseIdx)], v = $('viewTrain');
+  for (const [k, c] of [['--pc', hue && hue[0]], ['--pon', hue && hue[1]]]) c ? v.style.setProperty(k, c) : v.style.removeProperty(k);
 }
 function drawBar(bare) {
   const names = barNames();
   [...phasesEl.children].forEach((li, k) => {
     li.classList.toggle('done', k < phaseIdx); li.classList.toggle('cur', k === phaseIdx);
-    li.textContent = names[k];
+    li.innerHTML = `<span class="nm">${esc(names[k])}</span>`;
     if (!bare && k === phaseIdx && phTotal(k)) phChip(li, k, 'progress');
   });
-  paintHue(); placeInd(phasesEl.children[phaseIdx]);
+  paintHue(); fillBar(); layBar();
 }
+function still(draw) { phasesEl.classList.add('still'); draw(); void phasesEl.offsetWidth; phasesEl.classList.remove('still'); }
 function setPhase(i) {
   const changed = i !== phaseIdx && phaseIdx >= 0;
   stopAnnounce();
-  if (!changed || !phTotal(i) || INSTANT) { phaseIdx = i; drawBar(false); return; }
+  if (INSTANT) { phaseIdx = i; still(() => drawBar(false)); return; }
+  if (!changed || !phTotal(i)) { phaseIdx = i; drawBar(false); return; }
   const li = phasesEl.children[i], sparks = [HUE[keyAt(i)] ? HUE[keyAt(i)][0] : 'var(--hot)', 'var(--solid)'];
   announcing = true;
-  flip(() => { phaseIdx = i; drawBar(true); }, 450);
+  phaseIdx = i; drawBar(true);
   annT.push(setTimeout(() => {
-    let pc;
-    flip(() => { pc = phChip(li, i, 'count'); placeInd(li, 300, SPRING); }, 300);
-    if (!RM) pc.animate([{opacity: 0, transform: 'translateX(-8px)'}, {opacity: 1, transform: 'none'}], {duration: 180, easing: EASE});
+    const pc = phChip(li, i, 'count');
+    if (!RM) {
+      pc.animate([{opacity: 0, transform: 'translateX(-8px)'}, {opacity: 1, transform: 'none'}], {duration: 180, easing: EASE});
+      li.animate([{scale: '1'}, {scale: '1.07'}, {scale: '1'}], {duration: 300, easing: SPRING});
+    }
     burst(li, 8, sparks);
   }, RM ? 0 : 450));
   annT.push(setTimeout(() => {
-    let pc;
-    flip(() => { pc = phChip(li, i, 'progress'); placeInd(li, 260, EASE); }, 260);
+    const pc = phChip(li, i, 'progress'); fillBar();
     if (!RM) pc.animate([{opacity: 0, transform: 'translateY(4px)'}, {opacity: 1, transform: 'none'}], {duration: 160, easing: EASE});
     announcing = false;
   }, RM ? 0 : 450 + 900));
 }
 function renderPhases() {
   const names = barNames(), at = S.cur === -1 ? names.length - 1 : S.cur;
-  if (!phaseKey) { stopAnnounce(); phasesEl.innerHTML = names.map(n => `<li>${esc(n)}</li>`).join(''); phaseKey = 'on'; phaseIdx = at; drawBar(false); return; }
+  if (!phaseKey) { stopAnnounce(); phasesEl.innerHTML = names.map(() => '<li></li>').join(''); phaseKey = 'on'; phaseIdx = at; still(() => drawBar(false)); return; }
   if (at !== phaseIdx) return setPhase(at);
   const n = phasesEl.children[phaseIdx] && phasesEl.children[phaseIdx].querySelector('.pc .n');
   if (n && !announcing) setNum(n, phDone(phaseIdx));
+  fillBar();
 }
+addEventListener('resize', () => { if (S && phasesEl.children.length) { stopAnnounce(); still(() => drawBar(false)); } });
 
 /* ---------- 知识点卡片 ---------- */
 const levelProgress = m => Math.max(0, Math.min(1, m));
@@ -826,7 +842,7 @@ function applyOpt() {
   document.body.classList.toggle('zh-ink', OPT.zh !== 'now');
   cardsEl.hidden = OPT.cards === 'end' && S && S.cur !== -1;
   for (const row of $$('[data-opt]')) for (const b of $$('button', row)) b.setAttribute('aria-pressed', String(b.dataset.v === OPT[row.dataset.opt]));
-  if (!INSTANT && S && S.cur >= 0) drawBar(false);   // 字号变了，阶段条的位置指示要重新量
+  if (S && phasesEl.children.length) still(() => drawBar(false));   // 字号变了，阶段条重新摆
 }
 for (const row of $$('[data-opt]')) row.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
@@ -877,6 +893,13 @@ function check(tag) {
   if (document.documentElement.scrollWidth > innerWidth + 1) bad.push(`${tag} 横向溢出 ${document.documentElement.scrollWidth}>${innerWidth}`);
   const groups = [blocksOfQ(), [...stage.children, cardsEl].filter(vis), [...$$('.hdr > *')].filter(vis), [...$$('.hd > *')].filter(vis), [...$$('.opt')].filter(vis), [...qFoot.children].filter(vis)];
   if (vis(qTop) && getComputedStyle(qTop).display === 'grid') groups.push([qLead, qAside].filter(vis));
+  groups.push([...phasesEl.children]);
+  const pr = phasesEl.getBoundingClientRect();
+  [...phasesEl.children].forEach((li, k) => {
+    const r = li.getBoundingClientRect();
+    if (r.right > pr.right + 1 || r.left < pr.left - 1) bad.push(`${tag} 阶段条第 ${k + 1} 格超出`);
+    if (!li.classList.contains('tight') && li.scrollWidth > li.clientWidth + 1) bad.push(`${tag} 阶段条第 ${k + 1} 格的字被截 ${li.scrollWidth}>${li.clientWidth}`);
+  });
   for (const g of groups) for (let i = 0; i < g.length; i++) for (let j = i + 1; j < g.length; j++) if (hit(g[i], g[j])) bad.push(`${tag} 相叠 ${g[i].id || g[i].className} / ${g[j].id || g[j].className}`);
   const qr = qBox.getBoundingClientRect();
   for (const b of blocksOfQ()) { const r = b.getBoundingClientRect(); if (r.right > qr.right + 1 || r.left < qr.left - 1) bad.push(`${tag} 超出题目卡 ${b.id || b.className}`); }
