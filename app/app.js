@@ -23,24 +23,50 @@ const vDone = $('vDone'), barDone = $('barDone'), vCombo = $('vCombo'), vStreak 
       flagBox = $('flagBox'), flagBtn = $('flag'), flagDone = $('flagDone'),
       toPlaceBtn = $('toPlace'), toDrillBtn = $('toDrill'), backBtn = $('back');
 
-/* ---------- 台词 ---------- */
+/* ---------- 台词 ----------
+   同一个场合有几种说法（v），轮着来：每天从不同的一句开始，同一句不连着出现（pickLine）。2026-11-13 他要的：换阶段、通关、结束多一些变化。
+   台词是自己写的，句子尽量短、用他现在看得懂的说法。改了哪一句的日语，那一句的配音就要重录（配音按日语原文登记）。 */
 const LINES = {
-  start:   {t: '开局', ja: '今日も始めましょう。', zh: '今天也开始吧。', acc: 'hot'},
-  phase:   {review: {ja: 'まずは復習です。', zh: '先复习。'}, vocab: {ja: '次は単語です。', zh: '接下来是单词。'}, grammar: {ja: '次は文法です。', zh: '接下来是文法。'}, listening: {ja: '次は聴解です。', zh: '接下来是听力。'}},
+  start:   {t: '开局', acc: 'hot', v: [
+    {ja: '今日も始めましょう。', zh: '今天也开始吧。'},
+    {ja: 'おかえりなさい。今日も一緒に頑張りましょう。', zh: '欢迎回来。今天也一起加油。'},
+    {ja: '準備はいいですか。では、始めます。', zh: '准备好了吗？那么，开始。'},
+    {ja: '今日も少しずつ進みましょう。', zh: '今天也一点一点往前走。'}]},
+  phase:   {
+    review:    {v: [{ja: 'まずは復習です。', zh: '先复习。'}, {ja: '前に習ったことを思い出しましょう。', zh: '想一想之前学过的。'}, {ja: '復習から始めます。', zh: '从复习开始。'}]},
+    vocab:     {v: [{ja: '次は単語です。', zh: '接下来是单词。'}, {ja: '新しい単語を覚えましょう。', zh: '来记新单词。'}, {ja: '単語の時間です。', zh: '单词时间。'}]},
+    grammar:   {v: [{ja: '次は文法です。', zh: '接下来是文法。'}, {ja: '文法を練習しましょう。', zh: '来练文法。'}, {ja: 'ここからは文法です。', zh: '从这里开始是文法。'}]},
+    listening: {v: [{ja: '次は聴解です。', zh: '接下来是听力。'}, {ja: 'よく聞いてください。', zh: '请仔细听。'}, {ja: '聴解の時間です。', zh: '听力时间。'}]}},
   // 摸底和加练：开头一句、做完一句。摸底一个词只问一次，答错直接下一题
-  group:   {place: {t: '摸底', ja: '知っている単語を確かめましょう。', zh: '看看哪些词已经认得。'},
-            drill: {t: '加练', ja: '苦手なところを練習しましょう。', zh: '练一练弱的地方。'}},
-  groupDone: {t: '这一组做完了', ja: 'お疲れさまでした。', zh: '辛苦了。', acc: 'ok'},
-  streak:  {5: {t: '连对五题', ja: '五問連続で正解。その調子です。', zh: '连续答对五题，保持这个状态。'},
-            10: {t: '连对十题', ja: '十問連続で正解。すばらしいです。', zh: '连续答对十题，太棒了。'},
-            20: {t: '连对二十题', ja: '二十問連続で正解。見事です。', zh: '连续答对二十题，漂亮。'}},
-  levelup: {ja: 'レベルアップしました。', zh: '升级了。'},
-  perfect: {t: '全对', ja: '全問正解です。お見事！その調子で、次も頑張りましょう。', zh: '全部答对，漂亮！保持这个状态，下一组也加油。', acc: 'ok', seal: '全問正解', clip: 'perfect'},
-  done:    {t: '今日完成', ja: '今日の分は終わりです。お疲れさまでした。', zh: '今天的份做完了，辛苦了。', acc: 'ok', seal: '本日完了'},
-  wrong:   [{ja: '惜しい。もう一度見てみましょう。', zh: '可惜，再看一遍。'},
+  group:   {place: {t: '摸底', v: [{ja: '知っている単語を確かめましょう。', zh: '看看哪些词已经认得。'}, {ja: 'どのくらい知っているか、見てみましょう。', zh: '看看认得多少。'}]},
+            drill: {t: '加练', v: [{ja: '苦手なところを練習しましょう。', zh: '练一练弱的地方。'}, {ja: 'もう一度、弱いところを練習します。', zh: '再练一次弱的地方。'}]}},
+  groupDone: {t: '这一组做完了', acc: 'ok', v: [{ja: 'お疲れさまでした。', zh: '辛苦了。'}, {ja: 'このセットは終わりです。よくできました。', zh: '这一组结束了。做得好。'}]},
+  streak:  {5:  {t: '连对五题', v: [{ja: '五問連続で正解。その調子です。', zh: '连续答对五题，保持这个状态。'}, {ja: '五問連続です。いいですね。', zh: '连续五题。不错。'}]},
+            10: {t: '连对十题', v: [{ja: '十問連続で正解。すばらしいです。', zh: '连续答对十题，太棒了。'}, {ja: '十問連続です。とても調子がいいですね。', zh: '连续十题。状态很好。'}]},
+            20: {t: '连对二十题', v: [{ja: '二十問連続で正解。見事です。', zh: '连续答对二十题，漂亮。'}, {ja: '二十問連続。本当にすごいです。', zh: '连续二十题。真厉害。'}]}},
+  levelup: {v: [{ja: 'レベルアップしました。', zh: '升级了。'}, {ja: '一つ上のレベルになりました。', zh: '升了一级。'}, {ja: '力がついてきましたね。', zh: '越来越有实力了。'}]},
+  perfect: {t: '全对', acc: 'ok', seal: '全問正解', v: [
+    {ja: '全問正解です。お見事！その調子で、次も頑張りましょう。', zh: '全部答对，漂亮！保持这个状态，下一组也加油。', clip: 'perfect'},
+    {ja: '全部正解でした。すばらしいです。', zh: '全部答对了。太棒了。'},
+    {ja: '一つも間違えませんでした。完璧です。', zh: '一道都没错。完美。'}]},
+  done:    {t: '今日完成', acc: 'ok', seal: '本日完了', v: [
+    {ja: '今日の分は終わりです。お疲れさまでした。', zh: '今天的份做完了，辛苦了。'},
+    {ja: '今日もよく頑張りました。また明日。', zh: '今天也很努力。明天见。'},
+    {ja: 'これで今日は終わりです。ゆっくり休んでください。', zh: '今天到这里。好好休息。'}]},
+  wrong:   {v: [{ja: '惜しい。もう一度見てみましょう。', zh: '可惜，再看一遍。'},
             {ja: '大丈夫です。次はできますよ。', zh: '没关系，下次就会了。'},
-            {ja: 'ここは、もう一度覚えましょう。', zh: '这里再记一遍。'}],
+            {ja: 'ここは、もう一度覚えましょう。', zh: '这里再记一遍。'},
+            {ja: '間違えても大丈夫です。覚えていきましょう。', zh: '错了也没关系。慢慢记。'},
+            {ja: 'もう少しです。答えを確認しましょう。', zh: '差一点。确认一下答案。'}]},
 };
+// 这个场合这次说哪一句。name 用来各记各的先后；返回的对象带着这个场合的 t、acc、seal 和这一句的 ja、zh、clip
+const lineN = {};
+function pickLine(name, slot) {
+  const v = slot && slot.v; if (!v || !v.length) return slot;
+  if (!(name in lineN)) { let h = 0; for (const c of `${Core.localDay(new Date())}|${name}`) h = (h * 31 + c.charCodeAt(0)) >>> 0; lineN[name] = h % v.length; }
+  return {...slot, ...v[lineN[name]++ % v.length]};
+}
+const allLines = () => { const out = []; (function walk(o) { if (!o || typeof o !== 'object') return; if (typeof o.ja === 'string') out.push(o.ja); for (const k of Object.keys(o)) walk(o[k]); })(LINES); return out; };
 
 /* ---------- 音效（合成音，不用任何素材） ---------- */
 let gesture = false, ac = null;
@@ -88,6 +114,15 @@ const clipsReady = Promise.all(Object.entries(CLIPS).map(([k, src]) => new Promi
   a.src = src;
 })));
 const hasClips = Object.keys(CLIPS).length > 0;
+// 台词的配音（ElevenLabs 录的）：audio/lines/index.json 是 {台词的日语原文: 文件名}，开机时读进来。没有录的那几句照旧用浏览器语音
+let lineClips = {};
+const lineCache = new Map();
+function lineAudio(ja) {
+  const f = lineClips[ja]; if (typeof f !== 'string' || !/^[0-9a-f]{12}\.mp3$/.test(f)) return null;
+  let a = lineCache.get(f);
+  if (!a) { a = new Audio(); a.preload = 'auto'; a.src = `audio/lines/${f}`; lineCache.set(f, a); }
+  return a.error ? null : a;   // 文件坏了就当没有
+}
 let jaVoice = null, voiceT = 0, playing = null;
 function setToggle(b, name, v) { b.setAttribute('aria-pressed', v); b.textContent = `${name} ${v ? '开' : '关'}`; }
 function pickVoice() {
@@ -171,7 +206,7 @@ function sayLead() {
 function say(ja, zh, key) {
   vJa.textContent = ja; vZh.textContent = zh;
   [vJa, vZh].forEach((n, i) => n.animate([{opacity: 0, transform: 'translateY(6px)'}, {opacity: 1, transform: 'none'}], {duration: 260, delay: i * 60, easing: EASE, fill: 'backwards'}));
-  const clip = clips[key];
+  const clip = clips[key] || lineAudio(ja);
   const dur = clip && isFinite(clip.duration) ? clip.duration * 1000 : Math.min(4200, Math.max(1300, ja.length * 150));
   voice.classList.add('on'); clearTimeout(voiceT);
   voiceT = setTimeout(() => voice.classList.remove('on'), dur);
@@ -368,7 +403,7 @@ function startGroup(kind) {
   if (!group.total) { group = null; return; }
   mode = kind; lastPhase = null; groupFired = false;
   recompute(); renderTop(); showCurrent();
-  const l = LINES.group[kind];
+  const l = pickLine(`group.${kind}`, LINES.group[kind]);
   fire({t: l.t, ja: l.ja, zh: l.zh, acc: 'hot', tag: `${group.total} 题`, short: true});
 }
 function backToDay() {
@@ -484,7 +519,7 @@ function showCurrent() {
   if (sess.cur === -1) return mode === 'day' ? showSummary() : showGroupSummary();
   const ph = sess.phases[sess.cur], it = ph.queue[0];
   if (lastPhase !== null && lastPhase !== ph.key && LINES.phase[ph.key]) {
-    const l = LINES.phase[ph.key];
+    const l = pickLine(`phase.${ph.key}`, LINES.phase[ph.key]);
     const was = sess.phases.findIndex(x => x.key === lastPhase) + 1 || sess.cur + 1;   // 上一个阶段是第几个；找不到就不滚
     fire({t: ph.name, ja: l.ja, zh: l.zh, acc: 'hot', roll: ['', was, sess.cur + 1, `/${plan.phases.length + 1}`], short: true});
   }
@@ -548,7 +583,7 @@ function answer(given) {
     vCombo.animate([{transform: 'scale(1)'}, {transform: 'scale(1.5)', easing: SPRING}, {transform: 'scale(1)'}], {duration: 360});
   } else {
     sfx.no(); shake();
-    const l = LINES.wrong[wrongN++ % LINES.wrong.length]; say(l.ja, l.zh);
+    const l = pickLine('wrong', LINES.wrong); say(l.ja, l.zh);
     qWhy.innerHTML = `<b lang="${it.type === 'choice' && it.oz ? 'zh-Hans' : 'ja'}">${esc(it.answer)}</b>${esc(it.why || '')}`;
     qWhy.hidden = false;
     qWhy.animate([{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], {duration: 280, easing: EASE});
@@ -562,12 +597,13 @@ function answer(given) {
       if (!leveled) {
         leveled = true;
         const p = pointById.get(pid);
-        fire({t: `${p.name} 晋升`, ja: LINES.levelup.ja, zh: LINES.levelup.zh, acc: 'hot', roll: ['L', before[i], s.level, ''], chime: true});
+        const lv = pickLine('levelup', LINES.levelup);
+        fire({t: `${p.name} 晋升`, ja: lv.ja, zh: lv.zh, acc: 'hot', roll: ['L', before[i], s.level, ''], chime: true});
       }
     } else if (ok) feedCard(pid); else setCard(pid);
   });
   if (ok && !leveled && LINES.streak[sess.combo]) {
-    const l = LINES.streak[sess.combo];
+    const l = pickLine(`streak.${sess.combo}`, LINES.streak[sess.combo]);
     fire({t: l.t, ja: l.ja, zh: l.zh, acc: 'hot', roll: ['x', sess.combo - 1, sess.combo, ''], chime: true});
   }
   if (it.skill === 'listening') {
@@ -642,7 +678,7 @@ function showSummary() {
   if (justDone && !RM) { enter([qText]); countRows(rows); } else enter([qText, sumEl]);
   if (justDone) {
     summaryFired = true;
-    const l = sess.wrongItems.length === 0 ? LINES.perfect : LINES.done;
+    const l = sess.wrongItems.length === 0 ? pickLine('perfect', LINES.perfect) : pickLine('done', LINES.done);
     fire({t: l.t, ja: l.ja, zh: l.zh, acc: l.acc, seal: l.seal, clip: l.clip, roll: ['', sess.cleared - 1, sess.cleared, `/${sess.total}`]});
   }
 }
@@ -670,7 +706,7 @@ function showGroupSummary() {
   if (justDone && !RM) { enter([qText]); countRows(rows); } else enter([qText, sumEl]);
   if (justDone) {
     groupFired = true;
-    const l = LINES.groupDone;
+    const l = pickLine('groupDone', LINES.groupDone);
     fire({t: l.t, ja: l.ja, zh: l.zh, acc: l.acc, roll: ['', sess.cleared - 1, sess.cleared, `/${sess.total}`]});
   }
 }
@@ -818,6 +854,8 @@ async function boot() {
   for (const f of data.flags || []) flagged.add(`${f.d}|${f.item}`);
   itemClips = data.clips && typeof data.clips === 'object' ? data.clips : {};
   accepts = new Set(Array.isArray(data.accepts) ? data.accepts : []);
+  try { const r = await fetch('audio/lines/index.json'); if (r.ok) { const j = await r.json(); if (j && typeof j === 'object') lineClips = j; } } catch (e) {}
+  for (const ja of Object.keys(lineClips)) lineAudio(ja);   // 先读进来，换阶段时不用等
   const warns = [];
   if (errs.length) warns.push(`题库有 ${errs.length} 个问题，有问题的题已跳过。第一个是：${errs[0]}`);
   if (data.backup && data.backup.error) warns.push(data.backup.error);
@@ -838,7 +876,7 @@ async function boot() {
   recompute(); ready = true;
   renderTop(); showCurrent();
   if (params.get('view') === 'map') setView('map');
-  else if (plan.total && sess.answered === 0) fire({t: LINES.start.t, ja: LINES.start.ja, zh: LINES.start.zh, acc: 'hot', tag: today});
+  else if (plan.total && sess.answered === 0) { const l = pickLine('start', LINES.start); fire({t: l.t, ja: l.ja, zh: l.zh, acc: 'hot', tag: today}); }
   if (params.has('selftest')) {
     if (data.testMode) selfTest();
     else showAlert('自检会写入一整天的假作答，只能在用 --data 指定的测试进度文件夹上运行。', false);
@@ -1017,11 +1055,19 @@ async function selfTest() {
       pickClip({id: 'x', audio: 'あい'}, {x: {file: 'f.mp3', text: 'あい。'}}) === null &&
       pickClip({id: 'y', audio: 'あ'}, {x: {file: 'f.mp3', text: 'あ'}}) === null &&
       pickClip({id: 'x', audio: 'あ'}, {x: 'f.mp3'}) === null && pickClip({id: 'x', audio: 'あ'}, null) === null;
+{
+      const known = new Set(allLines()), stale = Object.keys(lineClips).filter(k => !known.has(k));
+      const seen = new Set(); for (let i = 0; i < 12; i++) seen.add(pickLine('selftest.wrong', LINES.wrong).ja);
+      const two = [pickLine('selftest.start', LINES.start).ja, pickLine('selftest.start', LINES.start).ja];
+      out.lines = {total: known.size, recorded: Object.keys(lineClips).length, stale: stale.length, rotates: seen.size === LINES.wrong.v.length && two[0] !== two[1],
+                   keeps: pickLine('selftest.done', LINES.done).seal === '本日完了' && pickLine('selftest.perfect', LINES.perfect).t === '全对'};
+      out.linesOk = !stale.length && out.lines.rotates && out.lines.keeps;
+    }
     out.clipHeard = used.clip;   // 这次自检里有几道听力题放的是录音（题库里有录音的才会大于 0）
     out.readOk = used.read > 0 && used.readG > 0 && used.readL > 0 && !readBad.length; if (readBad.length) out.readBad = readBad.slice(0, 5);
     out.ok = out.done && out.cleared === out.planned && out.firstRound === out.total && used.click > 0 && used.key > 0 && used.form > 0 && used.nextBtn > 0 && used.enter > 0 && used.listen > 0 && out.listenLogged && out.topOk && out.sumOk && out.flagOk && used.down > 0 && !planBox.hidden &&
       wrongChoice && wrongTyped && digitIgnored === true && saveFail === true && out.onDisk && out.pending === 0 && out.wrong === 2 && out.mapShown &&
-      out.mapCards === content.points.length && out.summary && out.clips && !out.alert && out.readOk && out.clipPick &&
+      out.mapCards === content.points.length && out.summary && out.clips && !out.alert && out.readOk && out.clipPick && out.linesOk &&
       (out.place === 'off' || out.place.ok) && out.drill.ok && out.diskFields;
   } catch (e) { out.ok = false; out.error = e.message; }
   document.body.dataset.selftest = JSON.stringify(out);
