@@ -1,0 +1,32 @@
+{
+ "うんどうかい": {
+  "file": "c8a56d8d48c3.mp3",
+  "said": "うんどうかい",
+  "kind": "word"
+ },
+ "きっさてん": {
+  "file": "8755c0574f02.mp3",
+  "said": "きっさてん",
+  "kind": "word"
+ },
+ "せつめいかい": {
+  "file": "2f34f7e27652.mp3",
+  "said": "せつめいかい",
+  "kind": "word"
+ },
+ "泳いで": {
+  "file": "2e805c373341.mp3",
+  "said": "[confident] 泳いで",
+  "kind": "sentence"
+ },
+ "買って": {
+  "file": "bb8496da4ce5.mp3",
+  "said": "[confident] 買って",
+  "kind": "sentence"
+ },
+ "飲んで": {
+  "file": "0e3cd134c62a.mp3",
+  "said": "[confident] 飲んで",
+  "kind": "sentence"
+ }
+}
