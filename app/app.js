@@ -1220,8 +1220,9 @@ function renderLearn() {
         <table class="rule${Number.isInteger(l.rule.big) ? ' keyed' : ''}"><thead><tr>${l.rule.head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${l.rule.rows.map(r => `<tr>${r.map((c, k) => ruleCell(c, k, Number.isInteger(l.rule.big) ? l.rule.big : undefined)).join('')}</tr>`).join('')}</tbody></table>
         ${l.tip ? `<p class="note tip">${jaMark(l.tip)}</p>` : ''}</section>`);
       const see = (l.see || []).filter(id => pointById.has(id));
-      if ((l.warn && l.warn.length) || see.length) out.push(`<section class="lsec in" data-sec="warn"><h2>容易混</h2>${(l.warn || []).map(x => `<p class="note">${jaMark(x)}</p>`).join('')}
-        ${see.length ? `<p class="see"><span class="k">相关</span>${see.map(id => `<button class="link" type="button" data-see="${esc(id)}">${esc(pointById.get(id).name)}</button>`).join('')}</p>` : ''}</section>`);
+      // 没有「容易混」的文字、只有相关的知识点时（で 的五种用法），这一节的标题就写「相关」，不挂一个空的「容易混」
+      if ((l.warn && l.warn.length) || see.length) out.push(`<section class="lsec in" data-sec="warn"><h2>${l.warn && l.warn.length ? '容易混' : '相关'}</h2>${(l.warn || []).map(x => `<p class="note">${jaMark(x)}</p>`).join('')}
+        ${see.length ? `<p class="see">${l.warn && l.warn.length ? '<span class="k">相关</span>' : ''}${see.map(id => `<button class="link" type="button" data-see="${esc(id)}">${esc(pointById.get(id).name)}</button>`).join('')}</p>` : ''}</section>`);
     }
     if (isWordPoint(t.id)) {
       // 单词的一组：一个词一行（写法、读法、意思、答错过几次），点一行进这个词的页。词的先后照题库

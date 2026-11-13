@@ -276,6 +276,18 @@ b.a{font-weight:700;color:var(--hot2)}
 .wrow .wq{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;min-width:0;overflow-wrap:anywhere}
 .wrow .wp{grid-column:1/-1;color:var(--dim)}
 .wrow .go-l{white-space:nowrap}
+/* 单词组那一页：一个词一行，用答错的题那一行的样子；只有答错过的词左边才是红的（和题目那一行一样） */
+.wrow.wd{border-left-color:var(--line)}
+.wrow.wd.missed{border-left-color:var(--no)}
+.wrow.wd .wq b{font-family:var(--ja)}
+/* 单词的页：读法、意思（照学习页样张 style-sample/learn.html 的单词页） */
+.lhead h1[lang=ja]{font-family:var(--ja)}
+.facts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 18px;align-items:baseline;margin:0}
+.facts dt{color:var(--dim)}
+.facts dd{margin:0;font-weight:700;overflow-wrap:anywhere}
+.facts dd[lang=ja]{font-family:var(--ja)}
+.ex-ja{line-height:2.1}
+.ex-ja rt{font:400 var(--fs-read)/1 var(--ja)}
 .card.tap{cursor:pointer;transition:transform .12s var(--ease)}
 .card.tap:hover{transform:translateY(-2px)}
 .card.tap:active{transform:scale(.97)}
