@@ -5,12 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>做题页样张</title>
 <style>
-/* 做题页样张（2026-11-14）。起因是 Cyrus 做了一百多题以后提的四点：字幕在卡片底下看不见、中文意思偏小、解释在选项底下、知识点卡片常驻。
+/* 做题页样张（2026-11-13）。起因是 Cyrus 做了一百多题以后提的四点：字幕在卡片底下看不见、中文意思偏小、解释在选项底下、知识点卡片常驻。
    每个开关都有「现在的」一档，全拨到「现在的」时和正式页面（app/index.html、app/style.css、app/app.js 的做题页）一样。
    颜色变量和做题页的样式照 app/style.css 原样抄；新加的样式都挂在开关的 class 下面（.sub-top、.fb-up、.fb-side、.zh-ink、.zh-big）。
    字号三档：标题、正文、读数。「正文大一档」是把正文这一档整体从 16 调到 18，不是加第四种。动画只动 transform 和 opacity。
    不出声：没有语音、没有音效、不读服务、不存任何东西。
-   自检：地址加 ?selftest，结果写在 body 的 data-selftest（ok 或出错的清单）。2026-11-14 实测要快进约 19 秒，budget 给 30000：
+   自检：地址加 ?selftest，结果写在 body 的 data-selftest（ok 或出错的清单）。实测要快进约 19 秒，budget 给 30000：
      node <dongxiao-fankui 的 scripts/cdp.mjs> <快进场景> <输出文件夹> "file:///.../play.html?selftest"，场景照 tools/selftest_vt.mjs：先打开页面，再发
      Emulation.setVirtualTimePolicy {policy:'pauseIfNetworkFetchesPending', budget:30000}，每 0.5 秒读一次 data-selftest。
      快进时动画不前进，所以量位置前自检会先把做题页上的动画收掉。
@@ -141,7 +141,6 @@ button{font:inherit;color:inherit}
 .q-why{max-width:40em;border-left:4px solid var(--no);padding-left:12px}
 .q-why.fine{border-left-color:var(--ok)}
 .q-why b{font:700 var(--fs-body)/1.75 var(--ja);margin-right:10px}
-.q-why b[lang^=zh]{font-family:var(--zh)}
 .q-foot{display:flex;justify-content:flex-end;gap:10px;min-height:40px;flex-wrap:wrap}
 .flagbox{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-right:auto}
 .btn.quiet{border-color:transparent;color:var(--dim)}
@@ -209,15 +208,16 @@ button{font:inherit;color:inherit}
 
 /* ---------- 试验中的样式：只在对应开关打开时生效 ---------- */
 /* 字幕贴在题目卡顶上：占题目卡最上面一条，位置一直留着，台词来了不推动题目 */
-.voice.top{margin:-22px -22px 0;min-height:56px;box-shadow:none;background:var(--panel2);border-bottom:1px solid var(--line)}
+/* 高度留够日语、中文各一行（空着也占），宽的时候正式页面里最长的台词也放得下；窄屏台词折行时多出来的高度用位移动画推下去 */
+.voice.top{margin:-22px -22px 0;min-height:calc(var(--fs-body)*3.5 + 18px);box-shadow:none;background:var(--panel2);border-bottom:1px solid var(--line)}
 .voice.top .bars{padding:0 14px}
 .voice.top .bars i{height:22px}
-.voice.top .lines{padding:6px 16px;display:flex;flex-wrap:wrap;align-items:baseline;column-gap:16px}
+.voice.top .lines{padding:7px 16px}
 /* 解释上移：答完以后接在题干下面（或右边），正确答案用标题这一档的字，解释用正文的深色字 */
 .fb-up .q-why,.fb-up .q-script{max-width:none;background:var(--panel2);border-left-width:6px;padding:10px 16px 12px}
 .fb-up .q-why b,.fb-up .q-script b{display:block;margin:0 0 2px}
 .fb-up .q-why b.big,.fb-up .q-script b.big{font:700 var(--fs-title)/1.3 var(--ja)}
-.fb-up .q-why b.big[lang^=zh]{font-family:var(--zh)}
+.fb-up .q-why b[lang^=zh]{font-family:var(--zh)}
 .fb-side .q-top{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
 .fb-side .q-lead,.fb-side .q-aside{display:grid;gap:14px;align-content:start;min-width:0}
 .fb-side .q-aside:empty{display:none}
@@ -407,6 +407,9 @@ const LINES = {
   done: {t: '今日完成', acc: 'ok', seal: '本日完了', ja: '今日の分は終わりです。お疲れさまでした。', zh: '今天的份做完了，辛苦了。'},
 };
 const byId = new Map(ITEMS.map(i => [i.id, i]));
+// 选项的先后：正式页面每天按题号打乱，这里给每题一个固定的、和原文不同的顺序（正确答案不总在第一个）
+const ORDER = {'vr-01': [2, 0, 1], 'vm-01': [1, 2, 0], 'pa-01': [1, 0], 'ls-23': [2, 0, 1]};
+const LONGEST = {ja: '全問正解です。お見事！その調子で、次も頑張りましょう。', zh: '全部答对，漂亮！保持这个状态，下一组也加油。'};   // 正式页面 LINES 里最长的一对台词
 
 const nDone = $('nDone'), nTotal = $('nTotal'), barDone = $('barDone'), dDone = $('dDone'), nCombo = $('nCombo'), vCombo = $('vCombo'), dCombo = $('dCombo'),
       phasesEl = $('phases'), ind = $('ind'), stage = $('stage'), qBox = $('q'), qTag = $('qTag'), qNo = $('qNo'), qTop = $('qTop'), qLead = $('qLead'), qAside = $('qAside'),
@@ -466,7 +469,9 @@ function burst(node, count = 14, colors = BURST) {
   }
 }
 // 新内容出现时，下面原来的东西被往下推：只用位移动画让它们滑过去（FLIP），不改别的
+let slideN = 0;   // 做过几次位移动画（自检用：「现在的」一档一次都不该有）
 function slide(nodes, mutate) {
+  slideN++;
   const vis = nodes.filter(n => !n.hidden), before = vis.map(n => n.getBoundingClientRect().top);
   mutate();
   if (RM || INSTANT) return;
@@ -475,9 +480,11 @@ function slide(nodes, mutate) {
 
 /* ---------- 字幕（不出声：只演示位置和出现的时机） ---------- */
 let voiceT = 0;
+const inCard = () => [...qBox.querySelectorAll('.q-meta, .q-text, .q-hint, .listen, .q-script, .q-why, .opts, .inform, .sum, .weak, .q-foot')];
 function say(ja, zh) {
   if (QUIET) return;
-  vJa.textContent = ja; vZh.textContent = zh;
+  const put2 = () => { vJa.textContent = ja; vZh.textContent = zh; };
+  if (OPT.sub === 'top') slide(inCard(), put2); else put2();
   [vJa, vZh].forEach((n, i) => ani(n, [{opacity: 0, transform: 'translateY(6px)'}, {opacity: 1, transform: 'none'}], {duration: 260, delay: i * 60, easing: EASE, fill: 'backwards'}));
   voice.classList.add('on'); clearTimeout(voiceT);
   voiceT = setTimeout(() => voice.classList.remove('on'), Math.min(4200, Math.max(1300, ja.length * 150)));
@@ -684,7 +691,7 @@ function showCurrent() {
   if (it.skill === 'listening') { listenEl.hidden = false; if (OPT.sub === 'now') clearSay(); }
   if (it.type === 'choice') {
     const long = it.options.some(o => o.length > 8);
-    opts.innerHTML = it.options.map((o, i) => `<button class="opt${long ? ' long' : ''}" type="button" lang="${it.oz ? 'zh-Hans' : 'ja'}" data-v="${esc(o)}"><span class="read">${i + 1}</span><span>${esc(o)}</span></button>`).join('');
+    opts.innerHTML = (ORDER[it.id] || it.options.map((o, i) => i)).map(k => it.options[k]).map((o, i) => `<button class="opt${long ? ' long' : ''}" type="button" lang="${it.oz ? 'zh-Hans' : 'ja'}" data-v="${esc(o)}"><span class="read">${i + 1}</span><span>${esc(o)}</span></button>`).join('');
     opts.hidden = false;
     enter([qText, qHint, opts]);
   } else {
@@ -713,7 +720,7 @@ function answer(given) {
 
   const showWhy = !ok || OPT.okwhy === 'on';
   const below = [opts, inForm, sumEl, weakEl, qFoot];   // 解释接在题干下面时会被往下推的东西
-  slide(below, () => {
+  (OPT.why === 'now' ? f => f() : f => slide(below, f))(() => {
     if (showWhy) {
       const lang = it.type === 'choice' && it.oz ? 'zh-Hans' : 'ja';
       qWhy.innerHTML = `<b lang="${lang}"${bigAns(it.answer) ? ' class="big"' : ''}>${esc(it.answer)}</b><span>${esc(it.why || '')}</span>`;
@@ -892,14 +899,19 @@ const STATES = {
 };
 // 所有开关的组合 × 几种最挤的状态。点的是面板上的按钮，所以每个开关的每一档都会被点到
 function sweep() {
-  const keep = {...OPT}, bad = []; let n = 0;
+  const keep = {...OPT}, bad = [], push = {max: 0, n: 0}; let n = 0;
   INSTANT = true; QUIET = true;
   const rows = $$('[data-opt]'), choices = rows.map(r => $$('button', r));
   const combo = (k, pick) => {
     if (k === rows.length) {
       for (const [s, run] of Object.entries(STATES)) {
         run(); n++;
-        vJa.textContent = LINES.done.ja; vZh.textContent = LINES.done.zh;   // 字幕里放一句长的台词再量
+        // 字幕空着时和放进最长的台词时，题干的位置差多少（贴顶时题干在字幕下面）
+        vJa.textContent = ''; vZh.textContent = '';
+        const t0 = qText.getBoundingClientRect().top;
+        vJa.textContent = LONGEST.ja; vZh.textContent = LONGEST.zh;
+        const dy = Math.round(qText.getBoundingClientRect().top - t0);
+        if (OPT.sub === 'top' && dy) { push.max = Math.max(push.max, dy); push.n++; if (innerWidth >= 1000) bad.push(`[${Object.values(OPT).join(',')}] ${s} 最长的台词把题干推下 ${dy}px`); }
         bad.push(...check(`[${Object.values(OPT).join(',')}] ${s}`));
       }
       return;
@@ -910,7 +922,7 @@ function sweep() {
     INSTANT = false; QUIET = false;
     Object.assign(OPT, keep); applyOpt(); reset(); showCurrent();
   }
-  return {n, width: innerWidth, rm: RM, bad: bad.slice(0, 40), badCount: bad.length};
+  return {n, width: innerWidth, rm: RM, bad: bad.slice(0, 40), badCount: bad.length, pushMax: push.max, pushN: push.n};
 }
 window.__sweep = sweep;
 
@@ -1006,8 +1018,11 @@ async function selftest() {
     optBtn('きっさてん').click(); await tick(50);
     must(qWhy.hidden, '「现在的」答对出了解释');
     await tick(1300);
+    const sl0 = slideN;
     optBtn(byId.get('vm-01').options.find(o => o !== '认真')).click(); await tick(400);
+    must(slideN === sl0, '「现在的」解释出现时有位移动画（正式页面没有）');
     must(above(opts, qWhy), '「现在的」解释不在选项下面');
+    must(getComputedStyle(qWhy.querySelector('b')).fontFamily === getComputedStyle(qText.lang === 'ja' ? qText : document.querySelector('.inbox')).fontFamily, '「现在的」解释里答案的字体和正式页面不一样');
     must(!qWhy.querySelector('.big') || getComputedStyle(qWhy.querySelector('b')).fontSize === '16px', '「现在的」解释的答案字号变了');
     const line = vJa.textContent; nextBtn.click(); await tick(50);
     must(vJa.textContent === line, '「现在的」换题时台词被清掉了（正式页面不清）');
@@ -1029,7 +1044,7 @@ async function selftest() {
     // 6. 所有组合的版面
     const sw = sweep();
     must(!sw.badCount, `版面 ${sw.badCount} 处：${sw.bad.slice(0, 6).join(' ; ')}`);
-    document.body.dataset.sweepN = sw.n;
+    document.body.dataset.sweepN = sw.n; document.body.dataset.push = `${sw.pushN}/${sw.pushMax}px`;
   } catch (e) { fails.push('出错 ' + (e && e.stack || e)); }
   Object.assign(OPT, DEFAULT); applyOpt(); reset(); showCurrent();
   document.body.dataset.selftestMs = Math.round(performance.now() - t0);
