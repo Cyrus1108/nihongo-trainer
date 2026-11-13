@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<!-- 不向任何地址发请求：除了页面自己的内联脚本和样式，什么都不许加载，也不许连网 -->
+<!-- 页面自己不向任何地址发请求，除了内联的脚本和样式什么都不加载。唯一联网的是「语音识别」开着时浏览器自带的识别 -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>口说样张</title>
 <style>
@@ -185,7 +185,8 @@ ol,ul{list-style:none}
 @media (max-width:520px){
   .q{padding:18px 16px;min-height:0}
   .pri{width:100%}
-  .rate{flex:1 1 0;min-width:0;padding:10px 6px}
+  .rate{flex:1 1 0;min-width:0;padding:10px 4px;white-space:nowrap}
+  .pri .btn:not(.go){padding:7px 10px}
 }
 @media (prefers-reduced-motion:reduce){
   .bars.on i,.dot{animation:none}
@@ -419,11 +420,11 @@ function feedback(mode, a, demoMs) {
 /* ---------- 顺不顺：系统按本机量的数字判，不靠识别 ----------
    门槛都在这里，等他用过再调。每一项三档：不超过第一个数是「顺」，不超过第二个数是「有点卡」，再多是「卡」。
    lead 开口前停了几秒；pauses 中途停了几次（空 0.4 秒以上才算一次）；longest 最长一次停了几秒；
-   slow 念的时长是示范的几倍（只有录音那一刻已经量到示范时长才比，朗读第一遍没有）。应答要想，开口和停顿放宽。
+   slow 念的时长是示范的几倍（只有跟读比；朗读录音时多半还没听过示范，比了会让同样的念法前后判得不一样）。应答要想，开口和停顿放宽。
    这一句的结论在录完那一刻定下，之后点「听示范」量到时长也不改。 */
 const GRADE = {
   shadow: {lead: [1.0, 2.0], pauses: [0, 2], longest: [0.8, 1.2], slow: [1.4, 1.8]},
-  read:   {lead: [2.0, 4.0], pauses: [0, 2], longest: [0.8, 1.2], slow: [1.4, 1.8]},
+  read:   {lead: [2.0, 4.0], pauses: [0, 2], longest: [0.8, 1.2]},
   reply:  {lead: [2.0, 4.0], pauses: [1, 3], longest: [1.0, 2.0]},
 };
 const FLU = ['顺', '有点卡', '卡'];
@@ -1358,7 +1359,8 @@ function renderSummary(box, d, live_) {
   if (d.read.all) add(d.read.ok, 0, 'good', '句念对', dotJoin([`跟读和朗读 ${d.read.all} 句由系统判`, `有出入 ${d.read.diff}`, d.read.none && `没识别出来 ${d.read.none}`]));
   if (d.reply.all) add(d.reply.spoke, 0, 'good', '句应答说出了日语', dotJoin([d.reply.heard && `和参考回答平均重合 ${Math.round(d.reply.overlap * 100)}%，只当参考`, d.reply.none && `没识别出来 ${d.reply.none}`]));
   if (d.flu.all) add(d.flu.smooth, 0, 'good', '句顺', dotJoin([`有点卡 ${d.flu.mid}`, `卡 ${d.flu.bad}`, d.flu.unsure && `不判 ${d.flu.unsure}`]));
-  if (d.self.all) add(d.self.all, 0, '', d.self.all === d.rows.length ? '句都是自评的，这一组没有用语音识别' : '句是自评的，不算进上面的数', `自评顺 ${d.self.smooth} · 有点卡 ${d.self.mid} · 说不出来 ${d.self.bad}`);
+  if (d.self.all) add(d.self.all, 0, '', d.self.all === d.rows.length ? '句都是自评的' : '句是自评的',
+    dotJoin([d.self.all === d.rows.length ? '这一组没有用语音识别' : '不算进上面的数', `自评顺 ${d.self.smooth}`, `有点卡 ${d.self.mid}`, `说不出来 ${d.self.bad}`]));
   if (!d.noMic && d.better) add(d.better, 0, 'good', '句重录以后停顿变少了');
   const parts = [meta, list];
   if (d.flu.all) {
@@ -1407,7 +1409,7 @@ let pcmRate = 48000;
    开始前：空格或回车开始。录音中：空格或回车「说完了」，Q 再听示范或问题。
    录完：Q 听示范或问题，W 听我的，E 听参考回答，R 重录，空格或回车下一句；退回自评时 1、2、3 是顺、有点卡、说不出来。 */
 addEventListener('keydown', e => {
-  if (introEnd || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (introEnd || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;   // 长按不算：免得「说完了」接着把评价也跳过
   const onBtn = e.target.closest && e.target.closest('button');
   if (onBtn && (e.key === 'Enter' || e.key === ' ')) return;
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
@@ -1712,6 +1714,7 @@ if (SELFTEST) (async () => {
         await until(() => state === 'sum');
         continue;
       }
+      if (i === 1) { dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', repeat: true})); ok(state === 'review', 'key-repeat-ignored'); }
       dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter'}));   // 回车 = 下一句
       await until(() => idx > i || state === 'sum');
     }
