@@ -28,7 +28,9 @@ const LV = LEVEL.toUpperCase();
 const PACK = `open-${LEVEL}`;
 const OUT = path.join(root, 'content', `${PACK}.json`);
 const ZH = path.join(root, 'tools', 'data', `${PACK}-zh.json`);
-const ADDED = '2026-11-13';           // 固定写死：输出里不放当天日期，重跑才会一个字节不变
+// 输出里不放当天日期，重跑才会一个字节不变：沿用已有文件里的 added，第一次生成时用 --added 给
+const ADDED = arg('added') || (existsSync(OUT) ? JSON.parse(readFileSync(OUT, 'utf8')).added : null);
+if (!ADDED && !argv.includes('--skeleton')) { console.error('第一次生成要加 --added <日期>，例如 --added 2026-11-13'); process.exit(2); }
 const GROUP_SIZE = 40;
 
 /* ---------- 文字工具 ---------- */
@@ -112,8 +114,7 @@ for (const f of readdirSync(path.join(root, 'content')).filter(f => f.endsWith('
     if (it.skill !== 'vocab') continue;
     const key = it.word || it.q;
     let e = existing.get(key); if (!e) existing.set(key, e = {readings: new Set(), file: f});
-    if (!it.qz && it.type === 'input' && /读法/.test(it.hint || '')) e.readings.add(hira(it.answer));
-    if (!it.qz && it.type === 'choice' && /读法/.test(it.hint || '')) e.readings.add(hira(it.answer));
+    if (!it.qz && /读法/.test(it.hint || '')) e.readings.add(hira(it.answer));   // 读音选择和读音输入题的答案
     if (!hasKanji(key)) e.readings.add(hira(key));
   }
 }
@@ -137,7 +138,7 @@ const POS_ZH = {v: '动词', ai: 'い形容词', na: 'な形容词', pn: '代词
 const POS_WIDE = {pn: 'f', adjpn: 'f', adv: 'f', conj: 'f', prt: 'f', exp: 'f'};
 
 /* ---------- 第一步：逐词对照，决定出不出题 ---------- */
-const report = {skipped: [], kanaDiff: [], kana: [], meaning: [], dupIds: [], notes: []};
+const report = {skipped: [], kanaDiff: [], kana: [], meaning: [], dupIds: []};
 const idCount = new Map(); for (const x of list) idCount.set(x.jmdict_id, (idCount.get(x.jmdict_id) || 0) + 1);
 const words = [];
 for (const x of list) {
@@ -162,8 +163,8 @@ for (const x of list) {
   const q = kanjiForm || (hasKanji(x.word) ? x.reading : x.word);
   // 自动判断平时写不写假名：只看第一个义项的 uk 和这个写法上的冷僻标记，和释义表不一致的列出来
   const xk = w.kanji.find(k => k.text === x.word);
-  const auto = !hasKanji(x.word) ? (w.kanji.length && !(w.sense[0].misc || []).includes('uk') ? false : true)
-    : ((w.sense[0].misc || []).includes('uk') || (xk && xk.tags.some(t => ['rK', 'oK', 'iK', 'sK'].includes(t))));
+  const uk = (w.sense[0].misc || []).includes('uk');
+  const auto = !hasKanji(x.word) ? (uk || !w.kanji.length) : (uk || !!(xk && xk.tags.some(t => ['rK', 'oK', 'iK', 'sK'].includes(t))));
   if (auto !== z.kana) report.kanaDiff.push({word: label, jm: auto ? '写假名' : '写汉字', table: z.kana ? '写假名' : '写汉字', q, note: z.note || ''});
   const ex = existing.get(q) || existing.get(x.word);
   if (ex) {
@@ -172,7 +173,7 @@ for (const x of list) {
     continue;
   }
   const common = (kEntry ? kEntry.common : false) || w.kana.find(k => k.text === x.reading).common;
-  words.push({x, z, w, q, reading: hira(x.reading) === x.reading ? x.reading : x.reading, kanji: !!kanjiForm, common,
+  words.push({x, z, w, q, kanji: !!kanjiForm, common,
     pos: posClass(x.pos), en: x.meanings.join('; '), ex: (x.examples || [])[0] || null,
     idBase: idCount.get(x.jmdict_id) > 1 ? `${LEVEL}-${x.jmdict_id}-${x.id.slice(0, 4)}` : `${LEVEL}-${x.jmdict_id}`});
   if (idCount.get(x.jmdict_id) > 1) report.dupIds.push(`${label} → ${words[words.length - 1].idBase}`);
@@ -239,7 +240,8 @@ function mutations(rd) {
     if (i > 0 && UNVOICED.includes(c) && m[i - 1] !== 'っ') out.sokuon.push(join(m, i, 'っ' + mo));
     if (c === 'っ') out.sokuon.push(join(m, i, ''));
     if (mo.length > 1 && 'ゃゅょ'.includes(mo[1])) out.yoon.push(join(m, i, c));
-    if (mo.length === 1 && YOON_BASE.includes(c) && next && 'やゆよ'.includes(next)) out.yoon.push(join(m, i, c + { 'や': 'ゃ', 'ゆ': 'ゅ', 'よ': 'ょ' }[next]).replace(new RegExp(c + '[ゃゅょ]' + next), c + { 'や': 'ゃ', 'ゆ': 'ゅ', 'よ': 'ょ' }[next]));
+    // きや → きゃ：把后面的大字 や ゆ よ 并成小字
+    if (mo.length === 1 && YOON_BASE.includes(c) && next && 'やゆよ'.includes(next)) out.yoon.push(m.slice(0, i).join('') + c + 'ゃゅょ'['やゆよ'.indexOf(next)] + m.slice(i + 2).join(''));
     if (c === 'ん') out.n.push(join(m, i, ''));
     // 最后的补充：同一行换个元音（ね→な、の），只在前面几类凑不满时才用得上
     const row = mo.length === 1 && VOWEL_ROWS.find(r => r.includes(c));
@@ -271,7 +273,8 @@ function readingDistractors(wd, id) {
     const si = segs.findIndex(s => s.k), len = morae(segs[si].rd).length;
     if (len <= 2) for (const r of singleKanjiPool) if (morae(r).length === len) cats.pool.push(build(si, r));
   }
-  const ok = c => c !== R && !legal.has(c) && plausible(c) && c.endsWith(tail);
+  // avoid：释义表里人工排除的错选项（JMdict 不收活用形，比如 入れる 的 はいれる 正是 入る 的可能形）
+  const ok = c => c !== R && !legal.has(c) && !(wd.z.avoid || []).includes(c) && plausible(c) && c.endsWith(tail);
   const order = ['alt', 'long', 'voice', 'sokuon', 'yoon', 'n', 'pool', 'vowel'];
   const lists = order.map(k => shuffle([...new Set(cats[k].filter(ok))].sort(byStr), id + k));
   // 分三档取：先在「别的读法、长短音、清浊、促音、拗音」里轮流取；不够再用「去掉ん、换元音」；还不够才拿别的单字词的读音补
@@ -285,13 +288,14 @@ function readingDistractors(wd, id) {
 
 // 意思题的错选项：同词性的别的词，中文字面不重合，英文释义不重合
 const STOP = new Set('to a an the of be is in on at for or and as one some something someone (humble) (honorable) used objects thing person'.split(' '));
-const enWords = wd => new Set(`${wd.en}; ${wd.w.sense[0].gloss.map(g => g.text).join('; ')}`.toLowerCase().replace(/\([^)]*\)/g, ' ').split(/[^a-z]+/).filter(t => t && !STOP.has(t)));
+const enWords = wd => new Set(`${wd.en}; ${wd.w.sense.slice(0, 3).flatMap(s => s.gloss.map(g => g.text)).join('; ')}`.toLowerCase().replace(/\([^)]*\)/g, ' ').split(/[^a-z]+/).filter(t => t && !STOP.has(t)));
 const zhChars = s => new Set([...s].filter(c => !'（）；·…的个了地得'.includes(c)));
 const overlap = (a, b) => { for (const t of a) if (b.has(t)) return true; return false; };
 const meaningPool = words.map(w => ({wd: w, zc: zhChars(w.z.zh), ew: enWords(w)}));
 function meaningDistractors(wd, id) {
   const me = meaningPool.find(m => m.wd === wd);
-  const ok = m => m.wd !== wd && !overlap(m.zc, me.zc) && !overlap(m.ew, me.ew) && m.wd.z.zh !== wd.z.zh;
+  // avoid 里也可以写中文意思：人工看过、意思太近的错选项（いつも「总是」和「经常」）
+  const ok = m => m.wd !== wd && !(wd.z.avoid || []).includes(m.wd.z.zh) && !(m.wd.z.avoid || []).includes(wd.z.zh) && !overlap(m.zc, me.zc) && !overlap(m.ew, me.ew) && m.wd.z.zh !== wd.z.zh;
   let cand = meaningPool.filter(m => ok(m) && m.wd.pos === wd.pos);
   if (cand.length < 3 && POS_WIDE[wd.pos]) cand = meaningPool.filter(m => ok(m) && POS_WIDE[m.wd.pos] === POS_WIDE[wd.pos]);
   if (cand.length < 3) { fail(wd, `意思题错选项不够（同词性只有 ${cand.length} 个）`); return null; }
@@ -299,13 +303,12 @@ function meaningDistractors(wd, id) {
 }
 
 // 「看中文写日语」的对手：假名数、开头（必要时连结尾）、平片假名、词性都一样，意思又沾边（中文字面或英文释义有重合）的别的词。
-// 同一个 JMdict 词条的两种说法（こちら/こっち）靠中文里的「礼貌」「口语」区分，不算对手。
 // 释义表里的 rivalOk 是人工看过、中文已经分得开的对手（おじいさん/おばあさん）。
 const hintKey = w => [...hira(w.kanji ? w.x.reading : w.q)];
 function rivals(wd, withLast) {
   const k = hintKey(wd), zc = zhChars(wd.z.zh), ew = enWords(wd);
   return words.filter(o => { const ok = hintKey(o);
-    return o !== wd && !(wd.z.rivalOk || []).includes(o.q) && o.x.jmdict_id !== wd.x.jmdict_id && ok.length === k.length && ok[0] === k[0] && (!withLast || ok[ok.length - 1] === k[k.length - 1]) &&
+    return o !== wd && !(wd.z.rivalOk || []).includes(o.q) && ok.length === k.length && ok[0] === k[0] && (!withLast || ok[ok.length - 1] === k[k.length - 1]) &&
       isKata(o.q) === isKata(wd.q) && o.pos === wd.pos && (overlap(zhChars(o.z.zh), zc) || overlap(enWords(o), ew)); });
 }
 // 提示：几个假名、什么开头、平假名还是片假名、词性；有对手时再给结尾；例句里刚好有这个词就挖空
@@ -314,12 +317,14 @@ function kanaHint(wd) {
   const extra = /[ゃゅょっァィゥェォャュョッー]/.test(k) ? '，小字和长音符号各算一个' : '';
   const last = rivals(wd, false).length ? `、「${ch[n - 1]}」结尾` : '';
   let h = `写出日语（${n} 个假名${extra}，「${ch[0]}」开头${last}，${script}，${POS_ZH[wd.pos]}）`;
-  if (wd.ex && wd.ex.ja.split(k).length === 2) h += `。例：${wd.ex.ja.replace(k, '＿＿')}`;
+  // 挖空只给三个假名以上的词（ある、なる 这种短词在例句里常是别的意思的同一串字），前后紧挨着片假名的不挖（プログラム 里的 グラム），
+  // 释义表里 noCloze 的不挖（例句里这个词是别的意思，比如 どうも「似乎」）
+  const at = wd.ex ? wd.ex.ja.indexOf(k) : -1, around = at < 0 ? '' : (wd.ex.ja[at - 1] || '') + (wd.ex.ja[at + k.length] || '');
+  if (n >= 3 && !wd.z.noCloze && at >= 0 && wd.ex.ja.split(k).length === 2 && !/[ァ-ヶー]/.test(around) && wd.ex.ja !== k + '。') h += `。例：${wd.ex.ja.replace(k, '＿＿')}`;
   return h;
 }
 
-// 读音输入题收哪些读音：这个词条里适用于这个写法、不是冷僻标记的读音，加上别的同形词条里标为常用的读音。
-// 错选项要躲开的是 legalByKanji（全部读音，冷僻的也算），比这里宽。
+// 解释里列出的「也读」：这个词条里适用于这个写法、不是冷僻标记的读音，加上别的同形词条里标为常用的读音。
 function acceptReadings(wd) {
   const out = new Set();
   for (const w of homographs.get(wd.q) || []) {
@@ -335,11 +340,13 @@ for (const wd of words) {
   const R = wd.x.reading, base = {points: [wd.pid], skill: 'vocab'}, gloss = wd.kanji ? `${wd.q}（${R}），${wd.z.zh}。` : `${wd.q}，${wd.z.zh}。`;
   const why = gloss + zhNote(wd), common = {why, src: src(wd), ...exField(wd)};
   if (wd.kanji) {
+    // 收下这个写法在 JMdict 里的所有合法读音（和读音错选项要躲开的是同一套）；解释里只列常用的
     const others = acceptReadings(wd).filter(r => r !== hira(R));
+    const allLegal = [...(legalByKanji.get(wd.q) || [])].filter(r => r !== hira(R)).sort(byStr), rare = allLegal.length > others.length;
     const idR = `${wd.idBase}-r`, ds = readingDistractors(wd, idR);
     if (ds) items.push({id: idR, ...base, mode: 'recog', type: 'choice', q: wd.q, word: wd.q, hint: '读法', options: shuffle([R, ...ds], idR), answer: R, ...common});
-    items.push({id: `${wd.idBase}-w`, ...base, mode: 'prod', type: 'input', q: wd.q, word: wd.q, hint: '用假名写出读法', answer: R, accept: [R, ...others.filter(r => r !== R)],
-      probe: 1, why: gloss + (others.length ? `这个写法也读 ${others.join('、')}，写哪个都算对。` : '') + zhNote(wd), src: src(wd), ...exField(wd)});
+    items.push({id: `${wd.idBase}-w`, ...base, mode: 'prod', type: 'input', q: wd.q, word: wd.q, hint: '用假名写出读法', answer: R, accept: [R, ...allLegal],
+      probe: 1, why: gloss + (others.length ? `这个写法也读 ${others.join('、')}，写哪个都算对。` : '') + (rare ? '写成词典里收的少见读法也算对。' : '') + zhNote(wd), src: src(wd), ...exField(wd)});
   }
   if (wd.z.meaningItem) {
     const idM = `${wd.idBase}-m`, ds = meaningDistractors(wd, idM);
@@ -347,7 +354,8 @@ for (const wd of words) {
       ...(wd.kanji ? {} : {probe: 1}), ...common});
   }
   if (!wd.kanji) {
-    const accept = [wd.q, ...wd.w.kanji.filter(k => !k.tags.some(t => ['rK', 'oK', 'iK', 'sK'].includes(t)) &&
+    // 片假名词只收片假名（平假名判分时会折算成同一个）；平假名词另收 JMdict 里适用于这个读音的通行汉字写法
+    const accept = isKata(wd.q) ? [wd.q] : [wd.q, ...wd.w.kanji.filter(k => !k.tags.some(t => ['rK', 'oK', 'iK', 'sK'].includes(t)) &&
       wd.w.kana.some(r => r.text === R && (r.appliesToKanji.includes('*') || r.appliesToKanji.includes(k.text)))).map(k => k.text)];
     items.push({id: `${wd.idBase}-j`, ...base, mode: 'prod', type: 'input', q: wd.z.zh, qz: true, word: wd.q, hint: kanaHint(wd), answer: wd.q, accept: [...new Set(accept)], ...common});
   }
@@ -408,6 +416,7 @@ if (rep) {
   const md = ['# 生成报告：' + PACK, '', ...sum.map(s => '- ' + s), '',
     `## 跳过的词（${report.skipped.length}）`, ...report.skipped.map(s => `- ${s.word} · ${s.oid} · JMdict ${s.jmdict_id}：${s.why}`), '',
     `## 自动判断和释义表不一致的「写不写假名」（${report.kanaDiff.length}，以释义表为准）`, ...report.kanaDiff.map(d => `- ${d.word}：JMdict 标记看是${d.jm}，释义表定为${d.table}，出题写作 ${d.q}${d.note ? '。' + d.note : ''}`), '',
+    `## 出题时改了写法的（以释义表为准）`, ...zhTable.filter(z => !z.skip && (z.form || (z.kana && hasKanji(z.word)))).map(z => `- ${z.word}（${z.reading}）→ ${z.kana ? z.reading + '（改写假名）' : z.form + (hasKanji(z.word) ? '（换成通行写法）' : '（改写汉字）')}${z.note ? '。' + z.note : ''}`), '',
     `## 同一个 JMdict 编号出现两次的（${report.dupIds.length}）`, ...report.dupIds.map(s => '- ' + s), '',
     `## 判成写假名的词（${report.kana.length}）`, report.kana.join('；'), '',
     `## 写汉字、另加意思题的词（${report.meaning.length}）`, report.meaning.join('；'), ''];
