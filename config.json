@@ -1,8 +1,9 @@
 {
-  "newPerDay": 20,
-  "reviewCap": 80,
+  "newPerDay": 60,
+  "reviewCap": 250,
   "focus": 3,
-  "share": { "vocab": 0.3, "listening": 0.25 },
+  "share": { "vocab": 0.5, "listening": 0.2 },
+  "engine": { "weak": true, "drill": "schedule", "drillSize": 10 },
   "examDate": "2027-12-05",
   "examDateTentative": true,
   "browser": "chrome",
