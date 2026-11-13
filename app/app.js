@@ -108,9 +108,31 @@ const voicesReady = new Promise(res => {
   if (speechSynthesis.addEventListener) speechSynthesis.addEventListener('voiceschanged', fin, {once: true});
   setTimeout(fin, 1500);
 });
+let voiceSeq = 0;   // 每停一次声音加一，排在后面的声音靠它知道自己是不是已经被打断
 function hush() {
+  voiceSeq++;
   if (playing) { playing.pause(); playing = null; }
   if ('speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch (e) {} }
+}
+function speakJa(text, rate) {
+  try { const u = new SpeechSynthesisUtterance(text); u.voice = jaVoice; u.lang = jaVoice.lang; u.rate = rate || 1; speechSynthesis.speak(u); return u; } catch (e) { return null; }
+}
+/* 答完单词题，念一遍这个词的正确读法（2026-11-13 他要的）。跟「语音」开关走；只管单词题。
+   交给语音的是假名读法，不是汉字：汉字是让语音自己挑读法，一日、明日 这类它挑错了，他就照着错的学了。 */
+const KANA = /^[\u3040-\u30ffー・]+$/;
+function readingOf(it) {
+  if (it.skill !== 'vocab') return '';
+  if (KANA.test(it.answer)) return it.answer;                       // 读音题、看中文写日语：答案本身就是读法
+  const w = it.word || (it.qz ? '' : it.q);                         // 意思题：借同一个词别的题的读法
+  const sib = w && content.items.find(x => x.skill === 'vocab' && (x.word || (x.qz ? '' : x.q)) === w && KANA.test(x.answer));
+  return sib ? sib.answer : it.qz ? '' : it.q;                      // 借不到就念题干里的词；题干是中文就不念
+}
+let lead = '';   // 排在下一句台词前面先念的字。答完题放进来，say 念台词之前先念它；这次作答没有台词，就由 sayLead 单独念
+function sayLead() {
+  const first = lead; lead = '';
+  if (!first) return;
+  hush();
+  if (gesture && on(tVoice) && jaVoice) speakJa(first, .9);
 }
 function say(ja, zh, key) {
   vJa.textContent = ja; vZh.textContent = zh;
@@ -120,12 +142,16 @@ function say(ja, zh, key) {
   voice.classList.add('on'); clearTimeout(voiceT);
   voiceT = setTimeout(() => voice.classList.remove('on'), dur);
   if (cur && cur.item.skill === 'listening' && !locked) return;   // 听力题还没答，台词只出字幕，不抢题目的声音
+  const first = lead; lead = '';
   hush();
   if (!gesture || !on(tVoice)) return;
-  if (clip) { clip.currentTime = 0; clip.play().catch(() => {}); playing = clip; return; }
-  if (jaVoice) {
-    try { const u = new SpeechSynthesisUtterance(ja); u.voice = jaVoice; u.lang = jaVoice.lang; speechSynthesis.speak(u); } catch (e) {}
+  const u = first && jaVoice ? speakJa(first, .9) : null;   // 先念读法
+  if (clip) {   // 台词是录好的配音：等读法念完再放，中途被打断就不放了
+    const play = () => { clip.currentTime = 0; clip.play().catch(() => {}); playing = clip; };
+    if (u) { const k = voiceSeq; u.onend = () => { if (k === voiceSeq) play(); }; } else play();
+    return;
   }
+  if (jaVoice) speakJa(ja);   // 浏览器语音自己会排队，接在读法后面
 }
 // 听力题的声音。优先级最高，不受「语音」开关影响；可以重复播放，也可以慢速。
 // 有录好的配音就放配音，没有或者放不出来就用浏览器自带的日语语音。
@@ -139,10 +165,7 @@ function pickClip(item, clips) {
   return null;
 }
 const canHear = it => !!jaVoice || stubVoice || !!pickClip(it, itemClips);   // 这道听力题出得了声
-function speakTts(text, rate) {
-  if (!jaVoice) return;
-  try { const u = new SpeechSynthesisUtterance(text); u.voice = jaVoice; u.lang = jaVoice.lang; u.rate = rate; speechSynthesis.speak(u); } catch (e) {}
-}
+function speakTts(text, rate) { if (jaVoice) speakJa(text, rate); }
 function speakQ(rate) {
   if (!cur || cur.item.skill !== 'listening') return;
   hush();
@@ -416,6 +439,8 @@ function answer(given) {
   delta(dDone, sess.cleared - cleared0);                         // 今日进度旁边的 +1
   if (sess.combo < combo0) delta(dCombo, sess.combo - combo0);   // 连对断了：红色的 -N
 
+  lead = readingOf(it);
+  if (stubVoice) document.body.dataset.read = lead;   // 测试时没有真语音，把要念的读法记下来供测试脚本读取
   let target = qBox;
   if (it.type === 'choice') {
     for (const b of $$('.opt')) {
@@ -457,6 +482,7 @@ function answer(given) {
   if (it.skill === 'listening') {
     qScript.innerHTML = `<b lang="ja">${esc(it.script)}</b>${esc(it.zh || '')}`; qScript.hidden = false;
   }
+  sayLead();   // 上面没有哪句台词把读法带着念出来（答对又没有横幅）：单独念
   nextBtn.textContent = '下一题'; nextBtn.hidden = false;
   cur.given = String(given).slice(0, 200); showFlag(it);
   if (ok && it.skill !== 'listening') advT = setTimeout(advance, RM ? 500 : 1000);   // 听力题答完要留时间看原文，不自动跳
@@ -693,10 +719,19 @@ async function selfTest() {
   const settle = async () => { for (let i = 0; i < 100 && (pending.length || flushing); i++) await tick(50); };
   try {
     out.total = plan.total; out.cards = cardsEl.children.length;
-    const used = {click: 0, key: 0, form: 0, nextBtn: 0, enter: 0, listen: 0, slow: 0, down: 0};
+    const used = {click: 0, key: 0, form: 0, nextBtn: 0, enter: 0, listen: 0, slow: 0, down: 0, read: 0};
+    const readBad = [];
+    const checkRead = it => {   // 每次作答之后调用：单词题要念读法，别的题不念
+      const r = document.body.dataset.read || '';
+      if (it.skill !== 'vocab') { if (r) readBad.push(`${it.id} 不该念却念了 ${r}`); return; }
+      const fromAnswer = KANA.test(it.answer);
+      if (!r || (fromAnswer ? r !== it.answer : !(KANA.test(r) || r === it.q))) readBad.push(`${it.id} 念的是「${r}」`);
+      else used.read++;
+    };
     let n = 0, wrongChoice = false, wrongTyped = false, digitIgnored = null, saveFail = null, slowItem = null, flaggedItem = null;
     const step = async () => {
       const it = cur.item, before = log.length;
+      delete document.body.dataset.read;
       if (it.skill === 'listening') {
         if (listenEl.hidden) throw new Error('听力题没有显示播放按钮');
         delete document.body.dataset.heard; click(playBtn);
@@ -739,6 +774,7 @@ async function selfTest() {
         inBox.value = it.accept[0]; inForm.requestSubmit(); used.form++;
       }
       if (log.length !== before + 1) throw new Error(`第 ${n + 1} 步没有记下作答`);
+      checkRead(it);
       if (it.skill === 'listening' && qScript.hidden) throw new Error('听力题答完没有显示原文');
       if (n % 3 === 0) { click(nextBtn); used.nextBtn++; } else { press('Enter'); used.enter++; }
       n++;
@@ -765,9 +801,10 @@ async function selfTest() {
     Object.assign(out, {done: sess.done, cleared: sess.cleared, planned: plan.total, answered: sess.answered, wrong: sess.wrongItems.length, pending: pending.length, used,
       wrongChoice, wrongTyped, digitIgnored, saveFail, onDisk: disk.log.length === log.length, mapShown: view === 'map' && !$('viewMap').hidden,
       mapCards: mapGroups.querySelectorAll('.card').length, summary: !sumEl.hidden, clips: loaded.every(Boolean), alert: alertEl.hidden ? '' : alertText.textContent});
+    out.readOk = used.read > 0 && !readBad.length; if (readBad.length) out.readBad = readBad.slice(0, 5);
     out.ok = out.done && out.cleared === out.planned && out.firstRound === out.total && used.click > 0 && used.key > 0 && used.form > 0 && used.nextBtn > 0 && used.enter > 0 && used.listen > 0 && out.listenLogged && out.topOk && out.sumOk && out.flagOk && used.down > 0 && !planBox.hidden &&
       wrongChoice && wrongTyped && digitIgnored === true && saveFail === true && out.onDisk && out.pending === 0 && out.wrong === 2 && out.mapShown &&
-      out.mapCards === content.points.length && out.summary && out.clips && !out.alert;
+      out.mapCards === content.points.length && out.summary && out.clips && !out.alert && out.readOk;
   } catch (e) { out.ok = false; out.error = e.message; }
   document.body.dataset.selftest = JSON.stringify(out);
 }
