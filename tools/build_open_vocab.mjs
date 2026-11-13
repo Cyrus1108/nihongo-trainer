@@ -83,7 +83,6 @@ if (argv.includes('--skeleton')) {
 }
 if (!existsSync(ZH)) { console.error(`没有中文释义表 ${path.relative(root, ZH)}。先加 --skeleton 生成一份待填的，译完、复核完再生成题库。`); process.exit(2); }
 const zhTable = readJSON(ZH);
-for (const z of zhTable) if (!z.skip && !String(z.zh || '').trim()) { console.error(`释义表里 ${z.word}（${z.oid}）还没有中文意思`); process.exit(2); }
 const zhByOid = new Map(zhTable.map(z => [z.oid, z]));
 
 const byId = new Map();
@@ -107,10 +106,14 @@ for (const lv of allLevels) for (const x of lv) {
   if (mm && x.reading && hira(x.reading).endsWith(mm[2]) && hira(x.reading).length > mm[2].length) addKR(mm[1], hira(x.reading).slice(0, hira(x.reading).length - mm[2].length));
 }
 
-// 题库里已经有的词：写法 → 已知读音
-const existing = new Map();
-for (const f of readdirSync(path.join(root, 'content')).filter(f => f.endsWith('.json') && f !== `${PACK}.json`).sort()) {
+// 题库里已经有的词：写法 → 已知读音；开放词表生成的题另记 JMdict 编号（下りる 和 N5 的 降りる 是同一个词条）。
+// 只算比这一级容易的开放词表（做 N4 时算 N5，做 N5 时不看 N4），这样重新生成容易的一级时结果不受难的一级影响。
+const existing = new Map(), existingJm = new Map();
+const lvNum = Number(LEVEL.slice(1));
+const counts = f => { const m = /^open-n(\d)\.json$/.exec(f); return !m || Number(m[1]) > lvNum; };
+for (const f of readdirSync(path.join(root, 'content')).filter(f => f.endsWith('.json') && f !== `${PACK}.json` && counts(f)).sort()) {
   for (const it of readJSON(path.join(root, 'content', f)).items || []) {
+    const jm = /^n\d-(\d+)-/.exec(it.id); if (jm && it.skill === 'vocab' && !existingJm.has(Number(jm[1]))) existingJm.set(Number(jm[1]), {word: it.word || it.q, file: f});
     if (it.skill !== 'vocab') continue;
     const key = it.word || it.q;
     let e = existing.get(key); if (!e) existing.set(key, e = {readings: new Set(), file: f});
@@ -172,6 +175,9 @@ for (const x of list) {
     skip(same ? `已有（${ex.file}）` : `已有同写法的词，但读音不同（${ex.file} 里是 ${[...ex.readings].join('、')}），按词计数会并成一个，先不出`);
     continue;
   }
+  const ej = existingJm.get(x.jmdict_id);
+  if (ej) { skip(`已有（${ej.file} 里的 ${ej.word}，同一个 JMdict 词条）`); continue; }
+  if (!String(z.zh || '').trim()) { console.error(`释义表里 ${x.word}（${x.id}）还没有中文意思`); process.exit(2); }
   const common = (kEntry ? kEntry.common : false) || w.kana.find(k => k.text === x.reading).common;
   words.push({x, z, w, q, kanji: !!kanjiForm, common,
     pos: posClass(x.pos), en: x.meanings.join('; '), enUse: z.enFix || x.meanings.join('; '), ex: (x.examples || [])[0] || null,
@@ -209,7 +215,7 @@ function align(form, reading) {
   const re = new RegExp('^' + segs.map(s => hasKanji(s) ? '(.+?)' : hira(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('') + '$');
   const m = re.exec(hira(reading));
   if (!m) return null;
-  let gi = 1; return segs.map(s => hasKanji(s) ? {k: true, text: s, rd: m[gi++]} : {k: false, text: hira(s)});
+  let gi = 1; return segs.map(s => hasKanji(s) ? {k: true, text: s, rd: m[gi++]} : {k: false, text: hira(s), orig: s});
 }
 // 多个汉字的一段，试着按已知读音逐字切开（切得开才能换其中一个字的读法）
 function splitByChars(text, rd) {
@@ -261,9 +267,10 @@ function readingDistractors(wd, id) {
   const R = hira(wd.x.reading), legal = legalByKanji.get(wd.q) || new Set([R]);
   const segs = align(wd.q, R);
   if (!segs) { fail(wd, '写法和读音对不齐（送假名不一致）'); return null; }
-  const tail = segs[segs.length - 1].k ? '' : segs[segs.length - 1].text;
+  // 假名段照原样拼回去（消しゴム 的 ゴム 是片假名，错选项也要写片假名）
+  const tail = segs[segs.length - 1].k ? '' : segs[segs.length - 1].orig;
   const cats = {alt: [], long: [], voice: [], sokuon: [], yoon: [], n: [], pool: [], vowel: []};
-  const build = (si, rd) => segs.map((s, j) => s.k ? (j === si ? rd : s.rd) : s.text).join('');
+  const build = (si, rd) => segs.map((s, j) => s.k ? (j === si ? rd : s.rd) : s.orig).join('');
   segs.forEach((s, si) => {
     if (!s.k) return;
     const chars = [...s.text];
@@ -278,7 +285,7 @@ function readingDistractors(wd, id) {
     if (len <= 2) for (const r of singleKanjiPool) if (morae(r).length === len) cats.pool.push(build(si, r));
   }
   // avoid：释义表里人工排除的错选项（JMdict 不收活用形，比如 入れる 的 はいれる 正是 入る 的可能形）
-  const ok = c => c !== R && !legal.has(c) && !(wd.z.avoid || []).includes(c) && plausible(c) && c.endsWith(tail);
+  const ok = c => hira(c) !== R && !legal.has(hira(c)) && !(wd.z.avoid || []).includes(c) && plausible(c) && c.endsWith(tail);
   const order = ['alt', 'long', 'voice', 'sokuon', 'yoon', 'n', 'pool', 'vowel'];
   const lists = order.map(k => shuffle([...new Set(cats[k].filter(ok))].sort(byStr), id + k));
   // 分三档取：先在「别的读法、长短音、清浊、促音、拗音」里轮流取；不够再用「去掉ん、换元音」；还不够才拿别的单字词的读音补
@@ -309,19 +316,26 @@ function tooClose(a, b) {
   return cc ? overlap(minus(a.zc, cc.zc), b.zc) || overlap(minus(a.ew, cc.ew), b.ew) : overlap(a.zc, b.zc) || overlap(a.ew, b.ew);
 }
 // 意思题的错选项：先从同一类里挑（星期配星期、几号配几号）；同类里排掉近义的不够三个，再用同词性的补
+// 错选项彼此也不能太近（「婴儿」和「婴儿（较旧说法）」一起出，等于一起排除）。
+// 只对 N4 及更难的级别这样挑：N5 已经合并进他的题库，不改它的选项。
+const SPREAD = lvNum < 5;
 function meaningDistractors(wd, id) {
   const me = meaningPool.find(m => m.wd === wd);
   const ok = m => m.wd !== wd && !tooClose(me, m);
   const pick = [];
   if (me.cat) pick.push(...shuffle(meaningPool.filter(m => ok(m) && m.cat === me.cat).map(m => m.wd.z.zh).sort(byStr), id + 'cat'));
-  if (me.cat && pick.length < 3) report.catFallback.push(`${wd.q}（${me.cat}，同类只有 ${pick.length} 个可用）`);
-  if (pick.length < 3) {
+  const nCat = pick.length;
+  // 同类不够三个才用同词性补（N4 起，同类里彼此太近被跳过的，也用同词性补）
+  if (pick.length < 3 || SPREAD) {
     let cand = meaningPool.filter(m => ok(m) && m.wd.pos === wd.pos);
     if (cand.length - pick.length < 3 && POS_WIDE[wd.pos]) cand = meaningPool.filter(m => ok(m) && POS_WIDE[m.wd.pos] === POS_WIDE[wd.pos]);
     pick.push(...shuffle(cand.map(m => m.wd.z.zh).filter(z => !pick.includes(z)).sort(byStr), id));
   }
-  if (pick.length < 3) { fail(wd, `意思题错选项不够（只有 ${pick.length} 个）`); return null; }
-  return pick.slice(0, 3);
+  const byZh = new Map(meaningPool.map(m => [m.wd.z.zh, m])), out = [];
+  for (const z of pick) if (out.length < 3 && (!SPREAD || !out.some(o => tooClose(byZh.get(o), byZh.get(z))))) out.push(z);
+  if (me.cat && out.some(z => pick.indexOf(z) >= nCat)) report.catFallback.push(`${wd.q}（${me.cat}，同类只有 ${nCat} 个可用${SPREAD && nCat >= 3 ? '，彼此太近的跳过后不够' : ''}）`);
+  if (out.length < 3) { fail(wd, `意思题错选项不够（只有 ${out.length} 个）`); return null; }
+  return out;
 }
 
 // 「看中文写日语」的对手：假名数、开头（必要时连结尾）、平片假名、词性都一样，意思又沾边（中文字面或英文释义有重合）的别的词。
@@ -377,10 +391,11 @@ for (const wd of words) {
       ...(wd.kanji ? {} : {probe: 1}), ...common});
   }
   if (!wd.kanji) {
-    // 片假名词只收片假名（平假名判分时会折算成同一个）；平假名词另收 JMdict 里适用于这个读音的通行汉字写法
+    // 片假名词只收片假名（平假名判分时会折算成同一个）；平假名词另收 JMdict 里适用于这个读音的通行汉字写法；
+    // 释义表里的 acceptExtra 是人工加的别的通行写法（コンピュータ 也收 コンピューター）
     const accept = isKata(wd.q) ? [wd.q] : [wd.q, ...wd.w.kanji.filter(k => !k.tags.some(t => ['rK', 'oK', 'iK', 'sK'].includes(t)) &&
       wd.w.kana.some(r => r.text === R && (r.appliesToKanji.includes('*') || r.appliesToKanji.includes(k.text)))).map(k => k.text)];
-    items.push({id: `${wd.idBase}-j`, ...base, mode: 'prod', type: 'input', q: wd.z.zh, qz: true, word: wd.q, hint: kanaHint(wd), answer: wd.q, accept: [...new Set(accept)], ...common});
+    items.push({id: `${wd.idBase}-j`, ...base, mode: 'prod', type: 'input', q: wd.z.zh, qz: true, word: wd.q, hint: kanaHint(wd), answer: wd.q, accept: [...new Set([...accept, ...(wd.z.acceptExtra || [])])], ...common});
   }
   (wd.kanji ? (wd.z.meaningItem ? report.meaning : null) : report.kana)?.push(`${wd.q}${wd.kanji ? '（' + R + '）' : ''} ${wd.z.zh}`);
 }
@@ -400,7 +415,7 @@ for (const it of items) {
   }
   if (it.hint === '读法') {
     const wd = words.find(w => w.q === it.q), legal = legalByKanji.get(it.q), segs = align(it.q, it.answer);
-    const tail = segs && !segs[segs.length - 1].k ? segs[segs.length - 1].text : '';
+    const tail = segs && !segs[segs.length - 1].k ? segs[segs.length - 1].orig : '';
     if (!wd.w.kana.some(k => k.text === it.answer)) errs.push(`${it.id}：正确读音不在 JMdict ${wd.x.jmdict_id} 里`);
     for (const o of it.options) if (o !== it.answer) {
       if (legal.has(hira(o))) errs.push(`${it.id}：错选项 ${o} 是 ${it.q} 的合法读音`);
