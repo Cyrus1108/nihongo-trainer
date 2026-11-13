@@ -1,0 +1,1040 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>做题页样张</title>
+<style>
+/* 做题页样张（2026-11-14）。起因是 Cyrus 做了一百多题以后提的四点：字幕在卡片底下看不见、中文意思偏小、解释在选项底下、知识点卡片常驻。
+   每个开关都有「现在的」一档，全拨到「现在的」时和正式页面（app/index.html、app/style.css、app/app.js 的做题页）一样。
+   颜色变量和做题页的样式照 app/style.css 原样抄；新加的样式都挂在开关的 class 下面（.sub-top、.fb-up、.fb-side、.zh-ink、.zh-big）。
+   字号三档：标题、正文、读数。「正文大一档」是把正文这一档整体从 16 调到 18，不是加第四种。动画只动 transform 和 opacity。
+   不出声：没有语音、没有音效、不读服务、不存任何东西。
+   自检：地址加 ?selftest，结果写在 body 的 data-selftest（ok 或出错的清单）。2026-11-14 实测要快进约 19 秒，budget 给 30000：
+     node <dongxiao-fankui 的 scripts/cdp.mjs> <快进场景> <输出文件夹> "file:///.../play.html?selftest"，场景照 tools/selftest_vt.mjs：先打开页面，再发
+     Emulation.setVirtualTimePolicy {policy:'pauseIfNetworkFetchesPending', budget:30000}，每 0.5 秒读一次 data-selftest。
+     快进时动画不前进，所以量位置前自检会先把做题页上的动画收掉。
+   版面检查：window.__sweep() 把所有开关的组合在「答错的选择题、答错的听力题、答错的输入题、答对的选择题、结算」下各量一遍，返回出问题的清单；1280、390、减少动画各调一次。 */
+:root{
+  --bg:#fbf7ff; --panel:#ffffff; --panel2:#f4f1fc; --line:#dcd6ef;
+  --ink:#1c1733; --dim:#6d6890; --solid:#1c1733; --on-solid:#ffffff; --seal:#ffffff; --on-fill:#14102a;
+  --hot:#ff2e93; --hot2:#8a4dff; --on-hot:#ffffff;
+  --ok:#1ee6bd;  --ok2:#2bb3ff;  --on-ok:#06231c; --ok-ink:#009e7a;
+  --no:#ff5226;  --cool:#2ea6ff;
+  --lv1:#e9e6f4; --lv2:#1ee6bd; --lv3:#ffd400; --lv4:#ff2e93;
+  --shadow:0 8px 28px rgba(90,60,170,.12);
+  --fs-title:clamp(24px,3.2vw,38px); --fs-body:16px; --fs-read:13px;
+  --zh:"Noto Sans SC","Microsoft YaHei UI","Microsoft YaHei","PingFang SC",sans-serif;
+  --ja:"Yu Gothic UI","Yu Gothic","Meiryo","Hiragino Sans","Noto Sans JP",sans-serif;
+  --mono:"Cascadia Mono","Consolas","SF Mono",ui-monospace,monospace;
+  --ease:cubic-bezier(.2,.8,.2,1);
+  --side:0px;
+}
+html.zh-big{--fs-body:18px}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0}
+html{scrollbar-gutter:stable}
+body{background:var(--bg);color:var(--ink);font:var(--fs-body)/1.75 var(--zh);min-height:100vh;overflow-x:hidden}
+[lang=ja]{font-family:var(--ja)}
+p,h1,h2,ol,ul{margin:0;padding:0}
+ol,ul{list-style:none}
+button{font:inherit;color:inherit}
+.read{font:var(--fs-read)/1.4 var(--mono);font-variant-numeric:tabular-nums;color:var(--dim)}
+.k{font:var(--fs-read)/1.4 var(--zh);color:var(--dim)}
+
+/* 背景（照正式页面） */
+.bg{position:fixed;inset:0;z-index:-1;overflow:hidden;background:
+  radial-gradient(900px 520px at 90% -12%,rgba(255,46,147,.20),transparent 62%),
+  radial-gradient(800px 480px at -6% 108%,rgba(46,166,255,.20),transparent 62%),
+  radial-gradient(700px 420px at 55% 118%,rgba(255,212,0,.18),transparent 60%),
+  var(--bg)}
+.bg::before{content:"";position:absolute;inset:0;
+  background-image:linear-gradient(rgba(60,40,140,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(60,40,140,.05) 1px,transparent 1px);
+  background-size:48px 48px;
+  -webkit-mask-image:radial-gradient(ellipse at 50% 40%,#000 30%,transparent 80%);
+          mask-image:radial-gradient(ellipse at 50% 40%,#000 30%,transparent 80%)}
+.bg::after{content:"";position:absolute;top:-50%;left:-30%;width:40%;height:200%;
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.7),transparent);
+  transform:rotate(18deg) translateX(-100%);animation:sweep 14s linear infinite}
+@keyframes sweep{to{transform:rotate(18deg) translateX(500%)}}
+
+.page{display:block}
+@media (min-width:1000px){:root{--side:272px}.page{display:grid;grid-template-columns:minmax(0,1fr) var(--side)}}
+
+/* 整页（照正式页面，做题页没有底栏） */
+.screen{position:relative;width:100%;max-width:1180px;margin:0 auto;min-height:100vh;padding:20px 16px 28px;
+  display:grid;grid-template-rows:auto minmax(0,1fr);grid-template-columns:minmax(0,1fr);row-gap:18px;align-content:start}
+.hdr{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px 40px;min-height:56px}
+.back{align-self:flex-start;flex:none;width:88px;height:44px}
+.hd{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px 40px;min-width:0}
+.hd-r{margin-left:auto}
+.stat{position:relative;display:grid;gap:2px;min-width:88px}
+.stat .v{font:600 var(--fs-title)/1.1 var(--mono);font-variant-numeric:tabular-nums;display:inline-block;transform-origin:left bottom}
+.stat .v.lit{color:var(--hot)}
+.n{display:inline-block;font-weight:inherit}
+.vrow{position:relative;display:inline-block;justify-self:start}
+.delta{position:absolute;left:calc(100% + 6px);top:3px;padding:0 7px;white-space:nowrap;font:700 var(--fs-read)/1.5 var(--mono);font-variant-numeric:tabular-nums}
+.delta.up{background:var(--ok);color:var(--on-ok)}
+.delta.down{background:var(--no);color:#fff}
+.bar{display:block;height:6px;background:var(--line);overflow:hidden}
+.bar b{display:block;height:100%;background:linear-gradient(90deg,var(--ok),var(--ok2));transform-origin:left;transform:scaleX(0);transition:transform .5s var(--ease)}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.btn{background:transparent;border:1px solid var(--line);color:var(--ink);padding:7px 14px;font:var(--fs-body)/1.5 var(--zh);cursor:pointer;transition:transform .12s var(--ease);display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.btn:hover{border-color:var(--ink);transform:translateY(-1px)}
+.btn:active{transform:scale(.96)}
+.btn[aria-pressed=true]{background:var(--solid);border-color:var(--solid);color:var(--on-solid)}
+.btn[aria-pressed=false],.btn:disabled{color:var(--dim)}
+.btn.go{background:var(--hot);border-color:var(--hot);color:var(--on-fill);font-weight:700}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+#viewTrain{display:grid;gap:18px;grid-template-columns:minmax(0,1fr);align-content:start;min-width:0}
+
+/* 阶段条 */
+.phases{position:relative;border-bottom:2px solid var(--line);overflow-x:auto}
+.phases ol{display:flex;gap:6px;min-width:max-content}
+.phases li{position:relative;z-index:1;padding:8px 18px 10px;color:var(--dim);display:flex;align-items:center;gap:8px;white-space:nowrap;transition:color 0s .16s}
+.phases li::before{content:"";width:7px;height:7px;background:var(--line);transform:rotate(45deg)}
+.phases li.done{color:var(--ink)}
+.phases li.done::before{background:var(--ok)}
+.phases li.cur{color:var(--pon,var(--on-fill));font-weight:700}
+.phases li.cur::before{background:var(--pon,var(--on-fill))}
+.phases .pc{display:inline-block;text-align:left;color:inherit;font-weight:700}
+.ind{position:absolute;left:0;top:0;bottom:0;width:1px;background:var(--pc,var(--hot));transform-origin:left;transform:scaleX(0);transition:transform .45s var(--ease)}
+
+/* 题目（照正式页面） */
+.stage{display:grid;gap:14px;align-content:start;grid-template-columns:minmax(0,1fr)}
+.q{background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--ink);padding:22px;min-height:330px;display:grid;gap:14px;align-content:start;
+  clip-path:polygon(0 0,calc(100% - 18px) 0,100% 18px,100% 100%,0 100%);container-type:inline-size;min-width:0;
+  grid-template-columns:minmax(0,1fr)}   /* 比正式页面多这一句：390 宽时输入框自带的宽度（318）会把题目卡的这一栏撑得比内容区（312）宽，右边距被吃掉 6px */
+.q-meta{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.tag{font:700 var(--fs-read)/1.4 var(--zh);color:var(--pon,var(--on-fill));background:var(--pc,var(--hot));padding:3px 12px}
+.q-src{display:flex;gap:10px;align-items:baseline;margin-left:auto}
+.q-text{font:600 var(--fs-title)/1.5 var(--ja);max-width:26em}
+.q-text[lang^=zh]{font-family:var(--zh)}
+.q-hint{color:var(--dim);max-width:40em}
+.opts{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.opt{position:relative;overflow:hidden;display:flex;align-items:baseline;gap:12px;padding:14px 2.4em 14px 16px;background:var(--panel2);border:2px solid var(--line);color:var(--ink);font:500 var(--fs-title)/1.3 var(--ja);text-align:left;cursor:pointer;transition:transform .12s var(--ease)}
+.opt[lang^=zh]{font-family:var(--zh)}
+.opt.long{font:500 var(--fs-body)/1.75 var(--ja)}
+.opt.long[lang^=zh]{font-family:var(--zh)}
+.opt::before{content:"";position:absolute;inset:0;background:var(--c,var(--ok));transform:scaleX(0);transform-origin:left;transition:transform .28s var(--ease)}
+.opt::after{position:absolute;right:16px;top:50%;transform:translateY(-50%);font:700 var(--fs-title)/1 var(--ja)}
+.opt>*{position:relative}
+.opt:hover{transform:translateY(-2px);border-color:var(--ink)}
+.opt:active{transform:scale(.97)}
+.opt:disabled{cursor:default;transform:none}
+.opt.ok{--c:var(--ok);border-color:var(--ok);color:var(--on-ok);transition:transform .12s var(--ease),color 0s .1s}
+.opt.no{--c:var(--no);border-color:var(--no);color:#fff}
+.opt.ok::before,.opt.no::before{transform:scaleX(1)}
+.opt.ok::after{content:"〇"}
+.opt.no::after{content:"✕"}
+.opt.ok .read,.opt.no .read{color:inherit}
+.opt.dim{opacity:.4;border-color:var(--line)}
+.inform{display:flex;gap:12px;align-items:stretch}
+.inbox{flex:1;min-width:0;background:var(--panel2);border:2px solid var(--line);color:var(--ink);padding:12px 16px;font:500 var(--fs-title)/1.3 var(--ja)}
+.inbox:focus{outline:none;border-color:var(--ink)}
+.inbox.ok{background:var(--ok);border-color:var(--ok);color:var(--on-ok)}
+.inbox.no{background:var(--no);border-color:var(--no);color:#fff}
+.listen{display:flex;gap:10px;align-items:center}
+.q-script{max-width:40em;border-left:4px solid var(--cool);padding-left:12px}
+.q-script b{font:700 var(--fs-body)/1.75 var(--ja);margin-right:10px}
+.q-why{max-width:40em;border-left:4px solid var(--no);padding-left:12px}
+.q-why.fine{border-left-color:var(--ok)}
+.q-why b{font:700 var(--fs-body)/1.75 var(--ja);margin-right:10px}
+.q-why b[lang^=zh]{font-family:var(--zh)}
+.q-foot{display:flex;justify-content:flex-end;gap:10px;min-height:40px;flex-wrap:wrap}
+.flagbox{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-right:auto}
+.btn.quiet{border-color:transparent;color:var(--dim)}
+.btn.quiet:hover{border-color:var(--line);color:var(--ink)}
+/* 题干和解释的外框：「现在的」和「题干下面」时不占位置（display:contents），里面的东西照旧排在题目卡里 */
+.q-top,.q-lead,.q-aside{display:contents}
+
+/* 结算 */
+.sum{display:grid;gap:10px}
+.sum li{display:flex;align-items:baseline;gap:14px}
+.sum .n{font:600 var(--fs-title)/1.1 var(--mono);font-variant-numeric:tabular-nums;min-width:3.2em;text-align:right;transform-origin:right bottom}
+.sum .n.good{color:var(--ok-ink)}
+.sum .n.bad{color:var(--no)}
+.weak{color:var(--dim);max-width:40em}
+
+/* 语音字幕（照正式页面） */
+.voice{display:flex;align-items:stretch;background:var(--panel);min-height:80px;box-shadow:var(--shadow);min-width:0}
+.bars{display:flex;gap:3px;align-items:center;flex:none;padding:0 18px;background:var(--hot)}
+.bars i{width:3px;height:28px;background:var(--on-fill);transform:scaleY(.2)}
+.voice.on .bars i{animation:bar .45s ease-in-out infinite alternate}
+.bars i:nth-child(2){animation-delay:-.15s}
+.bars i:nth-child(3){animation-delay:-.3s}
+.bars i:nth-child(4){animation-delay:-.05s}
+@keyframes bar{from{transform:scaleY(.2)}to{transform:scaleY(1)}}
+.voice .lines{padding:12px 16px;align-self:center;min-width:0}
+.voice .zh{color:var(--dim)}
+
+/* 卡牌（照正式页面） */
+.cards{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(170px,1fr);gap:12px;overflow-x:auto;padding:18px 14px 8px;margin:0 -14px}
+.card{--c:var(--lv1);--on:var(--ink);position:relative;overflow:hidden;background:var(--c);color:var(--on);padding:12px 14px 14px;display:grid;gap:8px;align-content:start;
+  clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,0 100%)}
+.card.lv2{--c:var(--lv2);--on:var(--on-fill)}
+.card.lv3{--c:var(--lv3);--on:var(--on-fill)}
+.card.lv4{--c:var(--lv4);--on:var(--on-fill)}
+.card .row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.card .lv{font:700 var(--fs-read)/1.4 var(--mono);background:var(--on);color:var(--c);padding:1px 8px}
+.card .read{color:inherit;opacity:.75}
+.card strong{font:700 var(--fs-body)/1.5 var(--zh)}
+.card .bar{height:5px;background:rgba(20,16,42,.18)}
+.card .bar b{background:var(--on)}
+.card .shine{position:absolute;top:0;bottom:0;left:0;width:45%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.6),transparent);transform:translateX(-130%) skewX(-20deg);pointer-events:none}
+.card .glow{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
+.card .up{font:700 var(--fs-read)/1.4 var(--zh);background:var(--on);color:var(--c);padding:1px 8px;margin-left:auto}
+
+/* 事件横幅（照正式页面） */
+.banner{position:fixed;inset:0;pointer-events:none;z-index:20;--acc:var(--hot);--acc2:var(--hot2);--on:var(--on-hot)}
+.flash{position:absolute;inset:0;background:var(--acc);opacity:0}
+.band{position:absolute;left:0;right:0;top:30%;height:140px;display:flex;align-items:center}
+.plate{position:absolute;inset:0;transform:scaleY(0);background:linear-gradient(100deg,var(--acc),var(--acc2));box-shadow:0 0 70px -4px var(--acc)}
+.plate::after{content:"";position:absolute;inset:0;
+  background-image:radial-gradient(rgba(0,0,0,.4) 1.5px,transparent 1.7px);background-size:12px 12px;
+  -webkit-mask-image:linear-gradient(90deg,transparent 50%,#000);mask-image:linear-gradient(90deg,transparent 50%,#000)}
+.edge{position:absolute;left:0;top:0;bottom:0;width:min(20vw,210px);background:var(--on-fill);transform:translateX(-100%);
+  clip-path:polygon(0 0,100% 0,calc(100% - 46px) 100%,0 100%)}
+.b-txt{position:relative;margin-left:min(24vw,250px);margin-right:calc(var(--fs-title)*2.8 + 12vw)}
+.b-title{font:900 var(--fs-title)/1.25 var(--zh);color:var(--on);opacity:0}
+.b-ja{font:500 var(--fs-body)/1.75 var(--ja);color:#fff;background:var(--on-fill);padding:1px 12px;margin-top:6px;width:fit-content;max-width:100%;opacity:0}
+.b-tag{position:absolute;right:max(20px,5vw);top:12px;color:var(--acc);background:var(--on-fill);padding:2px 10px;opacity:0;transform-origin:right top}
+.seal{position:absolute;right:max(20px,9vw);top:50%;width:calc(var(--fs-title)*2.6);height:calc(var(--fs-title)*2.6);margin-top:calc(var(--fs-title)*-1.3);
+  display:grid;grid-template-columns:1fr 1fr;place-items:center;background:var(--seal);border:3px solid var(--on-fill);border-radius:10px;color:var(--on-fill);
+  box-shadow:6px 6px 0 rgba(0,0,0,.4);font:900 var(--fs-title)/1 var(--ja);opacity:0}
+.seal b{font-weight:900}
+.fx{position:fixed;inset:0;pointer-events:none;z-index:15}
+.pt{position:absolute;width:9px;height:9px}
+
+/* ---------- 试验中的样式：只在对应开关打开时生效 ---------- */
+/* 字幕贴在题目卡顶上：占题目卡最上面一条，位置一直留着，台词来了不推动题目 */
+.voice.top{margin:-22px -22px 0;min-height:56px;box-shadow:none;background:var(--panel2);border-bottom:1px solid var(--line)}
+.voice.top .bars{padding:0 14px}
+.voice.top .bars i{height:22px}
+.voice.top .lines{padding:6px 16px;display:flex;flex-wrap:wrap;align-items:baseline;column-gap:16px}
+/* 解释上移：答完以后接在题干下面（或右边），正确答案用标题这一档的字，解释用正文的深色字 */
+.fb-up .q-why,.fb-up .q-script{max-width:none;background:var(--panel2);border-left-width:6px;padding:10px 16px 12px}
+.fb-up .q-why b,.fb-up .q-script b{display:block;margin:0 0 2px}
+.fb-up .q-why b.big,.fb-up .q-script b.big{font:700 var(--fs-title)/1.3 var(--ja)}
+.fb-up .q-why b.big[lang^=zh]{font-family:var(--zh)}
+.fb-side .q-top{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+.fb-side .q-lead,.fb-side .q-aside{display:grid;gap:14px;align-content:start;min-width:0}
+.fb-side .q-aside:empty{display:none}
+@container (min-width:720px){
+  .fb-side .q-top{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}
+  .fb-side .q-aside:empty{display:grid}
+}
+/* 中文意思加深：题干下的中文、字幕里的中文从灰色改成正文的深色 */
+.zh-ink .q-hint,.zh-ink .voice .zh{color:var(--ink)}
+
+/* 样张面板 */
+.side{background:var(--panel);border-top:1px solid var(--line);padding:18px 16px 28px;display:grid;gap:18px;align-content:start}
+@media (min-width:1000px){.side{position:sticky;top:0;height:100vh;overflow-y:auto;border-top:0;border-left:1px solid var(--line)}}
+.side h2{font:700 var(--fs-body)/1.5 var(--zh)}
+.sg{display:grid;gap:8px}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.side .btn{padding:5px 12px}
+
+@media (max-width:820px){.band{height:124px}}
+@media (max-width:520px){.opts{grid-template-columns:1fr}.inform{flex-direction:column}.hdr,.hd{column-gap:24px}}
+@media (prefers-reduced-motion:reduce){.bg::after{animation:none}}
+</style>
+</head>
+<body>
+<div class="bg" aria-hidden="true"></div>
+
+<div class="page">
+<div class="screen" id="screen">
+  <header class="hdr">
+    <button class="btn back" id="back" type="button">返回</button>
+    <div class="hd">
+      <div class="stat"><span class="k">今日进度</span><span class="vrow"><span class="v" id="vDone"><b class="n" id="nDone">0</b>/<span id="nTotal">0</span></span><span class="delta" id="dDone" hidden></span></span><i class="bar"><b id="barDone"></b></i></div>
+      <div class="stat"><span class="k">连对</span><span class="vrow"><span class="v" id="vCombo"><b class="n" id="nCombo">0</b></span><span class="delta" id="dCombo" hidden></span></span></div>
+      <div class="stat"><span class="k">连续天数</span><span class="v">3</span></div>
+      <div class="stat"><span class="k">距离考试</span><span class="v" id="vDays">0</span></div>
+    </div>
+    <div class="hd hd-r">
+      <div class="tools">
+        <button class="btn" id="tSfx" type="button" aria-pressed="true">音效 开</button>
+        <button class="btn" id="tVoice" type="button" aria-pressed="true">语音 开</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="body">
+    <section id="viewTrain">
+      <div class="stage" id="stage">
+        <nav class="phases" aria-label="阶段"><ol id="phases"></ol><i class="ind" id="ind"></i></nav>
+        <section class="q" id="q" aria-live="polite">
+          <div class="q-meta"><span class="tag" id="qTag" hidden></span><span class="q-src" id="qNo"></span></div>
+          <div class="q-top" id="qTop">
+            <div class="q-lead" id="qLead">
+              <p class="q-text" id="qText"></p>
+              <p class="q-hint" id="qHint"></p>
+              <div class="listen" id="listen" hidden>
+                <button class="btn go" id="play" type="button">播放</button>
+                <button class="btn" id="slow" type="button">慢速</button>
+              </div>
+            </div>
+            <div class="q-aside" id="qAside"></div>
+          </div>
+          <div class="opts" id="opts" hidden></div>
+          <form class="inform" id="inForm" hidden autocomplete="off">
+            <input class="inbox" id="inBox" lang="ja" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="答案">
+            <button class="btn" id="inGo">确定</button>
+          </form>
+          <ul class="sum" id="sum" hidden></ul>
+          <p class="weak" id="weak" hidden></p>
+          <p class="q-script" id="qScript" hidden></p>
+          <p class="q-why" id="qWhy" hidden></p>
+          <div class="q-foot" id="qFoot">
+            <div class="flagbox" id="flagBox" hidden><button class="btn quiet" id="flag" type="button">这题有问题</button></div>
+            <button class="btn" id="more" type="button" hidden>再来一组</button>
+            <button class="btn" id="toHome" type="button" hidden>回主界面</button>
+            <button class="btn" id="next" type="button" hidden>下一题</button>
+          </div>
+        </section>
+        <aside class="voice" id="voice" aria-live="polite">
+          <span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          <div class="lines"><p class="ja" lang="ja" id="vJa"></p><p class="zh" id="vZh"></p></div>
+        </aside>
+      </div>
+      <section class="cards" id="cards" aria-label="今天练到的知识点"></section>
+    </section>
+  </main>
+</div>
+
+<aside class="side" id="side">
+  <div class="sg">
+    <h2>字幕</h2>
+    <div class="row" data-opt="sub">
+      <button class="btn" data-v="now" type="button">卡片下面（现在）</button>
+      <button class="btn" data-v="top" type="button">卡片顶上</button>
+    </div>
+  </div>
+  <div class="sg">
+    <h2>解释</h2>
+    <div class="row" data-opt="why">
+      <button class="btn" data-v="now" type="button">选项下面（现在）</button>
+      <button class="btn" data-v="below" type="button">题干下面</button>
+      <button class="btn" data-v="side" type="button">题干右边</button>
+    </div>
+    <span class="k">答对时</span>
+    <div class="row" data-opt="okwhy">
+      <button class="btn" data-v="now" type="button">不出（现在）</button>
+      <button class="btn" data-v="on" type="button">也出，不自动跳</button>
+    </div>
+  </div>
+  <div class="sg">
+    <h2>中文意思</h2>
+    <div class="row" data-opt="zh">
+      <button class="btn" data-v="now" type="button">灰色（现在）</button>
+      <button class="btn" data-v="ink" type="button">深色</button>
+      <button class="btn" data-v="big" type="button">深色，正文大一档</button>
+    </div>
+  </div>
+  <div class="sg">
+    <h2>知识点卡片</h2>
+    <div class="row" data-opt="cards">
+      <button class="btn" data-v="now" type="button">常驻（现在）</button>
+      <button class="btn" data-v="end" type="button">结算时出现</button>
+    </div>
+  </div>
+  <div class="sg">
+    <h2>效果回放</h2>
+    <div class="row">
+      <button class="btn" data-ev="wrong" type="button">答错</button>
+      <button class="btn" data-ev="wrongL" type="button">听力答错</button>
+      <button class="btn" data-ev="phase" type="button">换阶段</button>
+      <button class="btn" data-ev="level" type="button">升级</button>
+      <button class="btn" data-ev="streak" type="button">连对五题</button>
+      <button class="btn" data-ev="end" type="button">结算</button>
+      <button class="btn" data-ev="restart" type="button">从头再做</button>
+    </div>
+  </div>
+</aside>
+</div>
+
+<div class="fx" id="fx" aria-hidden="true"></div>
+<div class="banner" id="banner" aria-hidden="true">
+  <i class="flash" id="flash"></i>
+  <div class="band">
+    <i class="plate" id="plate"></i><i class="edge" id="edge"></i>
+    <div class="b-txt"><p class="b-title" id="bTitle"></p><p class="b-ja" id="bJa" lang="ja"></p></div>
+    <span class="b-tag read" id="bTag"></span>
+    <span class="seal" id="seal" lang="ja"></span>
+  </div>
+</div>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const EASE = 'cubic-bezier(.2,.8,.2,1)', SPRING = 'cubic-bezier(.3,1.6,.5,1)', OUT = 'cubic-bezier(.6,0,.9,.3)';
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const SELFTEST = /selftest/.test(location.search);
+
+/* ---------- 开关。默认是推荐的一档；now 是现在正式页面的做法 ---------- */
+const DEFAULT = {sub: 'top', why: 'below', okwhy: 'now', zh: 'big', cards: 'end'};
+const NOW = {sub: 'now', why: 'now', okwhy: 'now', zh: 'now', cards: 'now'};
+const OPT = {...DEFAULT};
+
+/* ---------- 题目：从 content/ 原样抄的六道 ---------- */
+const ITEMS = [
+  {"id":"vr-01","points":["voc-notes"],"skill":"vocab","type":"choice","q":"喫茶店","hint":"读法","options":["きっさてん","きっちゃてん","きさてん"],"answer":"きっさてん","why":"喫茶店（きっさてん），咖啡店。","src":"助詞で・に・を"},
+  {"id":"vm-01","points":["voc-notes"],"skill":"vocab","type":"choice","q":"真面目","hint":"意思","options":["认真","真相","面子"],"answer":"认真","oz":true,"why":"真面目（まじめ）是认真，和中文的“真面目”不一样。","src":"普通體"},
+  {"id":"pa-01","points":["p-aru"],"skill":"grammar","type":"choice","q":"明日ロビー（　）説明会があります。","hint":"明天在大厅举办说明会","options":["で","に"],"answer":"で","why":"前面是活动时，ある 是“举办”，属于动作，场所用で。中文“有说明会”很顺，容易误用に。","src":"助詞で・に・を"},
+  {"id":"te-06","points":["v-te"],"skill":"grammar","type":"input","q":"書く","hint":"写出て形","answer":"書いて","accept":["書いて","かいて"],"why":"く 结尾，て形是「いて」。","src":"動詞變化"},
+  {"id":"ls-23","points":["lis-sent"],"skill":"listening","type":"choice","q":"听句子，选意思","qz":true,"oz":true,"audio":"このカメラは重いし、色もよくないから、売れないかもしれません。","script":"このカメラは重いし、色もよくないから、売れないかもしれません。","zh":"这台相机又重，颜色也不好，可能卖不好。","options":["这台相机可能卖不好","这台相机卖得很好","这台相机可能会坏"],"answer":"这台相机可能卖不好","why":"売れない 是卖不出去，かもしれません 是可能。","src":"自他動詞"},
+  {"id":"ld-01","points":["lis-dict"],"skill":"listening","type":"input","q":"听单词，用假名写下来","qz":true,"audio":"喫茶店","script":"喫茶店（きっさてん）","zh":"咖啡店","answer":"きっさてん","accept":["きっさてん","喫茶店"],"why":"注意中间的促音「っ」。","src":"助詞で・に・を"},
+];
+const POINTS = {
+  'voc-notes': {name: '语法笔记例句里的单词', level: 'N4'}, 'p-aru': {name: 'ある 的场所：に 和 で', level: 'N4'},
+  'v-te': {name: 'て形・た形', level: 'N5'}, 'lis-sent': {name: '听句子选意思', level: 'N4'}, 'lis-dict': {name: '听写单词', level: 'N4'},
+};
+// 假的熟练度：lv 等级，m 这一级的进度。て形・た形 差一题就升级，走一遍就会升一次
+const START = {'voc-notes': {lv: 2, m: .4}, 'p-aru': {lv: 1, m: .3}, 'v-te': {lv: 2, m: .9}, 'lis-sent': {lv: 1, m: .5}, 'lis-dict': {lv: 1, m: .1}};
+const PHASES = [{key: 'vocab', name: '单词', ids: ['vr-01', 'vm-01']}, {key: 'grammar', name: '文法', ids: ['pa-01', 'te-06']}, {key: 'listening', name: '听力', ids: ['ls-23', 'ld-01']}];
+const HUE = {vocab: ['var(--hot)', 'var(--on-fill)'], grammar: ['var(--hot2)', 'var(--on-hot)'], listening: ['var(--cool)', 'var(--on-fill)'], end: ['var(--solid)', 'var(--on-solid)']};
+// 台词照 app/app.js 的 LINES 抄了用得到的几句
+const LINES = {
+  phase: {vocab: {ja: '次は単語です。', zh: '接下来是单词。'}, grammar: {ja: '次は文法です。', zh: '接下来是文法。'}, listening: {ja: '次は聴解です。', zh: '接下来是听力。'}},
+  wrong: [{ja: '惜しい。もう一度見てみましょう。', zh: '可惜，再看一遍。'}, {ja: '大丈夫です。次はできますよ。', zh: '没关系，下次就会了。'}, {ja: 'もう少しです。答えを確認しましょう。', zh: '差一点。确认一下答案。'}],
+  levelup: {ja: 'レベルアップしました。', zh: '升级了。'},
+  streak5: {t: '连对五题', ja: '五問連続で正解。その調子です。', zh: '连续答对五题，保持这个状态。'},
+  perfect: {t: '全对', acc: 'ok', seal: '全問正解', ja: '全部正解でした。すばらしいです。', zh: '全部答对了。太棒了。'},
+  done: {t: '今日完成', acc: 'ok', seal: '本日完了', ja: '今日の分は終わりです。お疲れさまでした。', zh: '今天的份做完了，辛苦了。'},
+};
+const byId = new Map(ITEMS.map(i => [i.id, i]));
+
+const nDone = $('nDone'), nTotal = $('nTotal'), barDone = $('barDone'), dDone = $('dDone'), nCombo = $('nCombo'), vCombo = $('vCombo'), dCombo = $('dCombo'),
+      phasesEl = $('phases'), ind = $('ind'), stage = $('stage'), qBox = $('q'), qTag = $('qTag'), qNo = $('qNo'), qTop = $('qTop'), qLead = $('qLead'), qAside = $('qAside'),
+      qText = $('qText'), qHint = $('qHint'), listenEl = $('listen'), opts = $('opts'), inForm = $('inForm'), inBox = $('inBox'), inGo = $('inGo'),
+      sumEl = $('sum'), weakEl = $('weak'), qScript = $('qScript'), qWhy = $('qWhy'), qFoot = $('qFoot'), flagBox = $('flagBox'),
+      moreBtn = $('more'), toHomeBtn = $('toHome'), nextBtn = $('next'), voice = $('voice'), vJa = $('vJa'), vZh = $('vZh'), cardsEl = $('cards'),
+      fx = $('fx'), banner = $('banner'), flash = $('flash'), plate = $('plate'), edge = $('edge'), bTitle = $('bTitle'), bJa = $('bJa'), bTag = $('bTag'), seal = $('seal');
+
+/* ---------- 动画的小工具。INSTANT 时（版面检查）一样都不动 ---------- */
+let INSTANT = false, QUIET = false;
+const ani = (n, kf, o) => (INSTANT || !n ? null : n.animate(kf, o));
+function enter(nodes) {
+  nodes.forEach((n, i) => ani(n, [{opacity: 0, transform: 'translateY(14px)'}, {opacity: 1, transform: 'none'}], {duration: RM ? 1 : 320, delay: i * 50, easing: EASE, fill: 'backwards'}));
+}
+function put(n, v) { n._k = (n._k || 0) + 1; n._v = String(v); n.textContent = v; }
+function roll(n, v) {
+  if (RM || INSTANT) return put(n, v);
+  const k = (n._k = (n._k || 0) + 1);
+  n._v = String(v);
+  n.animate([{transform: 'translateY(0)', opacity: 1}, {transform: 'translateY(-70%)', opacity: 0}], {duration: 70, easing: 'cubic-bezier(.5,0,1,.6)', fill: 'forwards'});
+  setTimeout(() => {
+    if (n._k !== k) return;
+    n.getAnimations().forEach(a => a.cancel());
+    n.textContent = v;
+    n.animate([{transform: 'translateY(70%)', opacity: 0}, {transform: 'translateY(0)', opacity: 1}], {duration: 150, easing: SPRING});
+  }, 70);
+}
+function setNum(n, v) { v = String(v); if ((n._v === undefined ? n.textContent : n._v) === v) return; roll(n, v); }
+const dState = new WeakMap();
+function hideDelta(chip) { const s = dState.get(chip); if (s) { clearTimeout(s.t); if (s.fade) s.fade.cancel(); } chip.hidden = true; }
+function delta(chip, n) {
+  if (!n || INSTANT) return;
+  hideDelta(chip);
+  chip.textContent = (n > 0 ? '+' : '-') + Math.abs(n);
+  chip.className = `delta ${n > 0 ? 'up' : 'down'}`; chip.hidden = false;
+  if (!RM) chip.animate([{transform: 'translateX(-8px) scale(.6)', opacity: 0}, {transform: 'none', opacity: 1}], {duration: 180, easing: SPRING});
+  const s = {fade: null, t: 0};
+  s.t = setTimeout(() => {
+    if (RM) { chip.hidden = true; return; }
+    s.fade = chip.animate([{opacity: 1}, {opacity: 0}], {duration: 220, easing: 'ease-in', fill: 'forwards'});
+    s.t = setTimeout(() => { s.fade.cancel(); chip.hidden = true; }, 220);
+  }, 2400);
+  dState.set(chip, s);
+}
+function shake() { if (!RM) ani(qBox, [0, -10, 9, -7, 5, -3, 0].map(x => ({transform: `translateX(${x}px)`})), {duration: 380, easing: 'ease-out'}); }
+const BURST = ['var(--hot)', 'var(--ok)', 'var(--cool)', 'var(--lv3)'];
+function burst(node, count = 14, colors = BURST) {
+  if (RM || INSTANT || !node) return;
+  const r = node.getBoundingClientRect(), cx = r.left + r.width / 2 - 4, cy = r.top + r.height / 2 - 4;
+  for (let i = 0; i < count; i++) {
+    const p = document.createElement('i'); p.className = 'pt';
+    p.style.cssText = `left:${cx}px;top:${cy}px;background:${colors[i % colors.length]}`;
+    fx.appendChild(p);
+    const ang = Math.random() * Math.PI * 2, d = 60 + Math.random() * 100;
+    p.animate([{transform: 'translate(0,0) scale(1) rotate(0deg)', opacity: 1}, {transform: `translate(${Math.cos(ang) * d}px,${Math.sin(ang) * d}px) scale(0) rotate(200deg)`, opacity: 0}],
+      {duration: 520 + Math.random() * 280, easing: EASE}).onfinish = () => p.remove();
+  }
+}
+// 新内容出现时，下面原来的东西被往下推：只用位移动画让它们滑过去（FLIP），不改别的
+function slide(nodes, mutate) {
+  const vis = nodes.filter(n => !n.hidden), before = vis.map(n => n.getBoundingClientRect().top);
+  mutate();
+  if (RM || INSTANT) return;
+  vis.forEach((n, i) => { const d = before[i] - n.getBoundingClientRect().top; if (Math.abs(d) > 1) n.animate([{transform: `translateY(${d}px)`}, {transform: 'none'}], {duration: 320, easing: EASE}); });
+}
+
+/* ---------- 字幕（不出声：只演示位置和出现的时机） ---------- */
+let voiceT = 0;
+function say(ja, zh) {
+  if (QUIET) return;
+  vJa.textContent = ja; vZh.textContent = zh;
+  [vJa, vZh].forEach((n, i) => ani(n, [{opacity: 0, transform: 'translateY(6px)'}, {opacity: 1, transform: 'none'}], {duration: 260, delay: i * 60, easing: EASE, fill: 'backwards'}));
+  voice.classList.add('on'); clearTimeout(voiceT);
+  voiceT = setTimeout(() => voice.classList.remove('on'), Math.min(4200, Math.max(1300, ja.length * 150)));
+}
+function clearSay() { vJa.textContent = ''; vZh.textContent = ''; voice.classList.remove('on'); clearTimeout(voiceT); }
+
+/* ---------- 事件横幅（照正式页面的 fire，去掉了声音） ---------- */
+let bAnims = [], bTimers = [];
+function skipBanner() { bTimers.forEach(clearTimeout); bTimers = []; bAnims.forEach(a => a.cancel()); bAnims = []; }
+function fire(e) {
+  skipBanner();
+  if (QUIET) return;
+  const acc = e.acc || 'hot', T = RM ? 1000 : (e.short ? 1500 : 2100);
+  banner.style.setProperty('--acc', `var(--${acc})`); banner.style.setProperty('--acc2', `var(--${acc}2)`); banner.style.setProperty('--on', `var(--on-${acc})`);
+  bTitle.textContent = e.t; bJa.textContent = e.ja;
+  if (e.roll && String(e.roll[1]) !== String(e.roll[2])) {
+    const [pre, from, to, post] = e.roll, n = document.createElement('b');
+    n.className = 'n'; n.textContent = from;
+    bTag.textContent = pre; bTag.append(n, post);
+    bTimers.push(setTimeout(() => {
+      roll(n, to);
+      if (!RM && !e.seal) bTag.animate([{transform: 'scale(1)'}, {transform: 'scale(1.7)', offset: .3, easing: SPRING}, {transform: 'scale(1.7)', offset: .62, easing: EASE}, {transform: 'scale(1)'}], {duration: 560});
+    }, T * .3 + (RM ? 0 : 350)));
+  } else bTag.textContent = e.roll ? e.roll[0] + e.roll[2] + e.roll[3] : (e.tag || '');
+  seal.hidden = !e.seal; seal.innerHTML = e.seal ? [...e.seal].map(c => `<b>${esc(c)}</b>`).join('') : '';
+  const A = (node, kf) => bAnims.push(node.animate(kf, {duration: T, fill: 'both', easing: 'linear'}));
+  A(flash, [{opacity: 0}, {opacity: .12, offset: .04}, {opacity: 0, offset: .2}, {opacity: 0}]);
+  A(plate, [{transform: 'scaleY(0)', easing: EASE}, {transform: 'scaleY(1)', offset: .14}, {transform: 'scaleY(1)', offset: .86, easing: OUT}, {transform: 'scaleY(0)'}]);
+  A(edge,  [{transform: 'translateX(-100%)', easing: EASE}, {transform: 'translateX(-100%)', offset: .04, easing: EASE}, {transform: 'translateX(0)', offset: .2}, {transform: 'translateX(0)', offset: .84, easing: OUT}, {transform: 'translateX(-100%)'}]);
+  A(bTitle,[{opacity: 0, transform: 'translateX(-56px)'}, {opacity: 0, transform: 'translateX(-56px)', offset: .07, easing: EASE}, {opacity: 1, transform: 'translateX(0)', offset: .24}, {opacity: 1, transform: 'translateX(8px)', offset: .82, easing: OUT}, {opacity: 0, transform: 'translateX(72px)', offset: .94}, {opacity: 0, transform: 'translateX(72px)'}]);
+  A(bJa,   [{opacity: 0, transform: 'translateX(-40px)'}, {opacity: 0, transform: 'translateX(-40px)', offset: .12, easing: EASE}, {opacity: 1, transform: 'translateX(0)', offset: .3}, {opacity: 1, transform: 'translateX(5px)', offset: .82, easing: OUT}, {opacity: 0, transform: 'translateX(56px)', offset: .94}, {opacity: 0, transform: 'translateX(56px)'}]);
+  A(bTag,  [{opacity: 0, transform: 'translateX(30px)'}, {opacity: 0, transform: 'translateX(30px)', offset: .16, easing: EASE}, {opacity: 1, transform: 'translateX(0)', offset: .3}, {opacity: 1, transform: 'translateX(0)', offset: .84}, {opacity: 0, transform: 'translateX(0)'}]);
+  if (e.seal) {
+    A(seal, [{opacity: 0, transform: 'scale(2.6) rotate(-26deg)'}, {opacity: 0, transform: 'scale(2.6) rotate(-26deg)', offset: .26, easing: 'cubic-bezier(.5,0,.9,.4)'}, {opacity: 1, transform: 'scale(.94) rotate(-9deg)', offset: .34, easing: SPRING}, {opacity: 1, transform: 'scale(1) rotate(-9deg)', offset: .42}, {opacity: 1, transform: 'scale(1) rotate(-9deg)', offset: .86}, {opacity: 0, transform: 'scale(.9) rotate(-9deg)'}]);
+    bTimers.push(setTimeout(() => { if (!RM) stage.animate([{transform: 'translateY(0)'}, {transform: 'translateY(3px)'}, {transform: 'translateY(0)'}], {duration: 160}); }, T * .33));
+  }
+  say(e.ja, e.zh);
+}
+
+/* ---------- 一轮的状态 ---------- */
+let S = null, cur = null, locked = false, advT = 0, lastPhase = null, wrongN = 0, summaryFired = false;
+function reset() {
+  clearTimeout(advT); skipBanner();
+  S = {phases: PHASES.map(p => ({key: p.key, name: p.name, total: p.ids.length, cleared: 0, queue: p.ids.map(id => byId.get(id))})),
+       cur: 0, total: ITEMS.length, cleared: 0, combo: 0, first: new Map(), answered: 0,
+       st: Object.fromEntries(Object.entries(START).map(([k, v]) => [k, {...v}])), start: START, leveled: new Set()};
+  lastPhase = null; wrongN = 0; summaryFired = false; phaseKey = ''; phaseIdx = -1;
+  hideDelta(dDone); hideDelta(dCombo); put(nDone, 0); put(nCombo, 0); vCombo.classList.remove('lit');
+  clearSay(); renderTop(); renderCards(true);
+}
+const curPhase = () => S.phases.findIndex(p => p.queue.length);
+function renderTop() {
+  setNum(nDone, S.cleared); nTotal.textContent = S.total;
+  barDone.style.transform = `scaleX(${S.total ? S.cleared / S.total : 0})`;
+  setNum(nCombo, S.combo); vCombo.classList.toggle('lit', S.combo > 0);
+}
+
+/* ---------- 阶段条（照正式页面：当前阶段带进度，换阶段时滑到位、伸长宣布、缩回） ---------- */
+let phaseKey = '', phaseIdx = -1, annT = [], announcing = false;
+const barNames = () => PHASES.map(p => p.name).concat(['结算']);
+const keyAt = k => (k < S.phases.length ? S.phases[k].key : 'end');
+const phTotal = k => (k < S.phases.length ? S.phases[k].total : 0);
+const phDone = k => (k < S.phases.length ? S.phases[k].cleared : 0);
+function stopAnnounce() { annT.forEach(clearTimeout); annT = []; announcing = false; }
+function phChip(li, k, kind) {
+  const old = li.querySelector('.pc'); if (old) old.remove();
+  const pc = document.createElement('span'), n = document.createElement('b'), rest = document.createElement('span');
+  pc.className = 'pc read'; n.className = 'n';
+  if (kind === 'count') n.textContent = `共 ${phTotal(k)} 题`;
+  else { pc.style.minWidth = `max(2.4em, ${String(phTotal(k)).length * 2 + 1.2}ch)`; put(n, phDone(k)); rest.textContent = `/${phTotal(k)}`; }
+  pc.append(n, rest); li.append(pc);
+  return pc;
+}
+function placeInd(li, dur, easing) {
+  if (!li) { ind.style.transform = 'scaleX(0)'; return; }
+  const to = `translateX(${li.offsetLeft}px) scaleX(${li.offsetWidth})`;
+  if (dur && !RM && !INSTANT) {
+    const from = getComputedStyle(ind).transform;
+    ind.style.transition = 'none'; ind.style.transform = to;
+    ind.animate([{transform: from}, {transform: to}], {duration: dur, easing});
+  } else { ind.style.transition = INSTANT ? 'none' : ''; ind.style.transform = to; }
+}
+function flip(mutate, dur, easing = EASE) {
+  const lis = [...phasesEl.children], before = lis.map(li => li.offsetLeft);
+  mutate();
+  if (RM || INSTANT) return;
+  lis.forEach((li, k) => { const d = before[k] - li.offsetLeft; if (d) li.animate([{transform: `translateX(${d}px)`}, {transform: 'none'}], {duration: dur, easing}); });
+}
+function paintHue() {
+  const hue = HUE[keyAt(phaseIdx)];
+  for (const [k, v] of [['--pc', hue && hue[0]], ['--pon', hue && hue[1]]]) v ? $('viewTrain').style.setProperty(k, v) : $('viewTrain').style.removeProperty(k);
+}
+function drawBar(bare) {
+  const names = barNames();
+  [...phasesEl.children].forEach((li, k) => {
+    li.classList.toggle('done', k < phaseIdx); li.classList.toggle('cur', k === phaseIdx);
+    li.textContent = names[k];
+    if (!bare && k === phaseIdx && phTotal(k)) phChip(li, k, 'progress');
+  });
+  paintHue(); placeInd(phasesEl.children[phaseIdx]);
+}
+function setPhase(i) {
+  const changed = i !== phaseIdx && phaseIdx >= 0;
+  stopAnnounce();
+  if (!changed || !phTotal(i) || INSTANT) { phaseIdx = i; drawBar(false); return; }
+  const li = phasesEl.children[i], sparks = [HUE[keyAt(i)] ? HUE[keyAt(i)][0] : 'var(--hot)', 'var(--solid)'];
+  announcing = true;
+  flip(() => { phaseIdx = i; drawBar(true); }, 450);
+  annT.push(setTimeout(() => {
+    let pc;
+    flip(() => { pc = phChip(li, i, 'count'); placeInd(li, 300, SPRING); }, 300);
+    if (!RM) pc.animate([{opacity: 0, transform: 'translateX(-8px)'}, {opacity: 1, transform: 'none'}], {duration: 180, easing: EASE});
+    burst(li, 8, sparks);
+  }, RM ? 0 : 450));
+  annT.push(setTimeout(() => {
+    let pc;
+    flip(() => { pc = phChip(li, i, 'progress'); placeInd(li, 260, EASE); }, 260);
+    if (!RM) pc.animate([{opacity: 0, transform: 'translateY(4px)'}, {opacity: 1, transform: 'none'}], {duration: 160, easing: EASE});
+    announcing = false;
+  }, RM ? 0 : 450 + 900));
+}
+function renderPhases() {
+  const names = barNames(), at = S.cur === -1 ? names.length - 1 : S.cur;
+  if (!phaseKey) { stopAnnounce(); phasesEl.innerHTML = names.map(n => `<li>${esc(n)}</li>`).join(''); phaseKey = 'on'; phaseIdx = at; drawBar(false); return; }
+  if (at !== phaseIdx) return setPhase(at);
+  const n = phasesEl.children[phaseIdx] && phasesEl.children[phaseIdx].querySelector('.pc .n');
+  if (n && !announcing) setNum(n, phDone(phaseIdx));
+}
+
+/* ---------- 知识点卡片 ---------- */
+const levelProgress = m => Math.max(0, Math.min(1, m));
+function cardHTML(id) {
+  const p = POINTS[id], s = S.st[id];
+  return `<article class="card lv${s.lv}" data-id="${esc(id)}">
+    <div class="row"><span class="lv">L${s.lv}</span><span class="read">${esc(p.level)}</span></div>
+    <strong>${esc(p.name)}</strong><i class="bar"><b style="transform:scaleX(${levelProgress(s.m)})"></b></i><i class="glow"></i><i class="shine"></i></article>`;
+}
+function renderCards(rebuild) {
+  if (rebuild || !cardsEl.children.length) cardsEl.innerHTML = Object.keys(POINTS).map(cardHTML).join('');
+  else Object.keys(POINTS).forEach(setCard);
+  cardsEl.hidden = OPT.cards === 'end' && S.cur !== -1;
+}
+const cardOf = id => cardsEl.querySelector(`[data-id="${CSS.escape(id)}"]`);
+function setCard(id) {
+  const c = cardOf(id), s = S.st[id]; if (!c) return;
+  c.className = `card lv${s.lv}`; c.querySelector('.lv').textContent = `L${s.lv}`;
+  c.querySelector('.bar b').style.transform = `scaleX(${levelProgress(s.m)})`;
+}
+function feedCard(id) { const c = cardOf(id); if (!c) return; setCard(id); ani(c, [{transform: 'scale(1)'}, {transform: 'scale(1.04)', easing: SPRING}, {transform: 'scale(1)'}], {duration: 320}); }
+function levelUpCard(id) {
+  const c = cardOf(id); if (!c || INSTANT) { setCard(id); return; }
+  const lv = c.querySelector('.lv'), b = c.querySelector('.bar b');
+  b.style.transform = 'scaleX(1)';
+  c.animate([{transform: 'translateY(0) scale(1)', easing: SPRING}, {transform: 'translateY(-14px) scale(1.07)', offset: .3}, {transform: 'translateY(-14px) scale(1.07)', offset: .72, easing: EASE}, {transform: 'translateY(0) scale(1)'}], {duration: RM ? 400 : 1150});
+  c.querySelector('.glow').animate([{opacity: 0}, {opacity: .45, offset: .3}, {opacity: 0}], {duration: 900});
+  c.querySelector('.shine').animate([{transform: 'translateX(-130%) skewX(-20deg)'}, {transform: 'translateX(330%) skewX(-20deg)'}], {duration: 700, delay: 260, easing: EASE});
+  setTimeout(() => { setCard(id); lv.animate([{transform: 'translateY(100%)', opacity: 0}, {transform: 'translateY(0)', opacity: 1}], {duration: 320, easing: SPRING}); }, 340);
+}
+// 假的熟练度变化：答对加 0.25，满了升一级；答错退 0.15。只为让样张里有升级可看
+function grade(id, ok) {
+  const s = S.st[id];
+  if (ok) { s.m += .25; if (s.m >= 1 - 1e-9 && s.lv < 4) { s.lv++; s.m = 0; return true; } }
+  else s.m = Math.max(0, s.m - .15);
+  return false;
+}
+
+/* ---------- 题目面板 ---------- */
+// 正确答案和原文放哪：现在的在选项下面；「题干下面」接在题干和提示后面；「题干右边」宽的时候放在题干右边一栏，窄了退回题干下面
+function placeFeedback() {
+  qBox.classList.toggle('fb-up', OPT.why !== 'now');
+  qBox.classList.toggle('fb-side', OPT.why === 'side');
+  if (OPT.why === 'now') qBox.insertBefore(qScript, qFoot), qBox.insertBefore(qWhy, qFoot);
+  else if (OPT.why === 'below') qLead.append(qScript, qWhy);
+  else qAside.append(qScript, qWhy);
+}
+function placeVoice() {
+  voice.classList.toggle('top', OPT.sub === 'top');
+  if (OPT.sub === 'top') qBox.prepend(voice); else qBox.after(voice);
+}
+const bigAns = t => [...t].length <= 12;   // 正确答案短的用标题这一档的字，长句子仍用正文
+function clearPanel() {
+  clearTimeout(advT); stopCount();
+  for (const n of [qTag, listenEl, opts, inForm, sumEl, weakEl, qScript, qWhy, moreBtn, toHomeBtn, nextBtn, flagBox]) n.hidden = true;
+  qNo.textContent = ''; qHint.textContent = ''; qWhy.className = 'q-why';
+}
+function showCurrent() {
+  locked = false; cur = null;
+  S.cur = curPhase();
+  renderPhases(); renderCards();
+  if (S.cur === -1) return showSummary();
+  const ph = S.phases[S.cur], it = ph.queue[0];
+  if (OPT.sub !== 'now') clearSay();   // 新做法：换题时把上一句台词清掉，免得挂在新题上
+  if (lastPhase !== null && lastPhase !== ph.key) {
+    const l = LINES.phase[ph.key], was = S.phases.findIndex(x => x.key === lastPhase) + 1;
+    fire({t: ph.name, ja: l.ja, zh: l.zh, acc: 'hot', roll: ['', was, S.cur + 1, `/${PHASES.length + 1}`], short: true});
+  }
+  lastPhase = ph.key;
+  cur = {item: it};
+  clearPanel();
+  const pt = POINTS[it.points[0]];
+  qTag.textContent = pt ? pt.name : ''; qTag.hidden = !pt;
+  qNo.innerHTML = `<span class="k" lang="ja">${esc(it.src)}</span>`;
+  qText.lang = it.qz ? 'zh-Hans' : 'ja'; qText.textContent = it.q; qHint.textContent = it.hint || '';
+  if (it.skill === 'listening') { listenEl.hidden = false; if (OPT.sub === 'now') clearSay(); }
+  if (it.type === 'choice') {
+    const long = it.options.some(o => o.length > 8);
+    opts.innerHTML = it.options.map((o, i) => `<button class="opt${long ? ' long' : ''}" type="button" lang="${it.oz ? 'zh-Hans' : 'ja'}" data-v="${esc(o)}"><span class="read">${i + 1}</span><span>${esc(o)}</span></button>`).join('');
+    opts.hidden = false;
+    enter([qText, qHint, opts]);
+  } else {
+    inBox.value = ''; inBox.readOnly = false; inBox.className = 'inbox'; inForm.hidden = false; inGo.hidden = false;
+    enter([qText, qHint, inForm]);
+    if (!SELFTEST) inBox.focus({preventScroll: true});
+  }
+}
+const checkAnswer = (it, g) => (it.type === 'choice' ? g === it.answer : (it.accept || [it.answer]).includes(String(g).trim()));
+function answer(given) {
+  if (locked || !cur) return;
+  locked = true;
+  const it = cur.item, ok = checkAnswer(it, given), ph = S.phases[S.cur];
+  const cleared0 = S.cleared, combo0 = S.combo;
+  S.answered++; if (!S.first.has(it.id)) S.first.set(it.id, ok);
+  ph.queue.shift();
+  if (ok) { ph.cleared++; S.cleared++; S.combo++; } else { ph.queue.push(it); S.combo = 0; }
+  renderTop();
+  delta(dDone, S.cleared - cleared0);
+  if (S.combo < combo0) delta(dCombo, S.combo - combo0);
+
+  let target = qBox;
+  if (it.type === 'choice') {
+    for (const b of $$('.opt')) { b.disabled = true; const v = b.dataset.v; b.classList.add(v === it.answer ? 'ok' : v === given ? 'no' : 'dim'); if (v === given) target = b; }
+  } else { inBox.readOnly = true; inBox.classList.add(ok ? 'ok' : 'no'); inGo.hidden = true; target = inBox; }
+
+  const showWhy = !ok || OPT.okwhy === 'on';
+  const below = [opts, inForm, sumEl, weakEl, qFoot];   // 解释接在题干下面时会被往下推的东西
+  slide(below, () => {
+    if (showWhy) {
+      const lang = it.type === 'choice' && it.oz ? 'zh-Hans' : 'ja';
+      qWhy.innerHTML = `<b lang="${lang}"${bigAns(it.answer) ? ' class="big"' : ''}>${esc(it.answer)}</b><span>${esc(it.why || '')}</span>`;
+      qWhy.className = ok ? 'q-why fine' : 'q-why'; qWhy.hidden = false;
+    }
+    if (it.skill === 'listening') { qScript.innerHTML = `<b lang="ja"${bigAns(it.script) ? ' class="big"' : ''}>${esc(it.script)}</b><span>${esc(it.zh || '')}</span>`; qScript.hidden = false; }
+    nextBtn.textContent = '下一题'; nextBtn.hidden = false; flagBox.hidden = false;
+  });
+  if (ok) {
+    burst(target);
+    ani(vCombo, [{transform: 'scale(1)'}, {transform: 'scale(1.5)', easing: SPRING}, {transform: 'scale(1)'}], {duration: 360});
+  } else {
+    shake();
+    const l = LINES.wrong[wrongN++ % LINES.wrong.length]; say(l.ja, l.zh);
+  }
+  if (showWhy) ani(qWhy, [{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], {duration: 280, easing: EASE});
+
+  let leveled = false;
+  it.points.forEach(pid => {
+    const before = S.st[pid].lv;
+    if (grade(pid, ok)) {
+      S.leveled.add(pid);
+      levelUpCard(pid);
+      if (!leveled) { leveled = true; fire({t: `${POINTS[pid].name} 晋升`, ja: LINES.levelup.ja, zh: LINES.levelup.zh, acc: 'hot', roll: ['L', before, S.st[pid].lv, '']}); }
+    } else if (ok) feedCard(pid); else setCard(pid);
+  });
+  if (ok && !leveled && S.combo === 5) { const l = LINES.streak5; fire({t: l.t, ja: l.ja, zh: l.zh, acc: 'hot', roll: ['x', 4, 5, '']}); }
+  if (ok && it.skill !== 'listening' && OPT.okwhy !== 'on') advT = setTimeout(advance, RM ? 500 : 1000);   // 答对自动下一题（照正式页面：听力题不自动跳）
+}
+function advance() { clearTimeout(advT); if (S) showCurrent(); }
+
+/* ---------- 结算 ---------- */
+let sumT = [];
+function stopCount() { sumT.forEach(clearTimeout); sumT = []; }
+function countRows(rows) {
+  stopCount();
+  [...sumEl.children].forEach((li, i) => {
+    const n = li.firstChild, at = i * 380, m = /^(\d+)(%?)$/.exec(String(rows[i][0]));
+    li.animate([{opacity: 0, transform: 'translateY(14px)'}, {opacity: 1, transform: 'none'}], {duration: 320, delay: at, easing: EASE, fill: 'backwards'});
+    if (!m) return;
+    const to = +m[1], unit = m[2], steps = Math.min(to, 8);
+    n.textContent = `0${unit}`;
+    for (let k = 1; k <= steps; k++) sumT.push(setTimeout(() => {
+      n.textContent = `${Math.round(to * k / steps)}${unit}`;
+      if (k === steps) n.animate([{transform: 'scale(1)'}, {transform: 'scale(1.18)', easing: SPRING}, {transform: 'scale(1)'}], {duration: 240});
+    }, at + 200 + k * 45));
+  });
+}
+function showSummary() {
+  cur = null; clearPanel();
+  if (OPT.sub !== 'now') clearSay();
+  qText.lang = 'zh-Hans';
+  qNo.innerHTML = `<span class="read">${today()}</span>`;
+  qText.textContent = '今天的份做完了';
+  const firstOk = [...S.first.values()].filter(Boolean).length, distinct = S.first.size;
+  const pct = distinct ? Math.round(100 * firstOk / distinct) : 0, wrongIds = [...S.first].filter(([, ok]) => !ok).map(([id]) => id);
+  const rows = [[distinct, '道题做完', ''], [`${pct}%`, '第一次就答对', pct >= 80 ? 'good' : 'bad'], [S.leveled.size, '个知识点晋升', S.leveled.size ? 'good' : ''], [wrongIds.length + 2, '道题明天到期', '']];
+  sumEl.innerHTML = rows.map(([n, t, c]) => `<li><span class="n ${c}">${n}</span><span>${t}</span></li>`).join('');
+  sumEl.hidden = false;
+  const weak = [...new Set(wrongIds.map(id => POINTS[byId.get(id).points[0]].name))];
+  if (weak.length) { weakEl.textContent = `今天答错过 · ${weak.join(' · ')}`; weakEl.hidden = false; }
+  moreBtn.hidden = false; toHomeBtn.hidden = false;
+  const justDone = !summaryFired && S.answered > 0 && !INSTANT;
+  if (justDone && !RM) { enter([qText]); countRows(rows); } else enter([qText, sumEl]);
+  // 知识点卡片：收起时到这里才出来，升过级的标上「晋升」，并把升级的那一下补放一次
+  cardsEl.hidden = false;
+  for (const id of S.leveled) { const c = cardOf(id); if (c && !c.querySelector('.up')) c.querySelector('.row').insertAdjacentHTML('beforeend', '<span class="up">晋升</span>'); }
+  if (OPT.cards === 'end' && justDone) {
+    enter([...cardsEl.children]);
+    const first = [...S.leveled][0];
+    if (first && !RM) setTimeout(() => { const c = cardOf(first); if (c) c.animate([{transform: 'translateY(0) scale(1)', easing: SPRING}, {transform: 'translateY(-14px) scale(1.07)', offset: .3}, {transform: 'translateY(-14px) scale(1.07)', offset: .72, easing: EASE}, {transform: 'translateY(0) scale(1)'}], {duration: 1150}); }, 2300);
+  }
+  if (justDone) {
+    summaryFired = true;
+    const l = wrongIds.length === 0 ? LINES.perfect : LINES.done;
+    fire({t: l.t, ja: l.ja, zh: l.zh, acc: l.acc, seal: l.seal, roll: ['', S.cleared - 1, S.cleared, `/${S.total}`]});
+  }
+}
+function today() { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+
+/* ---------- 操作 ---------- */
+opts.addEventListener('click', e => { const b = e.target.closest('.opt'); if (b && !b.disabled) answer(b.dataset.v); });
+inForm.addEventListener('submit', e => { e.preventDefault(); if (!locked && inBox.value.trim()) answer(inBox.value.trim()); });
+nextBtn.addEventListener('click', advance);
+moreBtn.addEventListener('click', () => { reset(); showCurrent(); });
+toHomeBtn.addEventListener('click', () => { reset(); showCurrent(); });
+$('back').addEventListener('click', () => { reset(); showCurrent(); });
+for (const b of [$('tSfx'), $('tVoice')]) b.addEventListener('click', () => { const v = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', v); b.textContent = `${b.id === 'tSfx' ? '音效' : '语音'} ${v ? '开' : '关'}`; });
+addEventListener('pointerdown', () => skipBanner(), true);
+addEventListener('keydown', e => {
+  skipBanner();
+  if (e.isComposing || e.keyCode === 229) return;
+  const t = e.target, typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA'), onBtn = !!(t && t.closest && t.closest('button'));
+  if (typing) return;
+  if (/^[1-4]$/.test(e.key) && cur && cur.item.type === 'choice' && !locked) { const b = $$('.opt')[+e.key - 1]; if (b) answer(b.dataset.v); }
+  else if ((e.key === 'Enter' || e.key === ' ') && !onBtn && (!nextBtn.hidden || !toHomeBtn.hidden)) { e.preventDefault(); if (!nextBtn.hidden) advance(); else { reset(); showCurrent(); } }
+}, true);
+
+/* ---------- 开关 ---------- */
+function applyOpt() {
+  placeVoice(); placeFeedback();
+  document.documentElement.classList.toggle('zh-big', OPT.zh === 'big');
+  document.body.classList.toggle('zh-ink', OPT.zh !== 'now');
+  cardsEl.hidden = OPT.cards === 'end' && S && S.cur !== -1;
+  for (const row of $$('[data-opt]')) for (const b of $$('button', row)) b.setAttribute('aria-pressed', String(b.dataset.v === OPT[row.dataset.opt]));
+  if (!INSTANT && S && S.cur >= 0) drawBar(false);   // 字号变了，阶段条的位置指示要重新量
+}
+for (const row of $$('[data-opt]')) row.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  OPT[row.dataset.opt] = b.dataset.v; applyOpt();
+});
+
+/* ---------- 效果回放 ---------- */
+// 跳到某一题：这一题之前的题当作已经答对
+function jumpTo(id) {
+  reset();
+  for (const ph of S.phases) {
+    while (ph.queue.length && ph.queue[0].id !== id) { const it = ph.queue.shift(); ph.cleared++; S.cleared++; S.first.set(it.id, true); }
+    if (ph.queue.length) break;
+  }
+  renderTop(); showCurrent();
+}
+function wrongOf(it) { return it.type === 'choice' ? it.options.find(o => o !== it.answer) : (it.id === 'te-06' ? '書って' : 'きさてん'); }
+function toSummary(withWrong = true) {
+  reset();
+  for (const ph of S.phases) for (const it of ph.queue.splice(0)) { ph.cleared++; S.cleared++; S.first.set(it.id, !(withWrong && it.id === 'vm-01')); S.answered++; }
+  S.st['v-te'] = {lv: 3, m: 0}; S.leveled.add('v-te'); renderCards(true);
+  renderTop(); showCurrent();
+}
+const EV = {
+  wrong: () => { jumpTo('vm-01'); answer(wrongOf(byId.get('vm-01'))); },
+  wrongL: () => { jumpTo('ls-23'); answer(wrongOf(byId.get('ls-23'))); },
+  phase: () => { jumpTo('vm-01'); answer('认真'); clearTimeout(advT); advance(); },
+  level: () => { jumpTo('te-06'); inBox.value = '書いて'; answer('書いて'); },
+  streak: () => { jumpTo('vr-01'); S.combo = 4; put(nCombo, 4); answer('きっさてん'); },
+  end: () => toSummary(true),
+  restart: () => { reset(); showCurrent(); },
+};
+for (const b of $$('[data-ev]')) b.addEventListener('click', () => EV[b.dataset.ev]());
+
+/* ---------- 版面检查：overflow、相叠、字号种数 ---------- */
+const vis = n => n && !n.hidden && n.offsetParent !== null && n.getClientRects().length > 0;
+const hit = (a, b) => { const r = a.getBoundingClientRect(), s = b.getBoundingClientRect(); return Math.min(r.right, s.right) - Math.max(r.left, s.left) > 1 && Math.min(r.bottom, s.bottom) - Math.max(r.top, s.top) > 1; };
+function blocksOfQ() {
+  const out = [];
+  const walk = el => { for (const c of el.children) { const d = getComputedStyle(c).display; if (d === 'contents') walk(c); else if (vis(c)) out.push(c); } };
+  walk(qBox);
+  return out;
+}
+function check(tag) {
+  const bad = [];
+  const scr = $('screen');
+  document.getAnimations().forEach(a => { const t = a.effect && a.effect.target; if (t && scr.contains(t)) a.cancel(); });
+  if (document.documentElement.scrollWidth > innerWidth + 1) bad.push(`${tag} 横向溢出 ${document.documentElement.scrollWidth}>${innerWidth}`);
+  const groups = [blocksOfQ(), [...stage.children, cardsEl].filter(vis), [...$$('.hdr > *')].filter(vis), [...$$('.hd > *')].filter(vis), [...$$('.opt')].filter(vis), [...qFoot.children].filter(vis)];
+  if (vis(qTop) && getComputedStyle(qTop).display === 'grid') groups.push([qLead, qAside].filter(vis));
+  for (const g of groups) for (let i = 0; i < g.length; i++) for (let j = i + 1; j < g.length; j++) if (hit(g[i], g[j])) bad.push(`${tag} 相叠 ${g[i].id || g[i].className} / ${g[j].id || g[j].className}`);
+  const qr = qBox.getBoundingClientRect();
+  for (const b of blocksOfQ()) { const r = b.getBoundingClientRect(); if (r.right > qr.right + 1 || r.left < qr.left - 1) bad.push(`${tag} 超出题目卡 ${b.id || b.className}`); }
+  for (const b of [qWhy, qScript, qHint, vJa, vZh]) if (vis(b) && b.scrollWidth > b.clientWidth + 1) bad.push(`${tag} 文字被截 ${b.id}`);
+  const sizes = new Set();
+  for (const el of $$('#screen *')) {
+    if (!vis(el) || ![...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())) continue;
+    sizes.add(getComputedStyle(el).fontSize);
+  }
+  if (sizes.size > 3) bad.push(`${tag} 字号 ${sizes.size} 种：${[...sizes].join(' ')}`);
+  return bad;
+}
+const STATES = {
+  wrongChoice: () => { jumpTo('vm-01'); answer(wrongOf(byId.get('vm-01'))); },
+  wrongLong: () => { jumpTo('pa-01'); answer('に'); },
+  wrongListen: () => { jumpTo('ls-23'); answer(wrongOf(byId.get('ls-23'))); },
+  wrongInput: () => { jumpTo('te-06'); answer('書って'); },
+  okChoice: () => { jumpTo('pa-01'); answer('で'); },
+  summary: () => toSummary(true),
+};
+// 所有开关的组合 × 几种最挤的状态。点的是面板上的按钮，所以每个开关的每一档都会被点到
+function sweep() {
+  const keep = {...OPT}, bad = []; let n = 0;
+  INSTANT = true; QUIET = true;
+  const rows = $$('[data-opt]'), choices = rows.map(r => $$('button', r));
+  const combo = (k, pick) => {
+    if (k === rows.length) {
+      for (const [s, run] of Object.entries(STATES)) {
+        run(); n++;
+        vJa.textContent = LINES.done.ja; vZh.textContent = LINES.done.zh;   // 字幕里放一句长的台词再量
+        bad.push(...check(`[${Object.values(OPT).join(',')}] ${s}`));
+      }
+      return;
+    }
+    for (const b of choices[k]) { b.click(); combo(k + 1); }
+  };
+  try { combo(0, null); } finally {
+    INSTANT = false; QUIET = false;
+    Object.assign(OPT, keep); applyOpt(); reset(); showCurrent();
+  }
+  return {n, width: innerWidth, rm: RM, bad: bad.slice(0, 40), badCount: bad.length};
+}
+window.__sweep = sweep;
+
+/* ---------- 启动 ---------- */
+(function boot() {
+  const exam = new Date(2027, 11, 5), d0 = new Date(); d0.setHours(0, 0, 0, 0);
+  $('vDays').textContent = Math.round((exam - d0) / 864e5);
+  applyOpt(); reset(); showCurrent();
+  if (SELFTEST) selftest();
+})();
+
+/* ---------- 自检：?selftest ---------- */
+async function selftest() {
+  document.body.dataset.selftest = 'running';
+  const fails = [], t0 = performance.now();
+  const tick = ms => new Promise(r => setTimeout(r, ms));
+  const must = (c, m) => { if (!c) fails.push(m); };
+  const press = k => document.body.dispatchEvent(new KeyboardEvent('keydown', {key: k, bubbles: true, cancelable: true}));
+  const optBtn = v => $$('.opt').find(b => b.dataset.v === v);
+  // 快进时间时动画不前进，位移动画会一直停在起点。量位置之前先把做题页上的动画收掉
+  const still = () => document.getAnimations().forEach(a => { const t = a.effect && a.effect.target; if (t && $('screen').contains(t)) a.cancel(); });
+  const above = (a, b) => { still(); return a.getBoundingClientRect().bottom <= b.getBoundingClientRect().top + 1; };
+  try {
+    // 0. 脚本里不能有出声、联网、存东西的调用（拼开写，免得这一行自己算进去）
+    const src = [...document.scripts].map(s => s.textContent).join('\n');
+    for (const w of ['speech' + 'Synthesis', 'new ' + 'Audio', 'Audio' + 'Context', 'fet' + 'ch(', 'local' + 'Storage', 'session' + 'Storage', 'indexed' + 'DB', 'XMLHttp' + 'Request'])
+      must(!src.includes(w), `脚本里有 ${w}`);
+
+    // 1. 用推荐的默认档走一遍
+    Object.assign(OPT, DEFAULT); applyOpt(); reset(); showCurrent();
+    must(voice.parentElement === qBox && voice.classList.contains('top'), '默认档字幕不在题目卡顶上');
+    must(cardsEl.hidden, '默认档做题时卡片没收起');
+    must(getComputedStyle(qHint).fontSize === '18px', `默认档中文意思字号是 ${getComputedStyle(qHint).fontSize}`);
+    // vr-01 点对
+    optBtn('きっさてん').click(); await tick(50);
+    must(qWhy.hidden, '答对时不该出解释');
+    await tick(1300); must(cur && cur.item.id === 'vm-01', '答对后没有自动下一题');
+    // vm-01 按数字键答错
+    const wrongKey = $$('.opt').findIndex(b => b.dataset.v !== '认真') + 1; press(String(wrongKey)); await tick(400);
+    must(!qWhy.hidden, '答错没出解释');
+    must(above(qWhy, opts), '「题干下面」时解释不在选项上面');
+    must(above(qHint, qWhy), '解释跑到了题干上面');
+    must(vJa.textContent && above(voice, qText), '答错的台词没出在题目卡顶上');
+    must(qWhy.querySelector('b.big'), '短答案没用标题这一档');
+    nextBtn.click(); await tick(50);
+    must(cur && cur.item.id === 'vm-01', '答错的题没在本阶段最后重问');
+    must(!vJa.textContent, '新做法换题时上一句台词没清掉');
+    optBtn('认真').click(); await tick(1300);
+    // pa-01：换阶段（横幅、台词）
+    must(cur && cur.item.id === 'pa-01', `没到文法阶段：${cur && cur.item.id}`);
+    must(vJa.textContent === LINES.phase.grammar.ja, '换阶段没出台词');
+    must(phasesEl.children[1].classList.contains('cur'), '阶段条没换到文法');
+    await tick(1600);
+    optBtn('で').click(); await tick(1300);
+    // te-06：输入答错，再答对（升级）
+    must(cur && cur.item.id === 'te-06', '没到输入题');
+    inBox.value = '書って'; inForm.requestSubmit(); await tick(300);
+    must(!qWhy.hidden && inBox.classList.contains('no'), '输入题答错显示不对');
+    press('Enter'); await tick(50);
+    inBox.value = 'かいて'; inForm.requestSubmit(); await tick(200);
+    must(S.leveled.has('v-te'), 'て形・た形 没升级');
+    must(bTitle.textContent.includes('晋升'), '升级没出横幅');
+    await tick(2400);
+    // ls-23：听力答错，原文和解释都在选项上面
+    must(cur && cur.item.id === 'ls-23', '没到听力');
+    optBtn('这台相机卖得很好').click(); await tick(400);
+    must(!qScript.hidden && !qWhy.hidden, '听力答错没出原文或解释');
+    must(above(qScript, opts) && above(qWhy, opts), '听力的原文和解释不在选项上面');
+    nextBtn.click(); await tick(50);
+    must(cur && cur.item.id === 'ld-01', '听力答错后下一题不是听写');
+    inBox.value = 'きっさてん'; inForm.requestSubmit(); await tick(1300);
+    must(!qScript.hidden && cur && cur.item.id === 'ld-01', '听写答对没出原文，或者自动跳了');
+    press('Enter'); await tick(50);
+    must(cur && cur.item.id === 'ls-23', '答错的听力题没重问');
+    optBtn('这台相机可能卖不好').click(); await tick(300);
+    must(!qScript.hidden, '听力答对没出原文');
+    must(!nextBtn.hidden && cur && cur.item.id === 'ls-23', '听力答对不该自动跳');
+    press('Enter'); await tick(100);
+    // 结算
+    must(S.cur === -1 && !sumEl.hidden, '没到结算');
+    must(!cardsEl.hidden, '结算时卡片没出来');
+    must(cardOf('v-te') && cardOf('v-te').querySelector('.up'), '升过级的卡片没标「晋升」');
+    must(phasesEl.children[3].classList.contains('cur'), '阶段条没到结算');
+    await tick(2600);
+    must(sumEl.children[0].firstChild.textContent === '6', `结算第一行数出来是 ${sumEl.children[0].firstChild.textContent}`);
+
+    // 2. 全拨到「现在的」：和正式页面一样
+    Object.assign(OPT, NOW); applyOpt(); reset(); showCurrent();
+    must(voice.parentElement === stage && voice.previousElementSibling === qBox && !voice.classList.contains('top'), '「现在的」字幕不在卡片下面');
+    must(!cardsEl.hidden, '「现在的」卡片没常驻');
+    must(getComputedStyle(qHint).fontSize === '16px' && getComputedStyle(qHint).color === getComputedStyle(document.querySelector('.k')).color, '「现在的」中文意思不是灰色正文');
+    must(getComputedStyle(voice).minHeight === '80px', '「现在的」字幕条不是 80 高');
+    optBtn('きっさてん').click(); await tick(50);
+    must(qWhy.hidden, '「现在的」答对出了解释');
+    await tick(1300);
+    optBtn(byId.get('vm-01').options.find(o => o !== '认真')).click(); await tick(400);
+    must(above(opts, qWhy), '「现在的」解释不在选项下面');
+    must(!qWhy.querySelector('.big') || getComputedStyle(qWhy.querySelector('b')).fontSize === '16px', '「现在的」解释的答案字号变了');
+    const line = vJa.textContent; nextBtn.click(); await tick(50);
+    must(vJa.textContent === line, '「现在的」换题时台词被清掉了（正式页面不清）');
+
+    // 3. 答对也出解释：出绿边的解释，不自动跳
+    OPT.okwhy = 'on'; applyOpt(); jumpTo('pa-01'); optBtn('で').click(); await tick(1400);
+    must(!qWhy.hidden && qWhy.classList.contains('fine'), '答对也出解释时没出');
+    must(cur && cur.item.id === 'pa-01', '答对也出解释时不该自动跳');
+
+    // 4. 题干右边：宽的时候在右边一栏
+    Object.assign(OPT, DEFAULT, {why: 'side'}); applyOpt(); jumpTo('pa-01'); answer('に'); await tick(400);
+    const wide = qBox.clientWidth >= 720, lr = qLead.getBoundingClientRect(), wr = qWhy.getBoundingClientRect();
+    must(wide ? wr.left >= lr.right - 1 : above(qWhy, opts), `「题干右边」位置不对（宽 ${qBox.clientWidth}）`);
+
+    // 5. 回放按钮都能点
+    for (const b of $$('[data-ev]')) { b.click(); await tick(200); }
+    must(S.cur === -1 || cur, '回放之后页面没在题目或结算上');
+
+    // 6. 所有组合的版面
+    const sw = sweep();
+    must(!sw.badCount, `版面 ${sw.badCount} 处：${sw.bad.slice(0, 6).join(' ; ')}`);
+    document.body.dataset.sweepN = sw.n;
+  } catch (e) { fails.push('出错 ' + (e && e.stack || e)); }
+  Object.assign(OPT, DEFAULT); applyOpt(); reset(); showCurrent();
+  document.body.dataset.selftestMs = Math.round(performance.now() - t0);
+  document.body.dataset.selftest = fails.length ? 'fail ' + fails.join(' ; ') : 'ok';
+}
+</script>
+</body>
+</html>
