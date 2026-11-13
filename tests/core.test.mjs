@@ -1035,3 +1035,33 @@ test('估时间：单词 12 秒、文法 13 秒、听力 18 秒；题数和分�
   assert.equal(Core.minutesOf(1, 'vocab'), 1, '最少一分钟');
   assert.equal(Core.minutesFor([...many('x', 'p', 30, 'vocab'), ...many('y', 'p', 10, 'listening')]), 9);   // 360 + 180 秒
 });
+
+/* ==================== 学习页的讲解 ==================== */
+test('讲解的内容检查：篇幅超了、一条写了两句、没有出处、表格栏数不齐都要拦下', () => {
+  const pack = learn => [{pack: 'p', points: [{id: 'pA', name: 'A', group: 'G', learn}, {id: 'pB', name: 'B', group: 'G'}], items: [mk('x1', 'pA'), mk('x2', 'pB')]}];
+  const ok = {what: ['一句话。'], rule: {head: ['甲', '乙'], rows: [['一', ['あ', 'い']]]}, warn: ['一条。'], tip: '背法。', see: ['pB'],
+              prov: {what: ['笔记'], rule: '笔记', warn: ['笔记'], tip: '笔记'}};
+  assert.deepEqual(Core.validateContent(pack(ok)), []);
+  const errs = l => Core.validateContent(pack(Object.assign({}, ok, l))).join('\n');
+  assert.match(errs({what: ['一。', '二。', '三。'], prov: {...ok.prov, what: ['a', 'b', 'c']}}), /最多 2 条/);
+  assert.match(errs({what: ['第一句。第二句。']}), /要是一句话/);
+  assert.match(errs({what: ['没有句号']}), /要是一句话/);
+  assert.match(errs({what: ['长'.repeat(45) + '。']}), /超过 40 个字/);
+  assert.match(errs({warn: ['一。', '二。', '三。', '四。'], prov: {...ok.prov, warn: ['a', 'b', 'c', 'd']}}), /最多 3 条/);
+  assert.match(errs({warn: ['「行く」 → 「行って」。']}), /箭头/);
+  assert.match(errs({warn: ['「没配对。']}), /没配对/);
+  assert.match(errs({prov: undefined}), /缺少 prov/);
+  assert.match(errs({prov: {...ok.prov, warn: []}}), /prov.warn/);
+  assert.match(errs({rule: {head: ['甲', '乙'], rows: [['一']]}}), /栏数/);
+  assert.match(errs({see: ['nope']}), /see/);
+  // 没有 learn 的知识点照旧
+  assert.deepEqual(Core.validateContent([{pack: 'p', points: [{id: 'pA', name: 'A', group: 'G'}], items: [mk('x1', 'pA')]}]), []);
+});
+
+test('题库里三个知识点的讲解都过内容检查', () => {
+  const g = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'content', 'class-grammar.json'), 'utf8'));
+  const withLearn = g.points.filter(p => p.learn).map(p => p.id);
+  assert.deepEqual(withLearn, ['v-te', 'v-nai', 'p-place']);
+  const ids = new Set(g.points.map(p => p.id));
+  for (const p of g.points.filter(x => x.learn)) assert.deepEqual(Core.checkLearn(p, ids), [], p.id);
+});

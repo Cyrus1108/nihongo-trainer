@@ -14,7 +14,7 @@ const vDone = $('vDone'), barDone = $('barDone'), vCombo = $('vCombo'), vStreak 
       phasesEl = $('phases'), qBox = $('q'), qTag = $('qTag'), qNo = $('qNo'), qText = $('qText'), qHint = $('qHint'),
       opts = $('opts'), inForm = $('inForm'), inBox = $('inBox'), sumEl = $('sum'), weakEl = $('weak'), qWhy = $('qWhy'),
       moreBtn = $('more'), toHomeBtn = $('toHome'), nextBtn = $('next'), voice = $('voice'), vJa = $('vJa'), vZh = $('vZh'),
-      cardsEl = $('cards'), mapSum = $('mapSum'), mapGroups = $('mapGroups'), fx = $('fx'), banner = $('banner'), flash = $('flash'),
+      cardsEl = $('cards'), endSide = $('endSide'), wList = $('wList'), vLines = $('vLines'), vPrev = $('vPrev'), learnEl = $('learn'), lHdr = $('lHdr'), mapSum = $('mapSum'), mapGroups = $('mapGroups'), fx = $('fx'), banner = $('banner'), flash = $('flash'),
       plate = $('plate'), edge = $('edge'), bTitle = $('bTitle'), bJa = $('bJa'), bTag = $('bTag'), seal = $('seal'),
       stage = document.querySelector('#viewTrain .stage'),
       voiceName = $('voiceName'), noteEl = $('note'), listenEl = $('listen'), playBtn = $('play'), slowBtn = $('slow'), qScript = $('qScript'),
@@ -288,18 +288,34 @@ function slideFrom(nodes) {
   return () => { if (RM) return; vis.forEach((n, i) => { const d = before[i] - n.getBoundingClientRect().top; if (Math.abs(d) > 1) n.animate([{transform: `translateY(${d}px)`}, {transform: 'none'}], {duration: 320, easing: EASE}); }); };
 }
 const inCard = () => [...qBox.querySelectorAll('.q-meta, .q-text, .q-hint, .listen, .q-script, .q-why, .opts, .inform, .sum, .weak, .cards, .q-foot')];
-// 字幕在题目卡顶上。换到下一题时把上一句台词清掉，免得挂在新题上；那一句还在念（音柱还在动）就等它念完再清
-let subStale = false;
-function clearSub() { subStale = false; vJa.textContent = ''; vZh.textContent = ''; }
+// 字幕条在题目卡顶上，平时显示「上一题」（对错、题干和答案、去它的学习页），台词来了先让给台词。
+// 台词的计时结束后再留 SUB_HOLD，换回上一题；换到下一题时那一句还在念（音柱还在动），也等它念完再换。
+const SUB_HOLD = 1500;
+let subT = 0, lastAns = null, prevRec = null;   // lastAns：刚答的那一题；prevRec：字幕条上显示的「上一题」（换到下一题时才换成 lastAns）
+function prevHTML(r) {
+  const it = itemById.get(r.id), pt = it && pointById.get(it.points[0]);
+  if (!it || !pt) return '';
+  return `<span class="mk ${r.ok ? 'ok' : 'no'}">${r.ok ? '〇' : '✕'}</span><span class="pv-l"><span class="pv-q">${lineHTML(it)}</span>
+    <span class="pv-s">${r.ok ? '<span class="k">上一题 · 答对</span>' : `<span class="k">上一题 · 你答了「<span lang="${ansLang(it)}">${esc(r.ans)}</span>」</span>`}<span class="go-l">学「${esc(pt.name)}」</span></span></span>`;
+}
+function clearSub() {   // 台词收起：有上一题就换成上一题，没有就空着
+  clearTimeout(subT); subT = 0;
+  vJa.textContent = ''; vZh.textContent = '';
+  const html = prevRec ? prevHTML(prevRec) : '';
+  const was = vPrev.hidden ? '' : vPrev.innerHTML;
+  voice.classList.toggle('pv', !!html); vPrev.hidden = !html; vLines.hidden = !!html;
+  if (html && html !== was) { const fall = slideFrom(inCard()); vPrev.innerHTML = html; fall(); vPrev.animate([{opacity: 0, transform: 'translateY(6px)'}, {opacity: 1, transform: 'none'}], {duration: 260, easing: EASE}); }
+}
 function say(ja, zh, key) {
-  subStale = false;
+  clearTimeout(subT); subT = 0;
   const fall = slideFrom(inCard());   // 窄屏时台词折行会把字幕条撑高，下面的东西滑下去
+  voice.classList.remove('pv'); vPrev.hidden = true; vLines.hidden = false;
   vJa.textContent = ja; vZh.textContent = zh; fall();
   [vJa, vZh].forEach((n, i) => n.animate([{opacity: 0, transform: 'translateY(6px)'}, {opacity: 1, transform: 'none'}], {duration: 260, delay: i * 60, easing: EASE, fill: 'backwards'}));
   const clip = clips[key] || lineAudio(ja);
   const dur = clip && isFinite(clip.duration) ? clip.duration * 1000 : Math.min(4200, Math.max(1300, ja.length * 150));
   voice.classList.add('on'); clearTimeout(voiceT);
-  voiceT = setTimeout(() => { voice.classList.remove('on'); if (subStale) clearSub(); }, dur);
+  voiceT = setTimeout(() => { voice.classList.remove('on'); subT = setTimeout(clearSub, SUB_HOLD); }, dur);
   if (cur && cur.item.skill === 'listening' && !locked) return;   // 听力题还没答，台词只出字幕，不抢题目的声音
   const first = lead; lead = null;
   hush();
@@ -439,6 +455,8 @@ let state = new Map(), stats = new Map(), plan = {phases: [], total: 0, moreNew:
 // 做一组时 plan 和 sess 换成这一组的，今天课表的留在 dayPlan、daySess。
 let mode = 'day', group = null, dayPlan = plan, daySess = null, drillRound = 0, groupFired = false;
 // view：现在在哪一屏，'home' 主界面、'steps' 自选练习的三步、'map' 知识点地图、'play' 做题页
+let autoAdv = false;   // 答对以后正在等自动跳到下一题
+let itemById = new Map();
 let cur = null, locked = false, advT = 0, lastPhase = null, summaryFired = false, view = 'home', wrongN = 0, ready = false;
 const pending = []; let flushing = false;
 
@@ -708,7 +726,7 @@ function cardHTML(p, s, full) {
       `<span class="k">${name}</span><i class="bar"><b style="transform:scaleX(${k.m})"></b></i>`).join('')}</div>
       <span class="k meta">${s.n} 题 · 到期 ${s.due}</span>`
     : `<i class="bar"><b style="transform:scaleX(${Core.levelProgress(s.m)})"></b></i>`;
-  return `<article class="card lv${s.level}" data-id="${esc(p.id)}" data-lv="${s.level}">
+  return `<article class="card tap lv${s.level}" data-id="${esc(p.id)}" data-lv="${s.level}" role="button" tabindex="0">
     <div class="row"><span class="lv">L${s.level}</span><span class="read">${esc(p.level || '')}</span></div>
     <strong>${esc(p.name)}</strong>${duo}<i class="glow"></i><i class="shine"></i></article>`;
 }
@@ -726,7 +744,7 @@ function renderCards() {
 const cardOf = id => cardsEl.querySelector(`[data-id="${CSS.escape(id)}"]`);
 function setCard(id) {
   const c = cardOf(id), s = stats.get(id); if (!c || !s) return;
-  c.dataset.lv = s.level; c.className = `card lv${s.level}`; c.querySelector('.lv').textContent = `L${s.level}`;
+  c.dataset.lv = s.level; c.className = `card tap lv${s.level}`; c.querySelector('.lv').textContent = `L${s.level}`;
   c.querySelector('.bar b').style.transform = `scaleX(${Core.levelProgress(s.m)})`;
 }
 function feedCard(id) {
@@ -749,18 +767,19 @@ function levelUpCard(id) {
 
 // 结算时卡片才出来，放在结算卡右边那一块。升过级的标上「晋升」；刚做完时卡片一张张进来，并把第一张升级的抬起补放一次（做题时卡片收着，那一下他没看到）
 function showCards(justDone, ups) {
-  qBox.classList.add('end'); cardsEl.hidden = false;
+  qBox.classList.add('end'); endSide.hidden = false;
+  renderWrongs();
   for (const id of ups) { const c = cardOf(id); if (c && !c.querySelector('.up')) c.querySelector('.row').insertAdjacentHTML('beforeend', '<span class="up">晋升</span>'); }
   if (!justDone) return;
-  enter([...cardsEl.children]);
+  enter([...(wList.hidden ? [] : [wList]), ...cardsEl.children]);
   const first = ups.map(cardOf).find(Boolean);
-  if (first && !RM) setTimeout(() => { if (!cardsEl.hidden && first.isConnected) first.animate([{transform: 'translateY(0) scale(1)', easing: SPRING}, {transform: 'translateY(-14px) scale(1.07)', offset: .3}, {transform: 'translateY(-14px) scale(1.07)', offset: .72, easing: EASE}, {transform: 'translateY(0) scale(1)'}], {duration: 1150}); }, 2300);
+  if (first && !RM) setTimeout(() => { if (!endSide.hidden && first.isConnected) first.animate([{transform: 'translateY(0) scale(1)', easing: SPRING}, {transform: 'translateY(-14px) scale(1.07)', offset: .3}, {transform: 'translateY(-14px) scale(1.07)', offset: .72, easing: EASE}, {transform: 'translateY(0) scale(1)'}], {duration: 1150}); }, 2300);
 }
 
 /* ---------- 题目面板 ---------- */
 function clearPanel() {
   clearTimeout(advT); stopCount();
-  for (const n of [qTag, listenEl, opts, inForm, sumEl, weakEl, qScript, qWhy, moreBtn, toHomeBtn, nextBtn, flagBox, cardsEl]) n.hidden = true;   // 知识点卡片做题时收起，结算时才出来
+  for (const n of [qTag, listenEl, opts, inForm, sumEl, weakEl, qScript, qWhy, moreBtn, toHomeBtn, nextBtn, flagBox, endSide]) n.hidden = true;   // 知识点卡片做题时收起，结算时才出来
   qBox.classList.remove('end');
   qNo.textContent = ''; qHint.textContent = ''; qWhy.className = 'q-why';
 }
@@ -773,7 +792,8 @@ function enter(nodes) {
 }
 function showCurrent() {
   locked = false; cur = null;
-  if (voice.classList.contains('on')) subStale = true; else clearSub();
+  prevRec = lastAns; autoAdv = false;
+  if (!voice.classList.contains('on') && !subT) clearSub();   // 台词还在念、或者念完还在留着：等它自己换回上一题
   renderPhases(); renderCards();
   if (!content.items.length) return message('题库是空的', 'content 文件夹里还没有题目。');
   if (sess.cur === -1) return mode === 'day' ? showSummary() : showGroupSummary();
@@ -791,7 +811,7 @@ function showCurrent() {
   qTag.textContent = pt ? pt.name : ''; qTag.hidden = !pt;
   qNo.innerHTML = `<span class="k" lang="ja">${esc(it.src)}</span>`;   // 第几题/共几题挪到了阶段条上
   qText.lang = it.qz ? 'zh-Hans' : 'ja'; qText.textContent = it.q; qHint.textContent = it.hint || '';
-  if (it.skill === 'listening') { listenEl.hidden = false; vJa.textContent = ''; vZh.textContent = ''; }
+  if (it.skill === 'listening') { listenEl.hidden = false; clearSub(); }   // 听力题不出上一句台词的字幕，免得和题目的声音对不上
   if (!launching) armQ();   // 启动画面盖着时先不计时、不出声，等它退场（revealPlay）
   if (it.type === 'choice') {
     const order = Core.seededShuffle(it.options, `${it.id}|${today}|${tries}`);
@@ -821,6 +841,7 @@ function answer(given) {
   const before = it.points.map(pid => (stats.get(pid) ? stats.get(pid).level : 1));
   const cleared0 = sess.cleared, combo0 = sess.combo;
   const rec = {t: Date.now(), d: today, item: it.id, ok, ans: String(given).slice(0, 200), ms: Date.now() - cur.shownAt};
+  lastAns = {id: it.id, ans: rec.ans, ok};   // 换到下一题时，字幕条上显示它
   if (it.skill === 'listening') { rec.plays = cur.plays; rec.slow = cur.slow; }
   if (mode === 'place') rec.place = 1; else if (mode === 'drill' || mode === 'custom') rec.drill = 1;   // 自选练习就是加练
   if (mode === 'day') answeredThisVisit = true;
@@ -883,7 +904,7 @@ function answer(given) {
   cur.given = String(given).slice(0, 200); showFlag(it);
   if (ok && it.skill !== 'listening') {   // 答对自动下一题（听力题答完要留时间看原文，不自动跳）。正确的说法还在念，就等它念完
     const go = () => { if (Date.now() < leadUntil) advT = setTimeout(go, 120); else advance(); };
-    advT = setTimeout(go, RM ? 500 : 1000);
+    advT = setTimeout(go, RM ? 500 : 1000); autoAdv = true;
   }
 }
 function advance() { clearTimeout(advT); if (ready) showCurrent(); }
@@ -899,7 +920,7 @@ function showFlag(it) {
 }
 flagBtn.addEventListener('click', () => {
   if (!cur) return;
-  clearTimeout(advT);   // 正要标问题，先别自动跳到下一题
+  clearTimeout(advT); autoAdv = false;   // 正要标问题，先别自动跳到下一题
   sfx.tick(); flagBtn.hidden = true;
   flagChoices.forEach(b => { b.hidden = b.dataset.flag === 'audio' && cur.item.skill !== 'listening'; });
 });
@@ -1050,13 +1071,98 @@ function renderMap() {
       <div class="grid">${pts.map(p => cardHTML(p, stats.get(p.id), true)).join('')}</div></section>`;
   }).join('');
 }
+/* ---------- 学习页：一个知识点是什么、怎么变、容易混，加上题库里它的题 ----------
+   讲解存在题库的 points[].learn（篇幅由内容检查管）；没有 learn 的知识点只有标题和题。
+   从地图、结算的卡片，做题时字幕条上的「上一题」，结算右边答错的题进来；返回回到来的地方，做题的进度不丢。 */
+const ansLang = it => (it.oz ? 'zh-Hans' : 'ja');
+const jaMark = t => esc(t).replace(/「([^」]*)」/g, '「<span lang="ja">$1</span>」');   // 讲解里日语写在「」里，换成日语字体
+// 一道题写成一行：有空的把答案填回去；中文题干后面接答案；听力题写原文；变形、读法题写成「题干　考什么　答案」
+function lineHTML(it) {
+  const a = `<b class="a" lang="${ansLang(it)}">${esc(it.answer)}</b>`;
+  if (it.skill === 'listening') return `<span lang="ja">${esc(it.script || it.audio || '')}</span><span class="k">${esc(it.q)}</span>${a}`;
+  if (!it.qz && it.q.includes('（　）')) { const [x, y] = it.q.split('（　）'); return `<span lang="ja">${esc(x)}${a}${esc(y)}</span>`; }
+  if (it.qz) return `<span lang="zh-Hans">${esc(it.q)}</span>${a}`;
+  return `<span lang="ja">${esc(it.q)}</span><span class="k">${esc((it.hint || '').replace(/^用假名写出|^写出/, ''))}</span>${a}`;
+}
+const missesOf = id => log.filter(r => r.item === id && r.ok === false);
+const pointOf = it => (it ? pointById.get(it.points[0]) : null);
+let learnFrom = 'map', learnStack = [];
+function openLearn(pid, pin) {
+  if (!pointById.has(pid) || launching) return;
+  sfx.tick();
+  if (view !== 'learn') {
+    learnFrom = view; learnStack = [];
+    if (view === 'play') {   // 做题做到一半：答对正在等自动跳的，直接跳到下一题，回来时就是下一题；声音和横幅停下
+      if (autoAdv) { clearTimeout(advT); autoAdv = false; showCurrent(); }
+      hush(); skipBanner();
+    }
+  }
+  learnStack.push({pid, pin: pin || null});
+  renderLearn(pid, pin);
+  if (view === 'learn') { scrollTo(0, 0); enterView('learn', 1); } else nav('learn');
+}
+function learnBack() {
+  learnStack.pop();
+  const t = learnStack[learnStack.length - 1];
+  if (t) { renderLearn(t.pid, t.pin); scrollTo(0, 0); enterView('learn', -1); return; }
+  nav(learnFrom, {dir: -1});
+  if (learnFrom === 'play') armQ();   // 回到原来那道题：从这时起重新计时
+}
+function ruleCell(c, k) {
+  if (Array.isArray(c)) return `<td class="${k === 1 ? 'hi' : ''}">${c.map(u => `<span class="u" lang="ja">${u.split(' ').map(w => `<span${[...w].length <= 8 ? ' class="w"' : ''}>${esc(w)}</span>`).join('')}</span>`).join('')}</td>`;   // 八个字以内的词不拆开，整句可以折行
+  return `<td>${jaMark(c)}</td>`;
+}
+function exHTML(it) {
+  const m = missesOf(it.id), last = m[m.length - 1];
+  const rec = last ? `<p class="rec"><span class="miss">答错过 ${m.length} 次</span><span class="said">${esc(String(last.d).slice(5))} 你答了「<b lang="${ansLang(it)}">${esc(last.ans || '')}</b>」</span></p>` : '';
+  return `<li class="ex${m.length ? ' missed' : ''}" data-item="${esc(it.id)}"><p class="line">${lineHTML(it)}</p><p class="why">${esc(it.why || '')}</p>${rec}</li>`;
+}
+function renderLearn(pid, pin) {
+  const p = pointById.get(pid), l = p.learn, s = stats.get(pid) || {level: 1};
+  const list = content.items.filter(i => i.points.includes(pid));
+  const missN = list.filter(i => missesOf(i.id).length).length;
+  lHdr.textContent = `${p.level ? p.level + ' · ' : ''}L${s.level}`;
+  const out = [`<section class="lhead in"><span class="tag">${esc(p.group)}</span><h1>${esc(p.name)}</h1>
+    <p class="k">题库 ${list.length} 道 · 答错过 ${missN} 道</p></section>`];
+  const pinIt = pin && itemById.get(pin.id);
+  if (pinIt) out.push(`<section class="pin in" id="lPin" data-item="${esc(pinIt.id)}"><span class="k">刚才那一题</span><p class="line">${lineHTML(pinIt)}</p>
+    <p class="said ${pin.ok ? 'ok' : 'no'}">${pin.ok ? '你答对了' : `你答了「<span lang="${ansLang(pinIt)}">${esc(pin.ans || '')}</span>」`}</p><p>${esc(pinIt.why || '')}</p></section>`);
+  if (l) {
+    out.push(`<section class="lsec in" data-sec="what"><h2>是什么</h2>${l.what.map(t => `<p>${jaMark(t)}</p>`).join('')}</section>`);
+    if (l.rule) out.push(`<section class="lsec in" data-sec="rule"><h2>${esc(l.rule.title || '怎么变')}</h2>
+      <table class="rule"><thead><tr>${l.rule.head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${l.rule.rows.map(r => `<tr>${r.map(ruleCell).join('')}</tr>`).join('')}</tbody></table>
+      ${l.tip ? `<p class="note tip">${jaMark(l.tip)}</p>` : ''}</section>`);
+    const see = (l.see || []).filter(id => pointById.has(id));
+    if ((l.warn && l.warn.length) || see.length) out.push(`<section class="lsec in" data-sec="warn"><h2>容易混</h2>${(l.warn || []).map(t => `<p class="note">${jaMark(t)}</p>`).join('')}
+      ${see.length ? `<p class="see"><span class="k">相关</span>${see.map(id => `<button class="link" type="button" data-see="${esc(id)}">${esc(pointById.get(id).name)}</button>`).join('')}</p>` : ''}</section>`);
+  }
+  out.push(`<section class="lsec in" data-sec="items"><h2>题库里的题</h2><ul class="exs">${list.filter(i => !pinIt || i.id !== pinIt.id).map(exHTML).join('')}</ul></section>`);
+  learnEl.innerHTML = out.join('');
+}
+// 结算右边上面那一块：这一组第一次就答错的题，点一行进它的学习页，那一题排在最上面
+function renderWrongs() {
+  const ids = (sess.wrongItems || []).filter(id => itemById.has(id) && pointOf(itemById.get(id)));
+  wList.hidden = !ids.length;
+  wList.innerHTML = ids.length ? '<h2>答错的题</h2>' + ids.map(id => {
+    const it = itemById.get(id), m = log.filter(r => r.item === id && r.d === today && r.ok === false), ans = m.length ? m[m.length - 1].ans || '' : '';
+    return `<button class="wrow" type="button" data-i="${esc(id)}" data-ans="${esc(ans)}"><span class="wq">${lineHTML(it)}</span><span class="go-l">学「${esc(pointOf(it).name)}」</span>
+      <span class="wp">你答了「<span lang="${ansLang(it)}">${esc(ans)}</span>」</span></button>`;
+  }).join('') : '';
+}
+const cardClick = e => { const c = e.target.closest('.card.tap'); if (c && c.dataset.id) openLearn(c.dataset.id); };
+mapGroups.addEventListener('click', cardClick);
+cardsEl.addEventListener('click', cardClick);
+wList.addEventListener('click', e => { const b = e.target.closest('.wrow'); if (!b) return; const it = itemById.get(b.dataset.i); openLearn(it.points[0], {id: it.id, ans: b.dataset.ans, ok: false}); });
+vPrev.addEventListener('click', () => { const r = prevRec, it = r && itemById.get(r.id); if (it) openLearn(it.points[0], r); });
+learnEl.addEventListener('click', e => { const b = e.target.closest('[data-see]'); if (b) openLearn(b.dataset.see); });
+
 /* ---------- 几屏：主界面、自选练习的三步、知识点地图、做题页（照主界面样张 style-sample/home.html） ----------
    逻辑上的状态（在哪一屏、第几步）在点下去的那一刻就改，画面晚 160 毫秒跟上；中途又点了，就以最后一次为准。换内容用定时器，不等动画结束。 */
 const LAUNCH_MS = 1500;   // 启动画面（照小过场）
 const OUT_MS = 160;       // 换屏时旧内容退场
 const SHIFT = 24;         // 换步时内容横移的距离（px）
 const AUTO_MS = 1200;     // 最后一步确认后，自动开始前可以取消的时间
-const VIEWS = {home: $('vHome'), steps: $('vSteps'), map: $('viewMap'), play: $('viewTrain')};
+const VIEWS = {home: $('vHome'), steps: $('vSteps'), map: $('viewMap'), play: $('viewTrain'), learn: $('viewLearn')};
 let shown = null, navSeq = 0, navT = 0, step = 0, lockedIn = false, lockT = 0, fillAnim = null;
 const footOver = () => foot.classList.toggle('over', document.documentElement.scrollHeight > innerHeight + 2);
 new ResizeObserver(footOver).observe(screenEl); addEventListener('resize', footOver);
@@ -1317,6 +1423,7 @@ function enterPlay() {
   view = 'play'; chrome(); showView('play');
   phaseKey = '';
   hideDelta(dDone); hideDelta(dCombo);
+  lastAns = prevRec = null; clearSub();   // 新的一组：字幕条上不留上一组的题
   renderTop(); showCurrent();
 }
 function revealPlay(banner) {
@@ -1346,6 +1453,7 @@ function backAct() {
     sfx.tick(); return nav('home', {dir: -1});
   }
   if (view === 'map') { sfx.tick(); return nav('home', {dir: -1}); }
+  if (view === 'learn') { sfx.tick(); return learnBack(); }
   if (view === 'play') { sfx.tick(); return goHome(); }
 }
 
@@ -1401,6 +1509,7 @@ addEventListener('keydown', e => {
   if (e.isComposing || e.keyCode === 229 || !ready) return;
   const t = e.target, tag = t && t.tagName, typing = tag === 'INPUT' || tag === 'TEXTAREA', onBtn = !!(t && t.closest && t.closest('button'));
   if (e.key === 'Escape') { if (!composing) { e.preventDefault(); backAct(); } return; }
+  if ((e.key === 'Enter' || e.key === ' ') && t && t.matches && t.matches('.card.tap')) { e.preventDefault(); t.click(); return; }   // 用 Tab 移到卡片上，回车进学习页
   if (view === 'play') {
     if (typing) return;                                         // 打字时不抢按键
     if (/^[1-4]$/.test(e.key) && cur && cur.item.type === 'choice' && !locked) {
@@ -1431,7 +1540,7 @@ async function boot() {
   const errs = (data.errors || []).concat(Core.validateContent(data.packs));
   const merged = Core.mergePacks(data.packs), ids = new Set(merged.points.map(p => p.id));
   merged.items = merged.items.filter(it => usable(it, ids));
-  content = merged; pointById = new Map(content.points.map(p => [p.id, p]));
+  content = merged; pointById = new Map(content.points.map(p => [p.id, p])); itemById = new Map(content.items.map(i => [i.id, i]));
   log = data.log || [];
   for (const f of data.flags || []) flagged.add(`${f.d}|${f.item}`);
   itemClips = data.clips && typeof data.clips === 'object' ? data.clips : {};
@@ -1569,7 +1678,7 @@ async function selfTest() {
     const dayNow = () => JSON.stringify([dayPlan.total, daySess.cleared, daySess.answered, daySess.combo, daySess.wrongItems]);
     const box = el => { const b = el.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom].map(Math.round).join(','); };
     const goBoxes = {}, backBoxes = {}, fails = [];
-    const ck = (name, ok, got) => { if (!ok) fails.push(got === undefined ? name : `${name}(${got})`); };
+    const ck = (name, ok, got) => { if (!ok) { fails.push(got === undefined ? name : `${name}(${got})`); out.fails = fails; } };   // 中途抛错时也看得到前面哪几项没过
     const curLi = () => phasesEl.querySelector('li.cur');
     const curText = () => (curLi() ? curLi().textContent : '');
     const barList = () => [...phasesEl.children].map(li => li.firstChild ? li.firstChild.textContent : '').join(',');
@@ -1659,11 +1768,31 @@ async function selfTest() {
       ck('phase-flex', a === ph.name && b === (RM ? prog : `${ph.name}共 ${ph.total} 题`) && c === prog &&
         VIEWS.play.style.getPropertyValue('--pc') === (HUE[ph.key] || [''])[0], out.phaseFlex.join('|'));
     };
+    // 字幕条上的上一题：答对一题、换到下一题以后出现；台词来了先让，念完换回来；点一下进那一题的学习页（那一题置顶），返回回到原来那道题
+    let prevChecked = false;
+    out.clicks = {};
+    const waitPrev = async () => { for (let i = 0; i < 120 && vPrev.hidden; i++) await tick(100); };
+    const checkPrev = async () => {
+      prevChecked = true;
+      const want = lastAns, curId = cur.item.id, day0 = dayNow(), it = itemById.get(want.id);
+      await waitPrev();
+      ck('prev-shown', !vPrev.hidden && vLines.hidden && prevRec === want && vPrev.textContent.includes(it.answer) && vPrev.textContent.includes(pointOf(it).name), vPrev.textContent.slice(0, 60));
+      say('テストです', '测试'); ck('prev-yields', vPrev.hidden && !vLines.hidden && vJa.textContent === 'テストです');
+      await waitPrev(); ck('prev-back', !vPrev.hidden && vJa.textContent === '');
+      click(vPrev); await tick(OUT_MS + 60);
+      const pin = $('lPin');
+      ck('prev-learn', view === 'learn' && shown === 'learn' && !!pin && pin.dataset.item === want.id && !learnEl.querySelector(`.ex[data-item="${CSS.escape(want.id)}"]`), `${view} ${pin && pin.dataset.item}`);
+      out.clicks.play = 1;
+      backBoxes.learn = box(back);
+      click(back); await tick(OUT_MS + 60);
+      ck('prev-return', view === 'play' && shown === 'play' && !!cur && cur.item.id === curId && !locked && dayNow() === day0 && !vPrev.hidden, `${view} ${cur && cur.item.id}`);
+    };
     const run2 = async () => {
       while (cur && n < 2000) {
         if (!phaseChecked && sess.cur !== lastCur && mode === 'day') await checkPhase();
         lastCur = sess.cur;
         await step();
+        if (!prevChecked && mode === 'day' && n > 1 && cur && !locked && lastAns && lastAns.ok && cur.item.skill !== 'listening') await checkPrev();
         if (!midDone && n === 6 && cur) await midway();
       }
     };
@@ -1676,6 +1805,29 @@ async function selfTest() {
     out.topOk = vDone.textContent === `${sess.cleared}/${sess.total}` && nCombo.textContent === String(sess.combo);
     out.sumOk = !sumEl.hidden && sumEl.firstChild.firstChild.textContent === String(sess.distinct) && !toHomeBtn.hidden && curText() === '结算';
     Object.assign(out, {done: sess.done, cleared: sess.cleared, planned: plan.total, answered: sess.answered, wrong: sess.wrongItems.length, summary: !sumEl.hidden});
+    {
+      const rows = $$('.wrow', wList).map(b => b.dataset.i);
+      ck('end-wrongs', !endSide.hidden && !wList.hidden && rows.length === 2 && rows.join() === sess.wrongItems.join() && wList.compareDocumentPosition(cardsEl) & Node.DOCUMENT_POSITION_FOLLOWING, rows.join());
+      if (rows.length) {
+        const id = rows[0], it = itemById.get(id);
+        click($$('.wrow', wList)[0]); await tick(OUT_MS + 60);
+        const pin = $('lPin'), lastWrong = log.filter(r => r.item === id && r.d === today && !r.ok).pop();
+        ck('end-learn', view === 'learn' && !!pin && pin.dataset.item === id && pin.textContent.includes(`你答了「${lastWrong.ans}」`), pin ? pin.textContent.slice(0, 60) : view);
+        out.clicks.end = 1;
+        // 同一个知识点不带置顶再开一次：这道题写着错了几次、最近一次答了什么，和记录一样
+        openLearn(it.points[0]); await tick(60);
+        const ex = learnEl.querySelector(`.ex[data-item="${CSS.escape(id)}"]`), m = log.filter(r => r.item === id && r.ok === false);
+        ck('learn-record', !!ex && ex.querySelector('.miss').textContent === `答错过 ${m.length} 次` && ex.querySelector('.said').textContent.includes(`你答了「${m[m.length - 1].ans}」`), ex ? ex.textContent.slice(0, 80) : 'none');
+        click(back); await tick(60); ck('learn-stack', view === 'learn' && $('lPin') && $('lPin').dataset.item === id);
+        click(back); await tick(OUT_MS + 60);
+        ck('end-return', view === 'play' && shown === 'play' && !sumEl.hidden && !cur, view);
+      }
+      const card = cardsEl.querySelector('.card');
+      click(card); await tick(OUT_MS + 60);
+      ck('end-card', view === 'learn' && !$('lPin') && lHdr.textContent.includes('L'), `${view} ${card && card.className} ${card && card.dataset.id} ${cardsEl.children.length} ${launching}`);
+      press('Escape'); await tick(OUT_MS + 60);
+      ck('end-card-return', view === 'play' && !sumEl.hidden, view);
+    }
     const doneDistinct = sess.distinct;
     press('Enter'); await tick(OUT_MS + 60);   // 结算时按确认就是回主界面
     ck('done-home', shown === 'home' && dayState() === 'done' && goTxt.textContent === (dayPlan.moreNew > 0 ? '再来一组' : '没有新题了') && go.disabled === !(dayPlan.moreNew > 0) && tCard.textContent.includes('做完了') &&
@@ -1770,6 +1922,33 @@ async function selfTest() {
     out.mapCards = mapGroups.querySelectorAll('.card').length;
     backBoxes.map = box(back);
     const planShown = !planBox.hidden;
+    {
+      out.learn = {};
+      for (const pid of ['v-te', 'v-nai', 'p-place']) {
+        click(mapGroups.querySelector(`.card[data-id="${pid}"]`)); await tick(OUT_MS + 60);
+        const secs = [...learnEl.querySelectorAll('.lsec')].map(x => x.dataset.sec);
+        const filled = ['what', 'rule', 'warn', 'items'].every(k => { const el = learnEl.querySelector(`.lsec[data-sec="${k}"]`); return el && el.textContent.replace(/\s/g, '').length > 8; });
+        const want = content.items.filter(i => i.points.includes(pid)).length;
+        out.learn[pid] = secs.join();
+        ck(`learn-${pid}`, view === 'learn' && filled && learnEl.querySelectorAll('.ex').length === want, `${secs.join()} ${learnEl.querySelectorAll('.ex').length}/${want}`);
+        if (innerWidth >= 1000 && innerHeight >= 800) {   // 电脑上（1280×860）第一屏：标题、是什么、对照表的开头
+          const tr = learnEl.querySelector('.rule tbody tr');
+          ck(`learn-first-screen-${pid}`, tr && tr.getBoundingClientRect().bottom < innerHeight - 20, tr && Math.round(tr.getBoundingClientRect().bottom));
+        }
+        if (pid === 'p-place') {   // 相关的知识点能点过去，返回回到这一页
+          click(learnEl.querySelector('[data-see]')); await tick(60);
+          ck('learn-see', view === 'learn' && learnEl.querySelector('h1').textContent === pointById.get(pointById.get('p-place').learn.see[0]).name);
+          press('Escape'); await tick(60); ck('learn-see-back', learnEl.querySelector('h1').textContent === pointById.get('p-place').name);
+        }
+        press('Escape'); await tick(OUT_MS + 60);
+        ck(`learn-back-${pid}`, view === 'map' && shown === 'map', view);
+      }
+      out.clicks.home = 2;   // 主界面点地图，地图点卡片
+      const plain = content.points.find(p => !p.learn && content.items.some(i => i.points.includes(p.id)));
+      click(mapGroups.querySelector(`.card[data-id="${CSS.escape(plain.id)}"]`)); await tick(OUT_MS + 60);
+      ck('learn-plain', [...learnEl.querySelectorAll('.lsec')].map(x => x.dataset.sec).join() === 'items', plain.id);
+      press('Escape'); await tick(OUT_MS + 60);
+    }
     press('Escape'); await tick(OUT_MS + 60); ck('map-back', shown === 'home');
     // 确认键、返回键的位置：每一屏一样
     const gb = Object.values(goBoxes), bb = Object.values(backBoxes);
@@ -1796,6 +1975,7 @@ async function selfTest() {
     out.readOk = used.read > 0 && used.readG > 0 && used.readL > 0 && !readBad.length; if (readBad.length) out.readBad = readBad.slice(0, 5);
     out.skipOk = out.skip.length > 0 && out.skip.every(x => x === true);
     out.phaseOk = phaseChecked;
+    ck('prev-checked', prevChecked);
     out.spoke = +document.body.dataset.spoke || 0;   // 假语音挡下了几次浏览器语音（一次都没交出去）
     out.sfx = document.body.dataset.sfx || '';       // 'el' 录好的音效读齐了；'synth' 没读齐、用的是合成音；空着是自检跑完时还没读完（快进时间时常见，不算错）
     if (fails.length) out.fails = fails;
