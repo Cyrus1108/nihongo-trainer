@@ -1,5 +1,6 @@
 {
   "pack": "open-n4",
+  "order": 20,
   "title": "N4 单词（OpenJLPT 词表）",
   "source": "OpenJLPT N4 词表（Jonathan Waller 的 JLPT 词表，经 JMdict 校对），读音按 JMdict 3.6.2 复核，例句出自 Tatoeba。来源只有英文释义，中文意思是照英文译的，每道题的解释里写明了。由 tools/build_open_vocab.mjs 生成，不要手改。",
   "added": "2026-11-14",

@@ -441,7 +441,8 @@ for (const it of items) {
 // 中文写日语：给了结尾还有对手，提示就锁不住
 for (const it of jItems) { const me = words.find(w => w.q === it.word);
   for (const o of rivals(me, true)) errs.push(`${it.id}：提示锁不住，${o.q}（${o.z.zh}）也符合`); }
-const pack = {pack: PACK, title: `${LV} 单词（OpenJLPT 词表）`,
+// order：题库之间的先后（app/core.js 的 mergePacks 用）。容易的级别在前：N5 10、N4 20、N3 30、N2 40、N1 50
+const pack = {pack: PACK, order: (6 - Number(String(LV).replace(/\D/g, ''))) * 10, title: `${LV} 单词（OpenJLPT 词表）`,
   source: `OpenJLPT ${LV} 词表（Jonathan Waller 的 JLPT 词表，经 JMdict 校对），读音按 JMdict 3.6.2 复核，例句出自 Tatoeba。来源只有英文释义，中文意思是照英文译的，每道题的解释里写明了。由 tools/build_open_vocab.mjs 生成，不要手改。`,
   added: ADDED, license: 'CC BY-SA 4.0（https://creativecommons.org/licenses/by-sa/4.0/）',
   attribution: 'Contains data from OpenJLPT (https://github.com/evanclan/OpenJLPT, CC BY-SA 4.0), which uses JMdict and KANJIDIC2 (EDRDG, https://www.edrdg.org/edrdg/licence.html), Jonathan Waller\'s JLPT lists (https://www.tanos.co.uk/jlpt/, CC BY), and Tatoeba (https://tatoeba.org, CC BY 2.0 FR). 中文释义为本项目照英文译出，同样按 CC BY-SA 4.0 提供。',
@@ -450,7 +451,7 @@ errs.push(...Core.validateContent([pack]));
 
 /* ---------- 输出 ---------- */
 const lines = ['{'];
-for (const k of ['pack', 'title', 'source', 'added', 'license', 'attribution']) lines.push(`  ${JSON.stringify(k)}: ${JSON.stringify(pack[k])},`);
+for (const k of ['pack', 'order', 'title', 'source', 'added', 'license', 'attribution']) lines.push(`  ${JSON.stringify(k)}: ${JSON.stringify(pack[k])},`);
 lines.push('  "points": [', pack.points.map(p => '    ' + JSON.stringify(p)).join(',\n'), '  ],');
 lines.push('  "items": [', pack.items.map(p => '    ' + JSON.stringify(p)).join(',\n'), '  ]', '}', '');
 const text = lines.join('\n');

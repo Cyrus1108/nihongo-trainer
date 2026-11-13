@@ -318,9 +318,12 @@
   }
 
   /* ---------- 内容 ---------- */
+  // 题库的先后：文件头的 order 小的在前，不写当 0；一样大的保持传进来的先后（服务端是按文件名排的）。
+  // 用它是因为文件名的先后不等于难易的先后：open-n4 排在 open-n5 前面，可摸底和开知识点都该先 N5。
   function mergePacks(packs) {
     const points = [], items = [], groups = [];
-    for (const p of packs) {
+    const ordered = packs.map((p, i) => [p, i]).sort((a, b) => ((+a[0].order || 0) - (+b[0].order || 0)) || (a[1] - b[1])).map(x => x[0]);
+    for (const p of ordered) {
       for (const pt of p.points || []) { points.push(Object.assign({pack: p.pack}, pt)); if (!groups.includes(pt.group)) groups.push(pt.group); }
       for (const it of p.items || []) items.push(Object.assign({pack: p.pack}, it));
     }

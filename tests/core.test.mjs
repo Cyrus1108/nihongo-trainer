@@ -134,6 +134,14 @@ test('答错的题排到本阶段最后，答对一次才算过', () => {
   assert.equal(st.distinct, 6); assert.equal(st.firstOk, 5); assert.deepEqual(st.wrongItems, ['g1']);
 });
 
+test('题库的先后：写了 order 的按 order，没写的在最前并保持原来的先后', () => {
+  const pk = (pack, order) => Object.assign({pack, points: [{id: `p-${pack}`, name: pack, group: pack}], items: [{id: `i-${pack}`, points: [`p-${pack}`]}]}, order === undefined ? {} : {order});
+  const m = Core.mergePacks([pk('class-b'), pk('open-n4', 20), pk('open-n5', 10), pk('class-a')]);
+  assert.deepEqual(m.items.map(i => i.id), ['i-class-b', 'i-class-a', 'i-open-n5', 'i-open-n4']);
+  assert.deepEqual(m.points.map(p => p.id), ['p-class-b', 'p-class-a', 'p-open-n5', 'p-open-n4']);
+  assert.deepEqual(m.groups, ['class-b', 'class-a', 'open-n5', 'open-n4']);
+});
+
 test('「再来一组」加的新题接在后面，已经做过的不会掉出课表', () => {
   const log = ['v1', 'v2', 'g1', 'g4', 'g6', 'g2'].map(i => rec(D1, i, true));
   const more = Core.buildPlan(items, log, D1, cfg, 3);
