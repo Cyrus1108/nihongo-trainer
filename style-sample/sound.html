@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>音效样张</title>
+<!--
+  音效样张（2026-11-13）。他录了一段参考游戏的效果预览，说「每一个音效都听得清楚」。
+  主导会话听不了声音，是把那段录音量出来的（切段、起音、衰减、频段、音高走向），学的是做法，不是声音本身：
+    1. 点击是两下：按下一声（约 70 毫秒，3 到 5 千赫，带一点低频），90 毫秒后松开一声，轻 10 分贝、更亮。
+    2. 一个效果分三层：起音（亮、不到 100 毫秒）、身体（50 到 80 赫兹的一下，或 500 到 600 赫兹的音，衰减 400 到 700 毫秒）、尾巴（很轻的高频余音，1 到 2 秒）。
+    3. 大的效果先蓄势再落下：0.2 到 0.4 秒往上扫的亮噪声，落点在它之后约 0.3 到 0.5 秒。
+    4. 响度分三档：点击比普通效果轻 10 分贝左右，最大的效果再响 5 分贝。
+    5. 数字变化是两下极短的高音（7 千赫上下，各 20 多毫秒，隔 85 毫秒）。
+    6. 退场很轻：比进场轻 30 分贝，是一个低一点的软音。
+    7. 持续的能量避开 1 到 3 千赫，那是人声最清楚的地方，台词和读法在这里。
+  这里的声音全部是用振荡器和噪声现合成的，没有用那段录音里的任何声音，也没有用任何素材文件。
+  「现在的」一列照 app/app.js 里的 sfx 原样搬过来，方便对着听。他听过、定了以后，再把「新的」搬进正式页面。
+  自检：地址加 ?selftest，无界面浏览器给 --virtual-time-budget=20000；加 ?measure 会把每个声音离线渲染出来量一遍，结果在 body 的 data-measure 上。
+-->
+<style>
+:root{
+  --bg:#fbf7ff; --panel:#ffffff; --panel2:#f4f1fc; --line:#dcd6ef;
+  --ink:#1c1733; --dim:#6d6890; --solid:#1c1733; --on-solid:#ffffff; --on-fill:#14102a;
+  --hot:#ff2e93; --hot2:#8a4dff; --cool:#2ea6ff;
+  --fs-title:clamp(24px,3.2vw,38px); --fs-body:16px; --fs-read:13px;
+  --zh:"Noto Sans SC","Microsoft YaHei UI","Microsoft YaHei","PingFang SC",sans-serif;
+  --mono:"Cascadia Mono","Consolas","SF Mono",ui-monospace,monospace;
+  --ease:cubic-bezier(.2,.8,.2,1);
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:var(--fs-body)/1.75 var(--zh);min-height:100vh}
+h1,p,ul{margin:0;padding:0}
+ul{list-style:none}
+button{font:inherit;color:inherit}
+.read{font:var(--fs-read)/1.4 var(--mono);font-variant-numeric:tabular-nums;color:var(--dim)}
+.wrap{max-width:860px;margin:0 auto;padding:28px 16px 48px}
+.head{display:flex;align-items:baseline;gap:16px;flex-wrap:wrap;margin-bottom:22px}
+h1{font:700 var(--fs-title)/1.2 var(--zh)}
+.all{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
+.btn{background:transparent;border:1px solid var(--line);padding:7px 14px;font:var(--fs-body)/1.5 var(--zh);cursor:pointer;transition:transform .12s var(--ease)}
+.btn:hover{border-color:var(--ink);transform:translateY(-1px)}
+.btn:active{transform:scale(.96)}
+.btn.new{background:var(--solid);border-color:var(--solid);color:var(--on-solid)}
+.btn.playing{background:var(--hot);border-color:var(--hot);color:var(--on-fill)}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.rows{border-top:2px solid var(--solid)}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px 12px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line)}
+.name{font-weight:700}
+.what{grid-column:1;color:var(--dim);font-size:var(--fs-read);line-height:1.6}
+.row .btn{grid-row:1 / span 2;min-width:92px}
+.row .btn.old{grid-column:2}
+.row .btn.new{grid-column:3}
+@media (max-width:520px){
+  .row{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .name,.what{grid-column:1 / span 2}
+  .row .btn{grid-row:auto}
+  .row .btn.old{grid-column:1}
+  .row .btn.new{grid-column:2}
+}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <header class="head">
+    <h1>音效样张</h1>
+    <span class="read" id="date"></span>
+    <div class="all">
+      <button class="btn old" id="allOld" type="button">现在的全放一遍</button>
+      <button class="btn new" id="allNew" type="button">新的全放一遍</button>
+    </div>
+  </header>
+  <ul class="rows" id="rows"></ul>
+</main>
+<script>
+(() => {
+'use strict';
+window.addEventListener('error', e => { document.body.dataset.err = (document.body.dataset.err || '') + e.message + ';'; });
+const $ = id => document.getElementById(id);
+const Q = new URLSearchParams(location.search);
+
+/* ---------- 合成：一套工具接在哪个 AudioContext 上都行（真的，或离线渲染的） ---------- */
+function kit(a, at, level = .6) {
+  const out = a.createGain(); out.gain.value = level; out.connect(a.destination);
+  // 一个音：很快起来，按指数落下去。f2 给了就滑过去
+  function tone(f, t0, d, o = {}) {
+    const osc = a.createOscillator(), v = a.createGain(), t = at + t0;
+    osc.type = o.type || 'sine'; osc.frequency.setValueAtTime(f, t);
+    if (o.f2) osc.frequency.exponentialRampToValueAtTime(o.f2, t + d);
+    v.gain.setValueAtTime(0, t); v.gain.linearRampToValueAtTime(o.g || .06, t + (o.a || .006)); v.gain.exponentialRampToValueAtTime(.0001, t + d);
+    osc.connect(v).connect(out); osc.start(t); osc.stop(t + d + .02);
+  }
+  // 一段过了滤波的噪声：f1 滑到 f2
+  function noise(t0, d, o = {}) {
+    const n = Math.max(1, a.sampleRate * d | 0), buf = a.createBuffer(1, n, a.sampleRate), ch = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) ch[i] = Math.random() * 2 - 1;
+    const s = a.createBufferSource(), flt = a.createBiquadFilter(), v = a.createGain(), t = at + t0;
+    s.buffer = buf; flt.type = o.type || 'bandpass'; flt.Q.value = o.q || 1;
+    flt.frequency.setValueAtTime(o.f1, t); flt.frequency.exponentialRampToValueAtTime(o.f2 || o.f1, t + d);
+    if (o.rise) { v.gain.setValueAtTime(.0001, t); v.gain.exponentialRampToValueAtTime(o.g, t + d * .8); v.gain.exponentialRampToValueAtTime(.0001, t + d); }   // 蓄势：越来越响，最后收住
+    else { v.gain.setValueAtTime(o.g, t); v.gain.exponentialRampToValueAtTime(.0001, t + d); }
+    s.connect(flt).connect(v).connect(out); s.start(t);
+  }
+  // 尾巴：几个很轻的高音，慢慢散掉
+  const tail = (fs, t0, d, g) => fs.forEach((f, i) => tone(f, t0 + i * .012, d * (1 - i * .12), {g: g * (1 - i * .18), a: .02}));
+  // 落点：低频的一下，加一声很短的亮起音
+  const hit = (t0, g, d, f = 100) => { tone(f, t0, d, {g, f2: f * .5}); noise(t0, .035, {g: g * .3, f1: 4800, f2: 3600, q: 1}); };
+  return {tone, noise, tail, hit};
+}
+
+/* ---------- 现在的（照 app/app.js 的 sfx 原样） ---------- */
+function oldKit(a, at) {
+  const k = kit(a, at, 1), tone = (f, t0, d, type = 'triangle', g = .06, f2) => k.tone(f, t0, d, {type, g, f2, a: .008});
+  const noise = (t0, d, g, f1, f2) => k.noise(t0, d, {g, f1, f2});
+  return {
+    tick:   () => tone(1400, 0, .04, 'square', .02),
+    ok:     () => { tone(660, 0, .12); tone(990, .08, .2); },
+    no:     () => tone(180, 0, .2, 'sawtooth', .05, 90),
+    whoosh: (t = 0) => noise(t, .28, .05, 300, 5000),
+    stamp:  (t = 0) => { tone(120, t, .18, 'sine', .14, 50); noise(t, .06, .08, 1500, 700); },
+    up:     (t = 0) => [523, 659, 784, 1047].forEach((f, i) => tone(f, t + i * .07, .22)),
+  };
+}
+
+/* ---------- 场合：每个场合「现在的」和「新的」各怎么响 ---------- */
+const EVENTS = [
+  {id: 'click', name: '按下按钮、选项', what: '按下一声，90 毫秒后松开一声，更轻更亮', len: .4,
+   old: o => o.tick(),
+   neu: k => { k.noise(0, .045, {g: .12, f1: 3600, f2: 3000, q: 1.1}); k.tone(70, 0, .04, {g: .006, f2: 48}); k.noise(.09, .03, {g: .04, f1: 6500, f2: 6000, q: 1.6}); }},
+  {id: 'num', name: '数字变化', what: '两下极短的高音，隔 85 毫秒', len: .4,
+   old: o => o.tick(),
+   neu: k => { k.tone(7300, 0, .024, {g: .032, a: .002}); k.tone(7300, .085, .024, {g: .032, a: .002}); }},
+  {id: 'ok', name: '答对', what: '往上的两个音，底下垫一点低频', len: .6,
+   old: o => o.ok(),
+   neu: k => { k.tone(1568, 0, .09, {g: .05, type: 'triangle'}); k.tone(2093, .06, .17, {g: .045, type: 'triangle'}); k.tone(98, 0, .07, {g: .06, f2: 60}); }},
+  {id: 'no', name: '答错', what: '低而软的一下，没有亮的声音', len: .6,
+   old: o => o.no(),
+   neu: k => { k.tone(170, 0, .22, {g: .12, f2: 85}); k.noise(0, .07, {g: .04, f1: 500, f2: 250, q: .8}); }},
+  {id: 'phase', name: '换阶段', what: '先蓄势，0.28 秒后落下，带一点余音', len: 2.2,
+   old: o => o.whoosh(),
+   neu: k => { k.noise(0, .26, {g: .05, f1: 2200, f2: 7000, q: .9, rise: 1}); k.hit(.28, .2, .42, 110); k.tone(587, .28, .5, {g: .06, type: 'triangle'}); k.tail([3520, 4699, 5588], .3, 1.3, .010); }},
+  {id: 'streak', name: '连对、升级', what: '短的蓄势，落下是三个音叠在一起，余音长一点', len: 2.4,
+   old: o => { o.whoosh(); o.up(); },
+   neu: k => { k.noise(0, .2, {g: .045, f1: 3000, f2: 8000, q: .9, rise: 1}); k.hit(.22, .18, .4, 98);
+               [[587, .05], [880, .04], [1175, .03]].forEach(([f, g]) => k.tone(f, .22, .6, {g, type: 'triangle'})); k.tail([4699, 5588, 7040], .24, 1.5, .011); }},
+  {id: 'seal', name: '全对、今天完成', what: '最长的蓄势，最重的一下，四个音，余音两秒', len: 3.2,
+   old: o => { o.whoosh(); o.stamp(.55); },
+   neu: k => { k.noise(0, .4, {g: .05, f1: 1500, f2: 8000, q: .8, rise: 1}); k.hit(.45, .3, .65, 90);
+               [[523, .06], [784, .05], [1047, .04], [1568, .03]].forEach(([f, g]) => k.tone(f, .45, .8, {g, type: 'triangle'})); k.tail([4186, 5274, 6272, 8372], .48, 2.2, .011); }},
+  {id: 'exit', name: '横幅退场', what: '很轻的一个低音，比进场轻得多', len: .6,
+   old: () => {},
+   neu: k => { k.tone(250, 0, .23, {g: .014, a: .01}); k.tone(625, 0, .23, {g: .012, a: .01}); k.tone(750, .03, .2, {g: .01, a: .01}); }},
+  {id: 'launch', name: '启动画面', what: '半秒往上扫，然后落下', len: 2.4,
+   old: o => o.whoosh(),
+   neu: k => { k.noise(0, .5, {g: .05, f1: 800, f2: 6000, q: .8, rise: 1}); k.tone(220, 0, .5, {g: .02, f2: 880, a: .2}); k.hit(.55, .24, .5, 100);
+               k.tone(659, .55, .6, {g: .06, type: 'triangle'}); k.tail([3951, 5274], .57, 1.4, .010); }},
+];
+
+/* ---------- 放 ---------- */
+let ac = null;
+function live() { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); } catch (e) { return null; } return ac; }
+function play(ev, which, delay = 0) {
+  const a = live(); if (!a) return;
+  const at = a.currentTime + .03 + delay;
+  if (which === 'old') ev.old(oldKit(a, at)); else ev.neu(kit(a, at));
+}
+let seqT = [];
+function playAll(which) {
+  seqT.forEach(clearTimeout); seqT = [];
+  let t = 0;
+  for (const ev of EVENTS) {
+    if (which === 'old' && ev.id === 'exit') continue;   // 现在退场没有声音
+    const b = document.querySelector(`[data-ev="${ev.id}"][data-which="${which}"]`);
+    seqT.push(setTimeout(() => { play(ev, which); flash(b, ev.len); }, t * 1000));
+    t += ev.len + .35;
+  }
+}
+function flash(b, len) { if (!b) return; b.classList.add('playing'); setTimeout(() => b.classList.remove('playing'), Math.min(1200, len * 1000)); }
+
+/* ---------- 页面 ---------- */
+const now = new Date(), pad = n => String(n).padStart(2, '0');
+$('date').textContent = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+$('rows').innerHTML = EVENTS.map(ev => `<li class="row"><span class="name">${ev.name}</span><span class="what">${ev.what}</span>
+  <button class="btn old" type="button" data-ev="${ev.id}" data-which="old"${ev.id === 'exit' ? ' disabled' : ''}>${ev.id === 'exit' ? '现在没有' : '现在的'}</button>
+  <button class="btn new" type="button" data-ev="${ev.id}" data-which="neu">新的</button></li>`).join('');
+$('rows').addEventListener('click', e => {
+  const b = e.target.closest('button[data-ev]'); if (!b || b.disabled) return;
+  const ev = EVENTS.find(x => x.id === b.dataset.ev); play(ev, b.dataset.which); flash(b, ev.len);
+});
+$('allOld').addEventListener('click', () => playAll('old'));
+$('allNew').addEventListener('click', () => playAll('neu'));
+
+/* ---------- 离线量一遍（?measure）和自检（?selftest）：不出声，把每个声音渲染成数字再量 ---------- */
+async function render(ev, which) {
+  const sr = 44100, off = new OfflineAudioContext(1, Math.ceil(sr * (ev.len + .4)), sr);
+  if (which === 'old') ev.old(oldKit(off, .05)); else ev.neu(kit(off, .05));   // 前面留 50 毫秒的空，开头那一下才数得到
+  return (await off.startRendering()).getChannelData(0);
+}
+function fft(re, im) {   // 原地的基 2 快速傅里叶变换
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) { let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; } }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = -2 * Math.PI / len, wr = Math.cos(ang), wi = Math.sin(ang);
+    for (let i = 0; i < n; i += len) { let cr = 1, ci = 0;
+      for (let k = 0; k < len / 2; k++) { const a = i + k, b = a + len / 2, xr = re[b] * cr - im[b] * ci, xi = re[b] * ci + im[b] * cr;
+        re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi; const t = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = t; } }
+  }
+}
+function measure(x) {
+  const sr = 44100, hop = 220, win = 2048, frames = Math.max(1, Math.floor((x.length - win) / hop));
+  const e = new Float64Array(frames); let peak = 0;
+  for (let i = 0; i < x.length; i++) peak = Math.max(peak, Math.abs(x[i]));
+  for (let f = 0; f < frames; f++) { let s = 0; for (let i = 0; i < 441; i++) { const v = x[f * hop + i] || 0; s += v * v; } e[f] = 10 * Math.log10(s / 441 + 1e-12); }
+  const top = Math.max(...e), pk = e.indexOf(top);
+  const onsets = []; let last = -99;
+  for (let f = 3; f < frames; f++) if (e[f] - e[f - 3] > 8 && e[f] > top - 34 && f - last > 10) { onsets.push(Math.round(f * hop / sr * 1000)); last = f; }
+  let j = pk; while (j < frames && e[j] > top - 20) j++;
+  let endF = frames - 1; while (endF > 0 && e[endF] < top - 50) endF--;
+  const edges = [0, 150, 400, 800, 1500, 3000, 6000, 12000, 22050], share = new Array(8).fill(0);
+  for (let w = 0; w < 4; w++) {   // 最响那一下之后的 200 毫秒
+    const s0 = Math.min(Math.max(0, pk * hop + w * 2048), Math.max(0, x.length - win)), re = new Float64Array(win), im = new Float64Array(win);
+    for (let i = 0; i < win; i++) re[i] = x[s0 + i] * (.5 - .5 * Math.cos(2 * Math.PI * i / win));
+    fft(re, im);
+    for (let k = 1; k < win / 2; k++) { const fr = k * sr / win, p = re[k] * re[k] + im[k] * im[k]; for (let b = 0; b < 8; b++) if (fr >= edges[b] && fr < edges[b + 1]) share[b] += p; }
+  }
+  const tot = share.reduce((a, b) => a + b, 0) || 1;
+  return {peakDb: +(20 * Math.log10(peak + 1e-9)).toFixed(1), onsetsMs: onsets.map(v => v - 50), peakAtMs: Math.round(pk * hop / sr * 1000) - 50, fall20Ms: Math.round((j - pk) * hop / sr * 1000),
+          endMs: Math.round(endF * hop / sr * 1000) - 50, bands: share.map(v => Math.round(100 * v / tot))};
+}
+if (Q.has('measure') || Q.has('selftest')) (async () => {
+  const out = {};
+  try {
+    for (const ev of EVENTS) { out[ev.id] = {neu: measure(await render(ev, 'neu'))}; if (ev.id !== 'exit') out[ev.id].old = measure(await render(ev, 'old')); }
+    const m = id => out[id].neu, bad = [];
+    for (const ev of EVENTS) { if (!(m(ev.id).peakDb > -60) || m(ev.id).peakDb > -3) bad.push(`${ev.id} 响度 ${m(ev.id).peakDb}`); if (m(ev.id).endMs > ev.len * 1000 + 300) bad.push(`${ev.id} 拖得比说的长`); }
+    if (m('click').onsetsMs.length < 2) bad.push('点击不是两下');
+    if (m('num').onsetsMs.length < 2) bad.push('数字变化不是两下');
+    for (const big of ['phase', 'streak', 'seal', 'launch']) { if (m(big).peakDb < m('click').peakDb + 6) bad.push(`${big} 不比点击响`); if (m(big).peakAtMs < 150) bad.push(`${big} 没有先蓄势`); }
+    if (m('seal').peakDb < m('phase').peakDb) bad.push('全对不比换阶段响');
+    if (m('exit').peakDb > m('phase').peakDb - 15) bad.push('退场不够轻');
+    if (m('no').bands[5] + m('no').bands[6] + m('no').bands[7] > 10) bad.push('答错里有亮的声音');
+    if (m('click').bands[0] > 30 || m('click').bands[4] + m('click').bands[5] < 50) bad.push('点击的声音不在 1.5 到 6 千赫');
+    // 页面本身：每个场合两颗按钮，退场「现在的」点不了；点一下不报错
+    const btns = document.querySelectorAll('#rows button[data-ev]');
+    if (btns.length !== EVENTS.length * 2 || !document.querySelector('[data-ev="exit"][data-which="old"]').disabled) bad.push('按钮不对');
+    document.querySelector('[data-ev="ok"][data-which="neu"]').click(); $('allNew').click(); seqT.forEach(clearTimeout);
+    if (document.documentElement.scrollWidth > innerWidth) bad.push('横向溢出');
+    if (document.body.dataset.err) bad.push(document.body.dataset.err);
+    document.body.dataset.measure = JSON.stringify(out);
+    document.body.dataset.selftest = bad.length ? JSON.stringify(bad) : 'ok';
+  } catch (e) { document.body.dataset.selftest = 'error: ' + e.message; }
+})();
+})();
+</script>
+</body>
+</html>
