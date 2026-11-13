@@ -327,6 +327,7 @@ addEventListener('beforeunload', e => { if (pending.length) { e.preventDefault()
 /* ---------- 顶栏和阶段条 ---------- */
 function renderTop(live) {   // live：这次变化是刚答的一题引起的，数字滚动；打开页面、加练时直接写上
   const set = live ? setNum : put;
+  $('kDone').textContent = mode === 'day' ? '今日进度' : '这一组';   // 做摸底、加练时顶上显示这一组的进度
   set(nDone, sess.cleared); put(nTotal, sess.total);
   barDone.style.transform = `scaleX(${sess.total ? sess.cleared / sess.total : 0})`;
   set(nCombo, sess.combo); vCombo.classList.toggle('lit', sess.combo > 0);
