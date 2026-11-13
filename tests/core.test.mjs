@@ -1053,6 +1053,11 @@ test('讲解的内容检查：篇幅超了、一条写了两句、没有出处�
   assert.match(errs({prov: undefined}), /缺少 prov/);
   assert.match(errs({prov: {...ok.prov, warn: []}}), /prov.warn/);
   assert.match(errs({rule: {head: ['甲', '乙'], rows: [['一']]}}), /栏数/);
+  // 例子可以带中文意思（[日语, 中文]）；只写了一半的不行。big 要是某一栏的序号
+  assert.equal(errs({rule: {head: ['甲', '乙'], big: 0, rows: [[['で'], [['図書館で勉強します', '在图书馆学习'], 'あい']]]}}), '');
+  assert.match(errs({rule: {head: ['甲', '乙'], rows: [['一', [['あ', '']]]]}}), /空格子/);
+  assert.match(errs({rule: {head: ['甲', '乙'], rows: [['一', [['あ', '中', '多']]]]}}), /空格子/);
+  assert.match(errs({rule: {head: ['甲', '乙'], big: 2, rows: [['一', ['あ']]]}}), /big/);
   assert.match(errs({see: ['nope']}), /see/);
   // 没有 learn 的知识点照旧
   assert.deepEqual(Core.validateContent([{pack: 'p', points: [{id: 'pA', name: 'A', group: 'G'}], items: [mk('x1', 'pA')]}]), []);

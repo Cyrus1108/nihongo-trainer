@@ -1088,7 +1088,8 @@ function renderMap() {
    讲解存在题库的 points[].learn（篇幅由内容检查管）；没有 learn 的知识点只有标题和题。
    从地图、结算的卡片，做题时字幕条上的「上一题」，结算右边答错的题进来；返回回到来的地方，做题的进度不丢。 */
 const ansLang = it => (it.oz ? 'zh-Hans' : 'ja');
-const jaMark = t => esc(t).replace(/「([^」]*)」/g, '「<span lang="ja">$1</span>」');   // 讲解里日语写在「」里，换成日语字体
+// 讲解里日语写在「」里，换成日语字体。八个字以内的连同引号不从中间折行（不然会折成「な／い」）
+const jaMark = t => esc(t).replace(/「([^」]*)」/g, (m, s) => ([...s].length <= 8 ? `<span class="w">「<span lang="ja">${s}</span>」</span>` : `「<span lang="ja">${s}</span>」`));
 // 一道题写成一行：有空的把答案填回去；中文题干后面接答案；听力题写原文；变形、读法题写成「题干　考什么　答案」
 function lineHTML(it) {
   const a = `<b class="a" lang="${ansLang(it)}">${esc(it.answer)}</b>`;
@@ -1134,9 +1135,16 @@ function learnBack() {
     if (cur && !locked) { cur.shownAt = Date.now(); if (cur.item.type === 'input') inBox.focus({preventScroll: true}); }
   }, RM ? 0 : OUT_MS + 40);
 }
-function ruleCell(c, k) {
-  if (Array.isArray(c)) return `<td class="${k === 1 ? 'hi' : ''}">${c.map(u => `<span class="u" lang="ja">${u.split(' ').map(w => `<span${[...w].length <= 8 ? ' class="w"' : ''}>${esc(w)}</span>`).join('')}</span>`).join('')}</td>`;   // 八个字以内的词不拆开，整句可以折行
-  return `<td>${jaMark(c)}</td>`;
+// 对照表的一格。big 是这张表里用大字的那一栏（一行里最要紧的那一个，比如助词本身）；没指定时第二栏加粗。
+// 一格是一段中文，或者一串日语；日语的每一组可以带中文意思（[日语, 中文]），带了就一组占一行
+function ruleCell(c, k, big) {
+  const cls = k === big ? 'big' : big === undefined && k === 1 && Array.isArray(c) ? 'hi' : '';   // 加粗只给日语的格子，一整句中文不加粗
+  if (!Array.isArray(c)) return `<td class="${cls}${[...c].length <= 10 ? ' s' : ''}">${jaMark(c)}</td>`;   // 十个字以内的格子不折行（不然「一类动词」会折成两行）
+  return `<td class="${cls}">${c.map(u => {
+    const [ja, zh] = Array.isArray(u) ? u : [u, ''];
+    const words = String(ja).split(' ').map(w => `<span${[...w].length <= 8 ? ' class="w"' : ''}>${esc(w)}</span>`).join('');   // 八个字以内的词不拆开，整句可以折行
+    return `<span class="u${zh ? ' pair' : ''}"><span class="j" lang="ja">${words}</span>${zh ? `<span class="z">${esc(zh)}</span>` : ''}</span>`;
+  }).join('')}</td>`;
 }
 function exHTML(it, m) {
   const last = m[m.length - 1];
@@ -1161,7 +1169,7 @@ function renderLearn(pid, pin) {
   if (l) {
     out.push(`<section class="lsec in" data-sec="what"><h2>是什么</h2>${l.what.map(t => `<p>${jaMark(t)}</p>`).join('')}</section>`);
     if (l.rule) out.push(`<section class="lsec in" data-sec="rule"><h2>${esc(l.rule.title || '怎么变')}</h2>
-      <table class="rule"><thead><tr>${l.rule.head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${l.rule.rows.map(r => `<tr>${r.map(ruleCell).join('')}</tr>`).join('')}</tbody></table>
+      <table class="rule${Number.isInteger(l.rule.big) ? ' keyed' : ''}"><thead><tr>${l.rule.head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${l.rule.rows.map(r => `<tr>${r.map((c, k) => ruleCell(c, k, Number.isInteger(l.rule.big) ? l.rule.big : undefined)).join('')}</tr>`).join('')}</tbody></table>
       ${l.tip ? `<p class="note tip">${jaMark(l.tip)}</p>` : ''}</section>`);
     const see = (l.see || []).filter(id => pointById.has(id));
     if ((l.warn && l.warn.length) || see.length) out.push(`<section class="lsec in" data-sec="warn"><h2>容易混</h2>${(l.warn || []).map(t => `<p class="note">${jaMark(t)}</p>`).join('')}

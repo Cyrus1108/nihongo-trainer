@@ -365,10 +365,13 @@
       else if (!Array.isArray(r.rows) || !r.rows.length) errs.push(`${w}：对照表没有 rows`);
       else r.rows.forEach((row, i) => {
         if (!Array.isArray(row) || row.length !== head.length) { errs.push(`${w}：对照表第 ${i + 1} 行的栏数和表头不一样`); return; }
-        // 一格是一段中文（日语写在「」里），或者一串日语（列表，每个一组）
-        if (!row.every(c => str(c) || (Array.isArray(c) && c.length && c.every(str)))) errs.push(`${w}：对照表第 ${i + 1} 行有空格子`);
-        if (row.some(c => /[→←❌✕×]/.test([].concat(c).join('')))) errs.push(`${w}：对照表第 ${i + 1} 行有箭头或叉号`);
+        // 一格是一段中文（日语写在「」里），或者一串日语（列表，每个一组）。一组可以只写日语，也可以写成 [日语, 中文意思]
+        const unit = u => str(u) || (Array.isArray(u) && u.length === 2 && u.every(str));
+        if (!row.every(c => str(c) || (Array.isArray(c) && c.length && c.every(unit)))) errs.push(`${w}：对照表第 ${i + 1} 行有空格子`);
+        if (row.some(c => /[→←❌✕×]/.test([].concat(c).flat().join('')))) errs.push(`${w}：对照表第 ${i + 1} 行有箭头或叉号`);
       });
+      // big：哪一栏用大字（一行里最要紧的那一个，比如助词本身），从 0 数
+      if (r && r.big !== undefined && !(Array.isArray(head) && Number.isInteger(r.big) && r.big >= 0 && r.big < head.length)) errs.push(`${w}：对照表的 big 要是某一栏的序号`);
       if (r && r.title !== undefined && !str(r.title)) errs.push(`${w}：对照表的 title 是空的`);
     }
     if (l.see !== undefined && (!Array.isArray(l.see) || !l.see.every(id => pointIds.has(id) && id !== pt.id))) errs.push(`${w}：see 里有不存在的知识点`);
