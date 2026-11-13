@@ -40,7 +40,7 @@ BACKUP_NAME = re.compile(r"^reviews-\d{4}-\d{2}-\d{2}\.jsonl$")
 BACKUP_FOLDER = "日语训练台备份"
 KEEP_BACKUPS = 14
 MIRROR_RETRY = 60            # 网盘那份没放成时，至少隔这么多秒再试
-COUNTS = ("plays", "slow")   # 听力题：答题前播放了几次、其中慢速几次
+COUNTS = ("plays", "slow", "drill")   # 听力题：答题前播放了几次、其中慢速几次；drill 是 1 表示这条是加练，不是正式课表里的
 
 
 def main_checkout(root: Path) -> Path:

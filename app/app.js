@@ -246,7 +246,7 @@ function usable(it, ids) {
      (it.type === 'input' && Array.isArray(it.accept) && it.accept.length));
 }
 function recompute() {
-  state = Core.replay(log);
+  state = Core.replay(log, undefined, cfg.engine);   // 加练记录算不算进排程，由配置里的 engine 决定；没配置时和以前一样
   stats = Core.pointStats(content.points, content.items, state, today);
   const pool = canListen ? content.items : content.items.filter(i => i.skill !== 'listening');   // 没有日语语音就不排听力题
   plan = Core.buildPlan(pool, log, today, cfg, extra);
@@ -484,7 +484,7 @@ function showSummary() {
   if (!plan.total) { qText.textContent = '今天没有要做的题'; qHint.textContent = '没有到期的复习，也没有新题了。'; toMapBtn.hidden = false; return; }
   qNo.innerHTML = `<span class="read">${today}</span>`;
   qText.textContent = '今天的份做完了';
-  const startStats = Core.pointStats(content.points, content.items, Core.replay(log, today), today);
+  const startStats = Core.pointStats(content.points, content.items, Core.replay(log, today, cfg.engine), today);
   const promoted = content.points.filter(p => stats.get(p.id).level > startStats.get(p.id).level).length;
   const tomorrow = Core.addDays(today, 1);
   let dueTomorrow = 0; for (const s of state.values()) if (s.due <= tomorrow) dueTomorrow++;
