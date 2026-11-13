@@ -961,3 +961,77 @@ test('开关关着时和加摸底之前一模一样：编出来的记录（混�
   }
   assert.ok(compared > 200, `只比了 ${compared} 次`);
 });
+
+/* ==================== 自选练习（buildDrill 的范围和技能）、估时间 ==================== */
+// 加自选练习之前的 core.js：不给范围和技能时，buildDrill 要和它一模一样
+const BEFORE_CUSTOM = 'b11a267';
+const OldD = coreAt(BEFORE_CUSTOM);
+
+test('自选练习：不给范围和技能时，加练和之前一模一样（编出来的记录、真实题库、几种配置）', () => {
+  const syn = [...POOL]; for (let i = 0; i < 12; i++) syn.push(...word3(`w${i}`, `pW${i % 3}`));
+  const engs = [undefined, {}, {drillSize: 4}, {weak: true, drill: 'schedule', drillSize: 10, placement: true, placeSize: 40},
+                {weak: true, drill: 'stats'}, {lessons: [{points: ['pA', 'n5w-02'], from: D1}], drill: 'schedule'}];
+  const cases = [{items: syn, seed: 31, days: 35, base: {newPerDay: 8, reviewCap: 40}}, {items: realItems(), seed: 32, days: 8, base: {newPerDay: 60, reviewCap: 250}}];
+  let compared = 0;
+  for (const c of cases) {
+    const R = rng(c.seed), runCfg = Object.assign({engine: {weak: true, drill: 'schedule'}}, c.base);
+    const raw = simulate({items: c.items, cfg: runCfg, seed: c.seed, days: c.days, start: D1, half: true,
+      plan: (its, lg, d) => OldD.buildPlan(its, lg, d, runCfg, 0), pOk: it => (it.points[0] === 'pA' ? 0.3 : 0.85)});
+    const log = [];
+    for (const r of raw) { log.push(R() < 0.1 ? Object.assign({}, r, {place: 1}) : r); if (R() < 0.1) log.push(rx(r.d, r.item, R() < 0.6, {drill: 1, ms: 4000})); }
+    const cuts = new Set([log.length]); for (let k = 0; k < 5; k++) cuts.add(1 + Math.floor(R() * log.length));
+    for (const k of cuts) {
+      const part = log.slice(0, k), last = part[part.length - 1].d;
+      for (const today of [last, Core.addDays(last, 1)]) for (const eng of engs) {
+        const cf = Object.assign({}, c.base, eng ? {engine: eng} : {});
+        for (const o of [undefined, {}, {round: 1}, {round: 3, size: 5}, {size: 40}]) {
+          assert.deepEqual(Core.buildDrill(c.items, part, today, cf, o), OldD.buildDrill(c.items, part, today, cf, o));
+          compared++;
+        }
+      }
+    }
+  }
+  assert.ok(compared > 200, `只比了 ${compared} 次`);
+});
+
+test('自选练习：弱项按技能挑、全部是学过的所有题；只出学过的、今天到期的不出、今天加练过的不再出', () => {
+  const cfgD = {newPerDay: 6, reviewCap: 60, engine: {drillSize: 4}};
+  const st = Core.replay(MONTH);
+  const weakAll = Core.buildDrill(POOL, MONTH, M_END, cfgD, {size: Infinity});
+  for (const skill of ['vocab', 'grammar', 'listening']) {
+    const w = Core.buildDrill(POOL, MONTH, M_END, cfgD, {scope: 'weak', skill, size: Infinity});
+    assert.deepEqual(w.phases.flatMap(p => p.items).map(i => i.id).sort(), weakAll.phases[0].items.filter(i => i.skill === skill).map(i => i.id).sort(), '弱项按技能分开，合起来就是原来的加练');
+    if (w.total) { assert.equal(w.phases[0].key, skill); assert.equal(w.phases[0].name, {vocab: '单词', grammar: '文法', listening: '听力'}[skill]); }
+    const a = Core.buildDrill(POOL, MONTH, M_END, cfgD, {scope: 'all', skill, size: Infinity});
+    const want = POOL.filter(i => i.skill === skill && st.has(i.id) && st.get(i.id).due > M_END).map(i => i.id).sort();
+    assert.deepEqual(a.phases.flatMap(p => p.items).map(i => i.id).sort(), want, '全部：学过的、今天没到期的都在');
+    assert.ok(a.total >= w.total);
+  }
+  // 一组 10 题；做完几题以后再要一组，做过的不再出
+  const g1 = Core.buildDrill(POOL, MONTH, M_END, cfgD, {scope: 'all', skill: 'grammar', size: 10});
+  assert.equal(g1.total, 10);
+  const done = g1.phases[0].items.slice(0, 3).map(it => rx(M_END, it.id, it.id !== g1.phases[0].items[0].id, {drill: 1}));
+  const after = MONTH.concat(done);
+  assert.equal(Core.drillState(g1, after, M_END).cleared, 2, '答错的那题还没过');
+  const g2 = Core.buildDrill(POOL, after, M_END, cfgD, {scope: 'all', skill: 'grammar', size: 10});
+  assert.deepEqual(g2.phases[0].items.filter(i => done.some(r => r.item === i.id)), [], '今天加练过的题不再出');
+  assert.equal(Core.drillState(g2, after, M_END).cleared, 0, '新的一组从 0 起');
+  // 本周课堂：只出正在生效的课里的知识点
+  const wk = {newPerDay: 6, reviewCap: 60, engine: {lessons: [{points: ['pB'], from: Core.addDays(M_END, -2)}]}};
+  const w = Core.buildDrill(POOL, MONTH, M_END, wk, {scope: 'week', skill: 'grammar', size: Infinity});
+  assert.ok(w.total > 0 && w.phases[0].items.every(i => i.points.includes('pB')));
+  assert.equal(Core.buildDrill(POOL, MONTH, M_END, cfgD, {scope: 'week', skill: 'grammar'}).total, 0, '没有本周课堂时没有题');
+  // 没学过的题一道都不出
+  assert.equal(Core.buildDrill(POOL, [], D1, cfgD, {scope: 'all', skill: 'vocab'}).total, 0);
+});
+
+test('估时间：单词 12 秒、文法 13 秒、听力 18 秒；题数和分钟互换对得上', () => {
+  assert.deepEqual(Core.SEC, {vocab: 12, grammar: 13, listening: 18});
+  for (const k of ['vocab', 'grammar', 'listening']) {
+    assert.equal(Core.minutesOf(Core.itemsIn(5, k), k), 5);
+    assert.ok(Core.minutesOf(10, k) < Core.minutesOf(20, k));
+  }
+  assert.equal(Core.itemsIn(5, 'vocab'), 25); assert.equal(Core.itemsIn(5, 'listening'), 17);
+  assert.equal(Core.minutesOf(1, 'vocab'), 1, '最少一分钟');
+  assert.equal(Core.minutesFor([...many('x', 'p', 30, 'vocab'), ...many('y', 'p', 10, 'listening')]), 9);   // 360 + 180 秒
+});
