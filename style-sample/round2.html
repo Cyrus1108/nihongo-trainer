@@ -512,6 +512,11 @@ b.a{font-weight:700;color:var(--hot2)}
 .x-grp-h{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px}
 .x-grp .wrow .go-l{display:none}
 
+/* 每一屏：背景。现在的背景有一道 14 秒一圈、一直在扫的光；别的动效都是对操作的反应，只有它是自己在动 */
+.x-bg-still .bg::after{display:none}
+.x-bg-plain .bg{background:var(--bg)}
+.x-bg-plain .bg::before,.x-bg-plain .bg::after{display:none}
+
 /* 主界面 */
 .x-weak{display:grid;gap:6px;background:var(--panel);border:1px solid var(--line);padding:12px 14px}
 .x-weak .xw{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:2px 10px}
@@ -3894,8 +3899,10 @@ const XSW = [
   ['weak', '最该回头看的', [['now', '现在的：没有'], ['on', '列三个']]],
   ['custom', '自选练习不能用时', [['now', '现在的：灰着'], ['hide', '收起']]],
   ['counts', '今天的课表里的数', [['now', '现在的'], ['split', '复习和新题分开写']]],
+  ['每一屏'],
+  ['bg', '背景', [['now', '现在的：光晕、格子、扫光'], ['still', '去掉扫光'], ['plain', '只留底色']]],
 ];
-const XPICK = {why: 'auto', due: 'on', hud: 'two', ban: 'slim', cta: 'fixed', nums: 'three', week: 'on', wrongs: 'group', strip: 'hide', weak: 'on', custom: 'hide', counts: 'split'};
+const XPICK = {why: 'auto', due: 'on', hud: 'two', ban: 'slim', cta: 'fixed', nums: 'three', week: 'on', wrongs: 'group', strip: 'hide', weak: 'on', custom: 'hide', counts: 'split', bg: 'still'};
 const XNOW = Object.fromEntries(Object.keys(XPICK).map(k => [k, 'now']));
 const X = Object.assign({}, XPICK);
 for (const kv of location.hash.slice(1).split('&')) { const [k, v] = kv.split('='); if (XSW.some(s => s[0] === k && s[2] && s[2].some(o => o[0] === v))) X[k] = v; }

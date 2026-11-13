@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>你睡觉时做的（2026-11-14）</title>
+<!-- 主导会话在他睡觉时写的一页：做了什么、等他定什么、样张在哪。只是一页字，不联网、不出声、不存盘。配色和字号照 app/style.css。 -->
+<style>
+:root{
+  --bg:#fbf7ff; --panel:#ffffff; --panel2:#f4f1fc; --line:#dcd6ef; --ink:#1c1733; --dim:#6d6890; --on-fill:#14102a;
+  --hot:#ff2e93; --hot2:#8a4dff; --ok:#1ee6bd; --no:#ff5226; --cool:#2ea6ff; --lv3:#ffd400;
+  --fs-title:clamp(24px,3.2vw,38px); --fs-body:16px; --fs-read:13px;
+  --zh:"Noto Sans SC","Microsoft YaHei UI","Microsoft YaHei","PingFang SC",sans-serif;
+  --ja:"Yu Gothic UI","Yu Gothic","Meiryo","Hiragino Sans","Noto Sans JP",sans-serif;
+  --mono:"Cascadia Mono","Consolas","SF Mono",ui-monospace,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:var(--fs-body)/1.75 var(--zh)}
+p,h1,h2,ol,ul{margin:0;padding:0}
+ol,ul{list-style:none}
+[lang=ja]{font-family:var(--ja)}
+.page{max-width:calc(42em + 78px);margin:0 auto;padding:24px 16px 64px;display:grid;gap:14px}
+.read{font:var(--fs-read)/1.4 var(--mono);font-variant-numeric:tabular-nums;color:var(--dim)}
+.k{font:var(--fs-read)/1.4 var(--zh);color:var(--dim)}
+.head{background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--ink);padding:16px 22px;display:grid;gap:6px;
+  clip-path:polygon(0 0,calc(100% - 18px) 0,100% 18px,100% 100%,0 100%)}
+.head h1{font:700 var(--fs-title)/1.3 var(--zh)}
+.sec{background:var(--panel);border:1px solid var(--line);padding:16px 22px;display:grid;gap:10px}
+.sec h2{font:700 var(--fs-body)/1.5 var(--zh)}
+.row{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 14px;padding:10px 0;border-top:1px solid var(--line)}
+.row:first-of-type{border-top:0;padding-top:0}
+.row .n{font:600 var(--fs-title)/1.1 var(--mono);font-variant-numeric:tabular-nums;min-width:1.6em;grid-row:1/4}
+.row b{font-weight:700}
+.row .k{grid-column:2}
+.row p{grid-column:2}
+.def{grid-column:2;background:var(--panel2);border-left:4px solid var(--hot2);padding:6px 12px}
+.def.go{border-left-color:var(--hot)}
+.def.no{border-left-color:var(--no)}
+a{color:#8048ed;font-weight:700;text-underline-offset:3px}
+code{font:var(--fs-read)/1.6 var(--mono);background:var(--panel2);padding:2px 6px;overflow-wrap:anywhere}
+.sw{display:grid;grid-template-columns:minmax(0,10em) minmax(0,1fr);gap:4px 14px;padding:6px 0;border-top:1px solid var(--line)}
+.sw:first-of-type{border-top:0}
+.sw b{font-weight:700}
+.tag{display:inline-block;font:700 var(--fs-read)/1.4 var(--zh);color:#fff;background:var(--hot2);padding:3px 12px;justify-self:start}
+@media (max-width:600px){.sw{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<main class="page">
+
+<header class="head">
+  <span class="tag">2026-11-14 凌晨三点到四点半</span>
+  <h1>你睡觉时做的</h1>
+  <p class="k">都合并进了本地的 main，没有推送。不用重启服务，刷新页面就有。</p>
+</header>
+
+<section class="sec">
+  <h2>等你定的</h2>
+  <div class="row"><span class="n">1</span><b>跑全部单词的配音</b>
+    <p>还差 1230 个读法，约半小时。在这个会话的终端面板里跑：</p>
+    <p><code>node "C:/Users/qjuna/Desktop/日文学习/.claude/worktrees/japanese-n2-learning-tool-c648c7/tools/tts_read.mjs" --only word</code></p>
+    <p class="def no">你不跑的话：单词答完还是浏览器语音，文法整句已经是录音。</p></div>
+  <div class="row"><span class="n">2</span><b>笔记里没有的规则要不要补</b>
+    <p>27 页讲解写完了，缺口有 19 条。读的人最容易错的三条：怎么分一类和二类；「う」结尾要变「わ」（<span lang="ja">買わない</span>）；<span lang="ja">する、来る</span> 的各种变化。</p>
+    <p class="def no">你不说话：不补，只留在缺口清单里。我的建议是补，标明不是笔记里的，另派人核对。</p></div>
+  <div class="row"><span class="n">3</span><b>两份样张里哪些开关要搬进正式页面</b>
+    <p>见下面「样张」。每个开关都有「现在的」一档，可以并排比。</p>
+    <p class="def no">你不说话：都不搬。</p></div>
+  <div class="row"><span class="n">4</span><b>摸底认得的词，在词页练的时候答错</b>
+    <p>照摸底现有的规则，它就不再算认得，这个词其余的题第二天起会当新题出。规则是原来就有的，词页让它更容易走到。</p>
+    <p class="def no">你不说话：照旧。答错本来就说明没记住。</p></div>
+  <div class="row"><span class="n">5</span><b>单词组页上的「练这 N 题」要不要封顶</b>
+    <p>一组四十个词，做过的题都算进去，可能有八十多题。自选练习是 10 题、20 题或 5 分钟。</p>
+    <p class="def no">你不说话：不封顶。</p></div>
+</section>
+
+<section class="sec">
+  <h2>已经在正式页面里的</h2>
+  <div class="row"><span class="n">27</span><b>个文法知识点都有讲解了</b>
+    <p>主界面点「知识点地图」，点任何一张文法的卡片。你读过的三页没动，新写了 24 页。</p>
+    <p class="k">写的会话自己派人逐句对了笔记、当读者读了一遍，改了 27 处。我逐页读过，没看到说错的。你还没读过。</p></div>
+  <div class="row"><span class="n">1317</span><b>个词各有一页</b>
+    <p>读法、意思、这个词的所有题，答错过几次、上次答了什么。做题时点字幕条上的上一题，或者结算右边答错的题，就进那个词的页。</p>
+    <p class="k">页面上的读法和意思，我拿题库独立推了一遍，1317 个全部一致。有 6 个词题库里没写意思，那一行不出。</p></div>
+  <div class="row"><span class="n">N</span><b>学习页右下角多了「练这 N 题」</b>
+    <p>只出这一页里你做过的题，算加练。今天的课表做到一半时它是灰的，写着「先做完今天的课表」。</p>
+    <p class="k">我在干净的进度上实测过：练的 6 题都记成加练，今天课表的记录一条没动。</p></div>
+  <div class="row"><span class="n">139</span><b>句文法整句的配音</b>
+    <p>答完文法题，念的是录音了。40 个词假名、汉字各录了一遍做对照：只给假名录的只有「<span lang="ja">うんどうかい</span>」一个中间停了，所以单词照旧只给假名录，录完我量一遍，停了的再换。</p></div>
+</section>
+
+<section class="sec">
+  <h2>样张</h2>
+  <p><a href="round2.html">第二轮：主界面、做题页、结算</a>　<span class="k">正式页面整份装在里面，数据是假的。先点「开始」做两题，再点开关面板里的「替我把这一组答完」看结算。</span></p>
+  <div class="sw"><b>答完看为什么</b><span>答错时自己展开这个知识点的一两句话，加上对照表里和这道题有关的那一行。答对时按 W 才出，按了就不自动跳。这是冲着你说的「不知道自己为什么答对」做的。</span></div>
+  <div class="sw"><b>下次什么时候再出</b><span>答完写一句「下次 3 天后」「这一组里还会再问」。</span></div>
+  <div class="sw"><b>顶栏只留两个</b><span>做题时只留今日进度和连对。连续天数、距离考试回主界面看。</span></div>
+  <div class="sw"><b>横幅不盖题干</b><span>连对、升级的横幅改成窄的一条，落在字幕条的位置；同一句台词字幕条不再写一遍。节奏没动。</span></div>
+  <div class="sw"><b>确认键贴底</b><span>「下一题」「回主界面」和主界面的确认键同一个位置、同一个样子。</span></div>
+  <div class="sw"><b>结算</b><span>数字从五行减到三行；加七天每天到期多少的小图；答错的题按知识点合在一起；结算时字幕条收起。</span></div>
+  <div class="sw"><b>主界面</b><span>左边列出最该回头看的三个知识点；自选练习不能用时收起；复习和新题分开写。</span></div>
+  <div class="sw"><b>背景</b><span>现在的背景有一道一直在扫的光。可以关掉它，或者只留底色。</span></div>
+  <p style="margin-top:8px"><a href="learn2.html">学习页第二轮</a>　<span class="k">三页讲解原样带进去，上面一排开关。</span></p>
+  <div class="sw"><b>汉字上的读音</b><span>点一下带虚线的词才出读音，或者一直标着。读音取自你的笔记。</span></div>
+  <div class="sw"><b>自己试一个</b><span>表下面出一个词让你自己变，按回车当场对照，并亮出用的是表里哪一行。不记进记录。</span></div>
+  <div class="sw"><b>容易混先猜再看</b><span>每条提示先让你二选一，点了再露出整条。</span></div>
+  <div class="sw"><b>例句旁边的「听」</b><span>正式页面里会放那一句的录音。样张里不出声，只有画面上的反应。</span></div>
+  <div class="sw"><b>彩色的字调深</b><span>橙红的「你答了…」、绿色的「你答对了」、浅紫底上的紫色答案，对比度不够，调深一点就清楚。色块不变。</span></div>
+</section>
+
+<section class="sec">
+  <h2>没做成样张、只提出来的</h2>
+  <div class="row"><span class="n">1</span><b>只做 15 分钟</b>
+    <p>你现在一天两百多道到期的题，写着「60 分钟左右」。主界面可以多一个小一号的「只做 15 分钟」，到点做完手上这一题就结算，没做的留着。不改排程，只是少做。</p></div>
+  <div class="row"><span class="n">2</span><b>输入题只差一个假名时再给一次机会</b>
+    <p class="def no">我不建议做。你记录里的错（<span lang="ja">ふんかき、ときとき、買いて</span>）都只差一个假名，可都是真的没记住，放过去就等于不纠正。</p></div>
+  <div class="row"><span class="n">3</span><b>从主界面到一个词的页要点三下</b>
+    <p>地图、单词组、那个词。开工单写的是「从主界面最多两下」，文法的页做到了，词的页没做到。要两下得在地图上加一个找词的框，那是新的外观，没做。</p></div>
+</section>
+
+<section class="sec">
+  <h2>没验证的</h2>
+  <p>新写的 24 页讲解你还没读过。</p>
+  <p>两份样张和新的页面，都只在无界面的浏览器里跑过自检、看过截图。真的鼠标、键盘、中文输入法、Chrome、你 150% 缩放的屏幕，都没试过。</p>
+  <p>录音没有人听过。我只能量停顿，量不出声调和整句里的汉字读得对不对。</p>
+  <p>例句里的中文意思很多是照日语译的，没有另派人核对。</p>
+</section>
+
+</main>
+</body>
+</html>
