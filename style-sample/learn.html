@@ -1,0 +1,783 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>学习页样张</title>
+<style>
+/* 学习页样张（2026-11-14）。起因是 Cyrus 说：答对自动跳走时，不知道自己为什么答对，要有一个地方进去搞清楚文法、单词是怎么一回事。
+   演示三件事：文法知识点的学习页（て形・た形、ない形、场所的 で・に・を）；单词的学习页（間に合う、喫茶店、だんだん）；从哪里进来（地图和结算的卡片、做题时回看刚才那一题、结算右边的答错清单）。
+   入口的开关都有「现在的」一档，拨到那一档就是正式页面现在的样子（没有入口）。学习页本身是新的，它的开关没有「现在的」。
+   题目（题干、选项、答案、why）是从 content/*.json 按 id 原样填进来的（DATA 那一段，生成脚本写的，不要手改）；讲解文字只用课堂笔记和题库里已有的 why。
+   作答记录（RECS）是编的示例，「当时答了什么」都是那道题真实的错选项。
+   颜色变量、字体、卡片、按钮、题目卡照 app/style.css 原样抄。字号三档：标题、正文、读数（注音的小字算读数）。动画只动 transform 和 opacity。
+   不出声、不联网、不读服务、不存任何东西。
+   自检：地址加 ?selftest，结果写在 body 的 data-selftest（ok 或出错的清单）。要快进约 40 秒，budget 给 90000：
+     node <dongxiao-fankui 的 scripts/cdp.mjs> <快进场景> <输出文件夹的绝对路径> "file:///.../learn.html?selftest"，场景照 tools/selftest_vt.mjs：先打开页面，再发
+     Emulation.setVirtualTimePolicy {policy:'pauseIfNetworkFetchesPending', budget:90000}，每 0.5 秒读一次 data-selftest。
+   版面检查：window.__sweep() 把每一屏在每个开关组合下量一遍（横向溢出、表格和题目超出卡片、内容被右下角的确认键盖住），返回出问题的清单。 */
+:root{
+  --bg:#fbf7ff; --panel:#ffffff; --panel2:#f4f1fc; --line:#dcd6ef;
+  --ink:#1c1733; --dim:#6d6890; --solid:#1c1733; --on-solid:#ffffff; --seal:#ffffff; --on-fill:#14102a;
+  --hot:#ff2e93; --hot2:#8a4dff; --on-hot:#ffffff;
+  --ok:#1ee6bd;  --ok2:#2bb3ff;  --on-ok:#06231c; --ok-ink:#009e7a;
+  --no:#ff5226;  --cool:#2ea6ff;
+  --lv1:#e9e6f4; --lv2:#1ee6bd; --lv3:#ffd400; --lv4:#ff2e93;
+  --shadow:0 8px 28px rgba(90,60,170,.12);
+  --fs-title:clamp(24px,3.2vw,38px); --fs-body:16px; --fs-read:13px;
+  --zh:"Noto Sans SC","Microsoft YaHei UI","Microsoft YaHei","PingFang SC",sans-serif;
+  --ja:"Yu Gothic UI","Yu Gothic","Meiryo","Hiragino Sans","Noto Sans JP",sans-serif;
+  --mono:"Cascadia Mono","Consolas","SF Mono",ui-monospace,monospace;
+  --ease:cubic-bezier(.2,.8,.2,1);
+  --go-w:236px; --go-h:64px; --side:0px;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0}
+html{scrollbar-gutter:stable}
+body{background:var(--bg);color:var(--ink);font:var(--fs-body)/1.75 var(--zh);min-height:100vh;overflow-x:hidden}
+[lang=ja]{font-family:var(--ja)}
+p,h1,h2,h3,ol,ul{margin:0;padding:0}
+ol,ul{list-style:none}
+button{font:inherit;color:inherit}
+.read{font:var(--fs-read)/1.4 var(--mono);font-variant-numeric:tabular-nums;color:var(--dim)}
+.k{font:var(--fs-read)/1.4 var(--zh);color:var(--dim)}
+rt{font:400 var(--fs-read)/1 var(--ja)}
+
+/* 背景（照正式页面） */
+.bg{position:fixed;inset:0;z-index:-1;overflow:hidden;background:
+  radial-gradient(900px 520px at 90% -12%,rgba(255,46,147,.20),transparent 62%),
+  radial-gradient(800px 480px at -6% 108%,rgba(46,166,255,.20),transparent 62%),
+  radial-gradient(700px 420px at 55% 118%,rgba(255,212,0,.18),transparent 60%),
+  var(--bg)}
+.bg::before{content:"";position:absolute;inset:0;
+  background-image:linear-gradient(rgba(60,40,140,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(60,40,140,.05) 1px,transparent 1px);
+  background-size:48px 48px;
+  -webkit-mask-image:radial-gradient(ellipse at 50% 40%,#000 30%,transparent 80%);
+          mask-image:radial-gradient(ellipse at 50% 40%,#000 30%,transparent 80%)}
+.bg::after{content:"";position:absolute;top:-50%;left:-30%;width:40%;height:200%;
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.7),transparent);
+  transform:rotate(18deg) translateX(-100%);animation:sweep 14s linear infinite}
+@keyframes sweep{to{transform:rotate(18deg) translateX(500%)}}
+
+.page{display:block}
+@media (min-width:1000px){:root{--side:272px}.page{display:grid;grid-template-columns:minmax(0,1fr) var(--side)}}
+
+/* 整页（照正式页面）：左上角固定是返回，右下角固定是确认键 */
+.screen{position:relative;width:100%;max-width:1180px;margin:0 auto;min-height:100vh;padding:20px 16px 28px;
+  display:grid;grid-template-rows:auto minmax(0,1fr);grid-template-columns:minmax(0,1fr);row-gap:18px;align-content:start}
+.screen.hasgo{padding-bottom:calc(var(--go-h) + 40px)}
+.hdr{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px 40px;min-height:56px}
+.back{align-self:flex-start;flex:none;width:88px;height:44px}
+.hd{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px 40px;min-width:0}
+.hd-r{margin-left:auto}
+.stat{position:relative;display:grid;gap:2px;min-width:88px}
+.stat .v{font:600 var(--fs-title)/1.1 var(--mono);font-variant-numeric:tabular-nums;display:inline-block}
+.head h1{font:700 var(--fs-body)/1.5 var(--zh)}
+.bar{display:block;height:6px;background:var(--line);overflow:hidden}
+.bar b{display:block;height:100%;background:linear-gradient(90deg,var(--ok),var(--ok2));transform-origin:left;transform:scaleX(0);transition:transform .5s var(--ease)}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.btn{background:transparent;border:1px solid var(--line);color:var(--ink);padding:7px 14px;font:var(--fs-body)/1.5 var(--zh);cursor:pointer;transition:transform .12s var(--ease);display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.btn:hover{border-color:var(--ink);transform:translateY(-1px)}
+.btn:active{transform:scale(.96)}
+.btn[aria-pressed=true]{background:var(--solid);border-color:var(--solid);color:var(--on-solid)}
+.btn[aria-pressed=false],.btn:disabled{color:var(--dim)}
+.btn:disabled{cursor:default;transform:none;border-color:var(--line)}
+.btn.go{background:var(--hot);border-color:var(--hot);color:var(--on-fill);font-weight:700}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.gokey{position:fixed;right:calc(var(--side) + 16px);bottom:16px;width:var(--go-w);height:var(--go-h);z-index:5;box-shadow:var(--shadow)}
+.view{display:grid;gap:18px;grid-template-columns:minmax(0,1fr);align-content:start;min-width:0}
+
+/* 题目卡（照正式页面） */
+.q{background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--ink);padding:22px;min-height:330px;display:grid;gap:14px;align-content:start;
+  clip-path:polygon(0 0,calc(100% - 18px) 0,100% 18px,100% 100%,0 100%);min-width:0;grid-template-columns:minmax(0,1fr)}
+.q-meta{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.tag{font:700 var(--fs-read)/1.4 var(--zh);color:var(--pon,var(--on-fill));background:var(--pc,var(--hot));padding:3px 12px}
+.tag.voc{--pc:var(--hot)} .tag.gra{--pc:var(--hot2);--pon:#fff}
+.q-text{font:600 var(--fs-title)/1.5 var(--ja);max-width:26em;overflow-wrap:anywhere}
+.q-text[lang^=zh]{font-family:var(--zh)}
+.q-hint{color:var(--dim);max-width:40em}
+.opts{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.opt{position:relative;overflow:hidden;display:flex;align-items:baseline;gap:12px;padding:14px 2.4em 14px 16px;background:var(--panel2);border:2px solid var(--line);color:var(--ink);font:500 var(--fs-title)/1.3 var(--ja);text-align:left;cursor:pointer;transition:transform .12s var(--ease)}
+.opt[lang^=zh]{font-family:var(--zh)}
+.opt.long{font:500 var(--fs-body)/1.75 var(--ja)}
+.opt.long[lang^=zh]{font-family:var(--zh)}
+.opt::before{content:"";position:absolute;inset:0;background:var(--c,var(--ok));transform:scaleX(0);transform-origin:left;transition:transform .28s var(--ease)}
+.opt::after{position:absolute;right:16px;top:50%;transform:translateY(-50%);font:700 var(--fs-title)/1 var(--ja)}
+.opt>*{position:relative}
+.opt:hover{transform:translateY(-2px);border-color:var(--ink)}
+.opt:active{transform:scale(.97)}
+.opt:disabled{cursor:default;transform:none}
+.opt.ok{--c:var(--ok);border-color:var(--ok);color:var(--on-ok);transition:transform .12s var(--ease),color 0s .1s}
+.opt.no{--c:var(--no);border-color:var(--no);color:#fff}
+.opt.ok::before,.opt.no::before{transform:scaleX(1)}
+.opt.ok::after{content:"〇"}
+.opt.no::after{content:"✕"}
+.opt .read{color:inherit;opacity:.7}
+.inform{display:flex;gap:12px;align-items:stretch}
+.inbox{flex:1;min-width:0;background:var(--panel2);border:2px solid var(--line);color:var(--ink);padding:12px 16px;font:500 var(--fs-title)/1.3 var(--ja)}
+.inbox:focus{outline:none;border-color:var(--ink)}
+.inbox.ok{background:var(--ok);border-color:var(--ok);color:var(--on-ok)}
+.inbox.no{background:var(--no);border-color:var(--no);color:#fff}
+/* 答错以后：正确答案和解释接在题干后面（做题页样张推荐的那一档） */
+.q-why{background:var(--panel2);border-left:6px solid var(--no);padding:10px 16px 12px}
+.q-why b{display:block;font:700 var(--fs-title)/1.3 var(--ja)}
+.q-why b[lang^=zh]{font-family:var(--zh)}
+.q-foot{display:flex;justify-content:flex-end;gap:10px;min-height:40px;flex-wrap:wrap}
+.sum{display:grid;gap:10px}
+.sum li{display:flex;align-items:baseline;gap:14px}
+.sum .n{font:600 var(--fs-title)/1.1 var(--mono);font-variant-numeric:tabular-nums;min-width:3.2em;text-align:right}
+.sum .n.good{color:var(--ok-ink)}
+.sum .n.bad{color:var(--no)}
+
+/* 入口：刚才那一题。固定在题目卡最上面一条，空着也留高度，题干不会跳 */
+.prev{display:flex;align-items:center;gap:12px;min-height:44px;width:100%;padding:6px 14px;background:var(--panel2);border:1px solid var(--line);cursor:pointer;text-align:left;
+  transition:transform .12s var(--ease)}
+.prev:hover{border-color:var(--ink);transform:translateY(-1px)}
+.prev:active{transform:scale(.98)}
+.prev.empty{visibility:hidden}
+.prev .mk{flex:none;font:700 var(--fs-body)/1 var(--ja);width:1.2em;text-align:center}
+.prev .mk.ok{color:var(--ok-ink)} .prev .mk.no{color:var(--no)}
+.prev .pq{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.prev .pq>*+*,.wrow .wq>*+*{margin-left:.6em}
+.prev .go-l{flex:none;font-weight:700;color:var(--hot2)}
+/* 入口：结算右边的答错清单 */
+.endgrid{display:grid;gap:22px;grid-template-columns:minmax(0,1fr)}
+@media (min-width:760px){.endgrid.two{grid-template-columns:minmax(0,1fr) minmax(0,1.25fr)}}
+.wlist{display:grid;gap:8px;align-content:start}
+.wlist h2,.hist h2{font:700 var(--fs-body)/1.5 var(--zh)}
+.wrow{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 14px;width:100%;padding:10px 14px;background:var(--panel2);border:1px solid var(--line);border-left:4px solid var(--no);text-align:left;cursor:pointer;transition:transform .12s var(--ease)}
+.wrow.fine{border-left-color:var(--ok)}
+.wrow:hover{border-color:var(--ink);transform:translateY(-1px)}
+.wrow:active{transform:scale(.98)}
+.wrow .wq{min-width:0;overflow-wrap:anywhere}
+.wrow .wq b{font-weight:700}
+.wrow .wp{grid-column:1/-1;color:var(--dim)}
+.wrow .go-l{font-weight:700;color:var(--hot2);white-space:nowrap}
+
+/* 卡牌（照正式页面），能点时多一个悬停 */
+.cards{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(170px,1fr);gap:12px;overflow-x:auto;padding:18px 14px 8px;margin:0 -14px}
+.card{--c:var(--lv1);--on:var(--ink);position:relative;overflow:hidden;background:var(--c);color:var(--on);padding:12px 14px 14px;display:grid;gap:8px;align-content:start;text-align:left;border:0;
+  clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,0 100%)}
+.card.lv2{--c:var(--lv2);--on:var(--on-fill)}
+.card.lv3{--c:var(--lv3);--on:var(--on-fill)}
+.card.lv4{--c:var(--lv4);--on:var(--on-fill)}
+.card .row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.card .lv{font:700 var(--fs-read)/1.4 var(--mono);background:var(--on);color:var(--c);padding:1px 8px}
+.card .read{color:inherit;opacity:.75}
+.card strong{font:700 var(--fs-body)/1.5 var(--zh)}
+.card strong[lang=ja]{font-family:var(--ja)}
+.card .bar{height:5px;background:rgba(20,16,42,.18)}
+.card .bar b{background:var(--on)}
+.card.tap{cursor:pointer;transition:transform .12s var(--ease)}
+.card.tap:hover{transform:translateY(-2px)}
+.card.tap:active{transform:scale(.97)}
+.card .open{font:700 var(--fs-read)/1.4 var(--zh);opacity:.8}
+/* 地图（照正式页面） */
+.mapsum{background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--ink);padding:18px 22px;box-shadow:var(--shadow)}
+.group{display:grid;gap:10px}
+.group h2{font:700 var(--fs-body)/1.5 var(--zh);display:flex;align-items:baseline;gap:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+
+/* 回看这一组 */
+.hist{background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--ink);padding:18px 22px;display:grid;gap:10px}
+
+/* 学习页 */
+.lhead{background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--ink);padding:22px;display:grid;gap:10px;
+  clip-path:polygon(0 0,calc(100% - 18px) 0,100% 18px,100% 100%,0 100%)}
+.lhead h1{font:700 var(--fs-title)/1.3 var(--zh);overflow-wrap:anywhere}
+.lhead h1[lang=ja]{font-family:var(--ja)}
+.lhead .meta{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:baseline}
+.facts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 18px;align-items:baseline}
+.facts dt{color:var(--dim)}
+.facts dd{margin:0;font-weight:700;overflow-wrap:anywhere}
+.facts dd[lang=ja]{font-family:var(--ja)}
+.sec{background:var(--panel);border:1px solid var(--line);padding:18px 22px;display:grid;gap:12px;min-width:0}
+.sec h2{font:700 var(--fs-body)/1.5 var(--zh)}
+.sec p{max-width:40em}
+.lines{display:grid;gap:6px}
+.note{border-left:4px solid var(--no);background:var(--panel2);padding:10px 16px;max-width:44em}
+.note.tip{border-left-color:var(--cool)}
+.rule{width:100%;border-collapse:collapse}
+.rule th{font:var(--fs-read)/1.4 var(--zh);color:var(--dim);text-align:left;padding:0 12px 6px 0;font-weight:400}
+.rule td{border-top:1px solid var(--line);padding:8px 12px 8px 0;vertical-align:top}
+.rule td:last-child,.rule th:last-child{padding-right:0}
+.rule .ja{font-family:var(--ja)}
+.rule .hi{font:700 var(--fs-body)/1.75 var(--ja)}
+.rule .pair,.rule .sent{display:block}
+.rule .pair span{display:inline-block;white-space:nowrap;margin-right:.9em}
+.rule .pair span:last-child{margin-right:0}
+.exs{display:grid;gap:10px}
+.ex{display:grid;gap:4px;padding:12px 16px;background:var(--panel2);border-left:4px solid var(--line)}
+.ex.missed{border-left-color:var(--no)}
+.ex .line{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;overflow-wrap:anywhere}
+.ex .line .ja{font:500 var(--fs-body)/1.75 var(--ja)}
+.ex b.a{font-weight:700;color:var(--hot2)}
+.ex b.a[lang=ja]{font-family:var(--ja)}
+.ex .why{color:var(--ink)}
+.ex .rec{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline}
+.ex .rec .miss{font:700 var(--fs-read)/1.4 var(--zh);background:var(--no);color:#fff;padding:1px 8px}
+.ex .rec .said{color:var(--no)}
+.ex .rec .said b{font-family:var(--ja)}
+.mask{cursor:pointer;color:transparent!important;background:var(--line);padding:0 .4em;transition:background-color .2s}
+.mask:hover{background:var(--dim)}
+.pin{border:2px solid var(--hot);border-left-width:6px;background:var(--panel);padding:14px 18px;display:grid;gap:6px}
+.pin .k{color:var(--hot);font-weight:700}
+.pin .line{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px}
+.pin .line .ja{font:600 var(--fs-title)/1.4 var(--ja)}
+.pin b.a{font:700 var(--fs-title)/1.4 var(--ja);color:var(--hot2)}
+.pin b.a[lang^=zh],.pin .line [lang^=zh]{font-family:var(--zh)}
+.pin .said.no{color:var(--no)} .pin .said.ok{color:var(--ok-ink)}
+.link{background:none;border:0;padding:0;color:var(--hot2);font-weight:700;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+
+/* 开关面板（照做题页样张） */
+.side{background:var(--panel);border-top:1px solid var(--line);padding:18px 16px 28px;display:grid;gap:18px;align-content:start}
+@media (max-width:999.98px){.side{padding-bottom:calc(var(--go-h) + 40px)}}
+@media (min-width:1000px){.side{position:sticky;top:0;height:100vh;overflow-y:auto;border-top:0;border-left:1px solid var(--line)}}
+.side h2{font:700 var(--fs-body)/1.5 var(--zh)}
+.sg{display:grid;gap:8px}
+.sg .row{display:flex;flex-wrap:wrap;gap:8px}
+.side .btn{padding:5px 12px}
+@media (max-width:520px){.opts{grid-template-columns:1fr}.inform{flex-direction:column}.hdr,.hd{column-gap:24px}.sec,.hist,.mapsum{padding:16px}.lhead,.q{padding:18px 16px}}
+@media (prefers-reduced-motion:reduce){.bg::after{animation:none}}
+</style>
+</head>
+<body>
+<div class="bg" aria-hidden="true"></div>
+<div class="page">
+<div class="screen" id="screen">
+  <header class="hdr">
+    <button class="btn back" id="back" type="button">返回</button>
+    <div class="hd" id="hd"></div>
+    <div class="hd hd-r"><div class="tools"><button class="btn" id="histBtn" type="button" hidden>回看</button></div></div>
+  </header>
+  <main class="view" id="main"></main>
+</div>
+
+<aside class="side" id="side">
+  <div class="sg">
+    <h2>打开</h2>
+    <div class="row" id="jump">
+      <button class="btn" data-go="map" type="button">知识点地图</button>
+      <button class="btn" data-go="play" type="button">做一组</button>
+      <button class="btn" data-go="end" type="button">结算</button>
+    </div>
+    <div class="row" id="jumpL"></div>
+  </div>
+  <div class="sg">
+    <h2>地图和结算的卡片</h2>
+    <div class="row" data-opt="card">
+      <button class="btn" data-v="now" type="button">不能点（现在）</button>
+      <button class="btn" data-v="on" type="button">点进学习页</button>
+    </div>
+  </div>
+  <div class="sg">
+    <h2>刚才那一题</h2>
+    <div class="row" data-opt="rev">
+      <button class="btn" data-v="now" type="button">没有（现在）</button>
+      <button class="btn" data-v="strip" type="button">题目卡顶上一条</button>
+      <button class="btn" data-v="list" type="button">顶上「回看」列出这一组</button>
+    </div>
+  </div>
+  <div class="sg">
+    <h2>结算右边</h2>
+    <div class="row" data-opt="endl">
+      <button class="btn" data-v="now" type="button">空着（现在）</button>
+      <button class="btn" data-v="on" type="button">这一组答错的题</button>
+    </div>
+  </div>
+  <div class="sg">
+    <h2>学习页的题</h2>
+    <div class="row" data-opt="ord">
+      <button class="btn" data-v="bank" type="button">题库的先后</button>
+      <button class="btn" data-v="wrong" type="button">答错过的在前</button>
+    </div>
+    <div class="row" data-opt="hide">
+      <button class="btn" data-v="show" type="button">答案直接显示</button>
+      <button class="btn" data-v="mask" type="button">答案先遮住</button>
+    </div>
+    <span class="k">「当时答了」是编的示例记录</span>
+  </div>
+</aside>
+</div>
+<button class="btn go gokey" id="gokey" type="button" hidden></button>
+
+<script>
+'use strict';
+addEventListener('error', e => { document.body.dataset.err = (document.body.dataset.err || '') + e.message + ' ; '; });
+const $ = id => document.getElementById(id), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const EASE = 'cubic-bezier(.2,.8,.2,1)';
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+const SELFTEST = /selftest/.test(location.search);
+
+/* ---------- DATA：题库原样（生成脚本按 id 从 content/*.json 填的） ---------- */
+const BANK = {"items":[{"id":"te-01","points":["v-te"],"skill":"grammar","type":"choice","q":"買う","hint":"て形","options":["買って","買いて","買んで"],"answer":"買って","why":"う・つ・る 结尾，て形是「って」。"},{"id":"te-02","points":["v-te"],"skill":"grammar","type":"choice","q":"飲む","hint":"て形","options":["飲んで","飲って","飲みて"],"answer":"飲んで","why":"ぬ・ぶ・む 结尾，て形是「んで」。"},{"id":"te-03","points":["v-te"],"skill":"grammar","type":"choice","q":"泳ぐ","hint":"て形","options":["泳いで","泳いて","泳んで"],"answer":"泳いで","why":"ぐ 结尾，て形是「いで」。"},{"id":"te-04","points":["v-te"],"skill":"grammar","type":"choice","q":"行く","hint":"て形","options":["行って","行いて","行んで"],"answer":"行って","why":"行く 是例外。虽然是く结尾，て形是「行って」，不是「行いて」。"},{"id":"te-05","points":["v-te"],"skill":"grammar","type":"choice","q":"話す","hint":"て形","options":["話して","話って","話いて"],"answer":"話して","why":"す 结尾，て形是「して」。"},{"id":"te-06","points":["v-te"],"skill":"grammar","type":"input","q":"書く","hint":"写出て形","answer":"書いて","accept":["書いて","かいて"],"why":"く 结尾，て形是「いて」。"},{"id":"te-07","points":["v-te"],"skill":"grammar","type":"input","q":"飲む","hint":"写出た形","answer":"飲んだ","accept":["飲んだ","のんだ"],"why":"た形就是把て形的て换成た，「んで」变成「んだ」。"},{"id":"te-08","points":["v-te"],"skill":"grammar","type":"input","q":"食べる","hint":"写出て形","answer":"食べて","accept":["食べて","たべて"],"why":"二类动词去掉る，加て。"},{"id":"te-09","points":["v-te"],"skill":"grammar","type":"input","q":"行く","hint":"写出た形","answer":"行った","accept":["行った","いった"],"why":"行く 是例外，て形是「行って」，た形是「行った」。"},{"id":"te-10","points":["v-te"],"skill":"grammar","type":"choice","q":"買う","hint":"た形","options":["買った","買いた","買んだ"],"answer":"買った","why":"う 结尾，て形是「って」，た形是「った」。"},{"id":"te-11","points":["v-te"],"skill":"grammar","type":"input","q":"泳ぐ","hint":"写出て形","answer":"泳いで","accept":["泳いで","およいで"],"why":"ぐ 结尾，て形是「いで」。"},{"id":"te-12","points":["v-te"],"skill":"grammar","type":"input","q":"話す","hint":"写出て形","answer":"話して","accept":["話して","はなして"],"why":"す 结尾，て形是「して」。"},{"id":"nai-01","points":["v-nai"],"skill":"grammar","type":"choice","q":"書く","hint":"ない形","options":["書かない","書きない","書くない"],"answer":"書かない","why":"一类动词词尾改成あ段，再加ない。"},{"id":"nai-02","points":["v-nai"],"skill":"grammar","type":"input","q":"飲む","hint":"写出ない形","answer":"飲まない","accept":["飲まない","のまない"],"why":"照着模板「書かない」套，む 改成あ段的ま。"},{"id":"nai-03","points":["v-nai"],"skill":"grammar","type":"choice","q":"食べる","hint":"ない形","options":["食べない","食べらない","食べるない"],"answer":"食べない","why":"二类动词全部是去掉る，再加后面的东西。"},{"id":"pp-01","points":["p-place"],"skill":"grammar","type":"choice","q":"図書館（　）勉強します。","hint":"在图书馆学习","options":["で","に","を"],"answer":"で","why":"勉強する 是动作动词，动作的场所用で。"},{"id":"pp-02","points":["p-place"],"skill":"grammar","type":"choice","q":"家族は香港（　）います。","hint":"家人在香港","options":["に","で","を"],"answer":"に","why":"いる 表示存在，存在的场所用に。"},{"id":"pp-03","points":["p-place"],"skill":"grammar","type":"choice","q":"駅の前（　）喫茶店がたくさんある。","hint":"车站前面有很多咖啡店","options":["に","で","を"],"answer":"に","why":"ある 在这里表示存在，存在的场所用に。"},{"id":"pp-04","points":["p-place"],"skill":"grammar","type":"choice","q":"山（　）写真を撮る。","hint":"在山上拍照","options":["で","に","が"],"answer":"で","why":"撮る 是动作动词，动作的场所用で。"},{"id":"pp-05","points":["p-place"],"skill":"grammar","type":"choice","q":"场所用哪个助词，要看什么？","qz":true,"hint":"","options":["后面的动词","前面的名词","句子的长短"],"answer":"后面的动词","oz":true,"why":"场所跟着动词走：动作用で，存在和状态用に，移动和离开用を。"},{"id":"pp-06","points":["p-place"],"skill":"grammar","type":"choice","q":"ランニングマシン（　）走る。","hint":"在跑步机上跑步","options":["で","を"],"answer":"で","why":"跑步机上跑步没有位移，所以用で。"},{"id":"pp-07","points":["p-place"],"skill":"grammar","type":"choice","q":"哪一句是“在天空中飞来飞去”？","qz":true,"hint":"","options":["空を飛ぶ","空で飛ぶ"],"answer":"空を飛ぶ","why":"を 表示移动经过的场所。空で飛ぶ 是定点，像鸟停在空中拍翅膀。"},{"id":"vr-14","points":["voc-notes"],"skill":"vocab","type":"choice","q":"間に合う","hint":"读法","options":["まにあう","あいだにあう","かんにあう"],"answer":"まにあう","why":"間に合う（まにあう），赶得上。"},{"id":"vm-04","points":["voc-notes"],"skill":"vocab","type":"choice","q":"間に合う","hint":"意思","options":["赶得上","碰面","商量"],"answer":"赶得上","oz":true,"why":"間に合う（まにあう）是赶得上，本身就带可能的意思。"},{"id":"vw-07","points":["voc-notes"],"skill":"vocab","type":"input","q":"間に合う","hint":"用假名写出读法","answer":"まにあう","accept":["まにあう"],"why":"間に合う（まにあう），赶得上。"},{"id":"vr-01","points":["voc-notes"],"skill":"vocab","type":"choice","q":"喫茶店","hint":"读法","options":["きっさてん","きっちゃてん","きさてん"],"answer":"きっさてん","why":"喫茶店（きっさてん），咖啡店。"},{"id":"vw-01","points":["voc-notes"],"skill":"vocab","type":"input","q":"喫茶店","hint":"用假名写出读法","answer":"きっさてん","accept":["きっさてん"],"why":"喫茶店（きっさてん），咖啡店。"},{"id":"n5-1597350-m","points":["n5w-02"],"skill":"vocab","type":"choice","q":"だんだん","hint":"意思","options":["经常；好好地","不得了；非常","渐渐","一起"],"answer":"渐渐","oz":true,"why":"だんだん，渐渐。","word":"だんだん","ex":{"ja":"日がだんだん長くなってきています。","furigana":"{日|ひ}がだんだん{長|なが}くなってきています。","tatoeba":122958}},{"id":"n5-1597350-j","points":["n5w-02"],"skill":"vocab","type":"input","q":"渐渐","qz":true,"hint":"写出日语（4 个假名，「だ」开头，平假名，副词）。例：日が＿＿長くなってきています。","answer":"だんだん","accept":["だんだん","段々","段段"],"why":"だんだん，渐渐。","word":"だんだん","ex":{"ja":"日がだんだん長くなってきています。","furigana":"{日|ひ}がだんだん{長|なが}くなってきています。","tatoeba":122958}}],"points":{"v-te":{"id":"v-te","name":"て形・た形","group":"动词变化","level":"N5"},"v-nai":{"id":"v-nai","name":"ない形","group":"动词变化","level":"N5"},"p-place":{"id":"p-place","name":"场所的 で・に・を","group":"助词","level":"N5"},"voc-notes":{"id":"voc-notes","name":"语法笔记例句里的单词","group":"单词","level":"N4"},"n5w-02":{"id":"n5w-02","name":"N5 单词 第 2 组","group":"N5 单词","level":"N5"}}};
+const byId = new Map(BANK.items.map(i => [i.id, i]));
+const POINTS = BANK.points;
+
+/* ---------- 示例作答记录（编的）：当时答的都是那道题真实的错选项 ---------- */
+const RECS = {
+  'te-04': [{d: '2026-11-12', ok: false, ans: '行いて'}, {d: '2026-11-13', ok: true}],
+  'te-03': [{d: '2026-11-12', ok: false, ans: '泳いて'}],
+  'te-07': [{d: '2026-11-13', ok: false, ans: '飲んで'}],
+  'te-01': [{d: '2026-11-12', ok: true}],
+  'nai-03': [{d: '2026-11-13', ok: false, ans: '食べらない'}],
+  'nai-01': [{d: '2026-11-12', ok: true}],
+  'pp-02': [{d: '2026-11-12', ok: false, ans: 'で'}, {d: '2026-11-13', ok: false, ans: 'で'}],
+  'pp-07': [{d: '2026-11-13', ok: false, ans: '空で飛ぶ'}],
+  'pp-01': [{d: '2026-11-12', ok: true}],
+  'vr-14': [{d: '2026-11-13', ok: false, ans: 'あいだにあう'}],
+  'vr-01': [{d: '2026-11-12', ok: false, ans: 'きっちゃてん'}],
+  'n5-1597350-m': [{d: '2026-11-13', ok: false, ans: '经常；好好地'}],
+};
+const LV = {'v-te': 2, 'v-nai': 3, 'p-place': 1, '間に合う': 2, '喫茶店': 3, 'だんだん': 1};
+const MASTERY = {'v-te': .55, 'v-nai': .3, 'p-place': .7, '間に合う': .4, '喫茶店': .8, 'だんだん': .2};
+
+/* ---------- 讲解：只用课堂笔记和题库已有的 why。出处对照在报告里，页面上不显示 ---------- */
+const pair = (...w) => `<span class="pair" lang="ja">${w.map(x => `<span>${x}</span>`).join('')}</span>`;
+const DOC = {
+  'v-te': {
+    what: ['て形是接续形：后面还有话没说完，所以不能放在句尾。请人写东西，平常说「書いてください」。',
+           '一类动词的て形跟着词尾变，要按词尾分开背。た形就是把て形的て换成た。'],
+    ruleTitle: '怎么变',
+    rule: {head: ['词尾', 'て形・た形', '例'], rows: [
+      ['う・つ・る', 'って・った', pair('買う', '買って', '買った')],
+      ['ぬ・ぶ・む', 'んで・んだ', pair('飲む', '飲んで', '飲んだ')],
+      ['く', 'いて・いた', pair('書く', '書いて', '書いた')],
+      ['ぐ', 'いで・いだ', pair('泳ぐ', '泳いで', '泳いだ')],
+      ['す', 'して・した', pair('話す', '話して', '話した')],
+      ['二类动词', '去掉る，加て・た', pair('食べる', '食べて', '食べた')]]},
+    warn: ['<span lang="ja">行く</span> 是例外：它是く结尾，て形却是「<span lang="ja">行って</span>」，不是「<span lang="ja">行いて</span>」；た形是「<span lang="ja">行った</span>」。',
+           'ぐ 结尾变成「いで」，带浊音：<span lang="ja">泳いで</span>，不是「<span lang="ja">泳いて</span>」。'],
+  },
+  'v-nai': {
+    what: ['ない形是动词的否定说法，属于普通体，就是句尾不带ます的说法。',
+           '过去的否定是「<span lang="ja">書かなかった</span>」，丁宁体说「<span lang="ja">書きませんでした</span>」。'],
+    ruleTitle: '怎么变',
+    rule: {head: ['种类', '怎么变', '例'], rows: [
+      ['一类动词', '词尾改成あ段，再加ない', pair('書く', '書かない') + pair('飲む', '飲まない')],
+      ['二类动词', '去掉る，再加ない', pair('食べる', '食べない')]]},
+    tip: '老师的背法：一类背熟 <span lang="ja">書く</span>，二类背熟 <span lang="ja">食べる</span>，别的动词照着套，不要站在那里想规则。<span lang="ja">書かない</span> 会了，<span lang="ja">飲む</span> 就照着把む改成あ段的ま：<span lang="ja">飲まない</span>。',
+    warn: ['二类动词全部是去掉る再加ない：<span lang="ja">食べない</span>。「<span lang="ja">食べらない</span>」「<span lang="ja">食べるない</span>」都不对。'],
+  },
+  'p-place': {
+    what: ['场所后面用哪个助词，看后面的动词。', '做动作的地方用で，人或东西在的地方用に，移动经过、离开的地方用を。'],
+    ruleTitle: '怎么用',
+    rule: {head: ['后面的动词', '助词', '例'], rows: [
+      ['动作', '<span class="hi">で</span>', '<span class="sent" lang="ja">図書館で勉強します</span><span class="sent" lang="ja">山で写真を撮る</span>'],
+      ['存在、状态', '<span class="hi">に</span>', '<span class="sent" lang="ja">家族は香港にいます</span><span class="sent" lang="ja">駅の前に喫茶店がたくさんある</span>'],
+      ['移动、离开', '<span class="hi">を</span>', '<span class="sent" lang="ja">公園を散歩する</span><span class="sent" lang="ja">部屋を出る</span>']]},
+    warn: ['で 和 を 都说得通时，看有没有移动。「<span lang="ja">空を飛ぶ</span>」是在天空中飞来飞去；「<span lang="ja">空で飛ぶ</span>」是停在一个地方飞，像鸟停在空中拍翅膀。',
+           '在跑步机上跑步没有位移，所以说「<span lang="ja">ランニングマシンで走る</span>」。',
+           '「ある」前面是说明会、运动会这类活动时，意思是举办，场所用で：<span lang="ja">明日ロビーで説明会があります</span>。中文说“有说明会”很顺，就容易错用に。'],
+  },
+};
+const WORDS = {
+  '間に合う': {read: 'まにあう', mean: '赶得上', items: ['vr-14', 'vm-04', 'vw-07'], level: 'N4', group: '语法笔记例句里的单词',
+    warn: ['<span lang="ja">間に合う</span> 本身就带“能”的意思，不能再变成可能形，不说「<span lang="ja">間に合える</span>」。可能形就是表示“能做到”的变化，比如 <span lang="ja">書く</span> 变成 <span lang="ja">書ける</span>。']},
+  '喫茶店': {read: 'きっさてん', mean: '咖啡店', items: ['vr-01', 'vw-01'], level: 'N4', group: '语法笔记例句里的单词', exItem: 'pp-03'},
+  'だんだん': {mean: '渐渐', kind: '副词', alt: '段々', items: ['n5-1597350-m', 'n5-1597350-j'], level: 'N5', group: 'OpenJLPT N5',
+    exFuri: byId.get('n5-1597350-m').ex.furigana},
+};
+
+/* ---------- 小工具 ---------- */
+const isVocab = it => it.skill === 'vocab';
+const wordOf = it => it.word || it.q;
+// 一道题对应哪一页：文法看知识点，单词看那个词
+const pageOf = it => isVocab(it) ? (WORDS[wordOf(it)] ? {kind: 'w', id: wordOf(it)} : null) : (DOC[it.points[0]] ? {kind: 'p', id: it.points[0]} : null);
+const pageName = pg => pg.kind === 'p' ? POINTS[pg.id].name : pg.id;
+const furi = s => esc(s).replace(/\{([^|}]+)\|([^}]+)\}/g, (_, k, r) => r.startsWith('#') ? k : `<ruby>${k}<rt>${r}</rt></ruby>`);
+const hintLabel = h => (h || '').replace(/^用假名写出/, '').replace(/^写出/, '');
+const ansLang = it => it.oz ? 'zh-Hans' : 'ja';
+const checkAns = (it, v) => it.type === 'choice' ? v === it.answer : (it.accept || [it.answer]).includes(v.trim());
+// 一道题写成一行：有空的把答案填回去；变形、读法题写成「题干　要考的　答案」；中文题干后面接答案
+function lineHTML(it, mask) {
+  const a = `<b class="a${mask ? ' mask' : ''}" lang="${ansLang(it)}" ${mask ? 'title="点一下显示"' : ''}>${esc(it.answer)}</b>`;
+  if (it.q.includes('（　）')) { const [x, y] = it.q.split('（　）'); return `<span class="ja" lang="ja">${esc(x)}${a}${esc(y)}</span>`; }
+  if (it.qz) return `<span lang="zh-Hans">${esc(it.q)}</span>${a}`;
+  return `<span class="ja" lang="ja">${esc(it.q)}</span><span class="k">${esc(hintLabel(it.hint))}</span>${a}`;
+}
+const misses = id => (RECS[id] || []).filter(r => !r.ok);
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+// 新内容进场：上移 14 px 淡入，依次错开 50 ms。状态不靠动画结束的通知
+function enter(els) {
+  els.forEach((el, i) => {
+    if (!el || !el.animate) return;
+    el.animate(RM ? [{opacity: 0}, {opacity: 1}] : [{opacity: 0, transform: 'translateY(14px)'}, {opacity: 1, transform: 'none'}],
+      {duration: 320, delay: i * 50, easing: EASE, fill: 'backwards'});
+  });
+}
+
+/* ---------- 开关 ---------- */
+const OPT = {card: 'on', rev: 'strip', endl: 'on', ord: 'wrong', hide: 'show'};
+const DEFAULT = {...OPT};
+function paintOpt() { for (const row of $$('[data-opt]')) for (const b of $$('button', row)) b.setAttribute('aria-pressed', String(b.dataset.v === OPT[row.dataset.opt])); }
+for (const row of $$('[data-opt]')) row.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  OPT[row.dataset.opt] = b.dataset.v; paintOpt(); render(false);
+});
+
+/* ---------- 去哪一屏：一个栈，返回就是退一格，做题的进度留在 P 里 ---------- */
+let stack = [{v: 'map'}];
+const here = () => stack[stack.length - 1];
+function go(v, params = {}) { leavePlay(); stack.push({v, ...params}); render(true); scrollTo(0, 0); }
+function back() { if (stack.length < 2) return; leavePlay(); stack.pop(); render(true); scrollTo(0, 0); }
+$('back').addEventListener('click', back);
+$('histBtn').addEventListener('click', () => go('hist'));
+const openPage = (pg, pin) => go('learn', {kind: pg.kind, id: pg.id, pin});
+function jumpTo(v) {
+  if (v === 'map') { stack = [{v: 'map'}]; P = null; render(true); }
+  else if (v === 'play') { stack = [{v: 'map'}]; startPlay(DEMO); }
+  else if (v === 'end') { stack = [{v: 'map'}]; startPlay(DEMO); finishDemo(); }
+  scrollTo(0, 0);
+}
+$('jump').addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (b) jumpTo(b.dataset.go); });
+$('jumpL').innerHTML = [...Object.keys(DOC).map(id => ({kind: 'p', id})), ...Object.keys(WORDS).map(id => ({kind: 'w', id}))]
+  .map(pg => `<button class="btn" data-k="${pg.kind}" data-id="${esc(pg.id)}" type="button" ${pg.kind === 'w' ? 'lang="ja"' : ''}>${esc(pageName(pg))}</button>`).join('');
+$('jumpL').addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (!b) return; stack = [{v: 'map'}]; P = null; openPage({kind: b.dataset.k, id: b.dataset.id}); });
+
+const main = $('main'), hd = $('hd'), gokey = $('gokey');
+let goAct = null;
+gokey.addEventListener('click', () => goAct && goAct());
+function setGo(label, act) { gokey.hidden = !label; gokey.textContent = label || ''; goAct = act; $('screen').classList.toggle('hasgo', !!label); }
+
+function render(animate) {
+  const t = here();
+  $('back').disabled = stack.length < 2;
+  $('histBtn').hidden = !(t.v === 'play' && OPT.rev === 'list' && P && P.done.length);
+  document.body.dataset.view = t.v === 'learn' ? `learn:${t.kind}:${t.id}` : t.v;
+  if (t.v === 'map') renderMap(animate);
+  else if (t.v === 'play') renderPlay(animate);
+  else if (t.v === 'hist') renderHist(animate);
+  else if (t.v === 'learn') renderLearn(t, animate);
+}
+
+/* ---------- 卡片（地图、结算共用）。「点进学习页」时整张卡能点，右下多一行「学习」 ---------- */
+function cardHTML(pg) {
+  const name = pageName(pg), lv = LV[pg.id] || 1, tap = OPT.card === 'on';
+  const lvl = pg.kind === 'p' ? POINTS[pg.id].level : WORDS[pg.id].level;
+  const attrs = tap ? `role="button" tabindex="0" data-k="${pg.kind}" data-id="${esc(pg.id)}"` : '';
+  return `<article class="card lv${lv}${tap ? ' tap' : ''}" ${attrs}>
+    <div class="row"><span class="lv">L${lv}</span><span class="read">${esc(lvl)}</span></div>
+    <strong ${pg.kind === 'w' ? 'lang="ja"' : ''}>${esc(name)}</strong><i class="bar"><b style="transform:scaleX(${MASTERY[pg.id] || 0})"></b></i>
+    ${tap ? '<span class="open">学习</span>' : ''}</article>`;
+}
+main.addEventListener('click', e => {
+  const c = e.target.closest('.card.tap'); if (c) { openPage({kind: c.dataset.k, id: c.dataset.id}); return; }
+  const w = e.target.closest('[data-pin]'); if (w) { const d = P.done[+w.dataset.pin]; openPage(pageOf(byId.get(d.id)), d); return; }
+  const l = e.target.closest('[data-page]'); if (l) { openPage({kind: l.dataset.page, id: l.dataset.id}); return; }
+  const m = e.target.closest('.mask'); if (m) { m.classList.remove('mask'); m.removeAttribute('title'); }
+});
+main.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.card.tap')) { e.preventDefault(); e.target.click(); } });
+
+/* ---------- 地图 ---------- */
+function renderMap(animate) {
+  hd.innerHTML = '<div class="head"><h1>知识点地图</h1></div>';
+  const groups = [['动词变化', [{kind: 'p', id: 'v-te'}, {kind: 'p', id: 'v-nai'}]], ['助词', [{kind: 'p', id: 'p-place'}]],
+    ['单词', Object.keys(WORDS).map(id => ({kind: 'w', id}))]];
+  main.innerHTML = groups.map(([g, list]) => `<section class="group"><h2>${g}<span class="read">${list.length}</span></h2><div class="grid">${list.map(cardHTML).join('')}</div></section>`).join('');
+  setGo('开始做题', () => { startPlay(DEMO); });
+  if (animate) enter([...main.children]);
+}
+
+/* ---------- 做一组（缩小版的做题页：答对 1 秒后自动跳，答错出答案和解释） ---------- */
+const DEMO = ['te-04', 'pp-01', 'vr-14', 'nai-03', 'n5-1597350-m', 'pp-07', 'te-06'];
+let P = null;
+function startPlay(ids) { P = {ids, i: 0, done: [], wrong: false, timer: 0}; go('play'); }
+// 离开做题这一屏时：答对后还在等自动跳的，直接跳到下一题，回来时就是下一题
+function leavePlay() { if (P && P.timer) { clearTimeout(P.timer); P.timer = 0; P.i++; } }
+const curItem = () => P && P.i < P.ids.length ? byId.get(P.ids[P.i]) : null;
+function prevHTML() {
+  if (OPT.rev !== 'strip') return '';
+  const d = P.done[P.done.length - 1];
+  if (!d) return '<div class="prev empty" aria-hidden="true"></div>';
+  const it = byId.get(d.id), pg = pageOf(it);
+  return `<button class="prev" type="button" data-pin="${P.done.length - 1}">
+    <span class="read">上一题</span><span class="mk ${d.ok ? 'ok' : 'no'}">${d.ok ? '〇' : '✕'}</span>
+    <span class="pq">${lineHTML(it, false)}</span><span class="go-l">学「${esc(pageName(pg))}」</span></button>`;
+}
+function renderPlay(animate) {
+  const it = curItem();
+  hd.innerHTML = `<div class="stat"><span class="k">这一组</span><span class="v">${Math.min(P.done.length, P.ids.length)}/${P.ids.length}</span><i class="bar"><b style="transform:scaleX(${P.done.length / P.ids.length})"></b></i></div>`;
+  $('histBtn').hidden = !(OPT.rev === 'list' && P.done.length);
+  if (!it) { renderEnd(animate); return; }
+  setGo('', null);
+  const voc = isVocab(it), d = P.wrong ? P.done[P.done.length - 1] : null;
+  const qLang = it.qz ? 'zh-Hans' : 'ja';
+  let body = '';
+  if (it.type === 'choice') {
+    body = `<div class="opts" id="opts">${it.options.map((o, k) => {
+      const cls = d ? (o === it.answer ? ' ok' : o === d.ans ? ' no' : '') : '';
+      const long = o.length > 6 ? ' long' : '';
+      return `<button class="opt${cls}${long}" type="button" data-v="${esc(o)}" lang="${it.oz ? 'zh-Hans' : 'ja'}" ${d ? 'disabled' : ''}><span class="read">${k + 1}</span><span>${esc(o)}</span></button>`;
+    }).join('')}</div>`;
+  } else {
+    body = `<form class="inform" id="inForm" autocomplete="off"><input class="inbox${d ? ' no' : ''}" id="inBox" lang="ja" autocomplete="off" spellcheck="false" aria-label="答案" ${d ? `value="${esc(d.ans)}" disabled` : ''}><button class="btn" type="submit" ${d ? 'disabled' : ''}>确定</button></form>`;
+  }
+  const why = d ? `<div class="q-why" id="qWhy"><b lang="${ansLang(it)}">${esc(it.answer)}</b>${esc(it.why)}</div>` : '';
+  main.innerHTML = `<section class="q" id="q">
+    ${prevHTML()}
+    <div class="q-meta"><span class="tag ${voc ? 'voc' : 'gra'}">${voc ? '单词' : '文法'}</span><span class="read">${P.i + 1} / ${P.ids.length}</span></div>
+    <p class="q-text" lang="${qLang}">${esc(it.q)}</p><p class="q-hint">${esc(it.hint || '')}</p>${why}${body}
+    <div class="q-foot">${d ? '<button class="btn" id="next" type="button">下一题</button>' : ''}</div></section>`;
+  if (animate) enter([main.firstElementChild]);
+  const opts = $('opts'); if (opts && !d) opts.addEventListener('click', e => { const b = e.target.closest('.opt'); if (b) answer(b.dataset.v, b); });
+  const f = $('inForm'); if (f && !d) f.addEventListener('submit', e => { e.preventDefault(); const v = $('inBox').value.trim(); if (v) answer(v, $('inBox')); });
+  const nx = $('next'); if (nx) nx.addEventListener('click', () => { P.wrong = false; P.i++; render(true); });
+}
+function answer(v, el) {
+  if (P.timer || P.wrong) return;
+  const it = curItem(), ok = checkAns(it, v);
+  P.done.push({id: it.id, ans: v, ok});
+  if (ok) {
+    el.classList.add('ok'); $$('.opt, .inbox, #inForm button').forEach(b => b.disabled = true);
+    P.timer = setTimeout(() => { P.timer = 0; P.i++; render(true); }, 1000);
+  } else { P.wrong = true; render(false); enter([$('qWhy')]); }
+}
+function finishDemo() {   // 「打开 · 结算」：照着示例记录把这一组做完（te-04、pp-07 答错，其余答对）
+  for (const id of DEMO) { const it = byId.get(id), w = {'te-04': '行いて', 'pp-07': '空で飛ぶ'}[id]; P.done.push({id, ans: w || it.answer, ok: !w}); }
+  P.i = DEMO.length; render(true);
+}
+
+/* ---------- 回看这一组（「顶上『回看』」那一档） ---------- */
+function renderHist(animate) {
+  hd.innerHTML = '<div class="head"><h1>这一组做过的题</h1><span class="read">' + P.done.length + ' 题</span></div>';
+  setGo('', null);
+  main.innerHTML = `<section class="hist"><div class="wlist">${P.done.map((d, k) => [d, k]).reverse().map(([d, k]) => wrowHTML(d, k)).join('')}</div></section>`;
+  if (animate) enter([main.firstElementChild]);
+}
+function wrowHTML(d, k) {
+  const it = byId.get(d.id), pg = pageOf(it);
+  return `<button class="wrow${d.ok ? ' fine' : ''}" type="button" data-pin="${k}"><span class="wq">${lineHTML(it, false)}</span><span class="go-l">学「${esc(pageName(pg))}」</span>
+    <span class="wp">${d.ok ? '答对' : `你答了「<span lang="${ansLang(it)}">${esc(d.ans)}</span>」`}</span></button>`;
+}
+
+/* ---------- 结算 ---------- */
+function renderEnd(animate) {
+  const first = new Map(); for (const d of P.done) if (!first.has(d.id)) first.set(d.id, d.ok);
+  const okN = [...first.values()].filter(Boolean).length, pct = first.size ? Math.round(100 * okN / first.size) : 0;
+  const wrongs = P.done.map((d, k) => [d, k]).filter(([d]) => !d.ok);
+  const showList = OPT.endl === 'on' && wrongs.length;
+  const pages = []; for (const d of P.done) { const pg = pageOf(byId.get(d.id)); if (pg && !pages.some(x => x.kind === pg.kind && x.id === pg.id)) pages.push(pg); }
+  main.innerHTML = `<section class="q" id="q">
+    <div class="q-meta"><span class="tag gra">结算</span><span class="read">${today()}</span></div>
+    <div class="endgrid${OPT.endl === 'on' ? ' two' : ''}">
+      <div class="lines"><p class="q-text" lang="zh-Hans">这一组做完了</p>
+        <ul class="sum"><li><span class="n">${first.size}</span><span>道题做完</span></li><li><span class="n ${pct >= 80 ? 'good' : 'bad'}">${pct}%</span><span>第一次就答对</span></li><li><span class="n">${wrongs.length}</span><span>道题答错</span></li></ul></div>
+      ${OPT.endl === 'on' ? `<div class="wlist" id="wlist"><h2>答错的题</h2>${showList ? wrongs.map(([d, k]) => wrowHTML(d, k)).join('') : '<p class="k">这一组没有答错</p>'}</div>` : ''}
+    </div>
+    <div class="q-foot"><button class="btn" id="again" type="button">再来一组</button></div></section>
+    <section class="cards" id="cards" aria-label="这一组练到的知识点">${pages.map(cardHTML).join('')}</section>`;
+  setGo('回地图', () => jumpTo('map'));
+  $('again').addEventListener('click', () => { stack.pop(); startPlay(P.ids); });
+  if (animate) enter([...main.children]);
+}
+
+/* ---------- 学习页 ---------- */
+function orderItems(ids) {
+  if (OPT.ord === 'bank') return ids;
+  const lastMiss = id => { const m = misses(id); return m.length ? m[m.length - 1].d : ''; };
+  return [...ids].sort((a, b) => (lastMiss(b) > lastMiss(a)) - (lastMiss(b) < lastMiss(a)) || ids.indexOf(a) - ids.indexOf(b));
+}
+function exHTML(it) {
+  const m = misses(it.id), last = m[m.length - 1];
+  const rec = m.length ? `<div class="rec"><span class="miss">答错过 ${m.length} 次</span><span class="said">${last.d.slice(5)} 你答了「<b lang="${ansLang(it)}">${esc(last.ans)}</b>」</span></div>` : '';
+  return `<li class="ex${m.length ? ' missed' : ''}" data-item="${esc(it.id)}"><div class="line">${lineHTML(it, OPT.hide === 'mask')}</div><p class="why">${esc(it.why)}</p>${rec}</li>`;
+}
+function pinHTML(pin) {
+  const it = byId.get(pin.id);
+  return `<section class="pin" id="pin" data-item="${esc(it.id)}"><span class="k">刚才那一题</span>
+    <div class="line">${lineHTML(it, false)}</div>
+    <p class="said ${pin.ok ? 'ok' : 'no'}">${pin.ok ? '你答对了' : `你答了「<span lang="${ansLang(it)}">${esc(pin.ans)}</span>」`}</p><p>${esc(it.why)}</p></section>`;
+}
+function ruleHTML(r) {
+  return `<table class="rule"><thead><tr>${r.head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${r.rows.map(row => `<tr>${row.map((c, k) => `<td class="${k === 1 ? 'ja hi' : k === 0 ? '' : 'ja'}">${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+}
+function renderLearn(t, animate) {
+  const isP = t.kind === 'p';
+  const ids = isP ? BANK.items.filter(i => i.points[0] === t.id).map(i => i.id) : WORDS[t.id].items;
+  const missN = ids.filter(id => misses(id).length).length;
+  const list = orderItems(ids).filter(id => !(t.pin && t.pin.id === id)).map(id => byId.get(id));
+  hd.innerHTML = `<div class="head"><h1>${isP ? '知识点' : '单词'}</h1><span class="read">L${LV[t.id] || 1}</span></div>`;
+  let head, secs = [];
+  if (isP) {
+    const p = POINTS[t.id], doc = DOC[t.id];
+    head = `<section class="lhead"><div class="q-meta"><span class="tag gra">${esc(p.group)}</span><span class="read">${esc(p.level)}</span></div><h1>${esc(p.name)}</h1>
+      <div class="meta"><span class="k">题库 ${ids.length} 道</span><span class="k">答错过 ${missN} 道</span></div></section>`;
+    secs.push(`<section class="sec"><h2>是什么</h2><div class="lines">${doc.what.map(s => `<p>${s}</p>`).join('')}</div></section>`);
+    secs.push(`<section class="sec"><h2>${doc.ruleTitle}</h2>${ruleHTML(doc.rule)}${doc.tip ? `<p class="note tip">${doc.tip}</p>` : ''}</section>`);
+    if (doc.warn) secs.push(`<section class="sec"><h2>容易混</h2>${doc.warn.map(s => `<p class="note">${s}</p>`).join('')}</section>`);
+  } else {
+    const w = WORDS[t.id];
+    const facts = [w.read && ['读法', w.read, 'ja'], ['意思', w.mean, ''], w.kind && ['词性', w.kind, ''], w.alt && ['也写成', w.alt, 'ja']].filter(Boolean);
+    head = `<section class="lhead"><div class="q-meta"><span class="tag voc">单词</span><span class="read">${esc(w.level)}</span></div><h1 lang="ja">${esc(t.id)}</h1>
+      <dl class="facts">${facts.map(([k, v, l]) => `<dt>${k}</dt><dd ${l ? `lang="${l}"` : ''}>${esc(v)}</dd>`).join('')}</dl></section>`;
+    if (w.warn) secs.push(`<section class="sec"><h2>容易混</h2>${w.warn.map(s => `<p class="note">${s}</p>`).join('')}</section>`);
+    if (w.exItem) { const e = byId.get(w.exItem), pg = pageOf(e);
+      secs.push(`<section class="sec"><h2>例句</h2><ul class="exs">${exHTML(e)}</ul><p>这一句在「<button class="link" type="button" data-page="${pg.kind}" data-id="${esc(pg.id)}">${esc(pageName(pg))}</button>」里，讲的是场所用に。</p></section>`); }
+    if (w.exFuri) secs.push(`<section class="sec"><h2>例句</h2><p class="ex-ja" lang="ja">${furi(w.exFuri)}</p></section>`);
+  }
+  secs.push(`<section class="sec" id="exs"><h2>题库里的题</h2><ul class="exs">${list.map(exHTML).join('')}</ul></section>`);
+  main.innerHTML = head + (t.pin ? pinHTML(t.pin) : '') + secs.join('');
+  setGo(`练这 ${ids.length} 题`, () => startPlay(ids));
+  if (animate) enter([...main.children]);
+}
+
+paintOpt(); render(true);
+
+/* ---------- 版面检查 ---------- */
+function finishAnims() { document.getAnimations().forEach(a => { if (!(a.effect && a.effect.target === document.querySelector('.bg'))) try { a.finish(); } catch (e) {} }); }
+function layoutProblems(tag) {
+  finishAnims();
+  const bad = [], W = document.documentElement.clientWidth;
+  if (document.documentElement.scrollWidth > W + 0.5) bad.push(`${tag}：横向溢出 ${document.documentElement.scrollWidth - W}px`);
+  for (const box of $$('.sec, .lhead, .q, .pin, .hist, .mapsum, .card, .ex, .wrow, .prev')) {
+    const b = box.getBoundingClientRect(); if (!b.width) continue;
+    for (const el of $$('table, p, li, b, dd, dt, h1, h2, .line, .opt, .inbox, .pair, .go-l, .pq', box)) {
+      if (el.closest('.pq') && !el.matches('.pq')) continue;   // 上一题那一条只占一行，放不下就省略
+      const r = el.getBoundingClientRect(); if (!r.width) continue;
+      if (r.right > b.right + 0.5 || r.left < b.left - 0.5) { bad.push(`${tag}：${el.tagName.toLowerCase()}.${el.className} 超出 ${box.className.split(' ')[0]} ${Math.round(r.right - b.right)}px`); break; }
+    }
+  }
+  if (!gokey.hidden) {   // 滚到底时，整页最下面的内容不能被确认键盖住
+    const g = gokey.getBoundingClientRect(), docH = document.documentElement.scrollHeight;
+    const last = innerWidth >= 1000 ? main.lastElementChild : $('side').lastElementChild;
+    if (last) { const r = last.getBoundingClientRect(), atEnd = r.bottom + scrollY - (docH - innerHeight);
+      if (atEnd > g.top - 8 && r.right > g.left) bad.push(`${tag}：滚到底时最下面的内容被确认键盖住`); }
+  }
+  return [...new Set(bad)];
+}
+const VIEWS = () => [
+  ['地图', () => jumpTo('map')],
+  ['做题·第一题', () => jumpTo('play')],
+  ['做题·上一题', () => { jumpTo('play'); P.done.push({id: 'te-04', ans: '行って', ok: true}); P.i = 1; render(false); }],
+  ['做题·答错', () => { jumpTo('play'); P.done.push({id: 'te-04', ans: '行いて', ok: false}); P.wrong = true; render(false); }],
+  ['做题·输入题答错', () => { jumpTo('play'); P.i = 6; P.done.push({id: 'te-06', ans: 'かって', ok: false}); P.wrong = true; render(false); }],
+  ['回看', () => { jumpTo('end'); stack = [{v: 'map'}, {v: 'play'}]; go('hist'); }],
+  ['结算', () => jumpTo('end')],
+  ...Object.keys(DOC).map(id => [`学习页 ${id}`, () => { stack = [{v: 'map'}]; openPage({kind: 'p', id}, {id: byId.get(BANK.items.find(i => i.points[0] === id).id).id, ans: '?', ok: false}); }]),
+  ...Object.keys(WORDS).map(id => [`单词 ${id}`, () => { stack = [{v: 'map'}]; openPage({kind: 'w', id}); }]),
+];
+window.__sweep = () => {
+  const keep = {...OPT}, out = [];
+  for (const card of ['now', 'on']) for (const rev of ['now', 'strip', 'list']) for (const endl of ['now', 'on']) for (const hide of ['show', 'mask']) {
+    Object.assign(OPT, {card, rev, endl, hide, ord: 'wrong'}); paintOpt();
+    for (const [name, f] of VIEWS()) { f(); out.push(...layoutProblems(`${name} [${card}/${rev}/${endl}/${hide}]`)); }
+  }
+  Object.assign(OPT, keep); paintOpt(); jumpTo('map');
+  return out.length ? out.slice(0, 40) : 'ok';
+};
+window.__show = (name, opt) => { if (opt) Object.assign(OPT, opt); paintOpt(); const v = VIEWS().find(x => x[0] === name); if (v) v[1](); finishAnims(); return document.body.dataset.view; };
+
+/* ---------- 自检：?selftest ---------- */
+const wait = ms => new Promise(r => setTimeout(r, ms));
+async function selftest() {
+  document.body.dataset.selftest = 'running';
+  const fails = [], must = (c, m) => { if (!c) fails.push(m); };
+  const t0 = performance.now();
+  try {
+    // 1. 每一页：有内容；题数和题库对得上；先后、遮住两个开关
+    for (const ord of ['bank', 'wrong']) for (const hide of ['show', 'mask']) {
+      Object.assign(OPT, {ord, hide}); paintOpt();
+      for (const id of Object.keys(DOC)) {
+        stack = [{v: 'map'}]; openPage({kind: 'p', id});
+        const bankIds = BANK.items.filter(i => i.points[0] === id).map(i => i.id);
+        const shown = $$('#exs .ex').map(e => e.dataset.item);
+        must(shown.length === bankIds.length, `${id} 学习页的题数 ${shown.length}，题库 ${bankIds.length}`);
+        must($$('.sec').length >= 3, `${id} 学习页少了几节`);
+        must(document.querySelector('.rule tbody tr'), `${id} 没有规则表`);
+        if (ord === 'bank') must(shown.join() === bankIds.join(), `${id} 「题库的先后」没照题库排`);
+        else { const missed = shown.map(x => misses(x).length > 0); must(missed.indexOf(false) === -1 || missed.slice(missed.indexOf(false)).every(x => !x), `${id} 「答错过的在前」没把答错过的排前面`); }
+        for (const e of $$('#exs .ex.missed')) { const m = misses(e.dataset.item); must(e.querySelector('.said b').textContent === m[m.length - 1].ans, `${e.dataset.item} 「当时答了」和记录对不上`); }
+        must($$('#exs b.a.mask').length === (hide === 'mask' ? shown.length : 0), `${id} 遮住答案的开关不对`);
+      }
+      for (const id of Object.keys(WORDS)) {
+        stack = [{v: 'map'}]; openPage({kind: 'w', id});
+        must($$('#exs .ex').length === WORDS[id].items.length, `${id} 单词页的题数不对`);
+        must(document.querySelector('.facts dd'), `${id} 单词页没有意思`);
+      }
+    }
+    // 2. 遮住的答案点一下就显示
+    Object.assign(OPT, {hide: 'mask'}); stack = [{v: 'map'}]; openPage({kind: 'p', id: 'v-nai'});
+    const mk = document.querySelector('#exs b.a.mask'); mk.click(); must(!mk.classList.contains('mask'), '遮住的答案点了不显示');
+    // 3. 单词页的例句链到知识点页，返回回到单词页
+    Object.assign(OPT, {hide: 'show', ord: 'wrong'}); stack = [{v: 'map'}]; openPage({kind: 'w', id: '喫茶店'});
+    document.querySelector('[data-page]').click(); must(document.body.dataset.view === 'learn:p:p-place', '喫茶店 的例句没链到 で・に・を');
+    $('back').click(); must(document.body.dataset.view === 'learn:w:喫茶店', '从知识点页返回没回到单词页');
+    must(document.querySelector('.ex-ja') === null && document.querySelector('#exs'), '喫茶店 页面不完整');
+    stack = [{v: 'map'}]; openPage({kind: 'w', id: 'だんだん'}); must(document.querySelector('.ex-ja ruby'), 'だんだん 的例句没有注音');
+
+    // 4. 地图和结算的卡片：两档
+    for (const card of ['now', 'on']) {
+      OPT.card = card; paintOpt(); jumpTo('map');
+      const c = document.querySelector('.card'); c.click();
+      must((document.body.dataset.view === 'map') === (card === 'now'), `地图卡片「${card}」点了结果不对`);
+      jumpTo('end');
+      const c2 = document.querySelector('#cards .card'); must(c2, '结算没有卡片');
+      c2.click(); must((document.body.dataset.view === 'play') === (card === 'now'), `结算卡片「${card}」点了结果不对`);
+      if (card === 'on') { must(document.body.dataset.view.startsWith('learn:'), '结算卡片没进学习页'); $('back').click(); must(document.body.dataset.view === 'play' && !curItem(), '从学习页返回没回到结算'); }
+    }
+    // 5. 做一组：刚才那一题的三档
+    for (const rev of ['now', 'strip', 'list']) {
+      OPT.rev = rev; paintOpt(); jumpTo('play');
+      must(!document.querySelector('.prev:not(.empty)'), `「${rev}」第一题就有上一题`);
+      if (rev === 'strip') must(document.querySelector('.prev.empty'), '题目卡顶上没给上一题留位置');
+      const qTop0 = $('q').querySelector('.q-text').getBoundingClientRect().top;
+      document.querySelector(`.opt[data-v="${CSS.escape('行って')}"]`).click();   // te-04 答对
+      must(document.querySelector('.opt.ok'), '答对没有标出来');
+      await wait(1150);
+      must(P.i === 1, `「${rev}」答对没在 1 秒后自动跳`);
+      const strip = document.querySelector('.prev:not(.empty)');
+      if (rev === 'strip') {
+        must(strip && strip.textContent.includes('行って'), '题目卡顶上没有上一题');
+        must(Math.abs($('q').querySelector('.q-text').getBoundingClientRect().top - qTop0) < 1, '上一题那一条出现时题干跳了');
+        strip.click(); must(document.body.dataset.view === 'learn:p:v-te', '上一题没进 て形 的学习页');
+        must($('pin') && $('pin').dataset.item === 'te-04', '学习页没把刚才那一题放在最上面');
+        must(!$$('#exs .ex').some(e => e.dataset.item === 'te-04'), '刚才那一题在下面又列了一次');
+        $('back').click(); must(document.body.dataset.view === 'play' && P.i === 1 && document.querySelector('.q-text').textContent === byId.get('pp-01').q, '从学习页返回没回到原来那一题');
+      } else must(!strip, `「${rev}」不该有上一题那一条`);
+      must($('histBtn').hidden === (rev !== 'list'), `「${rev}」回看按钮显示得不对`);
+      // 答错：出答案和解释，不自动跳
+      document.querySelector(`.opt[data-v="に"]`).click();   // pp-01 答错
+      await wait(1150);
+      must(P.i === 1 && $('qWhy') && $('qWhy').textContent.includes(byId.get('pp-01').why), '答错没出解释或自动跳了');
+      if (rev === 'list') {
+        $('histBtn').click(); must(document.body.dataset.view === 'hist' && $$('.wrow').length === 2, '回看清单的题数不对');
+        $$('.wrow')[0].click(); must(document.body.dataset.view === 'learn:p:p-place' && $('pin').dataset.item === 'pp-01', '回看清单没进 で・に・を 的学习页');
+        $('back').click(); $('back').click();
+        must(document.body.dataset.view === 'play' && P.wrong && $('qWhy'), '回看以后回来，答错的那一题没留着');
+      }
+      // 答对后马上离开：回来时已经是下一题
+      if (rev === 'strip') {
+        $('next').click(); document.querySelector(`.opt[data-v="まにあう"]`).click();
+        document.querySelector('.prev').click(); $('back').click();
+        must(P.i === 3 && !P.timer && document.querySelector('.q-text').textContent === byId.get('nai-03').q, '答对后马上离开，回来时没跳到下一题');
+      }
+    }
+    // 6. 输入题
+    OPT.rev = 'strip'; jumpTo('play'); P.i = 6; render(false);
+    $('inBox').value = 'かいて'; $('inForm').requestSubmit(); must(document.querySelector('.inbox.ok'), '输入题答对没认（假名写法）');
+    await wait(1150);
+    // 7. 结算右边
+    for (const endl of ['now', 'on']) {
+      OPT.endl = endl; paintOpt(); jumpTo('end');
+      const rows = $$('#wlist .wrow');
+      must(rows.length === (endl === 'on' ? 2 : 0), `结算右边「${endl}」的题数 ${rows.length}`);
+      if (endl === 'on') { rows[0].click(); must(document.body.dataset.view === 'learn:p:v-te' && $('pin').dataset.item === 'te-04', '结算右边的题没进学习页'); $('back').click(); must(document.body.dataset.view === 'play', '从学习页返回没回到结算'); }
+    }
+    // 8. 学习页的确认键：练这一个知识点
+    stack = [{v: 'map'}]; openPage({kind: 'p', id: 'v-nai'}); gokey.click();
+    must(document.body.dataset.view === 'play' && P.ids.length === 3, '「练这 3 题」没开始'); $('back').click(); must(document.body.dataset.view === 'learn:p:v-nai', '练题返回没回到学习页');
+    // 9. 版面
+    const sw = window.__sweep(); if (sw !== 'ok') fails.push(...sw.slice(0, 8));
+  } catch (e) { fails.push('出错：' + e.message); }
+  Object.assign(OPT, DEFAULT); paintOpt(); jumpTo('map');
+  document.body.dataset.selftestMs = Math.round(performance.now() - t0);
+  document.body.dataset.selftest = fails.length ? 'fail ' + fails.join(' ; ') : 'ok';
+}
+if (SELFTEST) setTimeout(selftest, 100);
+</script>
+</body>
+</html>
