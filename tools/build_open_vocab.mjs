@@ -84,6 +84,10 @@ if (argv.includes('--skeleton')) {
 if (!existsSync(ZH)) { console.error(`没有中文释义表 ${path.relative(root, ZH)}。先加 --skeleton 生成一份待填的，译完、复核完再生成题库。`); process.exit(2); }
 const zhTable = readJSON(ZH);
 const zhByOid = new Map(zhTable.map(z => [z.oid, z]));
+// avoid 是按中文意思记的：改了某个词的中文，别处 avoid 里的旧写法就失效了，所以这里查一遍
+{ const zs = new Set(zhTable.filter(z => !z.skip).map(z => z.zh));
+  const stale = zhTable.flatMap(z => (z.avoid || []).filter(a => !zs.has(a) && !/^[ぁ-ゖァ-ヺー]+$/.test(a)).map(a => `${z.word} 的 avoid「${a}」`));
+  if (stale.length) { console.error('释义表里 avoid 写的中文意思表里没有（多半是改过措辞）：\n' + stale.join('\n')); process.exit(2); } }
 
 const byId = new Map();
 const legalByKanji = new Map();
@@ -314,6 +318,8 @@ const minus = (set, drop) => new Set([...set].filter(t => !drop.has(t)));
 // 两个词的意思是不是太近：中文字面或英文释义有重合，或者释义表里 avoid 写了对方的中文
 function tooClose(a, b) {
   if ((a.wd.z.avoid || []).includes(b.wd.z.zh) || (b.wd.z.avoid || []).includes(a.wd.z.zh) || a.wd.z.zh === b.wd.z.zh) return true;
+  // hyper：泛指一类东西的词（乗り物「交通工具」、品物「物品」），和同类的词互为上位、下位概念，不放进同一道题
+  if (a.cat && a.cat === b.cat && (a.wd.z.hyper || b.wd.z.hyper)) return true;
   const cc = a.cat && a.cat === b.cat ? catCommon.get(a.cat) : null;
   return cc ? overlap(minus(a.zc, cc.zc), b.zc) || overlap(minus(a.ew, cc.ew), b.ew) : overlap(a.zc, b.zc) || overlap(a.ew, b.ew);
 }
@@ -354,7 +360,9 @@ function kanaHint(wd) {
   const k = wd.q, ch = [...k], n = ch.length, script = isKata(k) ? '片假名' : '平假名';
   const extra = /[ゃゅょっァィゥェォャュョッー]/.test(k) ? '，小字和长音符号各算一个' : '';
   const last = rivals(wd, false).length ? `、「${ch[n - 1]}」结尾` : '';
-  let h = `写出日语（${n} 个假名${extra}，「${ch[0]}」开头${last}，${script}，${POS_ZH[wd.pos]}）`;
+  // 释义表里的 hintPos 改写提示上的词性（词表的词性标注偏了时，例如 ちゃん 是接尾词）；acceptExtra 的写法也写进提示，提示和收的答案对得上
+  const alt = (wd.z.acceptExtra || []).length ? `；写成 ${wd.z.acceptExtra.join('、')} 也算对` : '';
+  let h = `写出日语（${n} 个假名${extra}，「${ch[0]}」开头${last}，${script}，${wd.z.hintPos || POS_ZH[wd.pos]}${alt}）`;
   // 挖空只给三个假名以上的词（ある、なる 这种短词在例句里常是别的意思的同一串字），前后紧挨着片假名的不挖（プログラム 里的 グラム），
   // 释义表里 noCloze 的不挖（例句里这个词是别的意思，比如 どうも「似乎」）
   const at = wd.ex ? wd.ex.ja.indexOf(k) : -1, around = at < 0 ? '' : (wd.ex.ja[at - 1] || '') + (wd.ex.ja[at + k.length] || '');
