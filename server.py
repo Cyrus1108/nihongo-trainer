@@ -264,7 +264,8 @@ def load_state(progress: Path, test_mode: bool = False, backup=None) -> dict:
         errors.append(f"进度记录里有 {bad} 行读不了，已跳过")
     # testMode：进度文件夹是手动指定的（测试用），页面的自动自检只在这种时候才允许运行
     return {"config": config, "packs": packs, "log": log, "errors": errors, "progressDir": str(progress), "testMode": test_mode,
-            "backup": dict(backup.status) if backup else None, "flags": read_flags(progress), "clips": read_clips()}
+            "backup": dict(backup.status) if backup else None, "flags": read_flags(progress), "clips": read_clips(),
+            "accepts": list(COUNTS)}   # 这个服务认得哪些可选字段：页面靠它知道服务是不是新的，旧服务会把不认得的字段丢掉
 
 
 def clean_review(body) -> dict:

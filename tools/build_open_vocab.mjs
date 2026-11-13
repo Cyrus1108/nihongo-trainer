@@ -196,9 +196,11 @@ words.forEach((wd, i) => {
 const errs = [];
 const fail = (wd, msg) => errs.push(`${wd.q}（${wd.x.reading}，${wd.x.id}）：${msg}`);
 // 来源的英文明显写错时（释义表里的 enFix），不照抄，写明按 JMdict 的释义译
-const zhNote = wd => wd.z.enFix ? `来源的英文释义有误（「${wd.en}」），中文意思是按 JMdict 的释义「${wd.z.enFix}」译的，不是来源里原有的。`
+const zhNote0 = wd => wd.z.enFix ? `来源的英文释义有误（「${wd.en}」），中文意思是按 JMdict 的释义「${wd.z.enFix}」译的，不是来源里原有的。`
   : `中文意思是照英文释义「${wd.en}」译的，不是来源里原有的。`;
-const src = wd => `OpenJLPT ${LV} 词表 · JMdict ${wd.x.jmdict_id}` + (wd.ex ? ` · 例句 Tatoeba ${wd.ex.tatoeba_id}` : '');
+// 题目卡上显示的出处要短；编号是给核对的人看的，放 prov（页面不显示）
+const src = () => `OpenJLPT ${LV}`;
+const zhNote = wd => zhNote0(wd) + `JMdict ${wd.x.jmdict_id}` + (wd.ex ? `，例句 Tatoeba ${wd.ex.tatoeba_id}` : '') + '。';
 const exField = wd => wd.ex ? {ex: {ja: wd.ex.ja, furigana: wd.ex.furigana, tatoeba: wd.ex.tatoeba_id}} : {};
 
 // 写法拆成汉字段和假名段，假名段照抄，只改汉字段的读音。

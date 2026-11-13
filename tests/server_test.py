@@ -124,6 +124,7 @@ def main():
                    post("/api/flag", flag, {"Origin": "http://evil.example"})[0]]
             st = json.loads(get("/api/state")[1])
             lines = (Path(tmp) / "flags.jsonl").read_text(encoding="utf-8").splitlines()
+            check("状态里报出服务认得哪些可选字段（页面靠它判断服务是不是新的）", set(st.get("accepts") or []) >= {"plays", "slow", "drill", "place"})
             check("标记写进 flags.jsonl，页面能读回来，作答记录还是一条", ok == 200 and len(lines) == 1 and st["flags"] == [flag]
                   and len((Path(tmp) / "reviews.jsonl").read_text(encoding="utf-8").splitlines()) == 1 and len(st["log"]) == 1)
             check("标记的类别不对、日期不对、缺字段都拒收，别的网站来源也拒收", bad == [400, 400, 400, 403])

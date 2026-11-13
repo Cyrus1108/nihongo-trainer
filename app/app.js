@@ -189,6 +189,7 @@ function say(ja, zh, key) {
 let canListen = false, stubVoice = false;
 // 录好的配音：服务端从 app/audio/items/index.json 读出来的 {题目 id: {file: 'audio/items/xx.mp3', text: 录的时候念的那句话}}，只含文件真的在的
 let itemClips = {};
+let accepts = new Set();   // 服务认得的可选字段（plays、slow、drill、place）；旧服务不报，就是空的
 const qAudio = new Audio(); qAudio.preload = 'auto';
 // 这道听力题放哪个录音：返回文件地址；返回 null 就用浏览器语音念 item.audio。
 function pickClip(item, clips) {
@@ -337,6 +338,7 @@ function drillPlan(round) {
 // 下一组加练：从现在这一组往后找，第一组今天还有没做完的题。挑题不看今天加练的记录，所以做完的组还会挑出同样的题，要跳过。
 // 返回 {round, plan, left 还没做的题数}，没有就是 null。
 function nextDrill() {
+  if (!accepts.has('drill')) return null;   // 同上：旧服务不认得 drill 就不给加练
   for (let r = drillRound; r < drillRound + 4; r++) {
     const pl = drillPlan(r); if (!pl.total) return null;
     const left = Core.drillState(pl, log, today).phases.reduce((n, p) => n + p.queue.length, 0);
@@ -344,7 +346,8 @@ function nextDrill() {
   }
   return null;
 }
-function placeLeft() { return Core.placeOn(cfg.engine) ? Core.buildPlacement(pool(), log, today, cfg).left : 0; }
+// 服务认得 place 才给摸底：没重启的旧服务会把这个字段丢掉，存下来的就成了普通作答，以后补不回来
+function placeLeft() { return Core.placeOn(cfg.engine) && accepts.has('place') ? Core.buildPlacement(pool(), log, today, cfg).left : 0; }
 // withDrill：加练的入口只在今天课表一题都没答时和结算时出（做到一半答错的题还排在今天的队尾，不该先拿去加练）
 function renderEntries(withDrill) {
   const left = placeLeft(), dr = withDrill ? nextDrill() : null;
@@ -810,6 +813,7 @@ async function boot() {
   log = data.log || [];
   for (const f of data.flags || []) flagged.add(`${f.d}|${f.item}`);
   itemClips = data.clips && typeof data.clips === 'object' ? data.clips : {};
+  accepts = new Set(Array.isArray(data.accepts) ? data.accepts : []);
   const warns = [];
   if (errs.length) warns.push(`题库有 ${errs.length} 个问题，有问题的题已跳过。第一个是：${errs[0]}`);
   if (data.backup && data.backup.error) warns.push(data.backup.error);
@@ -825,6 +829,7 @@ async function boot() {
   const notes = [];
   if (!jaVoice && !stubVoice && content.items.some(i => i.skill === 'listening' && !canHear(i))) notes.push('这个浏览器没有日语语音，没录配音的听力题今天不出。换 Chrome 或 Edge 打开通常会有。');
   if (data.backup && data.backup.mirrorError) notes.push(data.backup.mirrorError);
+  if (Core.placeOn(cfg.engine) && !accepts.has('place')) notes.push('摸底要先重启服务：关掉黑色窗口，再双击「启动.bat」。');
   if (notes.length) { noteEl.textContent = notes.join(' '); noteEl.hidden = false; }
   recompute(); ready = true;
   renderTop(); showCurrent();

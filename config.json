@@ -3,7 +3,7 @@
   "reviewCap": 250,
   "focus": 3,
   "share": { "vocab": 0.5, "listening": 0.2 },
-  "engine": { "weak": true, "drill": "schedule", "drillSize": 10, "placement": false, "placeSize": 40 },
+  "engine": { "weak": true, "drill": "schedule", "drillSize": 10, "placement": true, "placeSize": 40 },
   "examDate": "2027-12-05",
   "examDateTentative": true,
   "browser": "chrome",
