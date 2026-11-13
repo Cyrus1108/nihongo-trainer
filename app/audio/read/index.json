@@ -1,12 +1,218 @@
 {
+ "あった！": {
+  "file": "457aa4558ce3.mp3",
+  "said": "[confident] あった！",
+  "kind": "sentence"
+ },
+ "あつくなかった": {
+  "file": "385a4693778b.mp3",
+  "said": "[confident] あつくなかった",
+  "kind": "sentence"
+ },
+ "あなたが読んだ本の名前を教えてください。": {
+  "file": "82ff7fd7bc97.mp3",
+  "said": "[confident] あなたが読んだ本の名前を教えてください。",
+  "kind": "sentence"
+ },
+ "あのレストランをどう思いますか。": {
+  "file": "081fb7f91e41.mp3",
+  "said": "[confident] あのレストランをどう思いますか。",
+  "kind": "sentence"
+ },
+ "あの店はちょっと高いと思います。": {
+  "file": "d6f378c312d5.mp3",
+  "said": "[confident] あの店はちょっと高いと思います。",
+  "kind": "sentence"
+ },
+ "いった": {
+  "file": "ba8cf3e49022.mp3",
+  "said": "[confident] いった",
+  "kind": "sentence"
+ },
+ "いろいろな国の人と話すのは楽しいです。": {
+  "file": "100979b32ef1.mp3",
+  "said": "[confident] いろいろな国の人と話すのは楽しいです。",
+  "kind": "sentence"
+ },
+ "うれる": {
+  "file": "8afe2a0b4f13.mp3",
+  "said": "うれる",
+  "kind": "word"
+ },
  "うんどうかい": {
   "file": "c8a56d8d48c3.mp3",
-  "said": "うんどうかい",
+  "said": "運動会",
+  "kind": "word",
+  "note": "假名那一遍中间停了 0.3 秒，换成了给汉字录的这一遍（2026-11-14）"
+ },
+ "えだ": {
+  "file": "a7c172e8f284.mp3",
+  "said": "えだ",
   "kind": "word"
+ },
+ "おいしいコーヒーが飲める店": {
+  "file": "bcf54bf3c6c2.mp3",
+  "said": "[confident] おいしいコーヒーが飲める店",
+  "kind": "sentence"
+ },
+ "おくれる": {
+  "file": "0bb444ff42f6.mp3",
+  "said": "おくれる",
+  "kind": "word"
+ },
+ "おぼえる": {
+  "file": "a908a3c42bdc.mp3",
+  "said": "おぼえる",
+  "kind": "word"
+ },
+ "およいで": {
+  "file": "70eb37466d96.mp3",
+  "said": "[confident] およいで",
+  "kind": "sentence"
+ },
+ "おれる": {
+  "file": "c62222b9926f.mp3",
+  "said": "[confident] おれる",
+  "kind": "sentence"
+ },
+ "おんせん": {
+  "file": "0953db75f2a7.mp3",
+  "said": "おんせん",
+  "kind": "word"
+ },
+ "お金が要ります。": {
+  "file": "a345a4bdef0f.mp3",
+  "said": "[confident] お金が要ります。",
+  "kind": "sentence"
+ },
+ "かいた": {
+  "file": "43b2d8f1286e.mp3",
+  "said": "[confident] かいた",
+  "kind": "sentence"
+ },
+ "かいて": {
+  "file": "ae7b559e909b.mp3",
+  "said": "[confident] かいて",
+  "kind": "sentence"
+ },
+ "かかなかった": {
+  "file": "498c98df2e7f.mp3",
+  "said": "[confident] かかなかった",
+  "kind": "sentence"
+ },
+ "かかれる": {
+  "file": "84bcb7dc9c0a.mp3",
+  "said": "[confident] かかれる",
+  "kind": "sentence"
+ },
+ "が": {
+  "file": "a142816563b3.mp3",
+  "said": "[confident] が",
+  "kind": "sentence"
  },
  "きっさてん": {
   "file": "8755c0574f02.mp3",
   "said": "きっさてん",
+  "kind": "word"
+ },
+ "きれいだ": {
+  "file": "2834016fea8b.mp3",
+  "said": "[confident] きれいだ",
+  "kind": "sentence"
+ },
+ "きれいだった": {
+  "file": "c40aa29cb9cb.mp3",
+  "said": "[confident] きれいだった",
+  "kind": "sentence"
+ },
+ "きれいな花": {
+  "file": "2fab8e8160c5.mp3",
+  "said": "[confident] きれいな花",
+  "kind": "sentence"
+ },
+ "くび": {
+  "file": "22deaaa84f7a.mp3",
+  "said": "くび",
+  "kind": "word"
+ },
+ "くもり": {
+  "file": "2ea8f3e9ba90.mp3",
+  "said": "くもり",
+  "kind": "word"
+ },
+ "げんきではなかった": {
+  "file": "fb501db4a2f5.mp3",
+  "said": "[confident] げんきではなかった",
+  "kind": "sentence"
+ },
+ "こうつうじこ": {
+  "file": "0e989a50e9e6.mp3",
+  "said": "こうつうじこ",
+  "kind": "word"
+ },
+ "こえ": {
+  "file": "291ce0bfd57b.mp3",
+  "said": "こえ",
+  "kind": "word"
+ },
+ "こくばん": {
+  "file": "ba4b1c352fe2.mp3",
+  "said": "こくばん",
+  "kind": "word"
+ },
+ "このカメラは重いし、色もよくないから、売れないかもしれません。": {
+  "file": "4d4e6db14c81.mp3",
+  "said": "[confident] このカメラは重いし、色もよくないから、売れないかもしれません。",
+  "kind": "sentence"
+ },
+ "こられる": {
+  "file": "70300f96b35d.mp3",
+  "said": "[confident] こられる",
+  "kind": "sentence"
+ },
+ "これは子供が描いた絵です。": {
+  "file": "3beb6bff848b.mp3",
+  "said": "[confident] これは子供が描いた絵です。",
+  "kind": "sentence"
+ },
+ "ごめんなさい": {
+  "file": "a4b6ee78a8b9.mp3",
+  "said": "[confident] ごめんなさい",
+  "kind": "sentence"
+ },
+ "さいふ": {
+  "file": "297a563fe997.mp3",
+  "said": "さいふ",
+  "kind": "word"
+ },
+ "さんぽ": {
+  "file": "b2a2c7fef240.mp3",
+  "said": "さんぽ",
+  "kind": "word"
+ },
+ "しつもん": {
+  "file": "086aff3156b3.mp3",
+  "said": "しつもん",
+  "kind": "word"
+ },
+ "しゃちょう": {
+  "file": "1266ff729a8d.mp3",
+  "said": "しゃちょう",
+  "kind": "word"
+ },
+ "しんせつ": {
+  "file": "016a1142ef7d.mp3",
+  "said": "しんせつ",
+  "kind": "word"
+ },
+ "じしん": {
+  "file": "1ba1296da62a.mp3",
+  "said": "じしん",
+  "kind": "word"
+ },
+ "じゅぎょう": {
+  "file": "ed45f312edd5.mp3",
+  "said": "じゅぎょう",
   "kind": "word"
  },
  "せつめいかい": {
@@ -14,9 +220,594 @@
   "said": "せつめいかい",
   "kind": "word"
  },
+ "そつぎょう": {
+  "file": "f0efa5092e46.mp3",
+  "said": "そつぎょう",
+  "kind": "word"
+ },
+ "たいふう": {
+  "file": "e0c90900fc75.mp3",
+  "said": "たいふう",
+  "kind": "word"
+ },
+ "たべて": {
+  "file": "0b4c4185ac08.mp3",
+  "said": "[confident] たべて",
+  "kind": "sentence"
+ },
+ "たべる": {
+  "file": "2e65baf82e33.mp3",
+  "said": "たべる",
+  "kind": "word"
+ },
+ "たべれば": {
+  "file": "64c837ada9c9.mp3",
+  "said": "[confident] たべれば",
+  "kind": "sentence"
+ },
+ "だ": {
+  "file": "b3d236275fac.mp3",
+  "said": "[confident] だ",
+  "kind": "sentence"
+ },
+ "つくえ": {
+  "file": "5e03737abb16.mp3",
+  "said": "つくえ",
+  "kind": "word"
+ },
+ "ている": {
+  "file": "e729f773fb7f.mp3",
+  "said": "[confident] ている",
+  "kind": "sentence"
+ },
+ "てんいん": {
+  "file": "cc9caa983496.mp3",
+  "said": "てんいん",
+  "kind": "word"
+ },
+ "て形": {
+  "file": "206b1b152ea5.mp3",
+  "said": "[confident] て形",
+  "kind": "sentence"
+ },
+ "て形、ます形": {
+  "file": "7121014fb852.mp3",
+  "said": "[confident] て形、ます形",
+  "kind": "sentence"
+ },
+ "できる": {
+  "file": "4279ccf9d87d.mp3",
+  "said": "[confident] できる",
+  "kind": "sentence"
+ },
+ "ときどき": {
+  "file": "744151957479.mp3",
+  "said": "ときどき",
+  "kind": "word"
+ },
+ "とくい": {
+  "file": "2213f2159570.mp3",
+  "said": "とくい",
+  "kind": "word"
+ },
+ "と思っています": {
+  "file": "4bf23281df94.mp3",
+  "said": "[confident] と思っています",
+  "kind": "sentence"
+ },
+ "どこがいいですか。": {
+  "file": "acc077e1de74.mp3",
+  "said": "[confident] どこがいいですか。",
+  "kind": "sentence"
+ },
+ "ない": {
+  "file": "9fccc80054f5.mp3",
+  "said": "[confident] ない",
+  "kind": "sentence"
+ },
+ "ならう": {
+  "file": "310e9076617a.mp3",
+  "said": "ならう",
+  "kind": "word"
+ },
+ "にがて": {
+  "file": "dd05444d2eba.mp3",
+  "said": "にがて",
+  "kind": "word"
+ },
+ "について": {
+  "file": "b01fdc5e1ac4.mp3",
+  "said": "[confident] について",
+  "kind": "sentence"
+ },
+ "ねる": {
+  "file": "e6ef98832920.mp3",
+  "said": "ねる",
+  "kind": "word"
+ },
+ "のせる": {
+  "file": "88a25e5fb677.mp3",
+  "said": "のせる",
+  "kind": "word"
+ },
+ "のち": {
+  "file": "59ebc8e840a2.mp3",
+  "said": "[confident] のち",
+  "kind": "sentence"
+ },
+ "のまない": {
+  "file": "612e9c38df19.mp3",
+  "said": "[confident] のまない",
+  "kind": "sentence"
+ },
+ "のむ": {
+  "file": "12bf65896f99.mp3",
+  "said": "のむ",
+  "kind": "word"
+ },
+ "のもう": {
+  "file": "a7860adffd4c.mp3",
+  "said": "[confident] のもう",
+  "kind": "sentence"
+ },
+ "のんだ": {
+  "file": "f25dc5a4b51f.mp3",
+  "said": "[confident] のんだ",
+  "kind": "sentence"
+ },
+ "は": {
+  "file": "1fa0519cfd09.mp3",
+  "said": "[confident] は",
+  "kind": "sentence"
+ },
+ "はなして": {
+  "file": "42fa48acd8a1.mp3",
+  "said": "[confident] はなして",
+  "kind": "sentence"
+ },
+ "はなせる": {
+  "file": "a8d42fce63b9.mp3",
+  "said": "[confident] はなせる",
+  "kind": "sentence"
+ },
+ "はれ": {
+  "file": "d1405ec935a4.mp3",
+  "said": "はれ",
+  "kind": "word"
+ },
+ "ひま": {
+  "file": "2ba2b2b3a69e.mp3",
+  "said": "ひま",
+  "kind": "word"
+ },
+ "ふんいき": {
+  "file": "071a042ae961.mp3",
+  "said": "ふんいき",
+  "kind": "word"
+ },
+ "ほそい": {
+  "file": "42ffe324e5bf.mp3",
+  "said": "ほそい",
+  "kind": "word"
+ },
+ "ほんこん": {
+  "file": "d99f637668c0.mp3",
+  "said": "ほんこん",
+  "kind": "word"
+ },
+ "まじめ": {
+  "file": "f0bb20ea29e8.mp3",
+  "said": "まじめ",
+  "kind": "word"
+ },
+ "まにあう": {
+  "file": "ca36aeaa3856.mp3",
+  "said": "まにあう",
+  "kind": "word"
+ },
+ "よかった！": {
+  "file": "f7a6b59336cc.mp3",
+  "said": "[confident] よかった！",
+  "kind": "sentence"
+ },
+ "らいげつ": {
+  "file": "8ebdb7babeb7.mp3",
+  "said": "らいげつ",
+  "kind": "word"
+ },
+ "カナダへの旅行は楽しかったです。": {
+  "file": "093b13fde0a9.mp3",
+  "said": "[confident] カナダへの旅行は楽しかったです。",
+  "kind": "sentence"
+ },
+ "ランニングマシンで走る。": {
+  "file": "cacdaf47132b.mp3",
+  "said": "[confident] ランニングマシンで走る。",
+  "kind": "sentence"
+ },
+ "一人で旅行に来ました。": {
+  "file": "24205d42dbd4.mp3",
+  "said": "[confident] 一人で旅行に来ました。",
+  "kind": "sentence"
+ },
+ "三冊で500円です。": {
+  "file": "ec0c705c2283.mp3",
+  "said": "[confident] 三冊で500円です。",
+  "kind": "sentence"
+ },
+ "乗せる": {
+  "file": "3b248c34a296.mp3",
+  "said": "[confident] 乗せる",
+  "kind": "sentence"
+ },
+ "交通事故で会社に遅れました。": {
+  "file": "22e4c67c6e33.mp3",
+  "said": "[confident] 交通事故で会社に遅れました。",
+  "kind": "sentence"
+ },
+ "会議で色々質問をしました。": {
+  "file": "e367011b6756.mp3",
+  "said": "[confident] 会議で色々質問をしました。",
+  "kind": "sentence"
+ },
+ "先生かもしれません": {
+  "file": "3b715a933818.mp3",
+  "said": "[confident] 先生かもしれません",
+  "kind": "sentence"
+ },
+ "先生だったかもしれません": {
+  "file": "1530d87c5576.mp3",
+  "said": "[confident] 先生だったかもしれません",
+  "kind": "sentence"
+ },
+ "公園を散歩する。": {
+  "file": "9731adf4f6b2.mp3",
+  "said": "[confident] 公園を散歩する。",
+  "kind": "sentence"
+ },
+ "勉強で忙しいです。": {
+  "file": "d3b96ddaa958.mp3",
+  "said": "[confident] 勉強で忙しいです。",
+  "kind": "sentence"
+ },
+ "図書館で勉強します。": {
+  "file": "184fbe1b42e0.mp3",
+  "said": "[confident] 図書館で勉強します。",
+  "kind": "sentence"
+ },
+ "売れる": {
+  "file": "a7f3a3da6374.mp3",
+  "said": "[confident] 売れる",
+  "kind": "sentence"
+ },
+ "夏休みに行った所": {
+  "file": "222418d388cb.mp3",
+  "said": "[confident] 夏休みに行った所",
+  "kind": "sentence"
+ },
+ "大きい声で読んでください。": {
+  "file": "b94b1cbf4480.mp3",
+  "said": "[confident] 大きい声で読んでください。",
+  "kind": "sentence"
+ },
+ "学校を卒業する。": {
+  "file": "1c76ee5bbfd8.mp3",
+  "said": "[confident] 学校を卒業する。",
+  "kind": "sentence"
+ },
+ "学生じゃない": {
+  "file": "167af8cff239.mp3",
+  "said": "[confident] 学生じゃない",
+  "kind": "sentence"
+ },
+ "家族は香港にいます。": {
+  "file": "510182df709e.mp3",
+  "said": "[confident] 家族は香港にいます。",
+  "kind": "sentence"
+ },
+ "小林さんは目が大きいです。": {
+  "file": "a8dcd6a992f0.mp3",
+  "said": "[confident] 小林さんは目が大きいです。",
+  "kind": "sentence"
+ },
+ "山で写真を撮る。": {
+  "file": "904bbc2e93dd.mp3",
+  "said": "[confident] 山で写真を撮る。",
+  "kind": "sentence"
+ },
+ "帰れない": {
+  "file": "8f69d9a91b96.mp3",
+  "said": "[confident] 帰れない",
+  "kind": "sentence"
+ },
+ "帰れる": {
+  "file": "576cd0ec86ee.mp3",
+  "said": "[confident] 帰れる",
+  "kind": "sentence"
+ },
+ "店員はあまり親切じゃないと思います。": {
+  "file": "6da0e5f5bdd8.mp3",
+  "said": "[confident] 店員はあまり親切じゃないと思います。",
+  "kind": "sentence"
+ },
+ "彼はテニスが上手かもしれない。": {
+  "file": "cbbddff95c40.mp3",
+  "said": "[confident] 彼はテニスが上手かもしれない。",
+  "kind": "sentence"
+ },
+ "彼はテニスが上手です。": {
+  "file": "7e251968eb0b.mp3",
+  "said": "[confident] 彼はテニスが上手です。",
+  "kind": "sentence"
+ },
+ "待て": {
+  "file": "85bfb197bd57.mp3",
+  "said": "[confident] 待て",
+  "kind": "sentence"
+ },
+ "日本料理について、どう思いますか。": {
+  "file": "5f1f1d6c5d28.mp3",
+  "said": "[confident] 日本料理について、どう思いますか。",
+  "kind": "sentence"
+ },
+ "日本語が分かります。": {
+  "file": "974aeefb2391.mp3",
+  "said": "[confident] 日本語が分かります。",
+  "kind": "sentence"
+ },
+ "日本語の本": {
+  "file": "21fbe1265435.mp3",
+  "said": "[confident] 日本語の本",
+  "kind": "sentence"
+ },
+ "明日は晴れると思います。": {
+  "file": "31b73d7bf939.mp3",
+  "said": "[confident] 明日は晴れると思います。",
+  "kind": "sentence"
+ },
+ "明日は雨だと思います。": {
+  "file": "1a1502b6eddf.mp3",
+  "said": "[confident] 明日は雨だと思います。",
+  "kind": "sentence"
+ },
+ "明日は雨でしょう。": {
+  "file": "9d65ea722d86.mp3",
+  "said": "[confident] 明日は雨でしょう。",
+  "kind": "sentence"
+ },
+ "明日ロビーで説明会があります。": {
+  "file": "a6d2b1f0138f.mp3",
+  "said": "[confident] 明日ロビーで説明会があります。",
+  "kind": "sentence"
+ },
+ "昨日は雨だったでしょう。": {
+  "file": "b2cea87a4b09.mp3",
+  "said": "[confident] 昨日は雨だったでしょう。",
+  "kind": "sentence"
+ },
+ "昨日台風で学校は休みでした。": {
+  "file": "2b5c6240a72a.mp3",
+  "said": "[confident] 昨日台風で学校は休みでした。",
+  "kind": "sentence"
+ },
+ "昨日買った本": {
+  "file": "e023a65419b3.mp3",
+  "said": "[confident] 昨日買った本",
+  "kind": "sentence"
+ },
+ "晴れのち曇り": {
+  "file": "80ff6921af7e.mp3",
+  "said": "[confident] 晴れのち曇り",
+  "kind": "sentence"
+ },
+ "晴れ時々曇り": {
+  "file": "c98dfa81ec14.mp3",
+  "said": "[confident] 晴れ時々曇り",
+  "kind": "sentence"
+ },
+ "暑い": {
+  "file": "2f7806f919a5.mp3",
+  "said": "[confident] 暑い",
+  "kind": "sentence"
+ },
+ "暑かった": {
+  "file": "89ea3c97e741.mp3",
+  "said": "[confident] 暑かった",
+  "kind": "sentence"
+ },
+ "曇りのち晴れ": {
+  "file": "e5087e89d3ba.mp3",
+  "said": "[confident] 曇りのち晴れ",
+  "kind": "sentence"
+ },
+ "書いた": {
+  "file": "e35d4dc0e771.mp3",
+  "said": "[confident] 書いた",
+  "kind": "sentence"
+ },
+ "書いて": {
+  "file": "d16f9af5210e.mp3",
+  "said": "[confident] 書いて",
+  "kind": "sentence"
+ },
+ "書いてください": {
+  "file": "761723d248bc.mp3",
+  "said": "[confident] 書いてください",
+  "kind": "sentence"
+ },
+ "書かされる": {
+  "file": "f3bc4e365078.mp3",
+  "said": "[confident] 書かされる",
+  "kind": "sentence"
+ },
+ "書かせる": {
+  "file": "0a3911151b97.mp3",
+  "said": "[confident] 書かせる",
+  "kind": "sentence"
+ },
+ "書かない": {
+  "file": "b12fa358c3a6.mp3",
+  "said": "[confident] 書かない",
+  "kind": "sentence"
+ },
+ "書かれる": {
+  "file": "2b62caff329a.mp3",
+  "said": "[confident] 書かれる",
+  "kind": "sentence"
+ },
+ "書け": {
+  "file": "c119df27bb61.mp3",
+  "said": "[confident] 書け",
+  "kind": "sentence"
+ },
+ "書けた": {
+  "file": "38bfc4b4880e.mp3",
+  "said": "[confident] 書けた",
+  "kind": "sentence"
+ },
+ "書けば": {
+  "file": "6796707ef2ab.mp3",
+  "said": "[confident] 書けば",
+  "kind": "sentence"
+ },
+ "書ける": {
+  "file": "c48a5e6c4b8b.mp3",
+  "said": "[confident] 書ける",
+  "kind": "sentence"
+ },
+ "書こう": {
+  "file": "34280d50e361.mp3",
+  "said": "[confident] 書こう",
+  "kind": "sentence"
+ },
+ "机の上に本があります。": {
+  "file": "eb66a2be2a54.mp3",
+  "said": "[confident] 机の上に本があります。",
+  "kind": "sentence"
+ },
+ "来月、村で運動会があります。": {
+  "file": "62f40a35a58c.mp3",
+  "said": "[confident] 来月、村で運動会があります。",
+  "kind": "sentence"
+ },
+ "東京で地震がありました。": {
+  "file": "ff6f6107a895.mp3",
+  "said": "[confident] 東京で地震がありました。",
+  "kind": "sentence"
+ },
+ "林さんはどなたですか。  私が林です。": {
+  "file": "584df3fdc074.mp3",
+  "said": "[confident] 林さんはどなたですか。  私が林です。",
+  "kind": "sentence"
+ },
+ "枝が折れた。": {
+  "file": "29b74c87c7cf.mp3",
+  "said": "[confident] 枝が折れた。",
+  "kind": "sentence"
+ },
+ "母が作りました。": {
+  "file": "8321307dedba.mp3",
+  "said": "[confident] 母が作りました。",
+  "kind": "sentence"
+ },
+ "母を車に乗せて駅まで行く。": {
+  "file": "1ea921529136.mp3",
+  "said": "[confident] 母を車に乗せて駅まで行く。",
+  "kind": "sentence"
+ },
+ "毎日自転車で会社へ行きます。": {
+  "file": "23ba0dfbbc5c.mp3",
+  "said": "[confident] 毎日自転車で会社へ行きます。",
+  "kind": "sentence"
+ },
  "泳いで": {
   "file": "2e805c373341.mp3",
   "said": "[confident] 泳いで",
+  "kind": "sentence"
+ },
+ "漢字が覚えられない。": {
+  "file": "ac5465069d73.mp3",
+  "said": "[confident] 漢字が覚えられない。",
+  "kind": "sentence"
+ },
+ "社長は何時に来ますか。": {
+  "file": "11264b6aafa3.mp3",
+  "said": "[confident] 社長は何時に来ますか。",
+  "kind": "sentence"
+ },
+ "私は子供が描いた絵を見ました。": {
+  "file": "6876daeb8ae6.mp3",
+  "said": "[confident] 私は子供が描いた絵を見ました。",
+  "kind": "sentence"
+ },
+ "私は暇だから行くけど": {
+  "file": "f4b6b2d103c0.mp3",
+  "said": "[confident] 私は暇だから行くけど",
+  "kind": "sentence"
+ },
+ "私は暇だから行くけど。": {
+  "file": "fcbf62163ea2.mp3",
+  "said": "[confident] 私は暇だから行くけど。",
+  "kind": "sentence"
+ },
+ "私は猫が好きです。": {
+  "file": "7eb51044f0f3.mp3",
+  "said": "[confident] 私は猫が好きです。",
+  "kind": "sentence"
+ },
+ "私は電気をつけました。": {
+  "file": "422694a24721.mp3",
+  "said": "[confident] 私は電気をつけました。",
+  "kind": "sentence"
+ },
+ "空を飛ぶ": {
+  "file": "6f52a1b4c88e.mp3",
+  "said": "[confident] 空を飛ぶ",
+  "kind": "sentence"
+ },
+ "窓から山が見えます。": {
+  "file": "bd539ceaf3e3.mp3",
+  "said": "[confident] 窓から山が見えます。",
+  "kind": "sentence"
+ },
+ "行く": {
+  "file": "638c386a4d8a.mp3",
+  "said": "[confident] 行く",
+  "kind": "sentence"
+ },
+ "行って": {
+  "file": "eb0359dbf75d.mp3",
+  "said": "[confident] 行って",
+  "kind": "sentence"
+ },
+ "話して": {
+  "file": "af0104b6dd2c.mp3",
+  "said": "[confident] 話して",
+  "kind": "sentence"
+ },
+ "話せる": {
+  "file": "20d4cfc2f641.mp3",
+  "said": "[confident] 話せる",
+  "kind": "sentence"
+ },
+ "誰が三時に来ますか。": {
+  "file": "0bcb7af5f137.mp3",
+  "said": "[confident] 誰が三時に来ますか。",
+  "kind": "sentence"
+ },
+ "象は鼻が長い。": {
+  "file": "9c495ee4776f.mp3",
+  "said": "[confident] 象は鼻が長い。",
+  "kind": "sentence"
+ },
+ "財布がない！": {
+  "file": "b6b9c1a78411.mp3",
+  "said": "[confident] 財布がない！",
+  "kind": "sentence"
+ },
+ "買った": {
+  "file": "6db0d6191573.mp3",
+  "said": "[confident] 買った",
   "kind": "sentence"
  },
  "買って": {
@@ -24,9 +815,84 @@
   "said": "[confident] 買って",
   "kind": "sentence"
  },
+ "車が欲しいです。": {
+  "file": "2e50f45e902b.mp3",
+  "said": "[confident] 車が欲しいです。",
+  "kind": "sentence"
+ },
+ "部屋を出る": {
+  "file": "e952bae1fedc.mp3",
+  "said": "[confident] 部屋を出る",
+  "kind": "sentence"
+ },
+ "部屋を出る。": {
+  "file": "a7002044ec2c.mp3",
+  "said": "[confident] 部屋を出る。",
+  "kind": "sentence"
+ },
+ "鈴木さんは真面目だと思います。": {
+  "file": "a8bb7718df56.mp3",
+  "said": "[confident] 鈴木さんは真面目だと思います。",
+  "kind": "sentence"
+ },
+ "間に合う": {
+  "file": "19a6a5342b22.mp3",
+  "said": "[confident] 間に合う",
+  "kind": "sentence"
+ },
+ "隣の部屋から音楽が聞こえます。": {
+  "file": "0668fce936eb.mp3",
+  "said": "[confident] 隣の部屋から音楽が聞こえます。",
+  "kind": "sentence"
+ },
+ "電気がついている。": {
+  "file": "11a87d066bc1.mp3",
+  "said": "[confident] 電気がついている。",
+  "kind": "sentence"
+ },
+ "食べない": {
+  "file": "307f3bf7a046.mp3",
+  "said": "[confident] 食べない",
+  "kind": "sentence"
+ },
+ "食べよう": {
+  "file": "33e1a1523c9d.mp3",
+  "said": "[confident] 食べよう",
+  "kind": "sentence"
+ },
+ "食べられる": {
+  "file": "416893eaf4f1.mp3",
+  "said": "[confident] 食べられる",
+  "kind": "sentence"
+ },
+ "食べろ": {
+  "file": "c50667c149be.mp3",
+  "said": "[confident] 食べろ",
+  "kind": "sentence"
+ },
  "飲んで": {
   "file": "0e3cd134c62a.mp3",
   "said": "[confident] 飲んで",
+  "kind": "sentence"
+ },
+ "駅の前に喫茶店がたくさんある。": {
+  "file": "dbbc17db5cc4.mp3",
+  "said": "[confident] 駅の前に喫茶店がたくさんある。",
+  "kind": "sentence"
+ },
+ "鳥が水を飲んでいる。": {
+  "file": "d52e93edf714.mp3",
+  "said": "[confident] 鳥が水を飲んでいる。",
+  "kind": "sentence"
+ },
+ "麒麟は首が長い。だから高いところの葉が食べられる。": {
+  "file": "4ad7abc7bb6c.mp3",
+  "said": "[confident] 麒麟は首が長い。だから高いところの葉が食べられる。",
+  "kind": "sentence"
+ },
+ "黒板に字が書いてある。": {
+  "file": "e6001188a378.mp3",
+  "said": "[confident] 黒板に字が書いてある。",
   "kind": "sentence"
  }
 }

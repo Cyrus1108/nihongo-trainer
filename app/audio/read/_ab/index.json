@@ -1,0 +1,202 @@
+{
+ "うれる": {
+  "file": "8afe2a0b4f13.mp3",
+  "said": "売れる",
+  "kind": "word"
+ },
+ "うんどうかい": {
+  "file": "c8a56d8d48c3.mp3",
+  "said": "運動会",
+  "kind": "word"
+ },
+ "えだ": {
+  "file": "a7c172e8f284.mp3",
+  "said": "枝",
+  "kind": "word"
+ },
+ "おくれる": {
+  "file": "0bb444ff42f6.mp3",
+  "said": "遅れる",
+  "kind": "word"
+ },
+ "おぼえる": {
+  "file": "a908a3c42bdc.mp3",
+  "said": "覚える",
+  "kind": "word"
+ },
+ "おんせん": {
+  "file": "0953db75f2a7.mp3",
+  "said": "温泉",
+  "kind": "word"
+ },
+ "きっさてん": {
+  "file": "8755c0574f02.mp3",
+  "said": "喫茶店",
+  "kind": "word"
+ },
+ "くび": {
+  "file": "22deaaa84f7a.mp3",
+  "said": "首",
+  "kind": "word"
+ },
+ "くもり": {
+  "file": "2ea8f3e9ba90.mp3",
+  "said": "曇り",
+  "kind": "word"
+ },
+ "こうつうじこ": {
+  "file": "0e989a50e9e6.mp3",
+  "said": "交通事故",
+  "kind": "word"
+ },
+ "こえ": {
+  "file": "291ce0bfd57b.mp3",
+  "said": "声",
+  "kind": "word"
+ },
+ "こくばん": {
+  "file": "ba4b1c352fe2.mp3",
+  "said": "黒板",
+  "kind": "word"
+ },
+ "さいふ": {
+  "file": "297a563fe997.mp3",
+  "said": "財布",
+  "kind": "word"
+ },
+ "さんぽ": {
+  "file": "b2a2c7fef240.mp3",
+  "said": "散歩",
+  "kind": "word"
+ },
+ "しつもん": {
+  "file": "086aff3156b3.mp3",
+  "said": "質問",
+  "kind": "word"
+ },
+ "しゃちょう": {
+  "file": "1266ff729a8d.mp3",
+  "said": "社長",
+  "kind": "word"
+ },
+ "しんせつ": {
+  "file": "016a1142ef7d.mp3",
+  "said": "親切",
+  "kind": "word"
+ },
+ "じしん": {
+  "file": "1ba1296da62a.mp3",
+  "said": "地震",
+  "kind": "word"
+ },
+ "じゅぎょう": {
+  "file": "ed45f312edd5.mp3",
+  "said": "授業",
+  "kind": "word"
+ },
+ "せつめいかい": {
+  "file": "2f34f7e27652.mp3",
+  "said": "説明会",
+  "kind": "word"
+ },
+ "そつぎょう": {
+  "file": "f0efa5092e46.mp3",
+  "said": "卒業",
+  "kind": "word"
+ },
+ "たいふう": {
+  "file": "e0c90900fc75.mp3",
+  "said": "台風",
+  "kind": "word"
+ },
+ "たべる": {
+  "file": "2e65baf82e33.mp3",
+  "said": "食べる",
+  "kind": "word"
+ },
+ "つくえ": {
+  "file": "5e03737abb16.mp3",
+  "said": "机",
+  "kind": "word"
+ },
+ "てんいん": {
+  "file": "cc9caa983496.mp3",
+  "said": "店員",
+  "kind": "word"
+ },
+ "ときどき": {
+  "file": "744151957479.mp3",
+  "said": "時々",
+  "kind": "word"
+ },
+ "とくい": {
+  "file": "2213f2159570.mp3",
+  "said": "得意",
+  "kind": "word"
+ },
+ "ならう": {
+  "file": "310e9076617a.mp3",
+  "said": "習う",
+  "kind": "word"
+ },
+ "にがて": {
+  "file": "dd05444d2eba.mp3",
+  "said": "苦手",
+  "kind": "word"
+ },
+ "ねる": {
+  "file": "e6ef98832920.mp3",
+  "said": "寝る",
+  "kind": "word"
+ },
+ "のせる": {
+  "file": "88a25e5fb677.mp3",
+  "said": "乗せる",
+  "kind": "word"
+ },
+ "のむ": {
+  "file": "12bf65896f99.mp3",
+  "said": "飲む",
+  "kind": "word"
+ },
+ "はれ": {
+  "file": "d1405ec935a4.mp3",
+  "said": "晴れ",
+  "kind": "word"
+ },
+ "ひま": {
+  "file": "2ba2b2b3a69e.mp3",
+  "said": "暇",
+  "kind": "word"
+ },
+ "ふんいき": {
+  "file": "071a042ae961.mp3",
+  "said": "雰囲気",
+  "kind": "word"
+ },
+ "ほそい": {
+  "file": "42ffe324e5bf.mp3",
+  "said": "細い",
+  "kind": "word"
+ },
+ "ほんこん": {
+  "file": "d99f637668c0.mp3",
+  "said": "香港",
+  "kind": "word"
+ },
+ "まじめ": {
+  "file": "f0bb20ea29e8.mp3",
+  "said": "真面目",
+  "kind": "word"
+ },
+ "まにあう": {
+  "file": "ca36aeaa3856.mp3",
+  "said": "間に合う",
+  "kind": "word"
+ },
+ "らいげつ": {
+  "file": "8ebdb7babeb7.mp3",
+  "said": "来月",
+  "kind": "word"
+ }
+}

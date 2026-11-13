@@ -43,7 +43,21 @@ def pauses(db):
     loud = [d > thr for d in db]
     if True not in loud:
         return 0, 0, []
-    a, b = loud.index(True), len(loud) - 1 - loud[::-1].index(True)
+    # 开头、结尾不到 50 毫秒的一小点声音（气声、收尾的杂音）不算话：不然它和话之间的那段静音会被当成「话中间的停顿」
+    segs, i = [], 0
+    while i < len(loud):
+        if loud[i]:
+            j = i
+            while j < len(loud) and loud[j]:
+                j += 1
+            segs.append((i, j)); i = j
+        else:
+            i += 1
+    while len(segs) > 1 and segs[-1][1] - segs[-1][0] < 5:
+        segs.pop()
+    while len(segs) > 1 and segs[0][1] - segs[0][0] < 5:
+        segs.pop(0)
+    a, b = segs[0][0], segs[-1][1] - 1
     gaps, i = [], a
     while i <= b:
         if not loud[i]:
