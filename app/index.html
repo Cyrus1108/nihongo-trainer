@@ -18,7 +18,7 @@
       </nav>
       <span class="read" id="today"></span>
     </div>
-    <div class="stat"><span class="k">今日进度</span><span class="vrow"><span class="v" id="vDone"><b class="n" id="nDone">0</b>/<span id="nTotal">0</span></span><span class="delta" id="dDone" hidden></span></span><i class="bar"><b id="barDone"></b></i></div>
+    <div class="stat"><span class="k" id="kDone">今日进度</span><span class="vrow"><span class="v" id="vDone"><b class="n" id="nDone">0</b>/<span id="nTotal">0</span></span><span class="delta" id="dDone" hidden></span></span><i class="bar"><b id="barDone"></b></i></div>
     <div class="stat"><span class="k">连对</span><span class="vrow"><span class="v" id="vCombo"><b class="n" id="nCombo">0</b></span><span class="delta" id="dCombo" hidden></span></span></div>
     <div class="stat"><span class="k">连续天数</span><span class="v" id="vStreak">0</span></div>
     <div class="stat"><span class="k" id="kDays">距离考试</span><span class="v" id="vDays">0</span></div>
@@ -60,6 +60,9 @@
             <button class="btn" data-flag="unclear" type="button" hidden>题目看不懂</button>
             <span class="k" id="flagDone" hidden>记下了</span>
           </div>
+          <button class="btn" id="back" type="button" hidden>回到今天的课表</button>
+          <button class="btn" id="toPlace" type="button" hidden>摸底</button>
+          <button class="btn" id="toDrill" type="button" hidden>加练</button>
           <button class="btn" id="more" hidden>再来一组</button>
           <button class="btn" id="toMap" hidden>看地图</button>
           <button class="btn" id="next" hidden>下一题</button>

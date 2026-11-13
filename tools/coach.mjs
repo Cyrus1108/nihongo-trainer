@@ -78,13 +78,14 @@ say(`记录一共 ${upto.length} 条，从 ${upto[0].d} 开始，练过 ${new Se
 /* ---------- 这一周 ---------- */
 say('');
 say('【这一周】');
-const daily = new Map(Core.dailyStats(upto).map(x => [x.d, x]));
-const sum = {answers: 0, drill: 0, ms: 0, untimed: 0, fresh: 0, review: 0, distinct: 0, firstOk: 0}, missed = [];
+const daily = new Map(Core.dailyStats(upto, eng).map(x => [x.d, x]));   // 摸底开着时，摸底的作答不算新学
+const sum = {answers: 0, drill: 0, place: 0, ms: 0, untimed: 0, fresh: 0, review: 0, distinct: 0, firstOk: 0}, missed = [];
 for (let i = 0; i < 7; i++) {
   const d = Core.addDays(from, i), x = daily.get(d);
   if (!x) { missed.push(`${md(d)} ${wd(d)}`); continue; }
-  for (const k in sum) sum[k] += x[k];
-  say(`${md(d)} ${wd(d)}　作答 ${x.answers} 次${x.drill ? `（其中加练 ${x.drill} 次）` : ''}，新学 ${x.fresh} 题，复习 ${x.review} 题，` +
+  for (const k in sum) sum[k] += x[k] || 0;
+  const side = [x.drill ? `加练 ${x.drill} 次` : '', x.place ? `摸底 ${x.place} 次` : ''].filter(Boolean).join('、');
+  say(`${md(d)} ${wd(d)}　作答 ${x.answers} 次${side ? `（其中${side}）` : ''}，新学 ${x.fresh} 题，复习 ${x.review} 题，` +
       `第一次就答对 ${pct(x.firstOk, x.distinct)}，用时约 ${minutes(x.ms)}${x.untimed ? `（另有 ${x.untimed} 次没记用时）` : ''}`);
 }
 const came = 7 - missed.length;
@@ -108,7 +109,7 @@ if (ret.all.d30.n && ret.all.d30.n < 30) say('到期复习还不到 30 题，比
 /* ---------- 弱项 ---------- */
 say('');
 say('【弱项】按最近的作答算，近的分量大');
-const weak = Core.weakness(items, upto, today);
+const weak = Core.weakness(items, upto, today, eng);   // 摸底开着时，摸底的作答不算
 const by = s => weak.filter(w => w.status === s);
 const line = (w, i) => `${i + 1}. ${pname(w.id)}　${w.reason}`;
 if (by('weak').length) by('weak').forEach((w, i) => say(line(w, i)));
@@ -125,7 +126,7 @@ if (unknown.length) {
 /* ---------- 难题 ---------- */
 say('');
 say('【难题】怎么练都记不住的题');
-const hard = Core.leeches(items, upto, today);
+const hard = Core.leeches(items, upto, today, null, eng);
 if (!hard.length) say('没有。（标准：答对过又答错 3 次以上，或者错了 3 次以上、而且错的占四成以上）');
 for (const h of hard.slice(0, 15)) {
   say(`- ${h.id}　${iname(h.item)}　答 ${h.n} 次错 ${h.misses} 次${h.lapses ? `，其中答对过又错 ${h.lapses} 次` : ''}`);
@@ -133,6 +134,20 @@ for (const h of hard.slice(0, 15)) {
   if (h.common) say(`  常答成：${h.common.ans}（${h.common.n} 次）`);
 }
 if (hard.length > 15) say(`另有 ${hard.length - 15} 道没列出来。`);
+
+/* ---------- 摸底 ---------- */
+const ps = Core.placementStats(items, upto, eng);
+if (ps) {
+  say('');
+  say('【摸底】每个词只问一道题，认得的两到四周后再出，不认得的先学');
+  say(`有摸底题的词 ${ps.words} 个：摸过 ${ps.probed} 个，还剩 ${ps.left} 个没摸。`);
+  if (ps.probed) {
+    say(`摸底时认得 ${ps.known} 个${ps.lost ? `（其中 ${ps.lost} 个后来复习答错了，已经改回照普通的词学）` : ''}，不认得 ${ps.unknown} 个${ps.other ? `；另有 ${ps.other} 个是摸底关着时当普通题做的` : ''}。`);
+    const ws = Core.wordStats(items, Core.replay(upto, undefined, eng, items));
+    say(`学会的词 ${ws.learned} 个，不含摸底认得的 ${ws.placed} 个：计划的起点词汇量本来就假设他认得这些词，再加就重复算了。`);
+    say('摸底的作答不算新学、不算弱项和难题、不算答题速度；之后对这些题的复习照常算。');
+  }
+}
 
 /* ---------- 到期量 ---------- */
 say('');
@@ -149,6 +164,6 @@ say('这里只按现在的记录算，以后答错的题会再加进来。');
 /* ---------- 开关 ---------- */
 say('');
 const lessons = [...Core.activeLessons(eng, today)];
-say(`出题开关：按弱项排先后 ${eng && eng.weak ? '开' : '关'}；本周课堂 ${lessons.length ? lessons.map(pname).join('、') : '没设'}；加练记录${Core.drillMode(eng) === 'schedule' ? '当成正式复习' : '只计入统计'}。`);
+say(`出题开关：摸底 ${Core.placeOn(eng) ? '开' : '关'}；按弱项排先后 ${eng && eng.weak ? '开' : '关'}；本周课堂 ${lessons.length ? lessons.map(pname).join('、') : '没设'}；加练记录${Core.drillMode(eng) === 'schedule' ? '当成正式复习' : '只计入统计'}。`);
 
 console.log(out.join('\n'));

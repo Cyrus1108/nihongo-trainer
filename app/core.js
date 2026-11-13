@@ -37,8 +37,11 @@
   const drillMode = eng => (eng && eng.drill === 'schedule' ? 'schedule' : 'stats');
 
   // 一条记录对排程的作用。改了排程返回 true。
-  function step(st, r, sched) {
+  // pr 是摸底的重算状态（placeRun），只在 engine.placement 开着、又给了题库时才有；没有时和加摸底之前一模一样。
+  function step(st, r, sched, pr) {
     let s = st.get(r.item);
+    const isNew = !s && !isDrill(r);
+    if (pr) placeNote(pr, r, isNew);
     if (isDrill(r)) {
       if (!s) return false;   // 没正式学过的题不该出现在加练里，出现了也不算
       s.tries++;
@@ -49,7 +52,8 @@
       if (s.lastDay === r.d) return false;
     }
     s.lastDay = r.d;
-    if (r.ok) { s.interval = nextInterval(s.interval); s.reps++; }
+    const gap = pr && isNew && r.ok ? placeSkip(pr, r) : 0;
+    if (r.ok) { s.interval = gap || nextInterval(s.interval); s.reps++; }
     else { s.interval = 0; s.lapses++; }
     s.due = addDays(r.d, Math.max(1, s.interval));
     return true;
@@ -57,14 +61,93 @@
 
   // 从日志重算每道题的状态。同一天里只有第一次作答会改排程，之后的重做只记次数。
   // beforeDay 给了的话，只算这一天之前的记录（用来得到“今天开始时”的状态）。
-  // eng 是 cfg.engine，只用来决定加练记录怎么算；没有加练记录时给不给都一样。
-  function replay(log, beforeDay, eng) {
-    const st = new Map(), sched = drillMode(eng) === 'schedule';
+  // eng 是 cfg.engine，决定加练记录怎么算；items 是题库，只有 eng.placement 开着时才用到（摸底的规则要知道哪些题是同一个词）。
+  // 摸底开着时，返回的 Map 上另挂一个 place（见 placeFinish），其余和以前一样。
+  function replay(log, beforeDay, eng, items) {
+    const st = new Map(), sched = drillMode(eng) === 'schedule', pr = placeRun(items, eng);
     for (const r of log) {
       if (beforeDay && r.d >= beforeDay) continue;
-      step(st, r, sched);
+      step(st, r, sched, pr);
     }
+    if (pr) st.place = placeFinish(pr);
     return st;
+  }
+
+  /* ---------- 摸底 ----------
+     每个词只问一道摸底题（带 probe: 1），认得的往后放，不认得的先学。开关是 cfg.engine.placement，默认关。
+     摸底那一组的作答带 place: 1。所有规则都在重算里，不写任何他没答过的记录：
+       1. 一道题的第一条记录带 place 而且答对：下一次复习放到 16 到 30 天后（按题目 id 固定地算）。这个词算「认得」。
+       2. 认得的词（摸底题第一条记录带 place 且答对，之后没答错过；加练里答错也算答错）：
+          带 covered 的题一直不出；其余的题从「摸底那天 + 摸底题的天数」起才当新题出，第一次就答对的同样放到 16 到 30 天后。
+       3. 摸底答错：照常明天复习，这个词其余的题排到新单词的最前面（按摸底的先后）。
+       4. 还没摸过底的词：它的题都不当新题出（摸底题只在摸底里出）。
+     开关关着时 place 记录当普通记录算。 */
+  const PLACE_MIN = 16, PLACE_SPAN = 15;   // 16 到 30 天
+  const isPlace = r => !!(r && r.place);
+  const placeOn = eng => !!(eng && eng.placement);
+  // 同一个 id 永远同一个数，几百道题分散到 15 天里到期
+  function placeGap(id) {
+    let h = 2166136261; for (const c of String(id)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); }
+    return PLACE_MIN + ((h >>> 0) % PLACE_SPAN);
+  }
+  // 题库里摸底要用的关系：哪道题属于哪个词、哪个词的摸底题是哪道、哪些题被摸底题盖住。只看有摸底题的词。
+  const ctxMemo = new WeakMap();
+  function placeCtx(items, eng) {
+    if (!placeOn(eng) || !Array.isArray(items)) return null;
+    let pc = ctxMemo.get(items); if (pc) return pc;
+    const wordKey = it => it.word || it.q;
+    const probe = new Map();
+    for (const it of items) if (it.probe && it.skill === 'vocab' && !probe.has(wordKey(it))) probe.set(wordKey(it), it.id);
+    const word = new Map(), covered = new Set(), probeIds = new Set(probe.values());
+    for (const it of items) {
+      if (it.skill !== 'vocab' || !probe.has(wordKey(it))) continue;
+      word.set(it.id, wordKey(it));
+      if (it.covered && !probeIds.has(it.id)) covered.add(it.id);
+    }
+    pc = {word, probe, probeIds, covered};
+    ctxMemo.set(items, pc);
+    return pc;
+  }
+  function placeRun(items, eng) { const pc = placeCtx(items, eng); return pc ? {pc, words: new Map(), n: 0} : null; }
+  // 记下摸底题的结果：第一条记录（d、ok、是不是摸底、第几条）和之后有没有答错过
+  function placeNote(pr, r, isNew) {
+    pr.n++;
+    if (!pr.pc.probeIds.has(r.item)) return;
+    const w = pr.pc.word.get(r.item), ws = pr.words.get(w);
+    if (!ws) { if (isNew) pr.words.set(w, {first: {d: r.d, ok: !!r.ok, place: isPlace(r), idx: pr.n}, failed: false}); }
+    else if (!r.ok) ws.failed = true;
+  }
+  const wsKnown = ws => !!(ws && ws.first.place && ws.first.ok && !ws.failed);
+  // 第一次作答就答对时，要不要直接放到 16 到 30 天后：摸底题答对，或者认得的词的其余题答对。返回天数，0 表示照常。
+  function placeSkip(pr, r) {
+    if (isPlace(r)) return placeGap(r.item);
+    const w = pr.pc.word.get(r.item);
+    if (!w || pr.pc.probeIds.has(r.item)) return 0;
+    return wsKnown(pr.words.get(w)) ? placeGap(r.item) : 0;
+  }
+  // 重算完的摸底情况：每个词 {first, failed}；hidden 是一直不出的题（认得的词里带 covered 的）
+  function placeFinish(pr) {
+    const {pc, words} = pr, hidden = new Set();
+    for (const id of pc.covered) if (wsKnown(words.get(pc.word.get(id)))) hidden.add(id);
+    return {pc, words, hidden, known: w => wsKnown(words.get(w))};
+  }
+  // 一道题能不能当新题出（摸底开着时）。pl 是 replay 挂上的 place。
+  function placeOpen(pl, it, today) {
+    const w = pl.pc.word.get(it.id);
+    if (!w) return true;                              // 没有摸底题的词，照旧
+    if (pl.pc.probeIds.has(it.id)) return false;      // 摸底题只在摸底里出
+    const ws = pl.words.get(w);
+    if (!ws) return false;                            // 还没摸过底
+    if (!ws.first.place) return true;                 // 摸底题是当普通题做过的，照旧
+    if (!wsKnown(ws)) return true;                    // 不认得，或者后来答错了
+    if (pl.pc.covered.has(it.id)) return false;
+    return today >= addDays(ws.first.d, placeGap(pl.pc.probe.get(w)));
+  }
+  // 摸底答错的词：{词: 摸底的先后}，它们其余的题排到新单词最前面。
+  function placeFront(pl) {
+    const rank = new Map();
+    for (const [w, ws] of pl.words) if (ws.first.place && !ws.first.ok) rank.set(w, ws.first.idx);
+    return rank;
   }
 
   /* ---------- 熟练度 ---------- */
@@ -79,7 +162,9 @@
   function pointStats(points, items, state, today) {
     const blank = () => ({n: 0, seen: 0, sum: 0, m: 0});
     const out = new Map(points.map(p => [p.id, {id: p.id, n: 0, seen: 0, due: 0, sum: 0, m: 0, level: 1, recog: blank(), prod: blank()}]));
+    const hidden = state.place ? state.place.hidden : null;   // 摸底认得的词里一直不出的题，不算进熟练度
     for (const it of items) {
+      if (hidden && hidden.has(it.id)) continue;
       const s = state.get(it.id), m = itemMastery(s);
       for (const pid of it.points) {
         const o = out.get(pid); if (!o) continue;
@@ -127,8 +212,8 @@
   // cfg.engine 是学习引擎的开关（见下面「学习引擎」一节），不给就和加引擎之前一模一样。
   function buildPlan(items, log, today, cfg, extra) {
     const eng = cfg.engine || null;
-    const before = replay(log, today, eng);
-    const tried = new Set(); for (const r of log) if (r.d === today && !isDrill(r)) tried.add(r.item);
+    const before = replay(log, today, eng, items), pl = before.place || null;   // pl：摸底开着时的摸底情况
+    const tried = new Set(); for (const r of log) if (r.d === today && !isDrill(r) && !(pl && isPlace(r))) tried.add(r.item);
     const pri = priorities(items, log, today, eng);   // 开关都关着、或者还没有能用的依据时是 null
 
     const due = items.filter(i => { const s = before.get(i.id); return s && s.due <= today; });
@@ -141,11 +226,16 @@
     const review = due.slice(0, cfg.reviewCap);
     for (const i of due.slice(cfg.reviewCap)) if (tried.has(i.id)) review.push(i);
 
-    const unseen = items.filter(i => !before.has(i.id));
+    const unseen = items.filter(i => !before.has(i.id) && (!pl || placeOpen(pl, i, today)));
     const target = Math.max(0, cfg.newPerDay + (extra || 0));
     const width = cfg.focus || 3;
     // 新题按技能分配：单词约三成、听力约四分之一，其余给文法；哪一类不够，名额让给别的类。
     const pools = {}; for (const k of SKILLS) pools[k] = focusOrder(unseen.filter(i => i.skill === k), width, pri ? pri.rank(k) : undefined);
+    if (pl) {   // 摸底答错的词，其余的题排到新单词最前面
+      const front = placeFront(pl), fr = it => front.get(pl.pc.word.get(it.id));
+      const head = pools.vocab.filter(i => fr(i) !== undefined).sort((a, b) => fr(a) - fr(b));
+      if (head.length) pools.vocab = head.concat(pools.vocab.filter(i => fr(i) === undefined));
+    }
     const share = Object.assign({vocab: 0.3, listening: 0.25}, cfg.share || {});
     const want = {vocab: Math.round(target * share.vocab), listening: Math.round(target * share.listening)};
     want.grammar = Math.max(0, target - want.vocab - want.listening);
@@ -168,8 +258,10 @@
 
   // 课表加上今天的作答记录，得到现在做到哪里。答错的题排到本阶段最后，答对一次才算过。
   // 加练的记录不算进正式课表的进度；加练自己的进度用 drillState。
-  function sessionState(plan, log, today) {
-    return sessionOf(plan, log.filter(r => r.d === today && !isDrill(r)));
+  // eng 给了而且摸底开着时，摸底的记录也不算（摸底自己的进度用 placeState）。
+  function sessionState(plan, log, today, eng) {
+    const pon = placeOn(eng);
+    return sessionOf(plan, log.filter(r => r.d === today && !isDrill(r) && !(pon && isPlace(r))));
   }
   function sessionOf(plan, todays) {
     const seen = new Map();
@@ -285,15 +377,19 @@
   const LEARNED_AT = 7;   // 一个词的所有题都隔 7 天以上还答对，才算学会
 
   // 一个词可能有好几道题（读法、意思、听写），按词来数，不按题数。
+  // 摸底开着时（state 是带题库重算的），摸底认得的词不算「学会」：起点词汇量本来就假设他认得这些词，再加就重复了。
+  // 这时另外给 placed：现在还算认得的词有几个。
   function wordStats(items, state) {
-    const words = new Map();
+    const words = new Map(), pl = state.place || null;
     for (const it of items) if (it.skill === 'vocab') { const k = it.word || it.q; if (!words.has(k)) words.set(k, []); words.get(k).push(it); }
-    let learned = 0, started = 0;
-    for (const list of words.values()) {
+    let learned = 0, started = 0, placed = 0;
+    const good = i => { const s = state.get(i.id); return s && s.interval >= LEARNED_AT; };
+    for (const [k, list] of words) {
       if (list.some(i => state.has(i.id))) started++;
-      if (list.every(i => { const s = state.get(i.id); return s && s.interval >= LEARNED_AT; })) learned++;
+      if (pl && pl.pc.probe.has(k) && pl.known(k)) { placed++; continue; }
+      if (list.every(good)) learned++;
     }
-    return {collected: words.size, started, learned};
+    return pl ? {collected: words.size, started, learned, placed} : {collected: words.size, started, learned};
   }
   function planPoints(plan) {
     return [{date: plan.start, words: plan.baselineWords}].concat(plan.milestones.map(m => ({date: m.date, words: m.words})));
@@ -375,15 +471,17 @@
   //   fresh 这题第一次见；lapse 上一次（往日的第一次作答）答对、这次答错；wasDue 当时已经到期。
   // 当天的重做不算事件（刚看过答案）；加练也不算（是练习不是测验，不该把分数洗好）。
   // lastDay 给了的话，这一天之后的记录不看。
-  function scan(log, eng, lastDay) {
-    const sched = drillMode(eng) === 'schedule', st = new Map(), last = new Map(), events = [];
+  // items 和 peng 给了、而且 peng.placement 开着时，按摸底的规则重算；摸底的记录不算事件，但记作这题见过（之后的复习不当第一次见）。
+  function scan(log, eng, lastDay, items, peng) {
+    const sched = drillMode(eng) === 'schedule', st = new Map(), last = new Map(), events = [], pr = placeRun(items, peng);
     for (const r of log) {
       if (lastDay && r.d > lastDay) continue;
       const s0 = st.get(r.item), wasDue = !!(s0 && s0.due && s0.due <= r.d);
-      step(st, r, sched);
+      step(st, r, sched, pr);
       if (isDrill(r)) continue;
       const h = last.get(r.item);
       if (h && h.d === r.d) continue;
+      if (pr && isPlace(r)) { last.set(r.item, {d: r.d, ok: !!r.ok}); continue; }
       events.push({r, d: r.d, item: r.item, ok: !!r.ok, fresh: !h, lapse: !!(h && h.ok && !r.ok), wasDue});
       last.set(r.item, {d: r.d, ok: !!r.ok});
     }
@@ -425,9 +523,10 @@
        {id, status: 'weak'|'watch'|'solid'|'unknown', score, n, wrong, repeat, lapses, slow, slowOf, help, helpOf,
         lastDay, idle, reason（一句中文原因）, parts（原因拆开的几段）}
      n、wrong 等都按「每题每天第一次正式作答」数，同一天的重做和加练不算。 */
-  function weakness(items, log, today) {
+  // eng 给了而且摸底开着时，摸底的作答不算（不算弱项，也不算答题速度的常态）。
+  function weakness(items, log, today, eng) {
     const byId = new Map(items.map(i => [i.id, i]));
-    const {events} = scan(log, null, today);
+    const {events} = scan(log, null, today, items, eng);
     const norms = speedNorms(events, byId);
     const win = () => ({n: 0, wrong: 0, lapses: 0, slow: 0, slowOf: 0, help: 0, helpOf: 0, recog: [0, 0], prod: [0, 0]});
     const acc = new Map();
@@ -499,20 +598,20 @@
   // 弱项和本周课堂对排课的影响。只看今天之前的记录，所以同一天里课表不变。
   // 页面每答一题都重排一次课表，而今天之前的记录一天里不会变，所以弱项分记住上一次的结果。
   let weakMemo = null;
-  function weakBefore(items, log, today) {
+  function weakBefore(items, log, today, eng) {
     let n = 0, first = null, last = null;
     for (const r of log) if (r.d < today) { n++; if (!first) first = r; last = r; }
     // 页面没有日语语音时每次都新过滤一份题目，所以按题目的数量和头尾比，不按是不是同一个数组
-    const key = [items.length, items[0], items[items.length - 1], today, n, first, last];
+    const key = [items.length, items[0], items[items.length - 1], today, n, first, last, placeOn(eng)];
     if (weakMemo && weakMemo.key.every((v, i) => v === key[i])) return weakMemo.out;
-    const out = weakness(items, log.filter(r => r.d < today), today);
+    const out = weakness(items, log.filter(r => r.d < today), today, eng);
     weakMemo = {key, out};
     return out;
   }
   function priorities(items, log, today, eng) {
     if (!eng) return null;
     const lesson = activeLessons(eng, today), score = new Map();
-    if (eng.weak) for (const w of weakBefore(items, log, today)) if (w.status !== 'unknown') score.set(w.id, w.score);
+    if (eng.weak) for (const w of weakBefore(items, log, today, eng)) if (w.status !== 'unknown') score.set(w.id, w.score);
     if (!lesson.size && !score.size) return null;
     // 分数每比「要留意」那条线高 0.1，到期日就当早一天，最多 6 天；本周课堂的再早 3 天。
     const days = pid => (lesson.has(pid) ? 3 : 0) + (score.has(pid) ? Math.max(0, Math.min(6, Math.round((score.get(pid) - WATCH) * 10))) : 0);
@@ -539,12 +638,12 @@
     const o = opts || {}, eng = (cfg && cfg.engine) || null;
     const size = Math.max(1, o.size || (eng && eng.drillSize) || 10), round = Math.max(0, o.round || 0);
     const base = log.filter(r => r.d <= today && !(isDrill(r) && r.d === today));
-    const st = replay(base, undefined, eng);
-    const weak = new Map(); for (const w of weakness(items, base, today)) if (w.status === 'weak' || w.status === 'watch') weak.set(w.id, w.score);
-    const hard = new Set(leeches(items, base, today).map(x => x.id));
+    const st = replay(base, undefined, eng, items), pon = !!st.place;   // 摸底开着时，摸底的作答不算弱项、难题和「今天答错」
+    const weak = new Map(); for (const w of weakness(items, base, today, eng)) if (w.status === 'weak' || w.status === 'watch') weak.set(w.id, w.score);
+    const hard = new Set(leeches(items, base, today, null, eng).map(x => x.id));
     const wrongToday = new Set(), seen = new Set(), drilled = new Map();
     for (const r of base) {
-      if (r.d === today && !isDrill(r) && !seen.has(r.item)) { seen.add(r.item); if (!r.ok) wrongToday.add(r.item); }
+      if (r.d === today && !isDrill(r) && !(pon && isPlace(r)) && !seen.has(r.item)) { seen.add(r.item); if (!r.ok) wrongToday.add(r.item); }
       if (isDrill(r) && r.d < today) { const x = drilled.get(r.item); if (!x || x.d !== r.d) drilled.set(r.item, {d: r.d, ok: !!r.ok}); }
     }
     const cand = [];
@@ -575,10 +674,11 @@
      最近连续 3 天第一次就答对，算已经记住，默认不列（opts.all 时也列，带 recovered: true，排在最后）。只找出来，不动排程。
      返回 [{id, item, n, misses, lapses, lastDay, recovered, recent: 最近 5 次 [{d, ok, ans}], common: 最常答错成什么 {ans, n} 或 null}]，
      答对又错多的排前面。都按每天第一次正式作答数。 */
-  function leeches(items, log, today, opts) {
+  // eng 给了而且摸底开着时，摸底的作答不算。
+  function leeches(items, log, today, opts, eng) {
     const byId = new Map(items.map(i => [i.id, i]));
     const per = new Map();
-    for (const e of scan(log, null, today).events) {
+    for (const e of scan(log, null, today, items, eng).events) {
       const it = byId.get(e.item); if (!it) continue;
       let p = per.get(e.item);
       if (!p) per.set(e.item, p = {id: e.item, item: it, n: 0, misses: 0, lapses: 0, run: 0, lastDay: null, recent: [], wrongs: new Map()});
@@ -614,7 +714,7 @@
     const byId = new Map(items.map(i => [i.id, i]));
     const blank = () => ({d7: {n: 0, ok: 0, rate: null}, d30: {n: 0, ok: 0, rate: null}});
     const out = {all: blank()}; for (const k of SKILLS) out[k] = blank();
-    for (const e of scan(log, eng, today).events) {
+    for (const e of scan(log, eng, today, items, eng).events) {
       const it = byId.get(e.item); if (!it || !e.wasDue || !out[it.skill]) continue;
       const age = dayDiff(e.d, today);
       for (const [key, lim] of [['d7', 7], ['d30', 30]]) {
@@ -629,7 +729,7 @@
   // 未来几天（默认 14 天）每天有多少题到期，只算题库里有的题，不管复习上限。
   // 返回 {today: 今天还没做的到期题（包括拖下来的）, days: [{d, n}]，从明天起}。
   function forecast(items, log, today, days, eng) {
-    const n = days || 14, st = replay(log.filter(r => r.d <= today), undefined, eng);
+    const n = days || 14, st = replay(log.filter(r => r.d <= today), undefined, eng, items);
     const out = Array.from({length: n}, (_, i) => ({d: addDays(today, i + 1), n: 0}));
     let now = 0;
     for (const it of items) {
@@ -642,22 +742,77 @@
 
   // 每天的量，按日期排：{d, answers 作答次数, drill 其中加练, ms 用时（每题最多算一分钟）, untimed 没记用时的条数,
   //   fresh 新学几题, review 复习几题（往日见过的题）, distinct 正式做了几题, firstOk 其中第一次就答对的}。
-  function dailyStats(log) {
-    const days = new Map(), first = new Map();
+  // eng 给了而且摸底开着时，摸底的作答只进 answers、用时和 place（其中摸底几次），不算新学，也不算正式做了几题；
+  // 那道题之后的作答也不当新学。
+  function dailyStats(log, eng) {
+    const days = new Map(), first = new Map(), pon = placeOn(eng);
     for (const r of log) {
       let D = days.get(r.d);
-      if (!D) days.set(r.d, D = {d: r.d, answers: 0, drill: 0, ms: 0, untimed: 0, fresh: new Set(), review: new Set(), done: new Set(), firstOk: 0});
+      if (!D) days.set(r.d, D = {d: r.d, answers: 0, drill: 0, place: 0, ms: 0, untimed: 0, fresh: new Set(), review: new Set(), done: new Set(), firstOk: 0});
       D.answers++;
       if (typeof r.ms === 'number' && r.ms >= 0) D.ms += Math.min(r.ms, MS_CAP); else D.untimed++;
       if (isDrill(r)) { D.drill++; continue; }
+      if (pon && isPlace(r)) { D.place++; if (!first.has(r.item)) first.set(r.item, r.d); continue; }
       if (!first.has(r.item)) { first.set(r.item, r.d); D.fresh.add(r.item); }
       else if (first.get(r.item) < r.d) D.review.add(r.item);
       if (!D.done.has(r.item)) { D.done.add(r.item); if (r.ok) D.firstOk++; }
     }
-    return [...days.values()].sort((a, b) => cmpStr(a.d, b.d)).map(D => ({
+    return [...days.values()].sort((a, b) => cmpStr(a.d, b.d)).map(D => Object.assign({
       d: D.d, answers: D.answers, drill: D.drill, ms: D.ms, untimed: D.untimed,
       fresh: D.fresh.size, review: D.review.size, distinct: D.done.size, firstOk: D.firstOk,
-    }));
+    }, pon ? {place: D.place} : {}));
+  }
+
+  /* 摸底的一组：还没摸过底的词的摸底题，按题库里的先后，一组 engine.placeSize 道（默认 40）。
+     按「今天开始时还没摸过的」切组，当前组是第一组还没做完的，所以做到一半刷新还是同一组；一天里可以连做几组。
+     每道题只问一次，答错不重问。不占每天的新题名额。摸底关着时返回空的一组。
+     返回的形状和 buildPlan 一样（一个 key 为 place 的阶段），另有 left：现在还有几个词没摸过底。
+     页面存记录时要加 place: 1；进度用 placeState。 */
+  function buildPlacement(items, log, today, cfg) {
+    const eng = (cfg && cfg.engine) || null, pc = placeCtx(items, eng);
+    if (!pc) return {phases: [], total: 0, moreNew: 0, left: 0};
+    const size = Math.max(1, Math.floor(eng.placeSize) || 40);
+    const before = new Set(), now = new Set();
+    for (const r of log) { if (r.d < today) before.add(r.item); if (r.d <= today) now.add(r.item); }
+    const base = items.filter(i => pc.probeIds.has(i.id) && !before.has(i.id));
+    let group = [];
+    for (let k = 0; k < base.length; k += size) {
+      const chunk = base.slice(k, k + size);
+      if (chunk.some(i => !now.has(i.id))) { group = chunk; break; }
+    }
+    let left = 0; for (const id of pc.probeIds) if (!now.has(id)) left++;
+    const todo = group.filter(i => !now.has(i.id)).length;
+    return {phases: group.length ? [{key: 'place', name: '摸底', items: group}] : [], total: group.length, moreNew: left - todo, left};
+  }
+  // 摸底这一组做到哪里：答过就算过（不重问）；known 认得几个、unknown 不认得几个。形状和 sessionState 一样。
+  function placeState(group, log, today) {
+    const todays = log.filter(r => r.d === today && isPlace(r)), first = new Map();
+    for (const r of todays) if (!first.has(r.item)) first.set(r.item, !!r.ok);
+    const list = group.phases.length ? group.phases[0].items : [];
+    const queue = list.filter(i => !first.has(i.id));
+    let known = 0, unknown = 0;
+    for (const i of list) if (first.has(i.id)) { if (first.get(i.id)) known++; else unknown++; }
+    let combo = 0; for (let i = todays.length - 1; i >= 0 && todays[i].ok; i--) combo++;
+    const phases = group.phases.map(ph => ({key: ph.key, name: ph.name, total: ph.items.length, cleared: known + unknown, queue}));
+    return {
+      phases, cur: queue.length ? 0 : -1, total: group.total, cleared: known + unknown, combo,
+      answered: known + unknown, distinct: known + unknown, firstOk: known, known, unknown,
+      wrongItems: list.filter(i => first.get(i.id) === false).map(i => i.id),
+      done: group.total > 0 && !queue.length,
+    };
+  }
+  /* 摸底的总账：有摸底题的词 words 个，摸过 probed 个（其中摸底认得 known、不认得 unknown；
+     认得后来又答错的 lost；摸底题是当普通题做的 other），还剩 left 个没摸。摸底关着时是 null。 */
+  function placementStats(items, log, eng) {
+    if (!placeCtx(items, eng)) return null;
+    const pl = replay(log, undefined, eng, items).place;
+    let known = 0, unknown = 0, lost = 0, other = 0;
+    for (const ws of pl.words.values()) {
+      if (!ws.first.place) other++;
+      else if (ws.first.ok) { known++; if (ws.failed) lost++; }
+      else unknown++;
+    }
+    return {words: pl.pc.probe.size, probed: pl.words.size, known, unknown, lost, other, left: pl.pc.probe.size - pl.words.size};
   }
 
   const ENGINE = {HALF_LIFE, FRESH_WEIGHT, LAPSE_COST, SOFT_COST, PRIOR, MIN_ANSWERS, MIN_REPEAT, WEAK, WATCH, MS_AWAY, MS_CAP, MIN_SPEED};
@@ -665,5 +820,6 @@
   return {LEARNED_AT, wordStats, planValue, planDayFor, planStatus, planReport,
           INTERVALS, MATURE, LEVELS, localDay, addDays, dayDiff, nextInterval, replay, itemMastery, levelOf, levelProgress,
           pointStats, focusOrder, buildPlan, sessionState, streak, norm, checkAnswer, seededShuffle, mergePacks, validateContent,
-          ENGINE, isDrill, drillMode, weakness, activeLessons, buildDrill, drillState, leeches, retention, forecast, dailyStats};
+          ENGINE, isDrill, drillMode, weakness, activeLessons, buildDrill, drillState, leeches, retention, forecast, dailyStats,
+          isPlace, placeOn, placeGap, buildPlacement, placeState, placementStats};
 });
