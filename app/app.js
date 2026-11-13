@@ -113,7 +113,7 @@ const synth = {   // 旧的一套合成音。只在下面的录好的音效没�
    换阶段和启动画面：ElevenLabs 第一版，三个层（往上扫、低频的一下、余音）按时间叠起来。
    每一处的响度、快慢、时间都照 style-sample/sound.html 里对应的那一行，他听到的就是这个；要改先在样张里改给他听。
    文件在 audio/sfx/。换版本就是把样张文件夹里的那个文件复制过来盖掉同名的。 */
-const SFX_VOL = 1;   // 整体音量。和台词、读法叠在一起太响或太轻，改这一个数
+const SFX_VOL = 3;   // 整体音量。和台词、读法叠在一起太响或太轻，改这一个数。2026-11-13 他说照样张的响度（1）在正式页面里很小声，先调到 3（响约 9.5 分贝），各个音效之间的比例不变
 const SFX_FILES = {tap: 1, ding: 1, combo: 1, levelup: 1, fanfare: 1, close: 1, bonk: 1, riser: 0, impact: 0, tail: 0};   // 1：生成出来原样的文件，读进来时去掉开头的空白、把音量拉齐；0：已经裁好拉齐的层
 const LADDER = [0, 2, 4, 7, 9];   // 答对越连越高：连对第几次，音高几个半音，到最后一格封顶
 const rung = n => Math.pow(2, LADDER[Math.min(Math.max(n, 1), LADDER.length) - 1] / 12);
@@ -681,6 +681,14 @@ function renderPhases() {
   if (at !== phaseIdx) return setPhase(at);
   const n = phasesEl.children[phaseIdx] && phasesEl.children[phaseIdx].querySelector('.pc .n');
   if (n && !announcing) setNum(n, phDone(phaseIdx));
+  syncInd();
+}
+// 色块和当前那一格对不上就重新对齐。平时两者一起变，这里是保险：每出一道题查一次。
+// 2026-11-13 他截图报过色块比那一格宽、盖住了下一个阶段的名字；之前只在换阶段和窗口变大小时对齐，中间一旦错开就一直错到下一个阶段
+function syncInd() {
+  const li = phasesEl.children[phaseIdx];
+  if (!li || announcing || indHold || VIEWS.play.hidden || ind.getAnimations().length) return;
+  if (ind.style.transform !== `translateX(${li.offsetLeft}px) scaleX(${li.offsetWidth})`) placeInd(li);
 }
 addEventListener('resize', () => { if (ready && !VIEWS.play.hidden && phasesEl.children.length) { stopAnnounce(); drawBar(false, indHold); } });
 
