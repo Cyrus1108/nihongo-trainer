@@ -415,7 +415,8 @@ if (rep) {
 }
 if (errs.length) { console.error(`\n有 ${errs.length} 个问题，没有写文件：\n` + errs.map(e => ' - ' + e).join('\n')); process.exit(1); }
 if (argv.includes('--check')) {
-  const same = existsSync(OUT) && readFileSync(OUT, 'utf8') === text;
+  // git 在 Windows 上可能把换行改成 CRLF，比对时不算这个差别
+  const same = existsSync(OUT) && readFileSync(OUT, 'utf8').replace(/\r\n/g, '\n') === text;
   console.log(same ? `${path.relative(root, OUT)} 和重新生成的一字不差` : `${path.relative(root, OUT)} 和重新生成的不一样`);
   process.exit(same ? 0 : 1);
 }
