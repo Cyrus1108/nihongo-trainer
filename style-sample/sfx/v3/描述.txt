@@ -1,0 +1,15 @@
+ElevenLabs 音效，V3 模型，Prompt Influence 0.4。一次生成一个，下载后照左边的名字放进这个文件夹，刷新音效样张，「EL 2」那一列就能点。
+文件不用先处理：页面读进来时会去掉开头的空白、把音量拉齐。
+
+tap.mp3      Soft rounded interface tap, small wooden pop click, warm, dry, close-mic
+ding.mp3     Warm pleasant correct-answer chime, soft marimba note with a gentle sparkle, short, friendly
+combo.mp3    Short rising marimba arpeggio with a soft bell on top, warm cheerful game combo reward, crisp
+levelup.mp3  Level up jingle, warm rising mallet arpeggio ending on a gentle bell chime, short, cheerful, not harsh
+fanfare.mp3  Short happy game success jingle, warm marimba and soft bells, gentle sparkle at the end, clean
+open.mp3     Soft rounded rising pop, friendly interface panel opening, short, warm
+close.mp3    Soft rounded descending pop, friendly interface panel closing, short, light
+bonk.mp3     Soft low wooden bonk, gentle friendly wrong-answer tone, short, mellow
+start.mp3    Soft rising swoosh into a warm mallet chime, friendly game start cue, short
+
+用在哪：tap 按下按钮和数字变化，ding 答对（连对时页面会把它一格一格放高），combo 连对五题十题，levelup 升级，
+fanfare 全对和今天完成，open 换阶段，close 横幅退场，bonk 答错，start 启动画面。

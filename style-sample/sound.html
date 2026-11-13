@@ -5,36 +5,56 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>音效样张</title>
 <!--
-  音效样张（2026-11-13）。他录了一段参考游戏的效果预览，说「每一个音效都听得清楚」。
-  主导会话听不了声音，是把那段录音量出来的（切段、起音、衰减、频段、音高走向），学的是做法，不是声音本身：
+  音效样张。每个场合一行，几套音效各一颗按钮，对着听。
+
+  一、来历
+  2026-11-13 他录了一段参考游戏的效果预览。主导会话听不了声音，是把那段录音量出来的（切段、起音、衰减、频段、音高走向），学的是做法，不是声音本身：
     1. 点击是两下：按下一声（约 70 毫秒，3 到 5 千赫，带一点低频），90 毫秒后松开一声，轻 10 分贝、更亮。
-    2. 一个效果分三层：起音（亮、不到 100 毫秒）、身体（50 到 80 赫兹的一下，或 500 到 600 赫兹的音，衰减 400 到 700 毫秒）、尾巴（很轻的高频余音，1 到 2 秒）。
-    3. 大的效果先蓄势再落下：0.2 到 0.4 秒往上扫的亮噪声，落点在它之后约 0.3 到 0.5 秒。
-    4. 响度分三档：点击比普通效果轻 10 分贝左右，最大的效果再响 5 分贝。
-    5. 数字变化是两下极短的高音（7 千赫上下，各 20 多毫秒，隔 85 毫秒）。
-    6. 退场很轻：比进场轻 30 分贝，是一个低一点的软音。
-    7. 持续的能量避开 1 到 3 千赫，那是人声最清楚的地方，台词和读法在这里。
-  这里的声音全部是用振荡器和噪声现合成的，没有用那段录音里的任何声音，也没有用任何素材文件。
-  「现在的」一列照 app/app.js 里的 sfx 原样搬过来，方便对着听。他听过、定了以后，再把「新的」搬进正式页面。
-  第三列「ElevenLabs」（2026-11-13 他提议的）：用 ElevenLabs 的音效生成做了五个音效层，放在 sfx/ 里，页面照同样的时间和响度把它们叠起来。
-    它的说明是一次只描述一种声音、叠在一起的效果要分层各做一个，所以没有让它一次生成整个效果。五个描述：
+    2. 一个效果分三层：起音（亮、不到 100 毫秒）、身体（低频的一下，或 500 到 600 赫兹的音，衰减 400 到 700 毫秒）、尾巴（很轻的高频余音，1 到 2 秒）。
+    3. 大的效果先蓄势再落下。4. 响度分三档，退场最轻。5. 数字变化是两下极短的高音。6. 持续的能量避开 1 到 3 千赫（人声在这里）。
+  这里没有用那段录音里的任何声音。
+
+  二、几套
+    现在的：照 app/app.js 的 sfx 原样。
+    合成 1：照上面的做法合成的第一版。他的评价：好，但偏克制，想要更有游戏感、有活力、明亮一点，答对和连对要有拿到奖励的爽快。
+    ElevenLabs 1：ElevenLabs 音效（v2）做了七个层，页面按时间叠起来，文件在 sfx/。评价同上。七个描述：
       click：Single crisp short interface button click, soft plastic tick, dry, close-mic（一个文件里有三下，取了两下当按下和松开）
       impact：Deep soft sub-bass thump with a crisp short click transient, clean sci-fi interface impact, dry, close-mic
-      riser：Short airy rising whoosh, soft high shimmer swelling upward then cutting off, clean, dry（生成的是两秒，截了最响之前的 0.45 秒）
+      riser：Short airy rising whoosh, soft high shimmer swelling upward then cutting off, clean, dry
       tail：Soft glassy bell shimmer ringing out, bright airy high tail fading, gentle, no melody
       ok：Soft bright two-note rising chime, gentle positive interface confirmation, short, clean, dry
       no：Soft low muted thud, dull short negative interface tone, no brightness, dry
       exit：Very soft low mellow chime, quiet interface panel closing sound, short, gentle, dry
-    生成出来的 impact 和 no 几乎全在 50 赫兹上下，笔记本的小喇叭放不出来，所以叠了一层同一个文件放快三倍的（150 赫兹上下）。
-    数字变化没有另外生成，用松开那一下放快 1.7 倍、连着两下。
-    每个 17 点。要从服务里打开（http://127.0.0.1:8765/sample/sound.html）才读得到这些文件，直接双击打开时第三列点不了。
-  自检：地址加 ?selftest，无界面浏览器给 --virtual-time-budget=20000；加 ?measure 会把每个声音离线渲染出来量一遍，结果在 body 的 data-measure 上。
+    （中间还有一批明亮版的 ElevenLabs 音效，描述里是 bright cheerful、sparkling、upbeat。他听了说太亮，没有放进这一页。）
+    合成 2：他要「在这两者之间取一个中间值」。两头量出来（只看四百赫以上有音高的部分，按能量算的平均频率）：
+      第一批的答对在 1500 到 1800 赫兹，三千赫以上几乎没有能量；明亮版的「叮」在 5900 赫兹，94% 的能量在三千赫以上。
+      所以合成 2 的答对：音色是带几个泛音的木琴（比第一版的单音亮，比钟琴圆），第一次答对落在两千赫出头，每连对一次高一格（G 大调五声音阶），
+      连到第五次封顶在三千多赫，始终比明亮版那个「叮」低。连对是往上的琶音，升级是两下和弦，全对是一小段应答，闪光只点几下、放在三到五千赫。
+      答错是轻的两个往下的音，笔记本的小喇叭也听得到。
+    ElevenLabs 2：等文件。他要用 ElevenLabs 音效的 V3 模型、Prompt Influence 0.4。这个会话里的连接器，音效只列了 v2 一个模型，所以这一套要在 ElevenLabs 的网页上生成。
+      描述（中间版，一次一个）和文件名：
+        tap.mp3      Soft rounded interface tap, small wooden pop click, warm, dry, close-mic
+        ding.mp3     Warm pleasant correct-answer chime, soft marimba note with a gentle sparkle, short, friendly
+        combo.mp3    Short rising marimba arpeggio with a soft bell on top, warm cheerful game combo reward, crisp
+        levelup.mp3  Level up jingle, warm rising mallet arpeggio ending on a gentle bell chime, short, cheerful, not harsh
+        fanfare.mp3  Short happy game success jingle, warm marimba and soft bells, gentle sparkle at the end, clean
+        open.mp3     Soft rounded rising pop, friendly interface panel opening, short, warm
+        close.mp3    Soft rounded descending pop, friendly interface panel closing, short, light
+        bonk.mp3     Soft low wooden bonk, gentle friendly wrong-answer tone, short, mellow
+        start.mp3    Soft rising swoosh into a warm mallet chime, friendly game start cue, short
+      下载下来的文件原样放进 style-sample/sfx/v3/（照上面的文件名），刷新这一页就能点。页面读进来时会自己去掉开头的空白、把音量拉齐，不用先处理。
+      同一份描述也在 sfx/v3/描述.txt。点击只取 tap 开头的 0.15 秒（生成的文件里可能不止一下）。
+
+  三、自检
+  要从服务里打开（http://127.0.0.1:8765/sample/sound.html）才读得到 sfx/ 里的文件，直接双击打开时两列 ElevenLabs 点不了。
+  地址加 ?selftest：把每个声音离线渲染出来量一遍，结果在 body 的 data-selftest 和 data-measure 上。
+  要真的等渲染做完（用 dongxiao-fankui 的 cdp.mjs 跑；--dump-dom 等不到）。
 -->
 <style>
 :root{
-  --bg:#fbf7ff; --panel:#ffffff; --panel2:#f4f1fc; --line:#dcd6ef;
+  --bg:#fbf7ff; --panel:#ffffff; --line:#dcd6ef;
   --ink:#1c1733; --dim:#6d6890; --solid:#1c1733; --on-solid:#ffffff; --on-fill:#14102a;
-  --hot:#ff2e93; --hot2:#8a4dff; --cool:#2ea6ff;
+  --hot:#ff2e93; --hot2:#8a4dff;
   --fs-title:clamp(24px,3.2vw,38px); --fs-body:16px; --fs-read:13px;
   --zh:"Noto Sans SC","Microsoft YaHei UI","Microsoft YaHei","PingFang SC",sans-serif;
   --mono:"Cascadia Mono","Consolas","SF Mono",ui-monospace,monospace;
@@ -47,33 +67,28 @@ h1,p,ul{margin:0;padding:0}
 ul{list-style:none}
 button{font:inherit;color:inherit}
 .read{font:var(--fs-read)/1.4 var(--mono);font-variant-numeric:tabular-nums;color:var(--dim)}
-.wrap{max-width:860px;margin:0 auto;padding:28px 16px 48px}
-.head{display:flex;align-items:baseline;gap:16px;flex-wrap:wrap;margin-bottom:22px}
+.wrap{max-width:1040px;margin:0 auto;padding:28px 16px 48px}
+.head{display:flex;align-items:baseline;gap:16px;flex-wrap:wrap;margin-bottom:10px}
 h1{font:700 var(--fs-title)/1.2 var(--zh)}
-.all{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
-.btn{background:transparent;border:1px solid var(--line);padding:7px 14px;font:var(--fs-body)/1.5 var(--zh);cursor:pointer;transition:transform .12s var(--ease)}
+.all{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 18px}
+.lead{font-weight:700;margin-right:4px}
+.btn{background:transparent;border:1px solid var(--line);padding:7px 12px;font:var(--fs-body)/1.5 var(--zh);cursor:pointer;transition:transform .12s var(--ease);white-space:nowrap}
 .btn:hover{border-color:var(--ink);transform:translateY(-1px)}
 .btn:active{transform:scale(.96)}
-.btn.new{background:var(--solid);border-color:var(--solid);color:var(--on-solid)}
+.btn.s2{background:var(--solid);border-color:var(--solid);color:var(--on-solid)}
+.btn.e1,.btn.e2{border-color:var(--hot2);color:var(--hot2)}
 .btn.playing{background:var(--hot);border-color:var(--hot);color:var(--on-fill)}
+.btn:disabled{color:var(--dim);border-color:var(--line);background:transparent;cursor:default;transform:none}
 :focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 .rows{border-top:2px solid var(--solid)}
-.row{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:6px 12px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line)}
-.name{font-weight:700}
-.what{grid-column:1;color:var(--dim);font-size:var(--fs-read);line-height:1.6}
-.row .btn{grid-row:1 / span 2;min-width:92px}
-.row .btn.old{grid-column:2}
-.row .btn.new{grid-column:3}
-.row .btn.el{grid-column:4}
-.btn.el{border-color:var(--hot2);color:var(--hot2)}
-.btn:disabled{color:var(--dim);border-color:var(--line);cursor:default;transform:none}
-@media (max-width:520px){
-  .row{grid-template-columns:repeat(3,minmax(0,1fr))}
-  .name,.what{grid-column:1 / span 3}
-  .row .btn{grid-row:auto;min-width:0;padding:7px 4px}
-  .row .btn.old{grid-column:1}
-  .row .btn.new{grid-column:2}
-  .row .btn.el{grid-column:3}
+.row{display:grid;grid-template-columns:minmax(0,1fr) repeat(5,auto);gap:6px 8px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.name{grid-column:1;grid-row:1;font-weight:700}
+.what{grid-column:1;grid-row:2;color:var(--dim);font-size:var(--fs-read);line-height:1.6}
+.row .btn{grid-row:1 / span 2;min-width:78px;padding:7px 8px}
+@media (max-width:760px){
+  .row{grid-template-columns:repeat(5,minmax(0,1fr))}
+  .name,.what{grid-column:1 / span 5}
+  .row .btn{grid-row:3;min-width:0;padding:7px 2px;font-size:var(--fs-read)}
 }
 </style>
 </head>
@@ -82,12 +97,8 @@ h1{font:700 var(--fs-title)/1.2 var(--zh)}
   <header class="head">
     <h1>音效样张</h1>
     <span class="read" id="date"></span>
-    <div class="all">
-      <button class="btn old" id="allOld" type="button">现在的全放一遍</button>
-      <button class="btn new" id="allNew" type="button">新的全放一遍</button>
-      <button class="btn el" id="allEl" type="button" disabled>ElevenLabs 的全放一遍</button>
-    </div>
   </header>
+  <div class="all" id="all"></div>
   <ul class="rows" id="rows"></ul>
 </main>
 <script>
@@ -108,22 +119,34 @@ function kit(a, at, level = .6) {
     v.gain.setValueAtTime(0, t); v.gain.linearRampToValueAtTime(o.g || .06, t + (o.a || .006)); v.gain.exponentialRampToValueAtTime(.0001, t + d);
     osc.connect(v).connect(out); osc.start(t); osc.stop(t + d + .02);
   }
-  // 一段过了滤波的噪声：f1 滑到 f2
+  // 一段过了滤波的噪声：f1 滑到 f2。rise：越来越响，最后收住（蓄势）
   function noise(t0, d, o = {}) {
     const n = Math.max(1, a.sampleRate * d | 0), buf = a.createBuffer(1, n, a.sampleRate), ch = buf.getChannelData(0);
     for (let i = 0; i < n; i++) ch[i] = Math.random() * 2 - 1;
     const s = a.createBufferSource(), flt = a.createBiquadFilter(), v = a.createGain(), t = at + t0;
     s.buffer = buf; flt.type = o.type || 'bandpass'; flt.Q.value = o.q || 1;
     flt.frequency.setValueAtTime(o.f1, t); flt.frequency.exponentialRampToValueAtTime(o.f2 || o.f1, t + d);
-    if (o.rise) { v.gain.setValueAtTime(.0001, t); v.gain.exponentialRampToValueAtTime(o.g, t + d * .8); v.gain.exponentialRampToValueAtTime(.0001, t + d); }   // 蓄势：越来越响，最后收住
+    if (o.rise) { v.gain.setValueAtTime(.0001, t); v.gain.exponentialRampToValueAtTime(o.g, t + d * .8); v.gain.exponentialRampToValueAtTime(.0001, t + d); }
     else { v.gain.setValueAtTime(o.g, t); v.gain.exponentialRampToValueAtTime(.0001, t + d); }
     s.connect(flt).connect(v).connect(out); s.start(t);
   }
-  // 尾巴：几个很轻的高音，慢慢散掉
+  // 第一版用的：高频的余音；低频的一下加一声很短的亮起音
   const tail = (fs, t0, d, g) => fs.forEach((f, i) => tone(f, t0 + i * .012, d * (1 - i * .12), {g: g * (1 - i * .18), a: .02}));
-  // 落点：低频的一下，加一声很短的亮起音
   const hit = (t0, g, d, f = 100) => { tone(f, t0, d, {g, f2: f * .5}); noise(t0, .035, {g: g * .3, f1: 4800, f2: 3600, q: 1}); };
-  return {tone, noise, tail, hit};
+  // 第二版用的：
+  // 木琴一样的一个音：基音加三个泛音（越高的越轻、落得越快），起音带一点很短的敲击声。比单音亮，比钟琴圆
+  const PARTIALS = [[1, 1, 1], [2, .5, .6], [3, .25, .4], [4.2, .12, .3]];   // [频率是基音的几倍, 响度, 时长]
+  const mallet = (f, t0, g, d = .32) => {
+    for (const [r, gr, dr] of PARTIALS) if (f * r < 9000) tone(f * r, t0, d * dr, {g: g * gr, a: .003});
+    noise(t0, .012, {g: g * .35, f1: 2600, f2: 2200, q: 1.2});
+  };
+  // 闪光：点几下很短的高音，放在三到五千赫，一下比一下轻
+  const glint = (t0, n, g) => { for (let i = 0; i < n; i++) tone([3136, 3951, 4699, 3520, 4186, 5274][i % 6], t0 + i * .055, .09, {g: g * (1 - i * .1), a: .002}); };
+  // 啵：一个音很快滑上去或滑下来
+  const pop = (t0, f1, f2, d, g) => tone(f1, t0, d, {g, f2, a: .004});
+  // 很轻的低频垫一下
+  const thump = (t0, g) => tone(140, t0, .1, {g, f2: 70, a: .004});
+  return {tone, noise, tail, hit, mallet, glint, pop, thump};
 }
 
 /* ---------- 现在的（照 app/app.js 的 sfx 原样） ---------- */
@@ -131,8 +154,8 @@ function oldKit(a, at) {
   const k = kit(a, at, 1), tone = (f, t0, d, type = 'triangle', g = .06, f2) => k.tone(f, t0, d, {type, g, f2, a: .008});
   const noise = (t0, d, g, f1, f2) => k.noise(t0, d, {g, f1, f2});
   return {
-    tick:   () => tone(1400, 0, .04, 'square', .02),
-    ok:     () => { tone(660, 0, .12); tone(990, .08, .2); },
+    tick:   (t = 0) => tone(1400, t, .04, 'square', .02),
+    ok:     (t = 0) => { tone(660, t, .12); tone(990, t + .08, .2); },
     no:     () => tone(180, 0, .2, 'sawtooth', .05, 90),
     whoosh: (t = 0) => noise(t, .28, .05, 300, 5000),
     stamp:  (t = 0) => { tone(120, t, .18, 'sine', .14, 50); noise(t, .06, .08, 1500, 700); },
@@ -140,117 +163,166 @@ function oldKit(a, at) {
   };
 }
 
-/* ---------- ElevenLabs 生成的音效层：sfx/ 里五个文件，页面按时间和响度叠起来 ---------- */
-const LAYERS = ['click-press', 'click-release', 'impact', 'riser', 'tail', 'ok', 'no', 'exit'];
-async function loadLayers(a) {
-  const out = {};
-  for (const n of LAYERS) { const r = await fetch(`sfx/${n}.mp3`); if (!r.ok) throw new Error(n); out[n] = await a.decodeAudioData(await r.arrayBuffer()); }
+/* ---------- ElevenLabs 生成的文件：页面打开时就读好（解码不用等他点一下，出声才要） ---------- */
+const LAYERS1 = ['click-press', 'click-release', 'impact', 'riser', 'tail', 'ok', 'no', 'exit'];   // 第一批（v2），已经裁好拉齐
+const LAYERS2 = ['tap', 'ding', 'combo', 'levelup', 'fanfare', 'open', 'close', 'bonk', 'start'];   // 第二批，等他放进 sfx/v3/，原样的文件
+async function loadLayers(names, dir, prep) {
+  const dec = new OfflineAudioContext(1, 1, 44100), out = {};
+  for (const n of names) {
+    let buf;
+    try { const r = await fetch(`${dir}${n}.mp3`); if (!r.ok) continue; buf = await dec.decodeAudioData(await r.arrayBuffer()); } catch (e) { continue; }
+    let from = 0, norm = 1;
+    if (prep) {   // 原样的文件：找到声音开始的地方和最响处
+      const ch = buf.getChannelData(0); let peak = 0; for (let i = 0; i < ch.length; i++) { const v = Math.abs(ch[i]); if (v > peak) peak = v; }
+      if (peak < .001) continue;
+      let i0 = 0; while (i0 < ch.length && Math.abs(ch[i0]) < peak * .03) i0++;
+      from = Math.max(0, i0 / buf.sampleRate - .004); norm = .9 / peak;
+    }
+    out[n] = {buf, from, norm};
+  }
   return out;
 }
+let bufs1 = {}, bufs2 = {};
+const loaded = (async () => { bufs1 = await loadLayers(LAYERS1, 'sfx/', false); bufs2 = await loadLayers(LAYERS2, 'sfx/v3/', true); })();
 function elKit(a, at, bufs) {
-  // 放一层：name 哪一层，t0 什么时候，g 多响，rate 放快放慢（音高跟着变），from 从这一层的第几秒开始放
-  const p = (name, t0, g, rate = 1, from = 0) => {
-    const src = a.createBufferSource(), v = a.createGain();
-    src.buffer = bufs[name]; src.playbackRate.value = rate; v.gain.value = g;
-    src.connect(v).connect(a.destination); src.start(at + t0, from);
+  // 放一层：name 哪一个文件，t0 什么时候，g 多响，rate 放快放慢（音高跟着变），skip 再往后跳过多少秒，dur 只放这么长（文件里不止一下时用）
+  const p = (name, t0, g, rate = 1, skip = 0, dur = 0) => {
+    const L = bufs[name]; if (!L) return;
+    const src = a.createBufferSource(), v = a.createGain(), t = at + t0;
+    src.buffer = L.buf; src.playbackRate.value = rate; v.gain.setValueAtTime(g * L.norm, t);
+    if (dur) { v.gain.setValueAtTime(g * L.norm, t + dur * .7); v.gain.linearRampToValueAtTime(0, t + dur); }
+    src.connect(v).connect(a.destination);
+    if (dur) src.start(t, L.from + skip, dur * rate + .02); else src.start(t, L.from + skip);
   };
   return {p};
 }
 
-/* ---------- 场合：每个场合「现在的」「新的」「ElevenLabs 的」各怎么响 ---------- */
+/* ---------- 越连越高：连对第几次，音在 G 大调五声音阶上往上走几格（半音数），到最后一格封顶。想换成别的走法，改这一行 ---------- */
+const LADDER = [0, 2, 4, 7, 9];
+const step = n => Math.pow(2, LADDER[Math.min(Math.max(n, 1), LADDER.length) - 1] / 12);
+
+/* ---------- 场合。每套怎么响：cur 现在的，s1 合成 1，e1 ElevenLabs 1，s2 合成 2，e2 ElevenLabs 2 ---------- */
+// 合成 2 的答对：n 是连对第几次。两个木琴音（往上四度），第三次起带闪光
+const s2ok = (k, n, t = 0) => { const r = step(n); k.mallet(1568 * r, t, .06, .24); k.mallet(2093 * r, t + .06, .05, .3); k.thump(t, .03); if (n >= 3) k.glint(t + .1, Math.min(n - 2, 3), .012); };
+const s1ok = (k, t = 0) => { k.tone(1568, t, .09, {g: .05, type: 'triangle'}); k.tone(2093, t + .06, .17, {g: .045, type: 'triangle'}); k.tone(98, t, .07, {g: .06, f2: 60}); };
+const s1up = k => { k.noise(0, .2, {g: .045, f1: 3000, f2: 8000, q: .9, rise: 1}); k.hit(.22, .18, .4, 98); [[587, .05], [880, .04], [1175, .03]].forEach(([f, g]) => k.tone(f, .22, .6, {g, type: 'triangle'})); k.tail([4699, 5588, 7040], .24, 1.5, .011); };
+const e1up = e => { e.p('riser', 0, .04, 1.15, .2); e.p('impact', .22, .13, 1.1); e.p('impact', .22, .055, 3.3); e.p('tail', .24, .035, 1.2); };
 const EVENTS = [
-  {id: 'click', name: '按下按钮、选项', what: '按下一声，90 毫秒后松开一声，更轻更亮', len: .4,
-   old: o => o.tick(),
-   neu: k => { k.noise(0, .045, {g: .12, f1: 3600, f2: 3000, q: 1.1}); k.tone(70, 0, .04, {g: .006, f2: 48}); k.noise(.09, .03, {g: .04, f1: 6500, f2: 6000, q: 1.6}); },
-   el: e => { e.p('click-press', 0, .04); e.p('click-release', .09, .014); }},
-  {id: 'num', name: '数字变化', what: '两下极短的高音，隔 85 毫秒', len: .4,
-   old: o => o.tick(),
-   neu: k => { k.tone(7300, 0, .024, {g: .032, a: .002}); k.tone(7300, .085, .024, {g: .032, a: .002}); },
-   el: e => { e.p('click-release', 0, .012, 1.7); e.p('click-release', .085, .012, 1.7); }},
-  {id: 'ok', name: '答对', what: '往上的两个音，底下垫一点低频', len: .6,
-   old: o => o.ok(),
-   neu: k => { k.tone(1568, 0, .09, {g: .05, type: 'triangle'}); k.tone(2093, .06, .17, {g: .045, type: 'triangle'}); k.tone(98, 0, .07, {g: .06, f2: 60}); },
-   el: e => { e.p('ok', 0, .06); }},
-  {id: 'no', name: '答错', what: '低而软的一下，没有亮的声音', len: .6,
-   old: o => o.no(),
-   neu: k => { k.tone(170, 0, .22, {g: .12, f2: 85}); k.noise(0, .07, {g: .04, f1: 500, f2: 250, q: .8}); },
-   el: e => { e.p('no', 0, .07); e.p('no', 0, .04, 3); }},
-  {id: 'phase', name: '换阶段', what: '先蓄势，0.28 秒后落下，带一点余音', len: 2.2,
-   old: o => o.whoosh(),
-   neu: k => { k.noise(0, .26, {g: .05, f1: 2200, f2: 7000, q: .9, rise: 1}); k.hit(.28, .2, .42, 110); k.tone(587, .28, .5, {g: .06, type: 'triangle'}); k.tail([3520, 4699, 5588], .3, 1.3, .010); },
-   el: e => { e.p('riser', 0, .04, 1, .15); e.p('impact', .28, .14); e.p('impact', .28, .06, 3); e.p('tail', .3, .03); }},
-  {id: 'streak', name: '连对、升级', what: '短的蓄势，落下是三个音叠在一起，余音长一点', len: 2.4,
-   old: o => { o.whoosh(); o.up(); },
-   neu: k => { k.noise(0, .2, {g: .045, f1: 3000, f2: 8000, q: .9, rise: 1}); k.hit(.22, .18, .4, 98);
-               [[587, .05], [880, .04], [1175, .03]].forEach(([f, g]) => k.tone(f, .22, .6, {g, type: 'triangle'})); k.tail([4699, 5588, 7040], .24, 1.5, .011); },
-   el: e => { e.p('riser', 0, .04, 1.15, .2); e.p('impact', .22, .13, 1.1); e.p('impact', .22, .055, 3.3); e.p('tail', .24, .035, 1.2); }},
-  {id: 'seal', name: '全对、今天完成', what: '最长的蓄势，最重的一下，四个音，余音两秒', len: 3.2,
-   old: o => { o.whoosh(); o.stamp(.55); },
-   neu: k => { k.noise(0, .4, {g: .05, f1: 1500, f2: 8000, q: .8, rise: 1}); k.hit(.45, .3, .65, 90);
-               [[523, .06], [784, .05], [1047, .04], [1568, .03]].forEach(([f, g]) => k.tone(f, .45, .8, {g, type: 'triangle'})); k.tail([4186, 5274, 6272, 8372], .48, 2.2, .011); },
-   el: e => { e.p('riser', 0, .05, .9, 0); e.p('impact', .45, .22, .85); e.p('impact', .45, .09, 2.6); e.p('tail', .48, .045, .9); e.p('tail', .62, .02, 1.35); }},
-  {id: 'exit', name: '横幅退场', what: '很轻的一个低音，比进场轻得多', len: .6,
-   old: () => {},
-   neu: k => { k.tone(250, 0, .23, {g: .014, a: .01}); k.tone(625, 0, .23, {g: .012, a: .01}); k.tone(750, .03, .2, {g: .01, a: .01}); },
-   el: e => { e.p('exit', 0, .012); }},
-  {id: 'launch', name: '启动画面', what: '半秒往上扫，然后落下', len: 2.4,
-   old: o => o.whoosh(),
-   neu: k => { k.noise(0, .5, {g: .05, f1: 800, f2: 6000, q: .8, rise: 1}); k.tone(220, 0, .5, {g: .02, f2: 880, a: .2}); k.hit(.55, .24, .5, 100);
-               k.tone(659, .55, .6, {g: .06, type: 'triangle'}); k.tail([3951, 5274], .57, 1.4, .010); },
-   el: e => { e.p('riser', 0, .05, .85, 0); e.p('impact', .55, .16); e.p('impact', .55, .07, 3); e.p('tail', .57, .03); }},
+  {id: 'click', name: '按下按钮、选项', what: '合成 2：一声圆的「啵」，松开时再轻轻一下', len: .4,
+   cur: o => o.tick(),
+   s1: k => { k.noise(0, .045, {g: .12, f1: 3600, f2: 3000, q: 1.1}); k.tone(70, 0, .04, {g: .006, f2: 48}); k.noise(.09, .03, {g: .04, f1: 6500, f2: 6000, q: 1.6}); },
+   e1: e => { e.p('click-press', 0, .04); e.p('click-release', .09, .014); },
+   s2: k => { k.noise(0, .03, {g: .13, f1: 3400, f2: 3000, q: 1.2}); k.pop(0, 1000, 1400, .04, .022); k.noise(.09, .02, {g: .05, f1: 4500, f2: 4200, q: 1.6}); k.pop(.09, 1400, 1800, .03, .01); },
+   e2: e => { e.p('tap', 0, .045, 1, 0, .15); e.p('tap', .09, .016, 1.4, 0, .1); }, need2: ['tap']},
+  {id: 'num', name: '数字变化', what: '合成 2：往上的两下，很短', len: .4,
+   cur: o => o.tick(),
+   s1: k => { k.tone(7300, 0, .024, {g: .032, a: .002}); k.tone(7300, .085, .024, {g: .032, a: .002}); },
+   e1: e => { e.p('click-release', 0, .012, 1.7); e.p('click-release', .085, .012, 1.7); },
+   s2: k => { k.tone(2637, 0, .03, {g: .03, a: .002}); k.tone(3136, .08, .035, {g: .03, a: .002}); },
+   e2: e => { e.p('tap', 0, .02, 1.8, 0, .08); e.p('tap', .08, .02, 2.2, 0, .08); }, need2: ['tap']},
+  {id: 'ok', name: '答对', what: '合成 2：木琴一样的两个音，往上', len: .7,
+   cur: o => o.ok(),
+   s1: k => s1ok(k),
+   e1: e => { e.p('ok', 0, .06); },
+   s2: k => s2ok(k, 1),
+   e2: e => { e.p('ding', 0, .075); }, need2: ['ding']},
+  {id: 'combo', name: '连着答对六次', what: '合成 2：每连对一次高一格，第五次封顶；第三次起带一点闪光', len: 2.8,
+   cur: o => { for (let i = 0; i < 6; i++) o.ok(i * .42); },
+   s1: k => { for (let i = 0; i < 6; i++) s1ok(k, i * .42); },
+   e1: e => { for (let i = 0; i < 6; i++) e.p('ok', i * .42, .06); },
+   s2: k => { for (let i = 0; i < 6; i++) s2ok(k, i + 1, i * .42); },
+   e2: e => { for (let i = 0; i < 6; i++) e.p('ding', i * .42, .075, step(i + 1)); }, need2: ['ding']},
+  {id: 'no', name: '答错', what: '合成 2：轻的两个往下的音，不刺耳', len: .7,
+   cur: o => o.no(),
+   s1: k => { k.tone(170, 0, .22, {g: .12, f2: 85}); k.noise(0, .07, {g: .04, f1: 500, f2: 250, q: .8}); },
+   e1: e => { e.p('no', 0, .07); e.p('no', 0, .04, 3); },
+   s2: k => { k.tone(330, 0, .16, {g: .09, a: .006}); k.tone(262, .12, .22, {g: .085, a: .006}); k.tone(165, 0, .14, {g: .05}); },
+   e2: e => { e.p('bonk', 0, .08); }, need2: ['bonk']},
+  {id: 'phase', name: '换阶段（面板打开）', what: '合成 2：往上的「啵」，接两个木琴音', len: 1.6,
+   cur: o => o.whoosh(),
+   s1: k => { k.noise(0, .26, {g: .05, f1: 2200, f2: 7000, q: .9, rise: 1}); k.hit(.28, .2, .42, 110); k.tone(587, .28, .5, {g: .06, type: 'triangle'}); k.tail([3520, 4699, 5588], .3, 1.3, .010); },
+   e1: e => { e.p('riser', 0, .04, 1, .15); e.p('impact', .28, .14); e.p('impact', .28, .06, 3); e.p('tail', .3, .03); },
+   s2: k => { k.noise(0, .18, {g: .075, f1: 2000, f2: 6000, q: .9, rise: 1}); k.pop(.02, 700, 1700, .1, .045); k.thump(.12, .12); k.mallet(1319, .12, .06); k.mallet(1976, .2, .055, .4); k.glint(.26, 3, .02); },
+   e2: e => { e.p('open', 0, .12); }, need2: ['open']},
+  {id: 'exit', name: '横幅退场（面板收起）', what: '合成 2：往下的「啵」，很轻', len: .6,
+   cur: () => {},
+   s1: k => { k.tone(250, 0, .23, {g: .014, a: .01}); k.tone(625, 0, .23, {g: .012, a: .01}); k.tone(750, .03, .2, {g: .01, a: .01}); },
+   e1: e => { e.p('exit', 0, .012); },
+   s2: k => { k.pop(0, 900, 420, .09, .03); k.mallet(523, .05, .012, .2); },
+   e2: e => { e.p('close', 0, .025); }, need2: ['close']},
+  {id: 'streak', name: '连对五题、十题', what: '合成 2：往上的一串琶音，最后一个音带闪光', len: 2,
+   cur: o => { o.whoosh(); o.up(); },
+   s1: s1up, e1: e1up,
+   s2: k => { [1047, 1175, 1319, 1568, 1760].forEach((f, i) => k.mallet(f, i * .065, .05, .24)); k.mallet(2093, .34, .07, .5); k.thump(.34, .14); k.glint(.4, 4, .016); k.tail([3136, 4186], .4, 1, .007); },
+   e2: e => { e.p('combo', 0, .15); }, need2: ['combo']},
+  {id: 'levelup', name: '升级', what: '合成 2：先往上滑，再「嗒、哒」两下和弦', len: 2,
+   cur: o => { o.whoosh(); o.up(); },
+   s1: s1up, e1: e1up,
+   s2: k => { k.pop(0, 392, 784, .2, .04); [659, 784, 1047].forEach(f => k.mallet(f, .22, .05, .3)); k.thump(.22, .12); [784, 1047, 1319, 1568].forEach(f => k.mallet(f, .4, .048, .55)); k.thump(.4, .16); k.glint(.46, 5, .016); k.tail([2637, 3136], .46, 1.1, .007); },
+   e2: e => { e.p('levelup', 0, .17); }, need2: ['levelup']},
+  {id: 'seal', name: '全对、今天完成', what: '合成 2：蓄势，一个和弦落下，再落到主和弦上，闪光散开', len: 3.2,
+   cur: o => { o.whoosh(); o.stamp(.55); },
+   s1: k => { k.noise(0, .4, {g: .05, f1: 1500, f2: 8000, q: .8, rise: 1}); k.hit(.45, .3, .65, 90); [[523, .06], [784, .05], [1047, .04], [1568, .03]].forEach(([f, g]) => k.tone(f, .45, .8, {g, type: 'triangle'})); k.tail([4186, 5274, 6272, 8372], .48, 2.2, .011); },
+   e1: e => { e.p('riser', 0, .05, .9, 0); e.p('impact', .45, .22, .85); e.p('impact', .45, .09, 2.6); e.p('tail', .48, .045, .9); e.p('tail', .62, .02, 1.35); },
+   s2: k => { k.noise(0, .35, {g: .06, f1: 1200, f2: 6000, q: .8, rise: 1}); k.tone(130, .4, .5, {g: .26, f2: 65});
+              [[784, .06], [988, .05], [1175, .05]].forEach(([f, g]) => k.mallet(f, .4, g, .6));               // sol si re
+              [[1047, .055], [1319, .05], [1568, .05], [2093, .045]].forEach(([f, g]) => k.mallet(f, .68, g, .8)); k.thump(.68, .12);   // do mi sol do
+              k.glint(.74, 6, .04); k.glint(1.1, 4, .024); k.tail([2637, 3136, 4186], .74, 1.8, .02); },
+   e2: e => { e.p('fanfare', 0, .24); }, need2: ['fanfare']},
+  {id: 'launch', name: '启动画面', what: '合成 2：往上扫，「啵」一下落到两个木琴音上', len: 2,
+   cur: o => o.whoosh(),
+   s1: k => { k.noise(0, .5, {g: .05, f1: 800, f2: 6000, q: .8, rise: 1}); k.tone(220, 0, .5, {g: .02, f2: 880, a: .2}); k.hit(.55, .24, .5, 100); k.tone(659, .55, .6, {g: .06, type: 'triangle'}); k.tail([3951, 5274], .57, 1.4, .010); },
+   e1: e => { e.p('riser', 0, .05, .85, 0); e.p('impact', .55, .16); e.p('impact', .55, .07, 3); e.p('tail', .57, .03); },
+   s2: k => { k.noise(0, .45, {g: .065, f1: 1000, f2: 5000, q: .8, rise: 1}); k.pop(.36, 392, 784, .14, .05); k.tone(120, .5, .4, {g: .2, f2: 60}); k.mallet(1175, .5, .07, .45); k.mallet(1568, .58, .065, .6); k.glint(.64, 4, .024); },
+   e2: e => { e.p('start', 0, .17); }, need2: ['start']},
 ];
+const SETS = [{id: 'cur', name: '现在的', full: '现在的'}, {id: 's1', name: '合成 1', full: '合成 1'}, {id: 'e1', name: 'EL 1', full: 'ElevenLabs 1'},
+              {id: 's2', name: '合成 2', full: '合成 2'}, {id: 'e2', name: 'EL 2', full: 'ElevenLabs 2'}];
 
 /* ---------- 放 ---------- */
 let ac = null;
 function live() { try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); } catch (e) { return null; } return ac; }
-function play(ev, which, delay = 0) {
-  const a = live(); if (!a) return;
-  const at = a.currentTime + .03 + delay;
-  if (which === 'old') ev.old(oldKit(a, at)); else if (which === 'el') { if (ev.el && liveBufs) ev.el(elKit(a, at, liveBufs)); } else ev.neu(kit(a, at));
+const canPlay = (ev, set) => set === 'e1' ? LAYERS1.every(n => bufs1[n]) : set === 'e2' ? ev.need2.every(n => bufs2[n]) : !(set === 'cur' && ev.id === 'exit');
+function run(ev, set, a, at) {
+  if (set === 'cur') ev.cur(oldKit(a, at)); else if (set === 's1') ev.s1(kit(a, at)); else if (set === 's2') ev.s2(kit(a, at));
+  else if (set === 'e1') ev.e1(elKit(a, at, bufs1)); else ev.e2(elKit(a, at, bufs2));
 }
-let liveBufs = null;   // ElevenLabs 的音效层：第一次能出声时读进来，读到了第三列才点得了
-async function armEl() {
-  if (liveBufs) return true;
-  const a = live(); if (!a) return false;
-  try { liveBufs = await loadLayers(a); } catch (e) { return false; }
-  document.querySelectorAll('button.el').forEach(b => { if (b.id === 'allEl' || EVENTS.find(x => x.id === b.dataset.ev).el) b.disabled = false; });
-  return true;
-}
+function play(ev, set) { const a = live(); if (!a || !canPlay(ev, set)) return; run(ev, set, a, a.currentTime + .03); }
 let seqT = [];
-function playAll(which) {
+function playAll(set) {
   seqT.forEach(clearTimeout); seqT = [];
   let t = 0;
   for (const ev of EVENTS) {
-    if (which === 'old' && ev.id === 'exit') continue;   // 现在退场没有声音
-    if (which === 'el' && !ev.el) continue;               // 这个场合还没做 ElevenLabs 的
-    const b = document.querySelector(`[data-ev="${ev.id}"][data-which="${which}"]`);
-    seqT.push(setTimeout(() => { play(ev, which); flash(b, ev.len); }, t * 1000));
-    t += ev.len + .35;
+    if (!canPlay(ev, set)) continue;
+    const b = document.querySelector(`[data-ev="${ev.id}"][data-set="${set}"]`);
+    seqT.push(setTimeout(() => { play(ev, set); flash(b, ev.len); }, t * 1000));
+    t += ev.len + .3;
   }
 }
 function flash(b, len) { if (!b) return; b.classList.add('playing'); setTimeout(() => b.classList.remove('playing'), Math.min(1200, len * 1000)); }
+function refresh() {   // 哪些按钮点得了：ElevenLabs 的两列要文件读到了才行
+  for (const b of document.querySelectorAll('button[data-ev]')) {
+    const ev = EVENTS.find(x => x.id === b.dataset.ev), ok = canPlay(ev, b.dataset.set); b.disabled = !ok;
+    b.textContent = ok ? SETS.find(s => s.id === b.dataset.set).name : b.dataset.set === 'cur' ? '没有' : '没文件';
+  }
+  for (const b of document.querySelectorAll('button[data-all]')) b.disabled = !EVENTS.some(ev => canPlay(ev, b.dataset.all));
+}
 
 /* ---------- 页面 ---------- */
 const now = new Date(), pad = n => String(n).padStart(2, '0');
 $('date').textContent = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-$('rows').innerHTML = EVENTS.map(ev => `<li class="row"><span class="name">${ev.name}</span><span class="what">${ev.what}</span>
-  <button class="btn old" type="button" data-ev="${ev.id}" data-which="old"${ev.id === 'exit' ? ' disabled' : ''}>${ev.id === 'exit' ? '现在没有' : '现在的'}</button>
-  <button class="btn new" type="button" data-ev="${ev.id}" data-which="neu">新的</button>
-  <button class="btn el" type="button" data-ev="${ev.id}" data-which="el" disabled>${ev.el ? 'ElevenLabs' : '还没做'}</button></li>`).join('');
-$('rows').addEventListener('click', e => {
-  const b = e.target.closest('button[data-ev]'); if (!b || b.disabled) return;
-  const ev = EVENTS.find(x => x.id === b.dataset.ev); play(ev, b.dataset.which); flash(b, ev.len);
-});
-$('allOld').addEventListener('click', () => playAll('old'));
-$('allNew').addEventListener('click', () => playAll('neu'));
-$('allEl').addEventListener('click', () => playAll('el'));
-addEventListener('pointerdown', armEl, {once: true}); addEventListener('keydown', armEl, {once: true});   // 浏览器要等第一次操作才让出声，那时顺手把音效层读进来
+$('all').innerHTML = '<span class="lead">全放一遍</span>' + SETS.map(s => `<button class="btn ${s.id}" type="button" data-all="${s.id}">${s.full}</button>`).join('');
+$('rows').innerHTML = EVENTS.map(ev => `<li class="row"><span class="name">${ev.name}</span><span class="what">${ev.what}</span>${
+  SETS.map(s => `<button class="btn ${s.id}" type="button" data-ev="${ev.id}" data-set="${s.id}">${s.name}</button>`).join('')}</li>`).join('');
+refresh(); loaded.then(refresh);
+$('rows').addEventListener('click', e => { const b = e.target.closest('button[data-ev]'); if (!b || b.disabled) return; const ev = EVENTS.find(x => x.id === b.dataset.ev); play(ev, b.dataset.set); flash(b, ev.len); });
+$('all').addEventListener('click', e => { const b = e.target.closest('button[data-all]'); if (b && !b.disabled) playAll(b.dataset.all); });
 
-/* ---------- 离线量一遍（?measure）和自检（?selftest）：不出声，把每个声音渲染成数字再量 ---------- */
-async function render(ev, which) {
-  const sr = 44100, off = new OfflineAudioContext(1, Math.ceil(sr * (ev.len + .4)), sr);
-  if (which === 'el') ev.el(elKit(off, .05, await loadLayers(off)));
-  else if (which === 'old') ev.old(oldKit(off, .05)); else ev.neu(kit(off, .05));   // 前面留 50 毫秒的空，开头那一下才数得到
+/* ---------- 离线量一遍和自检（?selftest）：不出声，把每个声音渲染成数字再量 ---------- */
+async function render(ev, set) {
+  if (!canPlay(ev, set)) return null;
+  const sr = 44100, off = new OfflineAudioContext(1, Math.ceil(sr * (ev.len + .5)), sr);
+  run(ev, set, off, .05);   // 前面留 50 毫秒的空，开头那一下才数得到
   return (await off.startRendering()).getChannelData(0);
 }
 function fft(re, im) {   // 原地的基 2 快速傅里叶变换
@@ -269,53 +341,66 @@ function measure(x) {
   for (let i = 0; i < x.length; i++) peak = Math.max(peak, Math.abs(x[i]));
   for (let f = 0; f < frames; f++) { let s = 0; for (let i = 0; i < 441; i++) { const v = x[f * hop + i] || 0; s += v * v; } e[f] = 10 * Math.log10(s / 441 + 1e-12); }
   const top = Math.max(...e), pk = e.indexOf(top);
-  const onsets = []; let last = -99;
-  for (let f = 3; f < frames; f++) if (e[f] - e[f - 3] > 8 && e[f] > top - 34 && f - last > 10) { onsets.push(Math.round(f * hop / sr * 1000)); last = f; }
-  let j = pk; while (j < frames && e[j] > top - 20) j++;
+  let onsets = 0, last = -99;
+  for (let f = 3; f < frames; f++) if (e[f] - e[f - 3] > 8 && e[f] > top - 34 && f - last > 10) { onsets++; last = f; }
   let endF = frames - 1; while (endF > 0 && e[endF] < top - 50) endF--;
-  const edges = [0, 150, 400, 800, 1500, 3000, 6000, 12000, 22050], share = new Array(8).fill(0);
-  for (let w = 0; w < 4; w++) {   // 最响那一下之后的 200 毫秒
-    const s0 = Math.min(Math.max(0, pk * hop + w * 2048), Math.max(0, x.length - win)), re = new Float64Array(win), im = new Float64Array(win);
+  // 整个声音的频段占比。亮不亮看两个数：四百赫以上那部分的重心（按能量算的平均频率，不算低频垫的那一下），和其中三千赫以上占多少
+  const edges = [0, 150, 400, 800, 1500, 3000, 6000, 12000, 22050], share = new Array(8).fill(0); let num = 0, den = 0, hi = 0;
+  for (let s0 = 0; s0 + win <= x.length; s0 += win) {
+    const re = new Float64Array(win), im = new Float64Array(win);
     for (let i = 0; i < win; i++) re[i] = x[s0 + i] * (.5 - .5 * Math.cos(2 * Math.PI * i / win));
     fft(re, im);
-    for (let k = 1; k < win / 2; k++) { const fr = k * sr / win, p = re[k] * re[k] + im[k] * im[k]; for (let b = 0; b < 8; b++) if (fr >= edges[b] && fr < edges[b + 1]) share[b] += p; }
+    for (let k = 1; k < win / 2; k++) { const fr = k * sr / win, p = re[k] * re[k] + im[k] * im[k];
+      if (fr >= 400) { num += fr * p; den += p; if (fr >= 3000) hi += p; }
+      for (let b = 0; b < 8; b++) if (fr >= edges[b] && fr < edges[b + 1]) share[b] += p; }
   }
   const tot = share.reduce((a, b) => a + b, 0) || 1;
-  return {peakDb: +(20 * Math.log10(peak + 1e-9)).toFixed(1), onsetsMs: onsets.map(v => v - 50), peakAtMs: Math.round(pk * hop / sr * 1000) - 50, fall20Ms: Math.round((j - pk) * hop / sr * 1000),
-          endMs: Math.round(endF * hop / sr * 1000) - 50, bands: share.map(v => Math.round(100 * v / tot))};
+  return {peakDb: +(20 * Math.log10(peak + 1e-9)).toFixed(1), onsets, peakAtMs: Math.round(pk * hop / sr * 1000) - 50, endMs: Math.round(endF * hop / sr * 1000) - 50,
+          bright: Math.round(num / (den || 1)), hiPct: Math.round(100 * hi / (den || 1)), bands: share.map(v => Math.round(100 * v / tot))};
 }
-if (Q.has('measure') || Q.has('selftest')) (async () => {
-  const out = {};
+// 明亮版（他说太亮的那一批，文件没进仓库）用同样的算法量出来的数：四百赫以上的重心、其中三千赫以上的占比
+const BRIGHT = {ok: {bright: 5898, hiPct: 94}, streak: {bright: 2370, hiPct: 11}, levelup: {bright: 1057, hiPct: 2}, seal: {bright: 2510, hiPct: 20},
+                phase: {bright: 3294, hiPct: 57}, launch: {bright: 1918, hiPct: 10}, click: {bright: 1373, hiPct: 0}};
+if (Q.has('selftest')) (async () => {
+  const out = {}, bad = [];
   try {
-    for (const ev of EVENTS) { out[ev.id] = {neu: measure(await render(ev, 'neu'))}; if (ev.id !== 'exit') out[ev.id].old = measure(await render(ev, 'old')); }
-    let elOk = true;   // ElevenLabs 的音效层要从服务里打开才读得到；读不到就只量前两列
-    try { for (const ev of EVENTS) if (ev.el) out[ev.id].el = measure(await render(ev, 'el')); } catch (e) { elOk = false; }
-    out.elLoaded = elOk;
-    const m = id => out[id].neu, bad = [];
-    for (const ev of EVENTS) { if (!(m(ev.id).peakDb > -60) || m(ev.id).peakDb > -3) bad.push(`${ev.id} 响度 ${m(ev.id).peakDb}`); if (m(ev.id).endMs > ev.len * 1000 + 300) bad.push(`${ev.id} 拖得比说的长`); }
-    if (m('click').onsetsMs.length < 2) bad.push('点击不是两下');
-    if (m('num').onsetsMs.length < 2) bad.push('数字变化不是两下');
-    for (const big of ['phase', 'streak', 'seal', 'launch']) { if (m(big).peakDb < m('click').peakDb + 6) bad.push(`${big} 不比点击响`); if (m(big).peakAtMs < 150) bad.push(`${big} 没有先蓄势`); }
-    if (m('seal').peakDb < m('phase').peakDb) bad.push('全对不比换阶段响');
-    if (m('exit').peakDb > m('phase').peakDb - 15) bad.push('退场不够轻');
-    if (m('no').bands[5] + m('no').bands[6] + m('no').bands[7] > 10) bad.push('答错里有亮的声音');
-    if (m('click').bands[0] > 30 || m('click').bands[4] + m('click').bands[5] < 50) bad.push('点击的声音不在 1.5 到 6 千赫');
-    if (elOk) {
-      const e = id => out[id].el;
-      if (e('click').onsetsMs.length < 2) bad.push('ElevenLabs 的点击不是两下');
-      for (const big of ['phase', 'streak', 'seal', 'launch']) { if (e(big).peakDb < e('click').peakDb + 6) bad.push(`ElevenLabs 的 ${big} 不比点击响`); if (e(big).peakAtMs < 150) bad.push(`ElevenLabs 的 ${big} 没有先蓄势`); if (e(big).peakDb > -3) bad.push(`ElevenLabs 的 ${big} 太响`); }
-      if (e('seal').peakDb < e('phase').peakDb) bad.push('ElevenLabs 的全对不比换阶段响');
-      if (e('num').onsetsMs.length < 2) bad.push('ElevenLabs 的数字变化不是两下');
-      if (e('exit').peakDb > e('phase').peakDb - 15) bad.push('ElevenLabs 的退场不够轻');
-      if (e('no').bands[5] + e('no').bands[6] + e('no').bands[7] > 10) bad.push('ElevenLabs 的答错里有亮的声音');
-      for (const ev of EVENTS) if (!ev.el) bad.push(`${ev.id} 没有 ElevenLabs 的`);
-    }
-    // 页面本身：每个场合三颗按钮，退场「现在的」点不了；点一下不报错
+    await loaded; refresh();
+    for (const ev of EVENTS) { out[ev.id] = {}; for (const s of SETS) { const x = await render(ev, s.id); if (x) out[ev.id][s.id] = measure(x); } }
+    const top = measure(await render({id: 'okTop', len: .7, s2: k => s2ok(k, LADDER.length)}, 's2'));   // 连对封顶时的答对
+    out.okTop = {s2: top}; out.brightSet = BRIGHT;
+    const m = (id, set = 's2') => out[id][set];
+    for (const ev of EVENTS) { const v = m(ev.id); if (!v) { bad.push(`${ev.id} 没有合成 2`); continue; }
+      if (!(v.peakDb > -60) || v.peakDb > -3) bad.push(`${ev.id} 响度 ${v.peakDb}`); if (v.endMs > ev.len * 1000 + 300) bad.push(`${ev.id} 拖得比说的长`); }
+    // 合成 2：奖励类比点击响，一档比一档响，全对最响；退场最轻；答错里没有亮的声音；连着答对是六下
+    for (const big of ['streak', 'levelup', 'seal']) if (m(big).peakDb < m('click').peakDb + 6) bad.push(`${big} 不比点击响`);
+    if (m('ok').peakDb < m('click').peakDb || m('streak').peakDb < m('ok').peakDb) bad.push('答对、连对的响度没有一档比一档高');
+    if (m('seal').peakDb < m('streak').peakDb || m('seal').peakDb < m('levelup').peakDb) bad.push('全对不是最响的');
+    if (m('exit').peakDb > m('phase').peakDb - 8) bad.push('退场不够轻');
+    if (m('no').bands[5] + m('no').bands[6] + m('no').bands[7] > 5) bad.push('答错里有亮的声音');
+    if (m('no').bands[1] + m('no').bands[2] < 50) bad.push('答错不在小喇叭放得出来的地方');
+    if (m('combo').onsets < 6) bad.push(`连着答对只数到 ${m('combo').onsets} 下`);
+    // 「取中间」：答对要比第一批亮、比明亮版暗，连对封顶时也一样
+    const lo = Math.max(m('ok', 's1').bright, m('ok', 'e1') ? m('ok', 'e1').bright : 0), hi = BRIGHT.ok.bright;
+    out.okRange = {lo, hi, first: m('ok').bright, top: top.bright};
+    if (!(m('ok').bright > lo && m('ok').bright < hi)) bad.push(`答对不在两头中间（${lo} < ${m('ok').bright} < ${hi}）`);
+    if (!(top.bright > m('ok').bright && top.bright < hi)) bad.push(`连对封顶的答对不在中间（${m('ok').bright} < ${top.bright} < ${hi}）`);
+    if (!(m('ok').hiPct > m('ok', 's1').hiPct && m('ok').hiPct < BRIGHT.ok.hiPct)) bad.push(`答对的高频占比不在中间（${m('ok').hiPct}%）`);
+    // 别的场合：重心落在合成 1 和明亮版之间。合成的声音里有随机的噪声，每次量出来差几十赫兹，所以两边各放宽一成
+    out.between = {};
+    for (const id of Object.keys(BRIGHT)) { if (id === 'ok') continue;
+      const a = m(id, 's1').bright, b = BRIGHT[id].bright, v = m(id).bright; out.between[id] = [Math.min(a, b), v, Math.max(a, b)];
+      if (v < Math.min(a, b) * .9 || v > Math.max(a, b) * 1.1) bad.push(`${id} 不在两头中间（${Math.min(a, b)} 到 ${Math.max(a, b)}，量出来 ${v}）`); }
+    if (step(1) !== 1 || !(step(5) > step(4) && step(4) > step(2)) || step(9) !== step(5)) bad.push('越连越高的音阶不对');
+    // ElevenLabs 2：有文件的才查
+    for (const ev of EVENTS) { const v = m(ev.id, 'e2'); if (v && (!(v.peakDb > -60) || v.peakDb > -3)) bad.push(`ElevenLabs 2 的 ${ev.id} 响度 ${v.peakDb}`); }
+    // 页面本身
     const btns = document.querySelectorAll('#rows button[data-ev]');
-    if (btns.length !== EVENTS.length * 3 || !document.querySelector('[data-ev="exit"][data-which="old"]').disabled) bad.push('按钮不对');
-    document.querySelector('[data-ev="ok"][data-which="neu"]').click(); $('allNew').click(); seqT.forEach(clearTimeout);
+    if (btns.length !== EVENTS.length * SETS.length || !document.querySelector('[data-ev="exit"][data-set="cur"]').disabled) bad.push('按钮不对');
+    if (!LAYERS1.every(n => bufs1[n]) || document.querySelector('[data-ev="ok"][data-set="e1"]').disabled) bad.push('第一批 ElevenLabs 的文件没读到');
+    document.querySelector('[data-ev="ok"][data-set="s2"]').click(); document.querySelector('[data-all="s2"]').click(); seqT.forEach(clearTimeout);
     if (document.documentElement.scrollWidth > innerWidth) bad.push('横向溢出');
     if (document.body.dataset.err) bad.push(document.body.dataset.err);
+    out.e2Loaded = Object.keys(bufs2);
     document.body.dataset.measure = JSON.stringify(out);
     document.body.dataset.selftest = bad.length ? JSON.stringify(bad) : 'ok';
   } catch (e) { document.body.dataset.selftest = 'error: ' + e.message; }
