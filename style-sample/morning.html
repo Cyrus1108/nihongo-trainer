@@ -22,7 +22,7 @@ ol,ul{list-style:none}
 [lang=ja]{font-family:var(--ja)}
 .page{max-width:calc(42em + 78px);margin:0 auto;padding:24px 16px 64px;display:grid;gap:14px}
 .read{font:var(--fs-read)/1.4 var(--mono);font-variant-numeric:tabular-nums;color:var(--dim)}
-.k{font:var(--fs-read)/1.4 var(--zh);color:var(--dim)}
+.k{font:var(--fs-read)/1.4 var(--zh);color:var(--dim);max-width:44em}
 .head{background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--ink);padding:16px 22px;display:grid;gap:6px;
   clip-path:polygon(0 0,calc(100% - 18px) 0,100% 18px,100% 100%,0 100%)}
 .head h1{font:700 var(--fs-title)/1.3 var(--zh)}
@@ -95,7 +95,8 @@ code{font:var(--fs-read)/1.6 var(--mono);background:var(--panel2);padding:2px 6p
 
 <section class="sec">
   <h2>样张</h2>
-  <p><a href="round2.html">第二轮：主界面、做题页、结算</a>　<span class="k">正式页面整份装在里面，数据是假的。先点「开始」做两题，再点开关面板里的「替我把这一组答完」看结算。</span></p>
+  <p><a href="round2.html">第二轮：主界面、做题页、结算</a></p>
+  <p class="k">正式页面整份装在里面，数据是假的。先点「开始」做两题，再点开关面板里的「替我把这一组答完」看结算。</p>
   <div class="sw"><b>答完看为什么</b><span>答完按 W，题目卡里展开对照表里和这道题有关的那一行。答对后按了就不自动跳，看完按回车走。这是冲着你说的「不知道自己为什么答对」做的。</span></div>
   <div class="sw"><b>下次什么时候再出</b><span>答完写一句「下次 3 天后」「这一组里还会再问」。</span></div>
   <div class="sw"><b>顶栏只留两个</b><span>做题时只留今日进度和连对。连续天数、距离考试回主界面看。</span></div>
