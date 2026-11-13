@@ -128,18 +128,33 @@ function say(ja, zh, key) {
   }
 }
 // 听力题的声音。优先级最高，不受「语音」开关影响；可以重复播放，也可以慢速。
-// 现在用的是浏览器自带的日语语音；以后有录好的音频，可以在这里优先播放。
+// 有录好的配音就放配音，没有或者放不出来就用浏览器自带的日语语音。
 let canListen = false, stubVoice = false;
+// 录好的配音：服务端从 app/audio/items/index.json 读出来的 {题目 id: {file: 'audio/items/xx.mp3', text: 录的时候念的那句话}}，只含文件真的在的
+let itemClips = {};
+const qAudio = new Audio(); qAudio.preload = 'auto';
+// 这道听力题放哪个录音：返回文件地址；返回 null 就用浏览器语音念 item.audio。
+function pickClip(item, clips) {
+  // TODO(human)
+  return null;
+}
+const canHear = it => !!jaVoice || stubVoice || !!pickClip(it, itemClips);   // 这道听力题出得了声
+function speakTts(text, rate) {
+  if (!jaVoice) return;
+  try { const u = new SpeechSynthesisUtterance(text); u.voice = jaVoice; u.lang = jaVoice.lang; u.rate = rate; speechSynthesis.speak(u); } catch (e) {}
+}
 function speakQ(rate) {
   if (!cur || cur.item.skill !== 'listening') return;
   hush();
   cur.plays++; if (rate < 1) cur.slow++;   // 答题前听了几次、其中慢速几次，随作答一起记下
-  const text = cur.item.audio;
+  const it = cur.item, text = it.audio, src = pickClip(it, itemClips);
   voice.classList.add('on'); clearTimeout(voiceT);
   voiceT = setTimeout(() => voice.classList.remove('on'), Math.min(9000, Math.max(1500, text.length * 190 / rate)));
-  if (stubVoice) { document.body.dataset.heard = text; return; }   // 测试时没有真语音，把要念的文字记下来供测试脚本读取
-  if (!jaVoice) return;
-  try { const u = new SpeechSynthesisUtterance(text); u.voice = jaVoice; u.lang = jaVoice.lang; u.rate = rate; speechSynthesis.speak(u); } catch (e) {}
+  if (stubVoice) { document.body.dataset.heard = text; document.body.dataset.heardClip = src || ''; return; }   // 测试时没有真语音，把要念的文字和要放的录音记下来供测试脚本读取
+  if (!src) return speakTts(text, rate);
+  qAudio.onerror = () => { if (cur && cur.item === it && playing === qAudio) { playing = null; speakTts(text, rate); } };   // 文件坏了或被删了：退回浏览器语音
+  qAudio.src = src; qAudio.defaultPlaybackRate = qAudio.playbackRate = rate;   // 慢速是放慢录音，音高不变
+  playing = qAudio; qAudio.play().catch(() => {});
 }
 
 /* ---------- 事件横幅：进场、停留、退场，任何输入都能跳过 ---------- */
@@ -248,7 +263,7 @@ function usable(it, ids) {
 function recompute() {
   state = Core.replay(log, undefined, cfg.engine);   // 加练记录算不算进排程，由配置里的 engine 决定；没配置时和以前一样
   stats = Core.pointStats(content.points, content.items, state, today);
-  const pool = canListen ? content.items : content.items.filter(i => i.skill !== 'listening');   // 没有日语语音就不排听力题
+  const pool = content.items.filter(i => i.skill !== 'listening' || canHear(i));   // 出不了声的听力题不排：没有日语语音、也没有录好的配音
   plan = Core.buildPlan(pool, log, today, cfg, extra);
   sess = Core.sessionState(plan, log, today);
 }
@@ -644,6 +659,7 @@ async function boot() {
   content = merged; pointById = new Map(content.points.map(p => [p.id, p]));
   log = data.log || [];
   for (const f of data.flags || []) flagged.add(`${f.d}|${f.item}`);
+  itemClips = data.clips && typeof data.clips === 'object' ? data.clips : {};
   const warns = [];
   if (errs.length) warns.push(`题库有 ${errs.length} 个问题，有问题的题已跳过。第一个是：${errs[0]}`);
   if (data.backup && data.backup.error) warns.push(data.backup.error);
@@ -652,9 +668,9 @@ async function boot() {
   const params = new URLSearchParams(location.search);
   await voicesReady;
   stubVoice = !!data.testMode && (params.has('selftest') || params.has('fakevoice'));   // 测试用的浏览器没有语音，假装有一个
-  canListen = !!jaVoice || stubVoice;
+  canListen = content.items.some(i => i.skill === 'listening' && canHear(i));
   const notes = [];
-  if (!canListen && content.items.some(i => i.skill === 'listening')) notes.push('这个浏览器没有日语语音，今天不出听力题。换 Chrome 或 Edge 打开通常会有。');
+  if (!jaVoice && !stubVoice && content.items.some(i => i.skill === 'listening' && !canHear(i))) notes.push('这个浏览器没有日语语音，没录配音的听力题今天不出。换 Chrome 或 Edge 打开通常会有。');
   if (data.backup && data.backup.mirrorError) notes.push(data.backup.mirrorError);
   if (notes.length) { noteEl.textContent = notes.join(' '); noteEl.hidden = false; }
   recompute(); ready = true;

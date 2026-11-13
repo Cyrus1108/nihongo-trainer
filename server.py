@@ -25,6 +25,8 @@ ROOT = Path(__file__).resolve().parent
 APP = ROOT / "app"
 CONTENT = ROOT / "content"
 SAMPLE = ROOT / "style-sample"   # 样张：还没确认的做法先放这里给他看
+CLIP_DIR = APP / "audio" / "items"   # 听力题录好的配音，一题一个文件，登记在 index.json
+CLIP_TYPES = (".mp3", ".wav", ".ogg")
 CONFIG = ROOT / "config.json"
 DEFAULT_CONFIG = {"newPerDay": 20, "reviewCap": 80, "focus": 3, "examDate": "2027-12-05", "examDateTentative": True, "browser": "chrome"}
 EDGE_PATHS = (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe")
@@ -262,7 +264,7 @@ def load_state(progress: Path, test_mode: bool = False, backup=None) -> dict:
         errors.append(f"进度记录里有 {bad} 行读不了，已跳过")
     # testMode：进度文件夹是手动指定的（测试用），页面的自动自检只在这种时候才允许运行
     return {"config": config, "packs": packs, "log": log, "errors": errors, "progressDir": str(progress), "testMode": test_mode,
-            "backup": dict(backup.status) if backup else None, "flags": read_flags(progress)}
+            "backup": dict(backup.status) if backup else None, "flags": read_flags(progress), "clips": read_clips()}
 
 
 def clean_review(body) -> dict:
@@ -316,6 +318,29 @@ def append_flag(progress: Path, rec: dict) -> None:
         fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
         fh.flush()
         os.fsync(fh.fileno())
+
+
+def read_clips(folder=None) -> dict:
+    """听力题录好的配音。index.json 是 {题目 id: {"file": 文件名, "text": 录的时候念的那句话}}。
+    只报文件真的在这个文件夹里的；text 一起给页面，页面拿它和题目现在的 audio 比，决定放不放（文字改过以后旧录音就不该再放）。"""
+    folder = Path(folder) if folder else CLIP_DIR
+    try:
+        raw = read_json(folder / "index.json")
+    except (OSError, ValueError):
+        return {}
+    out = {}
+    if isinstance(raw, dict):
+        for item_id, v in raw.items():
+            if not (isinstance(v, dict) and isinstance(v.get("file"), str) and isinstance(v.get("text"), str)):
+                continue
+            f = folder / v["file"]
+            try:
+                inside = f.resolve().parent == folder.resolve()
+            except OSError:
+                inside = False
+            if inside and f.suffix.lower() in CLIP_TYPES and f.is_file():
+                out[str(item_id)] = {"file": "audio/items/" + f.name, "text": v["text"]}
+    return out
 
 
 def read_flags(progress: Path) -> list:

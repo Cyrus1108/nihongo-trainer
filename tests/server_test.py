@@ -128,6 +128,18 @@ def main():
             p.kill(); p.wait()
 
     # 用哪个浏览器打开：纯函数，不真的打开窗口
+    with tempfile.TemporaryDirectory() as clip_dir:
+        cd = Path(clip_dir)
+        none_yet = server.read_clips(cd)
+        (cd / "index.json").write_text("{坏的", encoding="utf-8")
+        check("没有登记表、登记表坏了：当作没有录音", none_yet == {} and server.read_clips(cd) == {})
+        (cd / "ls-01.mp3").write_bytes(b"ID3"); (cd / "note.txt").write_text("x", encoding="utf-8"); (cd.parent / "outside.mp3").write_bytes(b"ID3")
+        (cd / "index.json").write_text(json.dumps({"ls-01": {"file": "ls-01.mp3", "text": "こんにちは。"}, "ls-02": {"file": "ls-02.mp3", "text": "文件不在"},
+                                                   "ls-03": {"file": "../outside.mp3", "text": "文件夹外面的"}, "ls-04": {"file": "note.txt", "text": "不是音频"},
+                                                   "ls-05": "ls-01.mp3", "ls-06": {"file": "ls-01.mp3"}}, ensure_ascii=False), encoding="utf-8")
+        got = server.read_clips(cd)
+        (cd.parent / "outside.mp3").unlink()
+        check("录音登记表：只报文件真的在、在这个文件夹里、是音频、写了念的是哪句话的", got == {"ls-01": {"file": "audio/items/ls-01.mp3", "text": "こんにちは。"}})
     edge_x86, edge_64 = server.EDGE_PATHS
     chrome_64 = server.CHROME_PATHS[0]
     check("配置写 edge 或 chrome 而且装了：用它打开", server.browser_command("edge", lambda p: p == edge_64) == edge_64
