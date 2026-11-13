@@ -71,6 +71,10 @@ def main():
             check("脚本和音频能取到", get("/core.js")[0] == 200 and get("/audio/perfect.mp3")[0] == 200)
             check("程序文件夹以外的文件取不到", get("/../server.py")[0] == 404 and get("/%2e%2e/server.py")[0] == 404 and get("/..%5cserver.py")[0] == 404)
             check("不存在的接口返回 404", get("/api/nope")[0] == 404 and post("/api/nope", {})[0] == 404)
+            check("样张能从 /sample/ 打开，样张引用的配音也取得到", get("/sample/index.html")[0] == 200 and b"<title>" in get("/sample/home.html")[1]
+                  and get("/sample/speaking.html")[0] == 200 and get("/app/audio/perfect.mp3")[0] == 200)
+            check("样张文件夹以外的文件从 /sample/ 取不到", get("/sample/../server.py")[0] == 404 and get("/sample/%2e%2e/config.json")[0] == 404
+                  and get("/sample/..%5cserver.py")[0] == 404 and get("/sample/nope.html")[0] == 404)
 
             good = {"t": 1794480000000, "d": "2026-11-12", "item": "te-01", "ok": True, "ans": "買って", "ms": 1234}
             check("正常的作答记录写入成功", post("/api/review", good)[0] == 200)

@@ -24,6 +24,7 @@ from urllib.parse import urlparse
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "app"
 CONTENT = ROOT / "content"
+SAMPLE = ROOT / "style-sample"   # 样张：还没确认的做法先放这里给他看
 CONFIG = ROOT / "config.json"
 DEFAULT_CONFIG = {"newPerDay": 20, "reviewCap": 80, "focus": 3, "examDate": "2027-12-05", "examDateTentative": True, "browser": "edge"}
 EDGE_PATHS = (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe")
@@ -366,9 +367,14 @@ def make_handler(progress: Path, test_mode: bool = False, backup=None):
                     with LOCK:
                         backup.ensure()   # 打开页面时顺便看一眼：过了一天要备份，网盘那份没放成要再试
                 return self.send_json(200, load_state(progress, test_mode, backup))
+            base = APP
+            if path.startswith("/sample/"):      # 样张，比如 /sample/home.html
+                base, path = SAMPLE, path[len("/sample"):]
+            elif path.startswith("/app/"):       # 样张里用 ../app/ 引用配音
+                path = path[len("/app"):]
             rel = "index.html" if path in ("", "/") else path.lstrip("/")
-            target = (APP / rel).resolve()
-            if APP.resolve() not in target.parents or not target.is_file() or target.suffix not in MIME:
+            target = (base / rel).resolve()
+            if base.resolve() not in target.parents or not target.is_file() or target.suffix not in MIME:
                 return self.send_json(404, {"error": "没有这个文件"})
             self.send(200, target.read_bytes(), MIME[target.suffix])
 
