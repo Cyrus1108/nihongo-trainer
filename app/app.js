@@ -49,7 +49,15 @@ const LINES = {
   groupDone: {t: '这一组做完了', acc: 'ok', v: [{ja: 'お疲れさまでした。', zh: '辛苦了。'}, {ja: 'このセットは終わりです。よくできました。', zh: '这一组结束了。做得好。'}]},
   streak:  {5:  {t: '连对五题', v: [{ja: '五問連続で正解。その調子です。', zh: '连续答对五题，保持这个状态。'}, {ja: '五問連続です。いいですね。', zh: '连续五题。不错。'}]},
             10: {t: '连对十题', v: [{ja: '十問連続で正解。すばらしいです。', zh: '连续答对十题，太棒了。'}, {ja: '十問連続です。とても調子がいいですね。', zh: '连续十题。状态很好。'}]},
-            20: {t: '连对二十题', v: [{ja: '二十問連続で正解。見事です。', zh: '连续答对二十题，漂亮。'}, {ja: '二十問連続。本当にすごいです。', zh: '连续二十题。真厉害。'}]}},
+            20: {t: '连对二十题', v: [{ja: '二十問連続で正解。見事です。', zh: '连续答对二十题，漂亮。'}, {ja: '二十問連続。本当にすごいです。', zh: '连续二十题。真厉害。'}]},
+            // 2026-11-14 他说连对到后面就没有反馈了。100 以后每满 50 再用 100 这一句（streakSlot）
+            40: {t: '连对四十题', v: [{ja: '40問連続。集中が切れないね。', zh: '连对 40 题。专注一直没断。'}]},
+            50: {t: '连对五十题', v: [{ja: '50問連続。ここまで来たら本物だ。', zh: '连对 50 题。到这一步是真本事了。'}]},
+            75: {t: '连对七十五题', v: [{ja: '75問連続。もう止まらないね。', zh: '连对 75 题。停不下来了。'}]},
+            100: {t: '连对一百题', v: [{ja: '100問連続。見事としか言えない。', zh: '连对 100 题。只能说漂亮。'}]}},
+  // 连对断掉时（断掉的那一串在 10 以上）换掉平常的答错台词。键是那一档的下限；摸底一组里不用
+  broke:   {10: {v: [{ja: '惜しい。でも、ここまでよく続いた。', zh: '可惜。不过能连到这里已经很好。'}, {ja: '途切れたね。気にしないで、次に行こう。', zh: '断了。别在意，看下一题。'}]},
+            30: {v: [{ja: '長い連続だったね。見事だよ。また一から積み上げよう。', zh: '连了很久，很漂亮。再从一开始累起来。'}, {ja: 'ここまで続くとは思わなかった。少し休んで、もう一度。', zh: '没想到能连这么久。歇一下，再来一次。'}]}},
   levelup: {v: [{ja: 'レベルアップしました。', zh: '升级了。'}, {ja: '一つ上のレベルになりました。', zh: '升了一级。'}, {ja: '力がついてきましたね。', zh: '越来越有实力了。'}]},
   perfect: {t: '全对', acc: 'ok', seal: '全問正解', v: [
     {ja: '全問正解です。お見事！その調子で、次も頑張りましょう。', zh: '全部答对，漂亮！保持这个状态，下一组也加油。', clip: 'perfect'},
@@ -72,6 +80,17 @@ function pickLine(name, slot) {
   if (!(name in lineN)) { let h = 0; for (const c of `${Core.localDay(new Date())}|${name}`) h = (h * 31 + c.charCodeAt(0)) >>> 0; lineN[name] = h % v.length; }
   return {...slot, ...v[lineN[name]++ % v.length]};
 }
+// 连对到 n 题时出哪一档：有这个数就用它；100 以后每满 50（150、200……）用 100 那一句，标题写实际的数
+const zhNum = n => {   // 一万以内的数写成中文：150 是一百五十，1050 是一千零五十
+  if (n >= 10000) return String(n);
+  const d = '零一二三四五六七八九', u = ['千', '百', '十', ''], s = String(n).padStart(4, '0');
+  let o = '', z = false;
+  for (let i = 0; i < 4; i++) { const c = +s[i]; if (!c) { if (o) z = true; continue; } if (z) { o += '零'; z = false; } o += d[c] + u[i]; }
+  return o.replace(/^一十/, '十') || '零';
+};
+const streakSlot = n => (LINES.streak[n] ? {key: n, slot: LINES.streak[n]} : n > 100 && n % 50 === 0 ? {key: 100, slot: {...LINES.streak[100], t: `连对${zhNum(n)}题`}} : null);
+// 答错时的台词：连对断掉的那一串在 10 以上换成「断掉了」那几句，不然平常那几句
+const wrongLine = (broke, place) => (!place && broke >= 30 ? pickLine('broke.30', LINES.broke[30]) : !place && broke >= 10 ? pickLine('broke.10', LINES.broke[10]) : pickLine('wrong', LINES.wrong));
 const allLines = () => { const out = []; (function walk(o) { if (!o || typeof o !== 'object') return; if (typeof o.ja === 'string') out.push(o.ja); for (const k of Object.keys(o)) walk(o[k]); })(LINES); return out; };
 
 /* ---------- 音效 ---------- */
@@ -953,7 +972,7 @@ function answer(given) {
     }
   } else {
     sfx.no(); shake();
-    const l = pickLine('wrong', LINES.wrong); say(l.ja, l.zh);
+    const l = wrongLine(combo0, mode === 'place'); say(l.ja, l.zh);   // 连对 10 以上断掉的，换成「断掉了」那几句；摸底答错照旧
     qWhy.innerHTML = `<b lang="${it.type === 'choice' && it.oz ? 'zh-Hans' : 'ja'}"${bigAns(it.answer) ? ' class="big"' : ''}>${esc(it.answer)}</b><span>${esc(it.why || '')}</span>${pickedHTML(it, given)}`;
     qWhy.hidden = false;
     qWhy.animate([{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], {duration: 280, easing: EASE});
@@ -973,8 +992,9 @@ function answer(given) {
     } else if (ok) feedCard(pid); else setCard(pid);
   });
   let jingle = leveled;
-  if (ok && !leveled && LINES.streak[sess.combo]) {
-    const l = pickLine(`streak.${sess.combo}`, LINES.streak[sess.combo]);
+  const ss = ok && !leveled && streakSlot(sess.combo);
+  if (ss) {
+    const l = pickLine(`streak.${ss.key}`, ss.slot);
     fire({t: l.t, ja: l.ja, zh: l.zh, acc: 'hot', roll: ['x', sess.combo - 1, sess.combo, ''], chime: 'combo'}); jingle = true;
   }
   if (ok) sfx.ok(sess.combo, jingle);
