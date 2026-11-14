@@ -80,9 +80,9 @@ ol,ul{list-style:none}
 .bar b{display:block;height:100%;background:linear-gradient(90deg,var(--ok),var(--ok2));transform-origin:left;transform:scaleX(0);transition:transform .5s var(--ease)}
 .tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 /* 做题页顶上的读数带（2026-11-15 他要的：更小、更紧凑）：标签是读数那一档的灰字，数字是正文那一档加粗的等宽数字，一行排开。
-   读数之间留 44px：连对断掉时的「-N」贴在数字右边，落在这段空里，不压到下一个读数 */
+   读数之间留 56px：连对断掉时的「-N」贴在数字右边，落在这段空里，三位数（-100）也不压到下一个读数 */
 .hdr:has(>.rd:not([hidden])){min-height:44px}
-.hd.rd{align-self:flex-start;align-items:center;min-height:44px;gap:4px 44px}
+.hd.rd{align-self:flex-start;align-items:center;min-height:44px;gap:4px 56px}
 .rd .stat{flex:none;display:flex;align-items:baseline;gap:8px;min-width:0}
 .rd .stat .v{font:700 var(--fs-body)/1.5 var(--mono);font-variant-numeric:tabular-nums;transform-origin:left center}
 .rd .k{white-space:nowrap}
@@ -476,7 +476,7 @@ b.a{font-weight:700;color:var(--hot2)}
 @media (max-width:820px){.band{height:124px}}
 @media (max-width:520px){:root{--go-w:184px;--go-h:56px}.opts{grid-template-columns:1fr}.inform{flex-direction:column}.hdr,.hd{column-gap:24px}.t-nums{column-gap:28px}
   /* 手机宽度：第一行是返回和两个开关，读数带另起一行（最多折成两行） */
-  .hd.rd{order:2;flex-basis:100%;column-gap:44px}
+  .hd.rd{order:2;flex-basis:100%;column-gap:56px}
   .hd-r[data-v=play]{flex:1 1 0;min-width:0;justify-content:flex-end}
   .hd-r[data-v=play] .tools{margin-left:auto}
   .btn.ico{width:44px;height:44px}}
