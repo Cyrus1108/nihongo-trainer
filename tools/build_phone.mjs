@@ -23,7 +23,8 @@ if (!body.includes('id="screen"') || html.indexOf('<script src="core.js">') < 0)
 // 页面里对着「本机服务」说的两句话，手机上换个说法。每句必须正好出现一次，页面改了这里会停下来提醒
 let app = read('app/app.js');
 for (const [a, b] of [
-  ["halt('连不上本地服务', '请双击「启动.bat」重新打开。')", "halt('读不到网上的进度', '可能是网络不好。请关掉这一页再打开。')"],
+  // 停下来的原因由 phone.js 记在 window.__phone.last，原样印出来（2026-11-14：原来只印一句猜的「可能是网络不好」，真正的原因看不到）
+  ["halt('连不上本地服务', '请双击「启动.bat」重新打开。')", "halt('读不到网上的进度', ((window.__phone && window.__phone.last) || '没有拿到原因') + '。请关掉这一页再打开；还是这样，就把这一屏截图发到对话里。')"],
   ['条作答还没存进文件。本地服务可能已经关了，请重新双击「启动.bat」，再点重试。', '条作答还没存上。可能是网络不好，等一下再点重试。'],
 ]) { if (app.split(a).length !== 2) fail(`app/app.js 里找不到这句话，或者不止一处：${a}`); app = app.replace(a, b); }
 const inline = s => s.replace(/<\/script/gi, '<\\/script');

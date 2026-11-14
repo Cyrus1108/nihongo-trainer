@@ -7,6 +7,7 @@
 // 规矩：
 //   1. 每次打开页面只写自己的文档（log/<日期>_<这次打开的随机串>），别的文档只读不写。两个地方同时开着也不会互相盖掉。
 //   2. 读不到网上的进度（超时、出错、只拿到上次留下的副本）就不给状态，页面停在说明上，不拿残缺的记录排课表。
+//      停下来的原因记在 window.__phone.last，页面把它原样印出来，不猜「可能是网络不好」。
 //   3. 每条作答先记在这台手机的浏览器里（发件箱），确认存进数据库以后才划掉；下次打开会把没存上的补存。
 //   4. 数据库根本用不了（比如没登录）：这台手机从没存上过才允许只存本机，并在页面上写明；存上过就不开课表，免得两边对不上。
 (() => {
@@ -65,13 +66,32 @@
     return m.writing;
   }
 
-  async function readAll(kind) {
-    const snap = await within(db.collection(kind).limit(1000).get(), READ_MS, '读网上的进度');
-    if (snap.metadata && snap.metadata.fromCache) throw new Error('只读到上次留下的副本，网上的还没回应');
-    if (snap.size >= 1000) throw new Error('网上的记录分得太散了，要先整理');
-    const out = [];
-    for (const doc of snap.docs) { const b = doc.data() || {}; for (const r of Array.isArray(b.recs) ? b.recs : []) out.push(r); }
-    return out;
+  // 读一个集合里所有的记录，只认网上确认过的那一份（fromCache 是 false）。
+  // 两条路一起问：读一次（get）和监听（onSnapshot）。再次打开时数据库可能先交回上次留下的副本，
+  // 读一次的那条路就只有这份副本，监听的那条路随后才收到确认过的。哪条路先拿到确认过的就用哪份，然后退订。
+  // 交回来的记录是冻结的，不能往上面加东西，所以抄一份再用。
+  function readAll(kind) {
+    return new Promise((resolve, reject) => {
+      let stop = null, done = false, cached = false;
+      const end = (fn, v) => { if (done) return; done = true; clearTimeout(timer); try { if (typeof stop === 'function') stop(); } catch (e) {} fn(v); };
+      const take = snap => {
+        if (done) return;
+        try {
+          if (snap.metadata && snap.metadata.fromCache) { cached = true; return; }
+          if (snap.size >= 1000) return end(reject, new Error('网上的记录分得太散了，要先整理'));
+          const out = [];
+          for (const doc of snap.docs) { const b = doc.data() || {}; for (const r of Array.isArray(b.recs) ? b.recs : []) if (r && typeof r === 'object') out.push(Object.assign({}, r)); }
+          end(resolve, out);
+        } catch (e) { end(reject, e); }
+      };
+      const timer = setTimeout(() => end(reject, new Error(cached ? `数据库 ${READ_MS / 1000} 秒里只交回上次留下的副本，网上的那一份没到` : `数据库 ${READ_MS / 1000} 秒没有回应`)), READ_MS);
+      try {
+        const q = db.collection(kind).limit(1000);
+        stop = q.onSnapshot(take, e => end(reject, new Error('数据库报错（' + String(e && (e.code || e.message) || e) + '）')));
+        if (done && typeof stop === 'function') stop();   // 回调比退订的把手先到，在这里补退订
+        q.get().then(take, () => {});                     // 这条路出错不算数，由监听和计时来定
+      } catch (e) { end(reject, e); }
+    });
   }
 
   async function state() {
@@ -89,14 +109,15 @@
       for (const r of outbox) { const m = docFor('log', r.d); m.recs.push(r); touched.add(m); }
       for (const m of touched) push(m).catch(e => { report.failed++; report.last = String(e && e.message || e); });
     } else {
-      if (ls.get(EVER, false)) throw new Error('这次用不了网上的数据库');
+      if (ls.get(EVER, false)) throw new Error('这次打开，页面没有拿到网上的数据库');
       mode = 'local';
       note = '进度现在只存在这台手机的浏览器里，没有存到网上。多半是没登录 claude.ai，登录后重新打开就会补存。';
     }
     report.mode = mode;
-    const seen = new Set(), log = [];
-    for (const r of seed.concat(cloud, outbox)) { if (!valid(r)) continue; const k = keyOf(r); if (seen.has(k)) continue; seen.add(k); log.push(r); }
-    log.forEach((r, i) => { r.__i = i; }); log.sort((a, b) => a.t - b.t || a.__i - b.__i); log.forEach(r => { delete r.__i; });
+    const seen = new Set(), all = [];
+    for (const r of seed.concat(cloud, outbox)) { if (!valid(r)) continue; const k = keyOf(r); if (seen.has(k)) continue; seen.add(k); all.push(r); }
+    // 按时间排，同一时刻的保持原来的先后。先后记在旁边，不写到记录上
+    const log = all.map((r, i) => [r, i]).sort((a, b) => a[0].t - b[0].t || a[1] - b[1]).map(x => x[0]);
     return Object.assign({}, base, {
       log, flags, errors: [], progressDir: mode === 'cloud' ? 'claude.ai' : '这台手机', testMode: false,
       backup: {dir: null, last: null, error: null, mirror: null, mirrorLast: null, mirrorError: note},
