@@ -38,7 +38,13 @@
 
   /* ---------- 整理作答记录 ----------
      所有读记录的地方都先过它（页面开机、教练周报、模拟）。排程只看记录的先后，不读 t，所以先后要在这里定好。
-     返回 {log, dropped: {bad, dup, future}}。不改传进来的数组和里面的对象，留下来的还是原来那些对象。
+     返回 {log, pick, late, today, dropped: {bad, dup, future}}。不改传进来的数组和里面的对象，留下来的还是原来那些对象。
+       log：全部留下来的记录，排好序。报告现状和统计的地方用它。
+       pick：给今天挑题用的那一份，就是 log 去掉「今天晚到的」。没有晚到的时候和 log 是同一个数组。用 pickLog(tidy, day) 取。
+       late：今天晚到的有几条。today：整理时的今天（没给就是 null，这时没有晚到的说法）。
+       今天晚到的：文件只追加，文件里的先后就是到达的先后。去掉坏的和重复的以后，排在第一条日期是今天的记录（不分正式、加练、摸底）后面、
+       日期又比今天早的记录（多半是同步进来的）。它们今天不进挑题（今天的课表、加练、自选、摸底），免得今天的课表做到一半被整份换掉；
+       明天起照常算进去。现状和统计（状态、知识点、连续天数、今天涨了多少）照旧看全部。
        bad：不是对象；item 不是非空字符串；d 不是 YYYY-MM-DD（十个 ASCII 字符、真的日期）；ok 不是布尔值；t 不是有限的数。
        dup：Math.trunc(t) + '|' + item 一样的，留先出现的那条。
        future：给了 opts.today 时，d 比它晚的（时钟或时区错了才会有）。不进重算，等到了那一天再算。
@@ -97,7 +103,17 @@
       pd = r.d; pt = r.t;
       out.push(r);
     }
-    if (sorted) return {log: out, dropped};   // 本来就有序：不排
+    if (sorted) return {log: out, pick: out, late: 0, today, dropped};   // 本来就有序：不排，也不可能有晚到的
+    // 今天晚到的：按到达的先后（文件里的先后，已经去掉坏的和重复的），排在第一条今天的记录后面、日期又比今天早的。
+    // 有晚到必然乱序，所以只在这条路上找。不往记录上写标记（记录可能是冻结的），按对象记在一个 Set 里
+    let lateSet = null;
+    if (today) {
+      let seen = false;
+      for (const r of ok) {
+        if (r.d === today) seen = true;
+        else if (seen && r.d < today) (lateSet || (lateSet = new Set())).add(r);
+      }
+    }
     // 按日期分桶（日期写法是 YYYY-MM-DD，按字排就是按日子排），桶里按 t 稳定排序（数组的 sort 是稳定的，同一刻的保持原来的先后）
     const days = new Map();
     for (const r of out) { const b = days.get(r.d); if (b) b.push(r); else days.set(r.d, [r]); }
@@ -109,8 +125,14 @@
       if (!inOrder) b.sort((x, y) => x.t - y.t);
       for (const r of b) res.push(r);
     }
-    return {log: res, dropped};
+    const pick = lateSet ? res.filter(r => !lateSet.has(r)) : res;
+    return {log: res, pick, late: res.length - pick.length, today, dropped};
   }
+  // 给某一天挑题用哪一份记录：那一天就是整理时的今天，用去掉今天晚到的那一份（tidy.pick）；别的日子用全部（tidy.log）。
+  // 今天晚到的记录到了第二天就没有晚到的说法了（第二天还没有任何记录），所以明天起照常算进去。
+  // 比整理时的今天早的日子：那一天晚到的记录现在认不出来，也给全部。
+  // 页面、教练周报、模拟、手机版走查算「今天的课表」（buildPlan、buildDrill、buildPlacement）都走这一处。
+  function pickLog(tidy, day) { return tidy.today && day === tidy.today ? tidy.pick : tidy.log; }
 
   // 一条记录对排程的作用。改了排程返回 true。
   // pr 是摸底的重算状态（placeRun），只在 engine.placement 开着、又给了题库时才有；没有时和加摸底之前一模一样。
@@ -987,7 +1009,7 @@
   const ENGINE = {HALF_LIFE, FRESH_WEIGHT, LAPSE_COST, SOFT_COST, PRIOR, MIN_ANSWERS, MIN_REPEAT, WEAK, WATCH, MS_AWAY, MS_CAP, MIN_SPEED};
 
   return {LEARNED_AT, wordStats, wordKey, wordGroups, planValue, planDayFor, planStatus, planReport,
-          tidyLog, INTERVALS, MATURE, LEVELS, localDay, addDays, dayDiff, nextInterval, replay, itemMastery, levelOf, levelProgress,
+          tidyLog, pickLog, INTERVALS, MATURE, LEVELS, localDay, addDays, dayDiff, nextInterval, replay, itemMastery, levelOf, levelProgress,
           pointStats, focusOrder, buildPlan, sessionState, streak, norm, checkAnswer, seededShuffle, mergePacks, validateContent, checkLearn, LEARN,
           ENGINE, isDrill, drillMode, weakness, activeLessons, buildDrill, drillState, leeches, retention, forecast, dailyStats,
           isPlace, placeOn, placeGap, buildPlacement, placeState, placementStats,

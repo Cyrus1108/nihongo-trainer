@@ -72,9 +72,9 @@ export default async (p) => {
   // 不能写死题目：种子换成真记录的副本以后，写死的那道今天可能已经答过，数字就不会变（2026-11-14 遇到过）。
   const [stateJson, seedLog] = await Promise.all(['state.json', 'seed-log.json'].map(f => fetch(`${p.url}/out-new/${f}`).then(r => r.json())));
   const Core = createRequire(import.meta.url)('../app/core.js');
-  const bank = Core.mergePacks(stateJson.packs).items, tidySeed = Core.tidyLog ? Core.tidyLog(seedLog, { today: day }).log : seedLog;
+  const bank = Core.mergePacks(stateJson.packs).items, tidyAll = Core.tidyLog ? Core.tidyLog(seedLog, { today: day }) : null, tidySeed = tidyAll ? tidyAll.log : seedLog, pickSeed = tidyAll && Core.pickLog ? Core.pickLog(tidyAll, day) : tidySeed;
   const doneToday = new Set(tidySeed.filter(r => r.d === day).map(r => r.item)), picks = [];
-  (function walk(v) { if (!v) return; if (Array.isArray(v)) return v.forEach(walk); if (typeof v === 'object') { if (typeof v.id === 'string' && v.skill) { if (v.skill !== 'listening' && !doneToday.has(v.id) && !picks.includes(v.id)) picks.push(v.id); } else Object.values(v).forEach(walk); } })(Core.buildPlan(bank, tidySeed, day, stateJson.config, 0));
+  (function walk(v) { if (!v) return; if (Array.isArray(v)) return v.forEach(walk); if (typeof v === 'object') { if (typeof v.id === 'string' && v.skill) { if (v.skill !== 'listening' && !doneToday.has(v.id) && !picks.includes(v.id)) picks.push(v.id); } else Object.values(v).forEach(walk); } })(Core.buildPlan(bank, pickSeed, day, stateJson.config, 0));
   if (picks.length < 2) throw new Error('今天的课表里挑不出两道还没答过的题，换一份记录的副本再跑');
   // 「网上已经有一条手机上答的」
   const REAL = { [`log/${day}_earlier0`]: { d: day, recs: [{ ans: 'x', d: day, item: picks[0], ms: 14495, ok: true, t: now.getTime() - 600000 }] } };

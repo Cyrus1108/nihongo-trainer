@@ -78,6 +78,8 @@ if (!upto.length) {
 say(`记录一共 ${upto.length} 条，从 ${upto[0].d} 开始，练过 ${new Set(upto.map(r => r.d)).size} 天。` +
     (bad ? `有 ${bad} 行读不懂，跳过了。` : '') + (dupN ? `有 ${dupN} 条重复的只算一次。` : '') +
     (unknownIds.size ? `有 ${unknownIds.size} 道题在题库里已经找不到（${[...unknownIds].slice(0, 5).join('、')}${unknownIds.size > 5 ? ' 等' : ''}），不算进弱项、难题、留存和到期量。` : ''));
+// 今天晚到的（排在今天第一条后面、日期更早的，多半是同步进来的）：统计里都算了，今天的课表不看，明天起算进课表
+if (tidy.late) say(`今天有 ${tidy.late} 条晚到的记录（日期比今天早、排在今天的作答后面），这一份统计都算进去了；今天的课表不看它们，明天起算进课表。`);
 
 /* ---------- 这一周 ---------- */
 say('');

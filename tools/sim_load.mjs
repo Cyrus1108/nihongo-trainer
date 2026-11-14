@@ -27,7 +27,11 @@ if (opt.cap !== null) cfg.reviewCap = opt.cap;
 // 和页面一样先过 Core.tidyLog（丢掉坏的、去掉重复的、按 (d, t) 排好，日期比今天还晚的不算）；读不懂的行跳过
 const raw = []; let unreadable = 0;
 for (const l of readFileSync(logFile, 'utf8').split(/\r?\n/)) { if (!l.trim()) continue; try { raw.push(JSON.parse(l)); } catch { unreadable++; } }
-const tidy = Core.tidyLog(raw, {today: Core.localDay(new Date())}), log = tidy.log;
+const tidy = Core.tidyLog(raw, {today: Core.localDay(new Date())}), log = tidy.log, pick = tidy.pick;
+// 挑题（课表、摸底）走 Core.pickLog：模拟的第一天如果就是今天，今天晚到的记录不进挑题，第二天起算进去。模拟出来的作答两份都进。
+// 统计（到期多少、拖了几天）照旧看全部。
+const recs = d => Core.pickLog(tidy, d);
+const push = r => { log.push(r); if (pick !== log) pick.push(r); };
 { const {bad, dup, future} = tidy.dropped; if (unreadable + bad + dup + future) console.log(`记录里读不了的 ${unreadable + bad} 条、重复的 ${dup} 条、日期比今天还晚的 ${future} 条，都没算进来。`); }
 
 // 固定种子的随机数：同样的参数每次结果一样
@@ -40,12 +44,12 @@ for (let i = 0; i < opt.days; i++) {
   const d = Core.addDays(start, i);
   let placed = 0;
   for (let g = 0; g < opt.groups; g++) {   // 摸底：一天几组，答过就算过
-    const grp = Core.buildPlacement(items, log, d, cfg);
+    const grp = Core.buildPlacement(items, recs(d), d, cfg);
     if (!grp.phases.length) break;
     const done = new Set(log.filter(r => r.d === d).map(r => r.item));
-    for (const it of grp.phases[0].items) { if (done.has(it.id)) continue; log.push({t: t++, d, item: it.id, ok: rnd() < opt.known, place: 1, ms: 5000}); placed++; }
+    for (const it of grp.phases[0].items) { if (done.has(it.id)) continue; push({t: t++, d, item: it.id, ok: rnd() < opt.known, place: 1, ms: 5000}); placed++; }
   }
-  const plan = Core.buildPlan(items, log, d, cfg, 0);
+  const plan = Core.buildPlan(items, recs(d), d, cfg, 0);
   // 今天开始时真正到期的有多少（不管上限），拖了三天以上的有多少，拖得最久的几天
   const st0 = Core.replay(log, d, cfg.engine, items); let dueAll = 0, late = 0, worst = 0;
   for (const [, s] of st0) if (s.due && s.due <= d) { dueAll++; const k = Core.dayDiff(s.due, d); if (k >= 3) late++; if (k > worst) worst = k; }
@@ -56,8 +60,8 @@ for (let i = 0; i < opt.days; i++) {
     if (isRev) rev++; else fresh++;
     if (done.has(it.id)) continue;
     const ok = rnd() < (isRev ? opt.prev : opt.pnew);
-    log.push({t: t++, d, item: it.id, ok, ms: 8000}); answers++; sec += Core.SEC[it.skill] || 13;
-    if (!ok) { log.push({t: t++, d, item: it.id, ok: true, ms: 8000}); answers++; sec += Core.SEC[it.skill] || 13; }   // 当天答对一次才放过
+    push({t: t++, d, item: it.id, ok, ms: 8000}); answers++; sec += Core.SEC[it.skill] || 13;
+    if (!ok) { push({t: t++, d, item: it.id, ok: true, ms: 8000}); answers++; sec += Core.SEC[it.skill] || 13; }   // 当天答对一次才放过
   }
   if (!fresh && dryAt === null && i > 0) dryAt = d;
   rows.push({d, rev, fresh, placed, answers, min: Math.round((sec + placed * 6) / 60), left: plan.moreNew, dueAll, late, worst});
