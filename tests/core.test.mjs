@@ -1121,3 +1121,111 @@ test('题库里 28 个文法知识点都有讲解，而且都过内容检查', (
   const ids = new Set(g.points.map(p => p.id));
   for (const p of g.points.filter(x => x.learn)) assert.deepEqual(Core.checkLearn(p, ids), [], p.id);
 });
+
+/* ---------- 整理作答记录 Core.tidyLog ---------- */
+// 编一份按时间追加、没有坏行的记录：十天，每天照课表做，答错的当天再答一次；t 严格往上走
+function tidyFixture() {
+  const log = [], c = {newPerDay: 6, reviewCap: 40, engine: {weak: true, drill: 'schedule'}};
+  let t = Date.UTC(2026, 10, 1, 1), seed = 7;
+  const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+  for (let i = 0; i < 10; i++) {
+    const d = Core.addDays('2026-11-01', i), plan = Core.buildPlan(items, log, d, c, 0);
+    for (const ph of plan.phases) for (const it of ph.items) {
+      const ok = rnd() < 0.7;
+      log.push({t: t += 9000, d, item: it.id, ok, ans: 'x', ms: 4000});
+      if (!ok) log.push({t: t += 9000, d, item: it.id, ok: true, ans: 'a', ms: 3000});
+    }
+    if (i % 3 === 2) for (const id of ['g1', 'v1']) log.push({t: t += 9000, d, item: id, ok: rnd() < 0.5, drill: 1, ms: 2000});
+  }
+  return {log, c};
+}
+const tidyLast = '2026-11-10';
+const shuffleCopy = (arr, s) => { const a = arr.slice(); for (let i = a.length - 1; i > 0; i--) { s = (s * 16807) % 2147483647; const j = s % (i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+
+test('整理记录：有序没坏行的记录原样出来，逐条是原来的对象、先后不变，也不改传进来的数组', () => {
+  const {log} = tidyFixture(), copy = log.slice(), snap = JSON.stringify(log);
+  const out = Core.tidyLog(log, {today: tidyLast});
+  assert.deepEqual(out.dropped, {bad: 0, dup: 0, future: 0});
+  assert.equal(out.log.length, log.length);
+  out.log.forEach((r, i) => assert.equal(r, log[i]));
+  assert.notEqual(out.log, log);
+  assert.equal(JSON.stringify(log), snap); log.forEach((r, i) => assert.equal(r, copy[i]));
+});
+
+test('整理记录：打乱以后再整理，重算、课表、进度、每天统计都和没打乱时一样', () => {
+  const {log, c} = tidyFixture();
+  const ref = Core.tidyLog(log).log;
+  for (const s of [1, 2, 3]) {
+    const mixed = Core.tidyLog(shuffleCopy(log, s)).log;
+    assert.deepEqual(mixed, ref);
+    assert.deepEqual(Core.replay(mixed, undefined, c.engine, items), Core.replay(ref, undefined, c.engine, items));
+    for (const d of [tidyLast, Core.addDays(tidyLast, 1), Core.addDays(tidyLast, 5)]) {
+      const p1 = Core.buildPlan(items, mixed, d, c, 0), p0 = Core.buildPlan(items, ref, d, c, 0);
+      assert.deepEqual(p1, p0);
+      assert.deepEqual(Core.sessionState(p1, mixed, d, c.engine), Core.sessionState(p0, ref, d, c.engine));
+    }
+    const p = Core.buildPlan(items, ref, tidyLast, c, 0);
+    assert.deepEqual(Core.sessionState(p, mixed, tidyLast, c.engine), Core.sessionState(p, ref, tidyLast, c.engine));
+    assert.deepEqual(Core.dailyStats(mixed, c.engine), Core.dailyStats(ref, c.engine));
+  }
+  // 不整理直接喂打乱的，结果会不一样（说明上面比的是真东西）
+  const raw = shuffleCopy(log, 1);
+  assert.notDeepEqual(Core.replay(raw, undefined, c.engine, items), Core.replay(ref, undefined, c.engine, items));
+});
+
+test('整理记录：重复的记录只算一次，作答次数不翻倍；留先出现的那条', () => {
+  const {log, c} = tidyFixture();
+  const twice = log.concat(log.map(r => ({...r, t: r.t + 0.4, ans: 'dup'})));   // t 取整相同就算重复
+  const out = Core.tidyLog(twice);
+  assert.equal(out.dropped.dup, log.length);
+  assert.equal(out.log.length, log.length);
+  out.log.forEach((r, i) => assert.equal(r, log[i]));
+  assert.deepEqual(Core.dailyStats(out.log, c.engine), Core.dailyStats(log, c.engine));
+  const tries = l => [...Core.replay(l).values()].reduce((n, s) => n + s.tries, 0);
+  assert.equal(tries(out.log), tries(log));
+  // 同一刻不同的题不算重复
+  assert.equal(Core.tidyLog([rec(D1, 'g1', true), rec(D1, 'g2', true)]).log.length, 2);
+});
+
+test('整理记录：缺 d、d 带时间、d 不是真的日期、ok 是字符串、t 是 Infinity 之类的丢掉并计数，不抛错', () => {
+  const good = {t: 5, d: D1, item: 'g1', ok: true};
+  const bad = [null, 3, 'x', [], {t: 1, item: 'g1', ok: true}, {t: 1, d: '2026-11-12T08:00', item: 'g1', ok: true},
+    {t: 1, d: '2026-11-12 ', item: 'g1', ok: true}, {t: 1, d: '2026-02-30', item: 'g1', ok: true}, {t: 1, d: '2026-13-01', item: 'g1', ok: true},
+    {t: 1, d: '２０２６-11-12', item: 'g1', ok: true}, {t: 1, d: D1, item: 'g1', ok: 'true'}, {t: Infinity, d: D1, item: 'g1', ok: true},
+    {t: NaN, d: D1, item: 'g1', ok: true}, {t: '1', d: D1, item: 'g1', ok: true}, {t: 1, d: D1, item: '', ok: true}, {t: 1, d: D1, item: 7, ok: true}];
+  const out = Core.tidyLog([...bad, good]);
+  assert.equal(out.dropped.bad, bad.length);
+  assert.deepEqual(out.log, [good]);
+  assert.equal(Core.tidyLog([{t: 1, d: '2028-02-29', item: 'a', ok: false}]).log.length, 1);   // 闰日是真的日期
+  assert.deepEqual(Core.tidyLog(undefined), {log: [], dropped: {bad: 0, dup: 0, future: 0}});
+  assert.doesNotThrow(() => Core.buildPlan(items, out.log, D2, cfg, 0));
+});
+
+test('整理记录：日期比今天还晚的先不算；按 (d, t, 原来的先后) 排', () => {
+  const a = {t: 30, d: D1, item: 'g1', ok: true}, b = {t: 10, d: D2, item: 'g2', ok: true}, c2 = {t: 20, d: D1, item: 'g3', ok: false};
+  const e = {t: 20, d: D1, item: 'g4', ok: true}, f = {t: 5, d: D3, item: 'g5', ok: true};
+  const out = Core.tidyLog([b, a, f, c2, e], {today: D2});
+  assert.deepEqual(out.dropped, {bad: 0, dup: 0, future: 1});
+  assert.deepEqual(out.log, [c2, e, a, b]);
+  assert.deepEqual(Core.tidyLog([b, a, f, c2, e]).log, [c2, e, a, b, f]);
+});
+
+test('整理记录：十万条有序的几十毫秒内整理完；乱序、两段交叠、整份重复也整理得对（时间打印出来，门槛放宽）', () => {
+  const big = [];
+  for (let i = 0; i < 100000; i++) big.push({t: 1e12 + i * 1000, d: Core.addDays('2026-01-01', Math.floor(i / 300)), item: 'i' + (i % 5000), ok: i % 3 > 0});
+  // 两台设备各自追加、时间交叠的两段接在一起（同步以后最像的样子）
+  const even = big.filter((r, i) => i % 2 === 0), odd = big.filter((r, i) => i % 2 === 1);
+  const shapes = {有序: big, 两段交叠: even.concat(odd), 乱序: shuffleCopy(big, 9), 整份重复: big.concat(big)};
+  const ms = {};
+  for (const [k, arr] of Object.entries(shapes)) {
+    let best = Infinity, out;
+    for (let n = 0; n < 5; n++) { const t0 = performance.now(); out = Core.tidyLog(arr); best = Math.min(best, performance.now() - t0); }   // 取五次里最快的，别的会话在跑时不误报
+    assert.equal(out.log.length, 100000);
+    out.log.forEach((r, i) => assert.equal(r, big[i]));
+    assert.equal(out.dropped.dup, k === '整份重复' ? 100000 : 0);
+    ms[k] = +best.toFixed(1);
+  }
+  console.log('tidyLog 十万条（毫秒，五次里最快的）：', JSON.stringify(ms));
+  assert.ok(ms.有序 < 100, `有序的太慢：${ms.有序}`);
+  for (const k of ['两段交叠', '乱序', '整份重复']) assert.ok(ms[k] < 2000, `${k}太慢：${ms[k]}`);
+});

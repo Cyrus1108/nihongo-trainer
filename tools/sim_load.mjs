@@ -24,7 +24,11 @@ if (existsSync(privDir) && (opt.private || (typeof cfg.privateAudio === 'string'
 const items = Core.mergePacks(packs).items;
 if (opt.new !== null) cfg.newPerDay = opt.new;
 if (opt.cap !== null) cfg.reviewCap = opt.cap;
-const log = readFileSync(logFile, 'utf8').split(/\r?\n/).filter(Boolean).map(l => JSON.parse(l));
+// 和页面一样先过 Core.tidyLog（丢掉坏的、去掉重复的、按 (d, t) 排好，日期比今天还晚的不算）；读不懂的行跳过
+const raw = []; let unreadable = 0;
+for (const l of readFileSync(logFile, 'utf8').split(/\r?\n/)) { if (!l.trim()) continue; try { raw.push(JSON.parse(l)); } catch { unreadable++; } }
+const tidy = Core.tidyLog(raw, {today: Core.localDay(new Date())}), log = tidy.log;
+{ const {bad, dup, future} = tidy.dropped; if (unreadable + bad + dup + future) console.log(`记录里读不了的 ${unreadable + bad} 条、重复的 ${dup} 条、日期比今天还晚的 ${future} 条，都没算进来。`); }
 
 // 固定种子的随机数：同样的参数每次结果一样
 let seed = opt.seed >>> 0;
