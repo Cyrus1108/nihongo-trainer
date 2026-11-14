@@ -9,6 +9,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
+import android.speech.tts.Voice;
 import android.util.Log;
 import android.view.View;
 import android.view.WindowInsets;
@@ -146,11 +147,16 @@ public class MainActivity extends Activity {
                         String eng = tts.getDefaultEngine();
                         ttsEngine = eng == null ? "" : eng;
                         int r = tts.setLanguage(Locale.JAPAN);
-                        if (r == TextToSpeech.LANG_MISSING_DATA) { ttsStatus = "nodata"; ttsWhy = "语音引擎 " + ttsEngine + " 没有日语的语音数据"; }
-                        else if (r == TextToSpeech.LANG_NOT_SUPPORTED) { ttsStatus = "nolang"; ttsWhy = "语音引擎 " + ttsEngine + " 不支持日语"; }
-                        else if (r < 0) { ttsStatus = "fail"; ttsWhy = "语音引擎 " + ttsEngine + " 设不了日语（" + r + "）"; }
+                        if (r == TextToSpeech.LANG_MISSING_DATA) { ttsStatus = "nodata"; ttsWhy = "手机的语音引擎没有日语的语音数据"; }
+                        else if (r == TextToSpeech.LANG_NOT_SUPPORTED) { ttsStatus = "nolang"; ttsWhy = "手机的语音引擎不支持日语"; }
+                        else if (r < 0) { ttsStatus = "fail"; ttsWhy = "手机的语音引擎设不了日语（" + r + "）"; }
+                        else if ((ttsVoice = localJa()) == null) {
+                            // 模拟器上量到：设得了日语，可引擎手上只有要联网的日语语音（ja-jp-x-jab-server），会把要念的字交给外面。不用它
+                            ttsVoice = "";
+                            ttsStatus = "nodata";
+                            ttsWhy = "手机里没有装离线的日语语音，只有要联网的那种，App 不用它。可以在手机的文字转语音设置里下载日语语音数据";
+                        }
                         else {
-                            try { if (tts.getVoice() != null) ttsVoice = tts.getVoice().getName(); } catch (Exception e) { }
                             tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                                 @Override public void onStart(String id) { toPage(id, "start"); }
                                 @Override public void onDone(String id) { toPage(id, "end"); }
@@ -166,6 +172,21 @@ public class MainActivity extends Activity {
                 }
             });
         } catch (Exception e) { ttsStatus = "fail"; ttsWhy = "安卓的语音引擎起不来（" + e + "）"; tts = null; }
+    }
+
+    /** 挑一个装在手机上、不用联网的日语语音并设上，返回它的名字；没有就返回 null */
+    String localJa() {
+        try {
+            Voice best = null;
+            for (Voice v : tts.getVoices()) {
+                if (v == null || v.getLocale() == null || !"ja".equals(v.getLocale().getLanguage())) continue;
+                if (v.isNetworkConnectionRequired()) continue;
+                if (v.getFeatures() != null && v.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) continue;
+                if (best == null || v.getQuality() > best.getQuality()) best = v;
+            }
+            if (best == null || tts.setVoice(best) != TextToSpeech.SUCCESS) return null;
+            return best.getName();
+        } catch (Exception e) { Log.w(TAG, "voices " + e); return null; }
     }
 
     void toPage(String id, String kind) {

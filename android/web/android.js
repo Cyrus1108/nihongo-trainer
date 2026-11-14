@@ -99,8 +99,8 @@
     const flags = parseLines(nativeRead('flags.jsonl'));
     await ttsSettled;
     const notes = [];
-    if (report.tts === 'timeout') notes.push('手机上的日语语音开机时还没准备好，准备好以后没录音的单词读法才会念出来。');
-    else if (report.tts !== 'ok' && report.tts !== 'browser') notes.push(`手机上的日语语音用不了（${report.ttsWhy || report.tts}），没录音的单词读法答完不念；录好的听力、台词和音效照常。`);
+    if (report.tts === 'timeout') notes.push(SLOW_NOTE);
+    else if (report.tts !== 'ok' && report.tts !== 'browser') notes.push(failNote());
     return Object.assign({}, base, {
       log, flags, errors: [], progressDir: '这台手机的 App 里', testMode: !!base.testMode,
       backup: {dir: null, last: null,
@@ -135,6 +135,8 @@
   };
 
   /* ---------- 语音：安卓自带的 TextToSpeech 装成 speechSynthesis ---------- */
+  const SLOW_NOTE = '手机上的日语语音开机时还没准备好，准备好以后没录音的单词读法才会念出来。';
+  const failNote = () => `没录音的单词读法答完不念：${report.ttsWhy || report.tts}。录好的听力、台词和音效照常。`;
   let ttsDone;
   const ttsSettled = new Promise(res => { ttsDone = res; });
   setTimeout(() => { if (report.tts === 'init') { report.tts = 'timeout'; } ttsDone(); }, 4000);
@@ -152,6 +154,15 @@
       report.tts = info.status; report.ttsWhy = info.why || ''; report.ttsEngine = info.engine || '';
       voices = info.status === 'ok' ? [{name: '安卓 ' + (info.voice || info.engine || ''), lang: 'ja-JP', voiceURI: 'android-ja', localService: true, default: true}] : [];
       for (const f of [...listeners]) { try { f({type: 'voiceschanged'}); } catch (e) {} }
+      // 开机时等不及、主界面上已经写了「还没准备好」：现在有了结果，把那一句换成真的（好了就去掉，坏了写原因）
+      // 页面可能还没把说明写上去（开机还在算课表），过一会儿再看两次
+      const fixNote = () => {
+        const el = document.getElementById('note');
+        if (!el || !el.textContent.includes(SLOW_NOTE)) return;
+        el.textContent = el.textContent.replace(SLOW_NOTE, info.status === 'ok' ? '' : failNote()).trim();
+        el.hidden = !el.textContent;
+      };
+      fixNote(); setTimeout(fixNote, 2000); setTimeout(fixNote, 8000);
       ttsDone();
     },
     ev(id, kind) {

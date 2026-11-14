@@ -1,9 +1,10 @@
-// 试装时连进模拟器里 WebView 量东西用。只用 Node 自带的 WebSocket 和 fetch，只连本机转发的端口。
+// 连进模拟器里 App 的 WebView 量东西用（只有调试版连得进）。只用 Node 自带的 WebSocket 和 fetch，只连本机转发的端口。
 // 用法：node android/probe.mjs <命令> [参数]
 //   eval "<表达式>"         在页面里算（会等 Promise），打印 JSON
 //   shot <文件.png>         截一屏页面
 //   tap "<CSS 选择器>"      用调试协议发一次真的触摸（touchStart/touchEnd），点在那个元素的正中
 //   key <键名>              发一次 keydown/keyup（比如 Escape、Enter）
+//   selftest [参数]         打开 index.html?selftest[&参数]，快进 260000 毫秒，打印页面自检的结果（只有 --test 的安装包才会跑；会往 App 的记录里写一整天的假作答）
 // 环境变量：ADB（adb.exe 的位置）、SERIAL（默认 emulator-5580）、PORT（本机端口，默认 9333）
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
@@ -50,5 +51,18 @@ try {
     const codes = {Escape: 27, Enter: 13};
     for (const type of ['keyDown', 'keyUp']) await c.send('Input.dispatchKeyEvent', {type, key: arg, code: arg, windowsVirtualKeyCode: codes[arg] || 0});
     console.log('按了 ' + arg);
+  } else if (cmd === 'selftest') {
+    await c.send('Page.enable');
+    await c.send('Page.navigate', {url: 'https://app.local/index.html?selftest' + (arg ? '&' + arg : '')});
+    await new Promise(s => setTimeout(s, 4000));
+    await c.send('Emulation.setVirtualTimePolicy', {policy: 'pauseIfNetworkFetchesPending', budget: 260000});
+    let st = '';
+    for (let i = 0; i < 240 && !st; i++) { await new Promise(s => setTimeout(s, 1000)); try { st = await evaluate(c, `(document.body && document.body.dataset.selftest) || ''`); } catch (e) {} }
+    if (!st) console.log('没有结果', JSON.stringify(await evaluate(c, `({err: document.body.dataset.err || '', txt: document.body.innerText.slice(0, 200)})`)));
+    else {
+      const o = JSON.parse(st), pick = {};
+      for (const k of ['ok', 'done', 'cleared', 'planned', 'total', 'wrong', 'spoke', 'sfx', 'readOk', 'linesOk', 'clipPick', 'skipOk', 'phaseOk', 'fails', 'error', 'flagOk', 'diskFields', 'listenLogged']) if (k in o) pick[k] = o[k];
+      console.log(JSON.stringify(pick, null, 1));
+    }
   } else console.log('不认识的命令');
 } finally { c.close(); }
