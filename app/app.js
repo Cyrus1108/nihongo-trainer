@@ -261,9 +261,10 @@ function sentenceOf(it) {
 // 按要念的文字去找；没录的、文件放不出来的，照旧用浏览器语音。这批录音比听力和台词的录音响约 4 分贝，放的时候压下来（READ_GAIN）。
 let readClips = {};
 const READ_GAIN = .65;
-// 带 clip 的听力题（いろどり 的真人对话录音）比 app/audio/items/ 的听力录音响：2026-11-14 用 ffmpeg volumedetect 整条量，17 条对话平均 -18.1 分贝，59 条听力录音平均 -24.5 分贝，差 6.4 分贝，约乘 0.48，取 .5。
-// 出题时放（speakQ）和答完重放（leadOf）都乘它；不带 clip 的题不乘
-const CLIP_GAIN = .5;
+// 带 clip 的听力题（いろどり 的真人对话录音）比 app/audio/items/ 的听力录音响：2026-11-14 用 ffmpeg volumedetect 整条量，17 条对话平均 -18.1 分贝，59 条听力录音平均 -24.5 分贝，差 6.4 分贝，约乘 0.48。
+// 对话录音开头有约 3 秒空白，整条量会把它算轻了。去掉静音只量说话的部分：对话 -16.7，听力 -24.0，差 7.4 分贝，约乘 0.43。耳朵听的是说话的部分，所以取 .45。
+// 出题时放（speakQ）和答完重放（leadOf）都乘它；不带 clip 的题不乘。没有人听过压完以后的响度，他说太轻或太响就改这一个数
+const CLIP_GAIN = .45;
 function readClip(text) {
   const c = readClips[String(text).trim()];
   return c && typeof c.file === 'string' && /^[0-9a-f]{12}\.mp3$/.test(c.file) ? `audio/read/${c.file}` : null;
