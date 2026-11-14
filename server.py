@@ -575,7 +575,9 @@ def existing_keys(path: Path) -> set:
 
 def merge_reviews(progress: Path, recs, backup=None) -> dict:
     """并进一批作答（手机上答的）：每条过 clean_review，按「时间|题目」和文件里已有的、这一批前面的去重，在同一把锁里一次追加。
-    追加进去的可以比文件里最后一条早，页面按时间重排。"""
+    追加进去的可以比文件里最后一条早，页面按时间重排。
+    去重以后、追加之前，这一批按（日期，时间）稳定排好：文件里的先后就是到达的先后，页面把「排在今天第一条记录后面、日期更早的」当成今天晚到的、
+    今天不进课表。一批里今天的排在昨天前面的话，昨天那些在电脑上就成了晚到的，而手机上排课表时明明有它们。文件里已有的内容不动。"""
     good, bad = [], 0
     for raw in recs:
         try:
@@ -596,6 +598,7 @@ def merge_reviews(progress: Path, recs, backup=None) -> dict:
                 continue
             have.add(k)
             add.append(rec)
+        add.sort(key=lambda r: (r["d"], r["t"]))   # 稳定排序：同一刻的保持这一批里原来的先后
         if add:
             append_bytes(path, b"".join(encode_line(r) for r in add))
     return {"added": len(add), "dup": dup, "bad": bad}

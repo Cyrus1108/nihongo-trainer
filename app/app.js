@@ -470,6 +470,11 @@ function shake() {
 
 /* ---------- 数据 ---------- */
 let cfg = null, content = {points: [], items: [], groups: []}, pointById = new Map(), log = [], today = '';
+// 两份记录（见 Core.tidyLog）：log 是全部，报告现状和统计用；pickRecs 是给今天挑题用的（去掉今天晚到的，多半是同步进来的更早的记录），
+// 今天的课表、加练、自选、学习页的「练这 N 题」、摸底都只看它，所以今天的课表不会做到一半被换掉。没有晚到的时候两个是同一个数组。
+// 开机以后新答的题两份都要进，一律经过 addRec。
+let pickRecs = log;
+function addRec(rec) { log.push(rec); if (pickRecs !== log) pickRecs.push(rec); }
 let state = new Map(), stats = new Map(), plan = {phases: [], total: 0, moreNew: 0}, sess = null, extra = 0;
 // mode：'day' 今天的课表；'place' 摸底的一组；'drill' 加练的一组；'custom' 自选练习的一组（就是按他选的范围和技能来的加练，记录同样带 drill: 1）；
 // 'focus' 学习页「练这 N 题」的一组（也是加练，记录带 drill: 1）。是不是加练一律问 inDrill()，别在各处写 mode === 。
@@ -494,7 +499,7 @@ function recompute() {
   // 加练记录算不算进排程由 engine.drill 定；摸底的规则要题库，只在 engine.placement 开着时才起作用。没配置时和以前一样
   state = Core.replay(log, undefined, cfg.engine, content.items);
   stats = Core.pointStats(content.points, content.items, state, today);
-  dayPlan = Core.buildPlan(pool(), log, today, cfg, extra);
+  dayPlan = Core.buildPlan(pool(), pickRecs, today, cfg, extra);   // 挑题：不看今天晚到的
   daySess = Core.sessionState(dayPlan, log, today, cfg.engine);   // 摸底和加练的记录不算进今天课表的进度
   if (mode === 'place') { plan = group; sess = Core.placeState(group, log, today); }
   else if (inDrill()) { plan = group; sess = Core.drillState(group, log, today); }
@@ -504,7 +509,7 @@ function recompute() {
 let drillMemo = {n: -1, plans: new Map()};
 function drillPlan(round) {
   if (drillMemo.n !== log.length) drillMemo = {n: log.length, plans: new Map()};
-  if (!drillMemo.plans.has(round)) drillMemo.plans.set(round, Core.buildDrill(pool(), log, today, cfg, {round}));
+  if (!drillMemo.plans.has(round)) drillMemo.plans.set(round, Core.buildDrill(pool(), pickRecs, today, cfg, {round}));
   return drillMemo.plans.get(round);
 }
 // 下一组加练：从现在这一组往后找，第一组今天还有没做完的题。挑题不看今天加练的记录，所以做完的组还会挑出同样的题，要跳过。
@@ -519,7 +524,7 @@ function nextDrill() {
   return null;
 }
 // 服务认得 place 才给摸底：没重启的旧服务会把这个字段丢掉，存下来的就成了普通作答，以后补不回来
-function placeLeft() { return Core.placeOn(cfg.engine) && accepts.has('place') ? Core.buildPlacement(pool(), log, today, cfg).left : 0; }
+function placeLeft() { return Core.placeOn(cfg.engine) && accepts.has('place') ? Core.buildPlacement(pool(), pickRecs, today, cfg).left : 0; }
 // 加练和自选练习只在今天课表一题都没答时和做完以后给（做到一半答错的题还排在今天的队尾，不该先拿去加练）
 const drillOpen = () => daySess.answered === 0 || daySess.done || !dayPlan.total;
 
@@ -538,7 +543,7 @@ function scopePool(scope) {
   if (!poolMemo.by[scope]) {
     const c = {vocab: 0, grammar: 0, listening: 0, total: 0};
     c.ids = new Set();
-    for (const it of Core.buildDrill(pool(), log, today, cfg, {scope, size: Infinity}).phases.flatMap(p => p.items)) { c[it.skill]++; c.total++; c.ids.add(it.id); }
+    for (const it of Core.buildDrill(pool(), pickRecs, today, cfg, {scope, size: Infinity}).phases.flatMap(p => p.items)) { c[it.skill]++; c.total++; c.ids.add(it.id); }
     poolMemo.by[scope] = c;
   }
   return poolMemo.by[scope];
@@ -559,7 +564,7 @@ function fixSel() {
   if (!poolOf(sel.scope, sel.skill)) sel.skill = (SKILL_OPTS.find(o => poolOf(sel.scope, o.v)) || SKILL_OPTS[0]).v;
 }
 const customOpen = () => accepts.has('drill') && drillOpen() && scopeKeys().some(k => scopePool(k).total > 0);   // 旧服务不认得 drill，会把字段丢掉
-const customPlan = s => Core.buildDrill(pool(), log, today, cfg, {scope: s.scope, skill: s.skill, size: customTotal(s)});
+const customPlan = s => Core.buildDrill(pool(), pickRecs, today, cfg, {scope: s.scope, skill: s.skill, size: customTotal(s)});
 
 /* ---------- 开始一组：今天的课表、摸底、加练、自选练习都先放启动画面 ---------- */
 // 过了半夜，重新出今天的课表。还有没存上的作答（或过了半夜答的那一题正等着存）时只拦住、不重载：重载会把它们丢掉，存上以后再重载
@@ -598,7 +603,7 @@ function startGroup(kind) {
     if (!customOpen()) return;
     g = customPlan(sel);
     try { localStorage.setItem('customSel', JSON.stringify(sel)); selSaved = true; } catch (e) {}
-  } else g = Core.buildPlacement(pool(), log, today, cfg);
+  } else g = Core.buildPlacement(pool(), pickRecs, today, cfg);
   if (!g || !g.total) return;
   group = g; mode = kind; lastPhase = null; groupFired = false;
   recompute();
@@ -910,7 +915,7 @@ function answer(given) {
   if (it.skill === 'listening') { rec.plays = cur.plays; rec.slow = cur.slow; }
   if (mode === 'place') rec.place = 1; else if (inDrill()) rec.drill = 1;   // 自选练习、学习页的「练这 N 题」都是加练
   if (mode === 'day') answeredThisVisit = true;
-  log.push(rec); save(rec);
+  addRec(rec); save(rec);
   recompute(); renderTop(true);
   delta(dDone, sess.cleared - cleared0);                         // 今日进度旁边的 +1
   if (sess.combo < combo0) delta(dCombo, sess.combo - combo0);   // 连对断了：红色的 -N
@@ -984,7 +989,7 @@ function answerAfterMidnight(given, nowDay) {
   for (const b of $$('.opt')) b.disabled = true;
   inBox.readOnly = true; $('inGo').hidden = true; nextBtn.hidden = true;
   showAlert('过了半夜。这一题记在新的一天，存上以后换成今天的课表。');
-  log.push(rec);
+  addRec(rec);
   afterFlush = () => { if (!pending.includes(rec)) location.reload(); };
   save(rec);
 }
@@ -1336,7 +1341,7 @@ function pracOf(t) {   // 这一页能练几题；练不了时为什么
 function startPractice() {
   const t = learnTop(), p = pracOf(t);
   if (!p.n || !ready || midnight()) return;
-  const g = Core.buildDrill(pool(), log, today, cfg, {ids: pageIds(t), size: Infinity});
+  const g = Core.buildDrill(pool(), pickRecs, today, cfg, {ids: pageIds(t), size: Infinity});
   if (!g.total) return;
   const name = t.kind === 'w' ? t.id : pointById.get(t.id).name, was = {mode, group};
   group = g; mode = 'focus';
@@ -1757,7 +1762,7 @@ async function boot() {
   content = merged; pointById = new Map(content.points.map(p => [p.id, p])); itemById = new Map(content.items.map(i => [i.id, i]));
   // 记录先过整理：坏的丢掉、重复的只算一次、日期比今天还晚的先不算，再按 (日期, 时间) 排好。排程只看先后
   const tidy = Core.tidyLog(data.log || [], {today});
-  log = tidy.log;
+  log = tidy.log; pickRecs = Core.pickLog(tidy, today);
   for (const f of data.flags || []) flagged.add(`${f.d}|${f.item}`);
   itemClips = data.clips && typeof data.clips === 'object' ? data.clips : {};
   accepts = new Set(Array.isArray(data.accepts) ? data.accepts : []);
@@ -2163,12 +2168,12 @@ async function selfTest() {
       // 找一个单词组：里面有能练的词。先进这一组，再点那个词
       const ok = practicable(), wp = content.points.find(p => isWordPoint(p.id) && pointItems(p.id).some(i => ok.has(i.id)));
       click(mapGroups.querySelector(`.card[data-id="${CSS.escape(wp.id)}"]`)); await tick(OUT_MS + 60);
-      const pAll = pracOf(learnTop()), wantAll = Core.buildDrill(pool(), log, today, cfg, {ids: pageIds(learnTop()), size: Infinity}).total;
+      const pAll = pracOf(learnTop()), wantAll = Core.buildDrill(pool(), pickRecs, today, cfg, {ids: pageIds(learnTop()), size: Infinity}).total;
       ck('prac-group', !go.disabled && goTxt.textContent === `练这 ${wantAll} 题` && pAll.n === wantAll && goWhy.hidden, `${goTxt.textContent} ${wantAll}`);
       goBoxes.learnList = box(go);
       const w = [...new Set(pointItems(wp.id).filter(i => ok.has(i.id)).map(Core.wordKey))][0];
       click(learnEl.querySelector(`.wrow.wd[data-w="${CSS.escape(w)}"]`)); await tick(60);
-      const ids = pageIds(learnTop()), want = Core.buildDrill(pool(), log, today, cfg, {ids, size: Infinity});
+      const ids = pageIds(learnTop()), want = Core.buildDrill(pool(), pickRecs, today, cfg, {ids, size: Infinity});
       ck('prac-word', learnEl.querySelector('h1').textContent === w && !go.disabled && goTxt.textContent === `练这 ${want.total} 题` && want.total > 0, `${w} ${goTxt.textContent}`);
       goBoxes.learnWord = box(go);
       click(go); await tick(260);
