@@ -80,10 +80,12 @@
 - **证据**（都是从页面里读的状态或从 App 文件里取出来的，不靠听）：
   - 全新安装、带 478 条电脑记录：App 文件 478 行，和 `reviews.jsonl` 的副本**逐字节一样**（`cmp`）。主界面「做到一半，70 题做完」。
   - 测试版（`--test 1`，空记录）跑页面自检 `?selftest`（`node android/probe.mjs selftest`，快进 260000）：`ok true`，60 题做完，`sfx: el`（十个音效都读进来），`readOk`、`linesOk`、`clipPick`、`flagOk`、`diskFields`、`listenLogged` 都过，App 文件 116 行作答、1 行标记。最后一版代码上又跑了一次，同样全过。
-  - 正式版里点了 7 题（6 道选择、1 道输入）：文件 478 行变 484 行，听力题带 `plays`、`slow`；`HTMLMediaElement.play` 拦下来看，听力录音、台词录音 `play()` 都成，过 1.5 秒 `currentTime` 走到 1.15 到 1.45 秒；读法录音 `audio/read/457aa4558ce3.mp3` 从头放到 `ended`。
+  - 正式版里答了 6 题（5 道选择、1 道输入）：文件 478 行变 484 行，听力题带 `plays`、`slow`；`HTMLMediaElement.play` 拦下来看，听力录音、台词录音 `play()` 都成，过 1.5 秒 `currentTime` 走到 1.15 到 1.45 秒；读法录音 `audio/read/457aa4558ce3.mp3` 从头放到 `ended`。
   - 杀掉进程再开：484 行，没有重复补种子。覆盖安装（versionCode 5，种子多 3 条 11-13 的）：484 变 487，那 3 条在最后；`/api/state` 交给页面的先后和文件一模一样，`Core.tidyLog` 认出 `late: 3`。之后又覆盖安装三次，记录都在。
+  - 第一次装时量到页面加载了两遍（同一个进程两行 `tts`），多半是刚切过飞行模式、Activity 被重建（`mcc`/`mnc` 变了）。清单的 `configChanges` 补上了 `mcc|mnc|locale|layoutDirection|fontScale|touchscreen|navigation|smallestScreenSize`。
+    补完再量：全新安装只加载一遍、`seeded: 481`；在页面上设一个标记，关开飞行模式以后标记还在、没有第二行 `tts`。
   - 返回键：做题页按一次回主界面（`back -> "page"`），主界面再按退出到桌面（`back -> "exit"`）。
-  - 手势条：做题页滚到底，题目卡的底边在手势条上面；键盘弹出时页面缩到键盘上面（`innerHeight` 839 变 527），输入框和「确定」露着。状态栏图标是深色。
+  - 手势条：选择题滚到底，最后一个选项的底边 716，页面高 839（CSS 像素），题目卡在手势条上面；键盘弹出时页面缩到键盘上面（`innerHeight` 839 变 527），输入框和「确定」露着。状态栏图标是深色。
   - 出错：把 `reviews.jsonl` 改成只读再答一题，页面写「reviews.jsonl 写不进：…open failed: EACCES (Permission denied)。有 1 条作答还没存进 App 的记录文件。这一页先不要关，再点重试。」改回可写、点重试，存上了。`flags.jsonl` 只读时标一题，写「这题的标记没记上（flags.jsonl 写不进：…EACCES…）。」安装包里拿掉 `state.json`，主界面写「读不到进度：安装包里的 state.json 读不到（404）。」
   - 「多半是没登录 claude.ai」不在安装包的页面里；剩下三句提到「启动.bat」的只在 `accepts` 不全或 `file:` 打开时出现，App 里走不到。
 - **没验证的**：
@@ -91,6 +93,8 @@
   - 有没有真的出声：模拟器关着声音起的，只看了 `play()` 成功、时间在走。
   - 真机、他的安卓版本、安卓 14 以下（铺满全屏的处理只在 35 以上做）、冷启动时间。
   - 安卓的日语键盘打字（走查是往输入框里塞字再点确定）。
+- 安装包里没有 `content-private`、`paudio`、`_ab/`、いろどり 的条目（`aapt list` 查过）。`--release 1` 打出来 `aapt dump badging` 里没有 `application-debuggable`，调试版有。
+- 量完把模拟器里的 App 卸掉了（里面是测试的假作答）。
 - **构建**：`KS_PASS=… node android/build.mjs --version-code <N> [--log <记录副本>] [--test 1] [--release 1]`。默认是调试版（`--debug-mode`，电脑能连进 WebView）；`--release 1` 关掉。测试版的自检会往 App 记录里写假作答，只装模拟器。
 - **给第二段的**：同步要接的只有 `android.js` 的 `state()`（读）和 `nativeAppend`（写）。远端来的记录也照「现在到的」追加到文件末尾，不插队、不排序。
 
