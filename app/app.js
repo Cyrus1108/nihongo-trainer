@@ -817,6 +817,13 @@ addEventListener('resize', () => { if (ready && !VIEWS.play.hidden && phasesEl.c
 
 /* ---------- 卡牌 ---------- */
 function cardHTML(p, s, full) {
+  // 只讲知识、不出题的页（content/know.json）：没有题就没有等级，不画 L1 和进度条，只写这一页列了几个词
+  if (pageOnly(p.id)) {
+    const n = learnWords(p).length;
+    return `<article class="card tap lv1" data-id="${esc(p.id)}" role="button" tabindex="0">
+    <div class="row"><span class="read">${esc(p.level || '')}</span></div>
+    <strong>${esc(p.name)}</strong>${full ? `<span class="k meta">${n ? `${n} 个词` : '讲解'}</span>` : ''}<i class="glow"></i><i class="shine"></i></article>`;
+  }
   const duo = full ? `<div class="duo">${[['认得', s.recog], ['写出', s.prod]].filter(([, k]) => k.n).map(([name, k]) =>
       `<span class="k">${name}</span><i class="bar"><b style="transform:scaleX(${k.m})"></b></i>`).join('')}</div>
       <span class="k meta">${s.n} 题 · 到期 ${s.due}</span>`
@@ -838,7 +845,7 @@ function renderCards() {
 }
 const cardOf = id => cardsEl.querySelector(`[data-id="${CSS.escape(id)}"]`);
 function setCard(id) {
-  const c = cardOf(id), s = stats.get(id); if (!c || !s) return;
+  const c = cardOf(id), s = stats.get(id); if (!c || !s || pageOnly(id)) return;
   c.dataset.lv = s.level; c.className = `card tap lv${s.level}`; c.querySelector('.lv').textContent = `L${s.level}`;
   c.querySelector('.bar b').style.transform = `scaleX(${Core.levelProgress(s.m)})`;
 }
@@ -1178,19 +1185,19 @@ function renderPlan() {
 /* ---------- 地图 ---------- */
 function renderMap() {
   renderPlan();
-  const mastered = content.points.filter(p => stats.get(p.id).level >= 4).length;
+  const taught = content.points.filter(p => !pageOnly(p.id)), mastered = taught.filter(p => stats.get(p.id).level >= 4).length;   // 不出题的页没有等级，不算进分母
   let seen = 0, due = 0;
   for (const it of content.items) { const s = state.get(it.id); if (s) { seen++; if (s.due <= today) due++; } }
   const rows = [
-    [`${mastered}/${content.points.length}`, '个知识点到了 L4（已掌握）'],
+    [`${mastered}/${taught.length}`, '个知识点到了 L4（已掌握）'],
     [`${seen}/${content.items.length}`, '道题学过'],
     [due, '道题今天到期'],
   ];
   mapSum.innerHTML = rows.map(([n, t]) => `<li><span class="n">${n}</span><span>${t}</span></li>`).join('');
   mapGroups.innerHTML = content.groups.map(g => {
-    const pts = content.points.filter(p => p.group === g);
-    const done = pts.filter(p => stats.get(p.id).level >= 4).length;
-    return `<section class="group"><h2>${esc(g)}<span class="read">${done}/${pts.length}</span></h2>
+    const pts = content.points.filter(p => p.group === g), lv = pts.filter(p => !pageOnly(p.id));
+    const done = lv.filter(p => stats.get(p.id).level >= 4).length;
+    return `<section class="group"><h2>${esc(g)}${lv.length ? `<span class="read">${done}/${lv.length}</span>` : ''}</h2>
       <div class="grid">${pts.map(p => cardHTML(p, stats.get(p.id), true)).join('')}</div></section>`;
   }).join('');
 }
@@ -1263,6 +1270,12 @@ const pageNameHTML = pg => (pg.kind === 'w' ? `<span lang="ja">${esc(pg.id)}</sp
 // 一个知识点的题都是单词题：地图上单词的卡片。这种页列词，不列题
 const pointItems = pid => content.items.filter(i => i.points.includes(pid));
 const isWordPoint = pid => { const l = pointItems(pid); return l.length > 0 && l.every(i => i.skill === 'vocab'); };
+/* 只讲知识、不出题的页（2026-11-15，content/know.json，比如「日期的念法」）：自己没有题，讲解里 learn.words 列着题库里已有的词。
+   页上一个词一行（点进词页），「练这 N 题」把这些词的题算进来；词页上有回到这一页的链接。题库里已经没有的词跳过 */
+const learnWords = p => (p && p.learn && Array.isArray(p.learn.words) ? p.learn.words.filter(w => typeof w === 'string' && wordsOf().has(w)) : []);
+let pageOnlyMemo = null;   // 题库读进来以后就不变：下面一道题都没有的知识点
+const pageOnly = pid => (pageOnlyMemo || (pageOnlyMemo = new Set(content.points.filter(p => !content.items.some(i => i.points.includes(p.id))).map(p => p.id)))).has(pid);
+const pointsOfWord = w => content.points.filter(p => learnWords(p).includes(w));
 // 例句的注音：{漢字|かな} 写成 ruby；读音以 # 开头的是来源里标了不注的
 const furi = s => esc(s).replace(/\{([^|}]+)\|([^}]+)\}/g, (_, k, r) => (r.startsWith('#') ? k : `<ruby>${k}<rt>${r}</rt></ruby>`));
 
@@ -1322,7 +1335,11 @@ function exHTML(it, m) {
 const pinHTML = (pinIt, pin) => `<section class="pin in" id="lPin" data-item="${esc(pinIt.id)}"><span class="k">刚才那一题</span><p class="line">${lineHTML(pinIt)}</p>
     <p class="said ${pin.ok ? 'ok' : 'no'}">${pin.ok ? '你答对了' : `你答了「<span lang="${ansLang(pinIt)}">${esc(pin.ans || '')}</span>」`}</p><p>${esc(pinIt.why || '')}</p></section>`;
 // 学习页上的题：这一页的所有题 id（「练这 N 题」从里面挑）
-const pageIds = t => (t.kind === 'w' ? (wordsOf().get(t.id) || []) : pointItems(t.id)).map(i => i.id);
+// 「相关」：一排链接，点了进那个知识点的页。label：要不要在前面写「相关」两个字
+const seeHTML = (ids, label = true) => (ids.length ? `<p class="see">${label ? '<span class="k">相关</span>' : ''}${ids.map(id => `<button class="link" type="button" data-see="${esc(id)}">${esc(pointById.get(id).name)}</button>`).join('')}</p>` : '');
+// 知识点页把讲解里列的词（learn.words）的题也算进来
+const pageIds = t => [...new Set((t.kind === 'w' ? (wordsOf().get(t.id) || [])
+  : pointItems(t.id).concat(...learnWords(pointById.get(t.id)).map(w => wordsOf().get(w)))).map(i => i.id))];
 function renderLearn() {
   const t = learnTop(); if (!t) return;
   const miss = new Map();   // 题目 id -> 答错的那几条记录。整份记录只过一遍，不是每道题过一遍
@@ -1336,7 +1353,7 @@ function renderLearn() {
     const facts = [f.read && ['读法', f.read, 'ja'], f.mean && ['意思', f.mean, '']].filter(Boolean);
     out.push(`<section class="lhead in"><span class="tag">${esc(p ? p.name : '单词')}</span><h1 lang="ja">${esc(t.id)}</h1>
       ${facts.length ? `<dl class="facts">${facts.map(([k, v, l]) => `<dt>${k}</dt><dd${l ? ` lang="${l}"` : ''}>${esc(v)}</dd>`).join('')}</dl>` : ''}
-      <p class="k">题库 ${f.list.length} 道 · 答错过 ${missN} 道</p></section>`);
+      <p class="k">题库 ${f.list.length} 道 · 答错过 ${missN} 道</p>${seeHTML(pointsOfWord(t.id).map(x => x.id))}</section>`);
     if (pin) out.push(pin);
     if (f.ex) out.push(`<section class="lsec in" data-sec="ex"><h2>例句</h2><p class="ex-ja" lang="ja">${furi(f.ex.furigana)}</p></section>`);
     out.push(itemsSec(f.list));
@@ -1345,10 +1362,10 @@ function renderLearn() {
     // 讲解写坏了（内容检查会报，但页面不该因此点不动）：当作没有讲解，只出题库里的题
     const ok = v => v && Array.isArray(v.what) && (!v.rule || (Array.isArray(v.rule.head) && Array.isArray(v.rule.rows) && v.rule.rows.every(Array.isArray))) && (!v.warn || Array.isArray(v.warn));
     const l = ok(p.learn) ? p.learn : null;
-    const list = pointItems(t.id), missN = list.filter(i => miss.has(i.id)).length;
-    lName.textContent = '知识点'; lHdr.textContent = `${p.level ? p.level + ' · ' : ''}L${s.level}`;
+    const list = pointItems(t.id), lw = l ? learnWords(p) : [], all = pageIds(t), missN = all.filter(id => miss.has(id)).length;
+    lName.textContent = '知识点'; lHdr.textContent = pageOnly(t.id) ? p.level || '' : `${p.level ? p.level + ' · ' : ''}L${s.level}`;   // 不出题的页没有等级
     out.push(`<section class="lhead in"><span class="tag">${esc(p.group)}</span><h1>${esc(p.name)}</h1>
-      <p class="k">题库 ${list.length} 道 · 答错过 ${missN} 道</p></section>`);
+      <p class="k">题库 ${all.length} 道 · 答错过 ${missN} 道</p></section>`);
     if (pin) out.push(pin);
     if (l) {
       out.push(`<section class="lsec in" data-sec="what"><h2>是什么</h2>${l.what.map(x => `<p>${jaMark(x)}</p>`).join('')}</section>`);
@@ -1358,17 +1375,19 @@ function renderLearn() {
       const see = (l.see || []).filter(id => pointById.has(id));
       // 没有「容易混」的文字、只有相关的知识点时（で 的五种用法），这一节的标题就写「相关」，不挂一个空的「容易混」
       if ((l.warn && l.warn.length) || see.length) out.push(`<section class="lsec in" data-sec="warn"><h2>${l.warn && l.warn.length ? '容易混' : '相关'}</h2>${(l.warn || []).map(x => `<p class="note">${jaMark(x)}</p>`).join('')}
-        ${see.length ? `<p class="see">${l.warn && l.warn.length ? '<span class="k">相关</span>' : ''}${see.map(id => `<button class="link" type="button" data-see="${esc(id)}">${esc(pointById.get(id).name)}</button>`).join('')}</p>` : ''}</section>`);
+        ${seeHTML(see, !!(l.warn && l.warn.length))}</section>`);
     }
-    if (isWordPoint(t.id)) {
-      // 单词的一组：一个词一行（写法、读法、意思、答错过几次），点一行进这个词的页。词的先后照题库
-      const words = [...new Set(list.map(i => Core.wordKey(i)))];
-      out.push(`<section class="lsec in" data-sec="words"><h2>这一组的词</h2><div class="wlist">${words.map(w => {
+    // 一个词一行（写法、读法、意思、答错过几次），点一行进这个词的页
+    const wordsSec = (h, words) => `<section class="lsec in" data-sec="words"><h2>${h}</h2><div class="wlist">${words.map(w => {
         const f = wordFacts(w), m = f.list.reduce((n, i) => n + (miss.get(i.id) || []).length, 0);
         return `<button class="wrow wd${m ? ' missed' : ''}" type="button" data-w="${esc(w)}"><span class="wq"><b lang="ja">${esc(w)}</b>${f.read ? `<span lang="ja">${esc(f.read)}</span>` : ''}${f.mean ? `<span class="k">${esc(f.mean)}</span>` : ''}</span>
           <span class="go-l">${m ? `答错过 ${m} 次` : ''}</span></button>`;
-      }).join('')}</div></section>`);
-    } else out.push(itemsSec(list));
+      }).join('')}</div></section>`;
+    if (isWordPoint(t.id)) out.push(wordsSec('这一组的词', [...new Set(list.map(i => Core.wordKey(i)))]));   // 单词的一组：词的先后照题库
+    else {
+      if (lw.length) out.push(wordsSec('题库里的这些词', lw));   // 讲解里列的词，先后照讲解
+      if (list.length || !lw.length) out.push(itemsSec(list));
+    }
   }
   learnEl.innerHTML = out.join('');
   if (view === 'learn') chrome();   // 学习页之间互跳不经过 nav：右下角的「练这 N 题」要跟着这一页刷新
@@ -1567,8 +1586,8 @@ function renderHome() {
     $('eCustomA').textContent = selSaved ? `上次 ${selText()}` : selText();
     $('eCustomB').textContent = scopeKeys().map(k => `${SCOPES[k].name} ${scopePool(k).total} 题`).join(' · ');
   }
-  const mastered = content.points.filter(p => stats.get(p.id).level >= 4).length;
-  $('eMapA').textContent = `${content.points.length} 个知识点 · ${mastered} 个到了 L4`;
+  const taught = content.points.filter(p => !pageOnly(p.id)), mastered = taught.filter(p => stats.get(p.id).level >= 4).length;
+  $('eMapA').textContent = `${taught.length} 个知识点 · ${mastered} 个到了 L4`;
   $('eMapB').textContent = `${Core.wordStats(content.items, state).collected} 个词`;
   const left = placeLeft(), dr = drillOpen() ? nextDrill() : null;
   ePlace.hidden = !left; eDrill.hidden = !dr;
@@ -2338,6 +2357,32 @@ async function selfTest() {
         out.words = pickW.length;
         ck('learn-words', !bad.length, bad.join(' '));
         while (view === 'learn') { press('Escape'); await tick(OUT_MS + 60); }
+      }
+      {   // 不出题的知识页「日期的念法」（2026-11-15）：从「二十日」的页点进去；页上一个词一行；点一个词再返回回到这一页；
+          // 「练这 N 题」的 N 照 focus 的口径（这些词里他做过、今天没到期、今天没练过的题）；地图上的卡片不画等级
+        const kp = pointById.get('k-date'), words = learnWords(kp);
+        const card = mapGroups.querySelector('.card[data-id="k-date"]');
+        ck('know-card', !!card && !card.querySelector('.lv') && !card.querySelector('.bar') && card.querySelector('.meta').textContent === `${words.length} 个词`, card && card.textContent.replace(/\s+/g, ' '));
+        openPage({kind: 'w', id: '二十日'}); await tick(OUT_MS + 60);
+        const link = learnEl.querySelector('.lhead [data-see="k-date"]');
+        ck('know-entry', view === 'learn' && learnEl.querySelector('h1').textContent === '二十日' && !!link);
+        if (link) { click(link); await tick(60); }
+        const rows = $$('.wrow.wd', learnEl), ids = pageIds(learnTop()), p = pracOf(learnTop());
+        const want = Core.buildDrill(pool(), pickRecs, today, cfg, {ids, size: Infinity}).total;
+        const wantIds = [...new Set(words.flatMap(w => wordsOf().get(w).map(i => i.id)))];
+        out.know = {words: rows.length, ids: ids.length, n: p.n, want, btn: goTxt.textContent, why: goWhy.hidden ? '' : goWhy.textContent};
+        ck('know-page', learnEl.querySelector('h1').textContent === kp.name && words.length === 11 && rows.map(r => r.dataset.w).join('|') === words.join('|') &&
+          ids.length === wantIds.length && wantIds.every(id => ids.includes(id)) && p.n === want && goTxt.textContent === `练这 ${want} 题` && go.disabled === !want &&
+          lHdr.textContent === (kp.level || '') && !learnEl.querySelector('.ex'), JSON.stringify(out.know));
+        const last = words[words.length - 1];
+        if (rows.length) { click(rows[rows.length - 1]); await tick(60); }
+        ck('know-word', learnEl.querySelector('h1').textContent === last && !!learnEl.querySelector('.lhead [data-see="k-date"]'), last);
+        press('Escape'); await tick(60);
+        ck('know-back', learnEl.querySelector('h1').textContent === kp.name && $$('.wrow.wd', learnEl).length === words.length && view === 'learn');
+        press('Escape'); await tick(60);
+        ck('know-back-word', learnEl.querySelector('h1').textContent === '二十日' && view === 'learn');
+        while (view === 'learn') { press('Escape'); await tick(OUT_MS + 60); }
+        ck('know-map', view === 'map', view);
       }
     }
     press('Escape'); await tick(OUT_MS + 60); ck('map-back', shown === 'home');
