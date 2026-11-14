@@ -3,6 +3,7 @@
 (() => {
 'use strict';
 window.addEventListener('error', e => { document.body.dataset.err = (document.body.dataset.err || '') + e.message + ';'; });
+window.addEventListener('unhandledrejection', e => { const x = e.reason; document.body.dataset.err = (document.body.dataset.err || '') + (x && x.message ? x.message : String(x)) + ';'; });
 
 const $ = id => document.getElementById(id), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -480,6 +481,7 @@ let autoAdv = false;   // 答对以后正在等自动跳到下一题
 let itemById = new Map();
 let cur = null, locked = false, advT = 0, lastPhase = null, summaryFired = false, view = 'home', wrongN = 0, ready = false;
 const pending = []; let flushing = false;
+let dayOver = false;   // 过了半夜答了一题、等着重载（answerAfterMidnight）
 
 function usable(it, ids) {
   return it && typeof it.id === 'string' && Array.isArray(it.points) && it.points.length && it.points.every(p => ids.has(p)) &&
@@ -618,21 +620,55 @@ function goHome() {
   cur = null; locked = false; lastPhase = null;
   nav('home', {dir: -1});
 }
-function showAlert(text, retry) { alertText.textContent = text; alertBtn.hidden = !retry; alertEl.hidden = false; }
-async function flush() {
-  if (flushing) return; flushing = true;
-  while (pending.length) {
-    try {
-      const r = await fetch('/api/review', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(pending[0])});
-      if (!r.ok) throw new Error(String(r.status));
-      pending.shift();
-    } catch (e) {
-      showAlert(`有 ${pending.length} 条作答还没存进文件。本地服务可能已经关了，请重新双击「启动.bat」，再点重试。`, true);
-      flushing = false; return;
-    }
+// 提示条分两段拼：存作答的情况（没存上的、被拒收的）在前，别的提示在后。别的提示换掉时，存作答那一段和重试键不跟着没；
+// 重试键只看还有没有没存上的。
+let alertInfo = '', saveFailMsg = '';
+const rejected = [];   // 服务回 400 拒收的作答：{rec, why}。不再重试，只在提示里写明
+function renderAlert() {
+  const parts = [];
+  if (pending.length && saveFailMsg) parts.push(saveFailMsg);
+  if (rejected.length) {
+    const whys = [...new Set(rejected.map(x => x.why).filter(Boolean))].slice(0, 2);
+    parts.push(`有 ${rejected.length} 条作答被服务拒收，没有存进文件${whys.length ? `（服务说：${whys.join('；')}）` : ''}。`);
   }
-  if (!alertBtn.hidden) alertEl.hidden = true;
-  flushing = false;
+  if (alertInfo) parts.push(alertInfo);
+  alertText.textContent = parts.join(' ');
+  alertBtn.hidden = !(pending.length && saveFailMsg);
+  alertEl.hidden = !parts.length;
+}
+function showAlert(text) { alertInfo = text; renderAlert(); }
+const SAVE_WAIT = 10000;   // 存一条作答最多等 10 秒，没有回应算失败、留在队里
+// POST 一份 JSON，超时算失败。手机版的 fetch 是 phone.js 包的、不理 signal，所以另用定时器兜着
+async function postJson(url, obj) {
+  const ac = typeof AbortController === 'function' ? new AbortController() : null;
+  let timer = 0;
+  const late = new Promise((_, rej) => { timer = setTimeout(() => { if (ac) ac.abort(); rej(Object.assign(new Error('timeout'), {timeout: true})); }, SAVE_WAIT); });
+  try {
+    return await Promise.race([fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(obj), signal: ac ? ac.signal : undefined}), late]);
+  } finally { clearTimeout(timer); }
+}
+async function errorOf(r) { try { const j = await r.json(); return j && typeof j.error === 'string' ? j.error.slice(0, 200) : ''; } catch (e) { return ''; } }
+let flushP = null, afterFlush = null;   // afterFlush：队列停下来以后要做的事（过了半夜等这一题存上再重载）
+function flush() {
+  if (!flushP) flushP = runFlush().finally(() => { flushP = null; if (afterFlush) afterFlush(); });
+  return flushP;
+}
+async function runFlush() {
+  flushing = true;
+  while (pending.length) {
+    let r, cause = '';
+    try { r = await postJson('/api/review', pending[0]); }
+    catch (e) { cause = e && e.timeout ? `等了 ${SAVE_WAIT / 1000} 秒没有回应。` : ''; }
+    if (r && r.status === 400) {   // 这条记录被拒收：拿出来，后面的照常存
+      rejected.push({rec: pending.shift(), why: await errorOf(r)});
+      continue;
+    }
+    if (r && r.ok) { pending.shift(); continue; }
+    if (r) { const why = await errorOf(r); cause = `服务回了 ${r.status}${why ? `：${why}` : ''}。`; }
+    saveFailMsg = `${cause}有 ${pending.length} 条作答还没存进文件。本地服务可能已经关了，请重新双击「启动.bat」，再点重试。`;
+    flushing = false; renderAlert(); return;
+  }
+  saveFailMsg = ''; flushing = false; renderAlert();
 }
 function save(rec) { pending.push(rec); flush(); }
 addEventListener('beforeunload', e => { if (pending.length) { e.preventDefault(); e.returnValue = ''; } });
@@ -813,6 +849,7 @@ function enter(nodes) {
   nodes.forEach((n, i) => n.animate([{opacity: 0, transform: 'translateY(14px)'}, {opacity: 1, transform: 'none'}], {duration: RM ? 1 : 320, delay: i * 50, easing: EASE, fill: 'backwards'}));
 }
 function showCurrent() {
+  if (dayOver) return;   // 过了半夜、等着重载：不再出题
   locked = false; cur = null;
   prevRec = lastAns; autoAdv = false;
   if (!voice.classList.contains('on') && !subT) clearSub();   // 台词还在念、或者念完还在留着：等它自己换回上一题
@@ -857,7 +894,8 @@ function armQ() {
 }
 function answer(given) {
   if (locked || !cur || view !== 'play') return;   // 不在做题页（比如正看着学习页）时，什么路径都不许存下一条作答
-  if (Core.localDay(new Date()) !== today) { location.reload(); return; }   // 过了半夜，重新出今天的课表
+  const nowDay = Core.localDay(new Date());
+  if (nowDay !== today) return answerAfterMidnight(given, nowDay);   // 过了半夜：这一题记在新的一天，存上以后再重新出今天的课表
   locked = true;
   const it = cur.item, ok = Core.checkAnswer(it, given);
   const before = it.points.map(pid => (stats.get(pid) ? stats.get(pid).level : 1));
@@ -929,7 +967,22 @@ function answer(given) {
     advT = setTimeout(go, RM ? 500 : 1000); autoAdv = true;
   }
 }
-function advance() { clearTimeout(advT); if (ready) showCurrent(); }
+function advance() { clearTimeout(advT); if (ready && !dayOver) showCurrent(); }
+// 过了半夜还在做前一天的课表时答的一题：照实际的日期（新的一天）存下去，不再出下一题；确认存上（或被服务拒收）以后重载。
+// 没存上（服务关了、超时）时先不重载，重载会把没存上的这条丢掉；提示条上有重试，重试存上了再重载。
+function answerAfterMidnight(given, nowDay) {
+  locked = true; dayOver = true; clearTimeout(advT); autoAdv = false;
+  const it = cur.item, ok = Core.checkAnswer(it, given);
+  const rec = {t: Date.now(), d: nowDay, item: it.id, ok, ans: String(given).slice(0, 200), ms: Date.now() - cur.shownAt};
+  if (it.skill === 'listening') { rec.plays = cur.plays; rec.slow = cur.slow; }
+  if (mode === 'place') rec.place = 1; else if (inDrill()) rec.drill = 1;
+  for (const b of $$('.opt')) b.disabled = true;
+  inBox.readOnly = true; $('inGo').hidden = true; nextBtn.hidden = true;
+  showAlert('过了半夜。这一题记在新的一天，存上以后换成今天的课表。');
+  log.push(rec);
+  afterFlush = () => { if (!pending.includes(rec)) location.reload(); };
+  save(rec);
+}
 
 /* ---------- 这题有问题 ---------- */
 // 答完以后可以一键标出：答案不对、念错了、题目看不懂。记到 progress/flags.jsonl，和作答记录分开，不影响排程。
@@ -1679,23 +1732,27 @@ addEventListener('keydown', e => {
 
 
 /* ---------- 启动 ---------- */
+// 读到数据之前主界面的大块上写着现在的情况；读不到、开机出错时也写在那里
+function halt(t, h) { ready = false; bootMsg = [t, h]; renderHome(); }
 async function boot() {
   today = Core.localDay(new Date());
-  // 读到数据之前主界面的大块上写着现在的情况；读不到时也写在那里
-  const halt = (t, h) => { bootMsg = [t, h]; renderHome(); };
   nav('home', {instant: true});
   if (location.protocol === 'file:') return halt('请双击「启动.bat」打开', '直接打开这个文件读不到题库，也存不了进度。');
-  let data;
+  let data, stateErr = '';
   try {
-    const r = await fetch('/api/state'); if (!r.ok) throw new Error(String(r.status));
-    data = await r.json();
+    const r = await fetch('/api/state');
+    if (!r.ok) { stateErr = await errorOf(r); if (!stateErr) throw new Error(String(r.status)); }
+    else data = await r.json();
   } catch (e) { return halt('连不上本地服务', '请双击「启动.bat」重新打开。'); }
+  if (stateErr) return halt('读不到进度', `服务说：${stateErr}。关掉黑色窗口，再双击「启动.bat」。`);
   cfg = data.config;
   const errs = (data.errors || []).concat(Core.validateContent(data.packs));
   const merged = Core.mergePacks(data.packs), ids = new Set(merged.points.map(p => p.id));
   merged.items = merged.items.filter(it => usable(it, ids));
   content = merged; pointById = new Map(content.points.map(p => [p.id, p])); itemById = new Map(content.items.map(i => [i.id, i]));
-  log = data.log || [];
+  // 记录先过整理：坏的丢掉、重复的只算一次、日期比今天还晚的先不算，再按 (日期, 时间) 排好。排程只看先后
+  const tidy = Core.tidyLog(data.log || [], {today});
+  log = tidy.log;
   for (const f of data.flags || []) flagged.add(`${f.d}|${f.item}`);
   itemClips = data.clips && typeof data.clips === 'object' ? data.clips : {};
   accepts = new Set(Array.isArray(data.accepts) ? data.accepts : []);
@@ -1705,7 +1762,11 @@ async function boot() {
   const warns = [];
   if (errs.length) warns.push(`题库有 ${errs.length} 个问题，有问题的题已跳过。第一个是：${errs[0]}`);
   if (data.backup && data.backup.error) warns.push(data.backup.error);
-  if (warns.length) showAlert(warns.join(' '), false);
+  { const {bad, dup, future} = tidy.dropped;
+    if (bad) warns.push(`作答记录里有 ${bad} 条读不了，没算进去。`);
+    if (dup) warns.push(`有 ${dup} 条作答是重复的，只算了一次。`);
+    if (future) warns.push(`有 ${future} 条作答的日期比今天还晚，先不算，到了那一天再算。`); }
+  if (warns.length) showAlert(warns.join(' '));
   try { const x = JSON.parse(sessionStorage.getItem('extra') || 'null'); if (x && x.d === today) extra = x.n | 0; } catch (e) {}
   try { const x = JSON.parse(sessionStorage.getItem('drill') || 'null'); if (x && x.d === today) drillRound = x.n | 0; } catch (e) {}
   const params = new URLSearchParams(location.search);
@@ -2249,5 +2310,11 @@ async function selfTest() {
   document.body.dataset.selftest = JSON.stringify(out);
 }
 
-boot();
+// 开机中途抛错：把原话写在主界面上，不停在「正在读取」
+boot().catch(e => {
+  const msg = e && e.message ? e.message : String(e);
+  document.body.dataset.err = (document.body.dataset.err || '') + msg + ';';
+  try { if (view !== 'home') nav('home', {instant: true}); } catch (x) {}
+  try { halt('打不开', msg); } catch (x) { try { showAlert(`打不开：${msg}`); } catch (y) {} }
+});
 })();

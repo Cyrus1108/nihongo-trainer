@@ -36,6 +36,82 @@
   //               免得提前做一次就把间隔从 16 天推到 35 天。
   const drillMode = eng => (eng && eng.drill === 'schedule' ? 'schedule' : 'stats');
 
+  /* ---------- 整理作答记录 ----------
+     所有读记录的地方都先过它（页面开机、教练周报、模拟）。排程只看记录的先后，不读 t，所以先后要在这里定好。
+     返回 {log, dropped: {bad, dup, future}}。不改传进来的数组和里面的对象，留下来的还是原来那些对象。
+       bad：不是对象；item 不是非空字符串；d 不是 YYYY-MM-DD（十个 ASCII 字符、真的日期）；ok 不是布尔值；t 不是有限的数。
+       dup：Math.trunc(t) + '|' + item 一样的，留先出现的那条。
+       future：给了 opts.today 时，d 比它晚的（时钟或时区错了才会有）。不进重算，等到了那一天再算。
+     先后按 (d, t, 原来的先后) 稳定排序。本来就按时间追加、没有坏行的记录，出来的和原来逐条相同、先后不变。 */
+  const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+  const dayOkMemo = new Map();
+  function isDay(d) {
+    if (typeof d !== 'string' || d.length !== 10) return false;
+    let v = dayOkMemo.get(d);
+    if (v === undefined) {
+      v = false;
+      if (DAY_RE.test(d)) {
+        const [y, m, dd] = parts(d), dt = new Date(Date.UTC(2000, m - 1, dd));
+        dt.setUTCFullYear(y);   // 先放在 2000 年再改年份，免得 0 到 99 年被当成 1900 年代
+        v = dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === dd;
+      }
+      if (dayOkMemo.size < 100000) dayOkMemo.set(d, v);
+    }
+    return v;
+  }
+  const badRec = r => !r || typeof r !== 'object' || Array.isArray(r) || typeof r.item !== 'string' || !r.item || !isDay(r.d) ||
+    typeof r.ok !== 'boolean' || typeof r.t !== 'number' || !Number.isFinite(r.t);
+  function tidyLog(log, opts) {
+    const today = opts && typeof opts.today === 'string' ? opts.today : null;
+    const dropped = {bad: 0, dup: 0, future: 0}, src = Array.isArray(log) ? log : [];
+    // 第一遍：丢掉坏的。取整后的 t 不比前面都大的记一下（叫它「可疑的」）：一对重复里后出现的那条一定是可疑的，
+    // 所以只有 t 落在可疑的那些数里的记录才要逐条比 item。平常的记录一条比一条晚，没有可疑的，不用查
+    let ok = [], last = -Infinity;
+    const clash = new Set();
+    for (let i = 0; i < src.length; i++) {
+      const r = src[i];
+      if (badRec(r)) { dropped.bad++; continue; }
+      const tk = Math.trunc(r.t);
+      if (tk <= last) clash.add(tk); else last = tk;
+      ok.push(r);
+    }
+    if (clash.size) {   // 去重：键是 Math.trunc(t) + '|' + item，留先出现的
+      const seen = new Map(), kept = [];   // 取整的 t → 已经见过的 item（一个是字符串，几个是 Set）
+      for (const r of ok) {
+        const tk = Math.trunc(r.t);
+        if (clash.has(tk)) {
+          const had = seen.get(tk);
+          if (had === undefined) seen.set(tk, r.item);
+          else if (typeof had === 'string') { if (had === r.item) { dropped.dup++; continue; } seen.set(tk, new Set([had, r.item])); }
+          else { if (had.has(r.item)) { dropped.dup++; continue; } had.add(r.item); }
+        }
+        kept.push(r);
+      }
+      ok = kept;
+    }
+    const out = [];
+    let sorted = true, pd = '', pt = -Infinity;
+    for (const r of ok) {
+      if (today && r.d > today) { dropped.future++; continue; }
+      if (sorted && (r.d < pd || (r.d === pd && r.t < pt))) sorted = false;
+      pd = r.d; pt = r.t;
+      out.push(r);
+    }
+    if (sorted) return {log: out, dropped};   // 本来就有序：不排
+    // 按日期分桶（日期写法是 YYYY-MM-DD，按字排就是按日子排），桶里按 t 稳定排序（数组的 sort 是稳定的，同一刻的保持原来的先后）
+    const days = new Map();
+    for (const r of out) { const b = days.get(r.d); if (b) b.push(r); else days.set(r.d, [r]); }
+    const res = [];
+    for (const d of [...days.keys()].sort()) {
+      const b = days.get(d);
+      let inOrder = true;
+      for (let i = 1; i < b.length; i++) if (b[i].t < b[i - 1].t) { inOrder = false; break; }
+      if (!inOrder) b.sort((x, y) => x.t - y.t);
+      for (const r of b) res.push(r);
+    }
+    return {log: res, dropped};
+  }
+
   // 一条记录对排程的作用。改了排程返回 true。
   // pr 是摸底的重算状态（placeRun），只在 engine.placement 开着、又给了题库时才有；没有时和加摸底之前一模一样。
   function step(st, r, sched, pr) {
@@ -911,7 +987,7 @@
   const ENGINE = {HALF_LIFE, FRESH_WEIGHT, LAPSE_COST, SOFT_COST, PRIOR, MIN_ANSWERS, MIN_REPEAT, WEAK, WATCH, MS_AWAY, MS_CAP, MIN_SPEED};
 
   return {LEARNED_AT, wordStats, wordKey, wordGroups, planValue, planDayFor, planStatus, planReport,
-          INTERVALS, MATURE, LEVELS, localDay, addDays, dayDiff, nextInterval, replay, itemMastery, levelOf, levelProgress,
+          tidyLog, INTERVALS, MATURE, LEVELS, localDay, addDays, dayDiff, nextInterval, replay, itemMastery, levelOf, levelProgress,
           pointStats, focusOrder, buildPlan, sessionState, streak, norm, checkAnswer, seededShuffle, mergePacks, validateContent, checkLearn, LEARN,
           ENGINE, isDrill, drillMode, weakness, activeLessons, buildDrill, drillState, leeches, retention, forecast, dailyStats,
           isPlace, placeOn, placeGap, buildPlacement, placeState, placementStats,

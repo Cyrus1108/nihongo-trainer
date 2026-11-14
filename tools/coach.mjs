@@ -39,15 +39,15 @@ const {points, items} = Core.mergePacks(packs);
 const pointById = new Map(points.map(p => [p.id, p])), itemById = new Map(items.map(i => [i.id, i]));
 
 let bad = 0;
-const log = [];
+const raw = [];
 for (const line of readFileSync(opt.log, 'utf8').split(/\r?\n/)) {
   if (!line.trim()) continue;
-  try {
-    const r = JSON.parse(line);
-    if (r && typeof r.item === 'string' && typeof r.d === 'string' && typeof r.ok === 'boolean') log.push(r); else bad++;
-  } catch { bad++; }
+  try { raw.push(JSON.parse(line)); } catch { bad++; }
 }
-const upto = log.filter(r => r.d <= today);
+// 和页面一样先过 Core.tidyLog：丢掉坏的、去掉重复的、按 (d, t) 排好；比 --today 晚的不算
+const tidy = Core.tidyLog(raw, {today});
+bad += tidy.dropped.bad;
+const upto = tidy.log, dupN = tidy.dropped.dup;
 const unknownIds = new Set(upto.filter(r => !itemById.has(r.item)).map(r => r.item));
 
 /* ---------- 写法 ---------- */
@@ -76,7 +76,7 @@ if (!upto.length) {
   process.exit(0);
 }
 say(`记录一共 ${upto.length} 条，从 ${upto[0].d} 开始，练过 ${new Set(upto.map(r => r.d)).size} 天。` +
-    (bad ? `有 ${bad} 行读不懂，跳过了。` : '') +
+    (bad ? `有 ${bad} 行读不懂，跳过了。` : '') + (dupN ? `有 ${dupN} 条重复的只算一次。` : '') +
     (unknownIds.size ? `有 ${unknownIds.size} 道题在题库里已经找不到（${[...unknownIds].slice(0, 5).join('、')}${unknownIds.size > 5 ? ' 等' : ''}），不算进弱项、难题、留存和到期量。` : ''));
 
 /* ---------- 这一周 ---------- */
