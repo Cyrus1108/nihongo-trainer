@@ -23,7 +23,9 @@ for (const [name, dir] of [['content', path.join(root, 'content')], ['content-pr
 }
 errs.push(...Core.validateContent(packs));
 const {points, items} = Core.mergePacks(packs);
-for (const p of points) if (!items.some(i => i.points.includes(p.id))) errs.push(`知识点 ${p.id} 下面没有题目`);
+// 只讲知识、不出题的页（content/know.json）：下面没有题，列的是题库里已有的词（learn.words，validateContent 查过找得到）
+const pageOnly = p => p.learn && Array.isArray(p.learn.words) && p.learn.words.length > 0;
+for (const p of points) if (!pageOnly(p) && !items.some(i => i.points.includes(p.id))) errs.push(`知识点 ${p.id} 下面没有题目`);
 const by = (k) => items.reduce((m, i) => (m[i[k]] = (m[i[k]] || 0) + 1, m), {});
 console.log(`题库 ${packs.length} 个 · 知识点 ${points.length} 个 · 题目 ${items.length} 道` + (extra ? `（其中 ${extra} 道在 content-private，平时不出）` : ''));
 console.log('按技能', by('skill'), '按方式', by('mode'), '按题型', by('type'));

@@ -464,7 +464,9 @@
      「是什么」最多两句、「容易混」最多三条、背法一句；每一条只许一句话，字数有上限。
      日语写在「」里（页面靠它换日语字体）；不用 → ❌ 这类符号。prov 写每一条出自哪里，页面不显示，必须有。 */
   const LEARN = {whatMax: 2, whatLen: 40, warnMax: 3, warnLen: 55, tipLen: 40, cols: [2, 4]};
-  function checkLearn(pt, pointIds) {
+  // words（2026-11-15）：这一页讲到的、题库里已有的词（写法照 Core.wordKey 的口径），页面上一个词一行。
+  // wordSet 是题库里所有单词题的词（validateContent 给）；不给时只查格式，不查找不找得到
+  function checkLearn(pt, pointIds, wordSet) {
     const errs = [], l = pt.learn, w = `知识点 ${pt.id} 的讲解`;
     const str = v => typeof v === 'string' && v.trim() !== '';
     if (!l || typeof l !== 'object' || Array.isArray(l)) return [`${w}：learn 要是一个对象`];
@@ -503,6 +505,13 @@
       if (r && r.big !== undefined && !(Array.isArray(head) && Number.isInteger(r.big) && r.big >= 0 && r.big < head.length)) errs.push(`${w}：对照表的 big 要是某一栏的序号`);
       if (r && r.title !== undefined && !str(r.title)) errs.push(`${w}：对照表的 title 是空的`);
     }
+    if (l.words !== undefined) {
+      if (!Array.isArray(l.words) || !l.words.length || !l.words.every(str)) errs.push(`${w}：words 要是一串词（字符串）`);
+      else {
+        if (new Set(l.words).size !== l.words.length) errs.push(`${w}：words 里有重复的词`);
+        if (wordSet) for (const x of l.words) if (!wordSet.has(x)) errs.push(`${w}：words 里的「${x}」在题库的单词题里找不到`);
+      }
+    }
     if (l.see !== undefined && (!Array.isArray(l.see) || !l.see.every(id => pointIds.has(id) && id !== pt.id))) errs.push(`${w}：see 里有不存在的知识点`);
     const pv = l.prov;
     if (!pv || typeof pv !== 'object') errs.push(`${w}：缺少 prov（每一条出自哪份笔记哪一段）`);
@@ -528,7 +537,9 @@
         pointIds.add(pt.id);
       }
     }
-    for (const p of packs) for (const pt of p.points || []) if (pt.learn !== undefined) errs.push(...checkLearn(pt, pointIds));
+    const wordSet = new Set();   // 题库里所有单词题的词，和 wordGroups 同一个口径
+    for (const p of packs) for (const it of p.items || []) if (it && it.skill === 'vocab' && str(wordKey(it))) wordSet.add(wordKey(it));
+    for (const p of packs) for (const pt of p.points || []) if (pt.learn !== undefined) errs.push(...checkLearn(pt, pointIds, wordSet));
     for (const p of packs) for (const it of p.items || []) {
       const w = `题目 ${it.id || JSON.stringify(it).slice(0, 40)}`;
       if (!str(it.id)) { errs.push(`${w}：缺少 id`); continue; }

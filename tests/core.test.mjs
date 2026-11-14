@@ -1122,6 +1122,33 @@ test('题库里 28 个文法知识点都有讲解，而且都过内容检查', (
   for (const p of g.points.filter(x => x.learn)) assert.deepEqual(Core.checkLearn(p, ids), [], p.id);
 });
 
+test('讲解里的 words：要是一串词、不重复、每个词在题库的单词题里找得到（按 wordKey 的口径）', () => {
+  const v = (id, word) => Object.assign(mk(id, 'pW', 'vocab'), word ? {word} : {});
+  const pack = words => [{pack: 'p', points: [{id: 'pK', name: 'K', group: 'G', learn: {what: ['一句话。'], words, prov: {what: ['出处']}}}, {id: 'pW', name: 'W', group: 'G'}],
+    items: [v('x1', '甲'), v('x2', '甲'), Object.assign(mk('x3', 'pW'), {word: '乙'})]}];
+  assert.deepEqual(Core.validateContent(pack(['甲'])), []);
+  assert.match(Core.validateContent(pack(['丙'])).join(), /「丙」在题库的单词题里找不到/);
+  assert.match(Core.validateContent(pack(['乙'])).join(), /「乙」/);   // 乙 只出现在文法题上，不算
+  assert.match(Core.validateContent(pack(['甲', '甲'])).join(), /重复/);
+  assert.match(Core.validateContent(pack([])).join(), /words 要是/);
+  assert.match(Core.validateContent(pack('甲')).join(), /words 要是/);
+  // 没给词表时只查格式
+  assert.deepEqual(Core.checkLearn({id: 'pK', learn: {what: ['一句话。'], words: ['丙'], prov: {what: ['出处']}}}, new Set()), []);
+});
+
+test('content/know.json：只讲知识、不出题，列的词都在题库里，排在课堂的题库之后、N5 单词之前', () => {
+  const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'content');
+  const packs = fs.readdirSync(dir).filter(f => f.endsWith('.json')).sort().map(f => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')));
+  const know = packs.find(p => p.pack === 'know');
+  assert.deepEqual(know.items, []);
+  assert.deepEqual(Core.validateContent(packs), []);
+  const m = Core.mergePacks(packs), words = Core.wordGroups(m.items);
+  for (const p of know.points) for (const w of p.learn.words) assert.ok(words.has(w), w);
+  assert.ok(m.groups.indexOf('数字和日期') > m.groups.indexOf('单词') && m.groups.indexOf('数字和日期') < m.groups.indexOf('N5 单词'), m.groups.join());
+  // 没有题挂在它上面：统计是 0 道
+  assert.equal(Core.pointStats(m.points, m.items, Core.replay([]), '2026-11-15').get('k-date').n, 0);
+});
+
 /* ---------- 整理作答记录 Core.tidyLog ---------- */
 // 编一份按时间追加、没有坏行的记录：十天，每天照课表做，答错的当天再答一次；t 严格往上走
 function tidyFixture() {
