@@ -1210,14 +1210,22 @@ test('整理记录：日期比今天还晚的先不算；按 (d, t, 原来的先
   assert.deepEqual(Core.tidyLog([b, a, f, c2, e]).log, [c2, e, a, b, f]);
 });
 
-test('整理记录：十万条有序、乱序都在几十毫秒内', () => {
+test('整理记录：十万条有序的几十毫秒内整理完；乱序、两段交叠、整份重复也整理得对（时间打印出来，门槛放宽）', () => {
   const big = [];
   for (let i = 0; i < 100000; i++) big.push({t: 1e12 + i * 1000, d: Core.addDays('2026-01-01', Math.floor(i / 300)), item: 'i' + (i % 5000), ok: i % 3 > 0});
-  Core.tidyLog(big.slice(0, 1000));
-  let t0 = performance.now(); const o1 = Core.tidyLog(big); const sortedMs = performance.now() - t0;
-  const mixed = shuffleCopy(big, 9);
-  t0 = performance.now(); const o2 = Core.tidyLog(mixed); const mixedMs = performance.now() - t0;
-  assert.equal(o1.log.length, 100000); assert.deepEqual(o2.log, o1.log);
-  console.log(`tidyLog 十万条：有序 ${sortedMs.toFixed(1)} 毫秒，乱序 ${mixedMs.toFixed(1)} 毫秒`);
-  assert.ok(sortedMs < 150 && mixedMs < 2000, `太慢：${sortedMs} / ${mixedMs}`);   // 门槛放宽了：这台电脑忙的时候同样的代码会慢好几倍，量出来的数打印在上面
+  // 两台设备各自追加、时间交叠的两段接在一起（同步以后最像的样子）
+  const even = big.filter((r, i) => i % 2 === 0), odd = big.filter((r, i) => i % 2 === 1);
+  const shapes = {有序: big, 两段交叠: even.concat(odd), 乱序: shuffleCopy(big, 9), 整份重复: big.concat(big)};
+  const ms = {};
+  for (const [k, arr] of Object.entries(shapes)) {
+    let best = Infinity, out;
+    for (let n = 0; n < 5; n++) { const t0 = performance.now(); out = Core.tidyLog(arr); best = Math.min(best, performance.now() - t0); }   // 取五次里最快的，别的会话在跑时不误报
+    assert.equal(out.log.length, 100000);
+    out.log.forEach((r, i) => assert.equal(r, big[i]));
+    assert.equal(out.dropped.dup, k === '整份重复' ? 100000 : 0);
+    ms[k] = +best.toFixed(1);
+  }
+  console.log('tidyLog 十万条（毫秒，五次里最快的）：', JSON.stringify(ms));
+  assert.ok(ms.有序 < 100, `有序的太慢：${ms.有序}`);
+  for (const k of ['两段交叠', '乱序', '整份重复']) assert.ok(ms[k] < 2000, `${k}太慢：${ms[k]}`);
 });

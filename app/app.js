@@ -562,7 +562,12 @@ const customOpen = () => accepts.has('drill') && drillOpen() && scopeKeys().some
 const customPlan = s => Core.buildDrill(pool(), log, today, cfg, {scope: s.scope, skill: s.skill, size: customTotal(s)});
 
 /* ---------- 开始一组：今天的课表、摸底、加练、自选练习都先放启动画面 ---------- */
-const midnight = () => { if (Core.localDay(new Date()) !== today) { location.reload(); return true; } return false; };   // 过了半夜，重新出今天的课表
+// 过了半夜，重新出今天的课表。还有没存上的作答（或过了半夜答的那一题正等着存）时只拦住、不重载：重载会把它们丢掉，存上以后再重载
+const midnight = () => {
+  if (dayOver || pending.length) { if (Core.localDay(new Date()) !== today || dayOver) { showAlert('过了半夜。还有作答没存上，存上以后换成今天的课表。'); if (!afterFlush) afterFlush = () => { if (!pending.length) location.reload(); }; return true; } return false; }
+  if (Core.localDay(new Date()) !== today) { location.reload(); return true; }
+  return false;
+};
 const queueOf = s => s.phases.flatMap(p => p.queue);
 function startDay() {
   if (!ready || midnight() || !content.items.length) return;
