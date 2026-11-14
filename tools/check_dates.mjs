@@ -44,6 +44,10 @@ const onesFrom = n => { const x = listed.get(n); const m = x && /^じゅう(.+)�
 const ONES = {1: 'いち', 2: 'に', 3: 'さん', 5: 'ご', 6: 'ろく', 8: 'はち', 7: onesFrom(17), 9: onesFrom(19)};
 const TENS = {1: 'じゅう', 2: 'にじゅう', 3: 'さんじゅう'};
 if (!ONES[7] || !ONES[9]) problems.push('表里没有 17 号或 19 号的例子，7、9 念什么取不到');
+// 数「要死背几天」时不用表：每个数字把常见的几种念法都试一遍（4 よん・よ・し，7 なな・しち，9 きゅう・く），
+// JMdict 里只要有一个不是不规范的「数字＋にち」，这一天就算能照规律念。1 到 10 号也这样试，不预先当成要死背
+const PLAIN = {1: ['いち'], 2: ['に'], 3: ['さん'], 4: ['よん', 'よ', 'し'], 5: ['ご'], 6: ['ろく'], 7: ['なな', 'しち'], 8: ['はち'], 9: ['きゅう', 'く']};
+const plainOf = n => { if (n === 10) return ['じゅうにち']; const t = Math.floor(n / 10), o = n % 10, tens = t ? [TENS[t]] : [''], ones = o ? PLAIN[o] : ['']; return tens.flatMap(a => ones.map(b => a + b + 'にち')); };
 const byRule = n => { const t = Math.floor(n / 10), o = n % 10; if (!TENS[t] || (o && !ONES[o])) return null; return TENS[t] + (o ? ONES[o] : '') + 'にち'; };
 
 // 3. JMdict：汉字写法是这一天、释义说的是「几号」的词条
@@ -66,24 +70,26 @@ for (const w of jm.words) {
 
 // 4. 逐天对
 const rows = [];
-let memo = 0;
+let memo = 0; const both = [];   // both：照规律也念得通（JMdict 列着），页上却教了别的念法的日子
 for (let n = 1; n <= 31; n++) {
   const kanji = kanjiOf(n), mine = listed.has(n) ? listed.get(n).kana : byRule(n), how = listed.has(n) ? '表' : '规律';
   const es = entries.get(n) || [];
   const hit = es.find(e => e.readings.some(r => r.text === mine && !r.ik));
-  const rule = byRule(n), isRule = es.some(e => e.readings.some(r => r.text === rule && !r.ik));
-  if (!isRule) memo++;
+  const plain = plainOf(n), ruleHit = es.flatMap(e => e.readings.filter(r => plain.includes(r.text) && !r.ik).map(r => `${r.text}（JMdict ${e.id}）`));
+  if (!ruleHit.length) memo++;
+  else if (!plain.includes(mine)) both.push(`${n} 号页上教「${mine}」，但 JMdict 也列着 ${ruleHit.join('、')}`);
   const others = [...new Set(es.flatMap(e => e.readings.filter(r => r.text !== mine).map(r => r.text + (r.ik ? '（不规范）' : ''))))];
   rows.push(`${String(n).padStart(2)} 号 ${kanji}　${mine}（${how}）　${hit ? `对上 JMdict ${hit.id}` : '对不上'}${others.length ? `　JMdict 另列：${others.join('、')}` : ''}`);
   if (!es.length) problems.push(`${n} 号：JMdict 里找不到汉字写成「${kanji}」、释义是几号的词条`);
   else if (!hit) problems.push(`${n} 号：页上念「${mine}」，JMdict ${es.map(e => e.id).join('、')} 列的是 ${es.flatMap(e => e.readings.map(r => r.text + (r.ik ? '（不规范）' : ''))).join('、')}`);
   if (n > 1 && !es.some(e => e.days)) problems.push(`${n} 号：「是什么」说这些念法也当几天讲，JMdict 的词条里没有「N days」这一项`);
 }
-// 「一共 13 天要死背」：数一下 JMdict 里念法不是「数字＋にち」的日子
+// 「一共 N 天要死背」：照上面逐天试出来的数对背法
 const tipN = +((/一共 (\d+) 天/.exec(pt.learn.tip) || [])[1]);
-if (tipN !== memo) problems.push(`背法说要死背 ${tipN} 天，照 JMdict 数出来念法不是「数字＋にち」的有 ${memo} 天`);
+if (tipN !== memo + both.length) problems.push(`背法说要死背 ${tipN} 天，照 JMdict 数出来没有「数字＋にち」念法的 ${memo} 天，加上两种都列着、页上教别的念法的 ${both.length} 天`);
 
 console.log(rows.join('\n'));
-console.log(`\n7 念「${ONES[7]}」、9 念「${ONES[9]}」（从表里 17、19 号的例子取）；照 JMdict 念法不是「数字＋にち」的一共 ${memo} 天，背法写的是 ${tipN} 天。`);
+console.log(`\n7 念「${ONES[7]}」、9 念「${ONES[9]}」（从表里 17、19 号的例子取）。`);
+console.log(`照 JMdict，「几号」的词条里一个「数字＋にち」念法都没有的有 ${memo} 天；两种都列着、页上教的不是「数字＋にち」的有 ${both.length} 天${both.length ? '（' + both.join('；') + '）' : ''}。合起来 ${memo + both.length} 天，背法写的是 ${tipN} 天。`);
 if (problems.length) { console.log(`\n对不上的 ${problems.length} 处：\n` + problems.map(p => ' - ' + p).join('\n')); process.exit(1); }
 console.log('\n31 天都对上了，没有对不上的。');
