@@ -261,6 +261,9 @@ function sentenceOf(it) {
 // 按要念的文字去找；没录的、文件放不出来的，照旧用浏览器语音。这批录音比听力和台词的录音响约 4 分贝，放的时候压下来（READ_GAIN）。
 let readClips = {};
 const READ_GAIN = .65;
+// 带 clip 的听力题（いろどり 的真人对话录音）比 app/audio/items/ 的听力录音响：2026-11-14 用 ffmpeg volumedetect 整条量，17 条对话平均 -18.1 分贝，59 条听力录音平均 -24.5 分贝，差 6.4 分贝，约乘 0.48，取 .5。
+// 出题时放（speakQ）和答完重放（leadOf）都乘它；不带 clip 的题不乘
+const CLIP_GAIN = .5;
 function readClip(text) {
   const c = readClips[String(text).trim()];
   return c && typeof c.file === 'string' && /^[0-9a-f]{12}\.mp3$/.test(c.file) ? `audio/read/${c.file}` : null;
@@ -269,7 +272,7 @@ function readClip(text) {
 function leadOf(it) {
   const read = (text, rate) => { const src = readClip(text); return {text, rate, src, gain: src ? READ_GAIN : 1}; };
   if (typeof it.say === 'string') return it.say ? read(it.say, 1) : null;
-  if (it.skill === 'listening') return {text: it.audio, rate: 1, src: pickClip(it, itemClips), gain: 1, noTts: !!it.clip};   // 成段的对话只放录音
+  if (it.skill === 'listening') return {text: it.audio, rate: 1, src: pickClip(it, itemClips), gain: it.clip ? CLIP_GAIN : 1, noTts: !!it.clip};   // 成段的对话只放录音
   const text = (it.skill === 'vocab' ? readingOf(it) : sentenceOf(it)).replace(/[〜～]/g, '').replace(/—+/g, ' ');   // 〜 和破折号语音念不了
   return text ? read(text, it.skill === 'vocab' ? .9 : 1) : null;
 }
@@ -364,10 +367,10 @@ function speakQ(rate) {
   voice.classList.add('on'); clearTimeout(voiceT);
   // 念完以后和台词一样，再留一会儿换回上一题。这里把 say() 排的那个计时取消了，不自己排一个的话，旧台词会一直挂到下一题
   voiceT = setTimeout(() => { voice.classList.remove('on'); clearTimeout(subT); subT = setTimeout(clearSub, SUB_HOLD); }, Math.min(it.clip ? 40000 : 9000, Math.max(1500, text.length * 190 / rate)));
+  qAudio.volume = VOICE_VOL * (it.clip ? CLIP_GAIN : 1);   // 读法的录音会把它压低，这里调回来；成段的对话压一档。放在测试的 return 前面，测试才读得到
   if (stubVoice) { document.body.dataset.heard = text; document.body.dataset.heardClip = src || ''; return; }   // 测试时没有真语音，把要念的文字和要放的录音记下来供测试脚本读取
   if (!src) { if (!it.clip) speakTts(text, rate); return; }   // 带 clip 的题不退回浏览器语音
   qAudio.onerror = () => { if (cur && cur.item === it && playing === qAudio) { playing = null; if (!it.clip) speakTts(text, rate); } };   // 文件坏了或被删了：退回浏览器语音（成段的对话除外）
-  qAudio.volume = VOICE_VOL;   // 读法的录音会把它压低，这里调回来
   qAudio.src = src; qAudio.defaultPlaybackRate = qAudio.playbackRate = rate;   // 慢速是放慢录音，音高不变
   playing = qAudio; qAudio.play().catch(() => {});
 }
@@ -2210,7 +2213,9 @@ async function selfTest() {
       pickClip({id: 'x', audio: 'はいりました。'}, {x: {file: 'f.mp3', text: '入りました。'}}) === null &&
       pickClip({id: 'x', audio: 'あい'}, {x: {file: 'f.mp3', text: 'あい。'}}) === null &&
       pickClip({id: 'y', audio: 'あ'}, {x: {file: 'f.mp3', text: 'あ'}}) === null &&
-      pickClip({id: 'x', audio: 'あ'}, {x: 'f.mp3'}) === null && pickClip({id: 'x', audio: 'あ'}, null) === null;
+      pickClip({id: 'x', audio: 'あ'}, {x: 'f.mp3'}) === null && pickClip({id: 'x', audio: 'あ'}, null) === null &&
+      // 答完重放的音量：带 clip 的对话乘 CLIP_GAIN，普通听力题不变
+      leadOf({id: 'x', skill: 'listening', audio: 'あ', clip: 'c.mp3'}).gain === CLIP_GAIN && leadOf({id: 'x', skill: 'listening', audio: 'あ'}).gain === 1;
     {
       const known = new Set(allLines()), stale = Object.keys(lineClips).filter(k => !known.has(k));
       const seen = new Set(); for (let i = 0; i < 12; i++) seen.add(pickLine('selftest.wrong', LINES.wrong).ja);
