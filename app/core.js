@@ -171,6 +171,30 @@
     return st;
   }
 
+  /* ---------- 记住算过的（一天只算一次「今天开始时」，回主界面的几遍加练共用一份底子） ----------
+     键里是结果真正依赖的所有东西：题库（逐道比对象，长度也要一样：页面的 pool() 每次是新过滤的数组，日语语音后到时听力题会多出来或少掉）、
+     用到的那一段记录（逐条比对象，长度也要一样：同样条数、中间换了一条也认得出来）、今天、加练记不记进排程、摸底开没开。
+     比一遍是几千、几万次引用比较，比重算便宜得多。只记最近的一份。
+     记住的结果只读：拿到的人只查不改（step 会原地改状态，所以「现在的状态」照旧每次整份重放，不从这里接着放）。 */
+  function memoKey(items, recs, today, eng) { return {items: items.slice(), recs, today, sched: drillMode(eng), pon: placeOn(eng)}; }
+  function sameArr(a, b) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+    return true;
+  }
+  const sameKey = (a, b) => a.today === b.today && a.sched === b.sched && a.pon === b.pon && sameArr(a.items, b.items) && sameArr(a.recs, b.recs);
+  // 今天开始时：今天以前的记录（按原来的先后）和重放出来的状态。buildPlan 和弱项分（weakBefore）用。
+  // 弱项分用到时才算，记在同一份上（weak）。
+  let startMemo = null;
+  function startOf(items, log, today, eng) {
+    const prefix = log.filter(r => r.d < today);
+    const key = memoKey(items, prefix, today, eng);
+    if (startMemo && sameKey(startMemo.key, key)) return startMemo.val;
+    const val = {prefix, state: replay(prefix, undefined, eng, items), weak: null};
+    startMemo = {key, val};
+    return val;
+  }
+
   /* ---------- 摸底 ----------
      每个词只问一道摸底题（带 probe: 1），认得的往后放，不认得的先学。开关是 cfg.engine.placement，默认关。
      摸底那一组的作答带 place: 1。所有规则都在重算里，不写任何他没答过的记录：
@@ -317,7 +341,7 @@
   // cfg.engine 是学习引擎的开关（见下面「学习引擎」一节），不给就和加引擎之前一模一样。
   function buildPlan(items, log, today, cfg, extra) {
     const eng = cfg.engine || null;
-    const before = replay(log, today, eng, items), pl = before.place || null;   // pl：摸底开着时的摸底情况
+    const before = startOf(items, log, today, eng).state, pl = before.place || null;   // 今天开始时的状态（记住的，只读不改）；pl：摸底开着时的摸底情况
     const tried = new Set(); for (const r of log) if (r.d === today && !isDrill(r) && !(pl && isPlace(r))) tried.add(r.item);
     const pri = priorities(items, log, today, eng);   // 开关都关着、或者还没有能用的依据时是 null
 
@@ -688,9 +712,10 @@
         lastDay, idle, reason（一句中文原因）, parts（原因拆开的几段）}
      n、wrong 等都按「每题每天第一次正式作答」数，同一天的重做和加练不算。 */
   // eng 给了而且摸底开着时，摸底的作答不算（不算弱项，也不算答题速度的常态）。
-  function weakness(items, log, today, eng) {
+  function weakness(items, log, today, eng) { return weaknessOf(items, scan(log, null, today, items, eng).events, today); }
+  // 拿已经过完一遍的事件算（加练的底子里和难题共用同一遍 scan）
+  function weaknessOf(items, events, today) {
     const byId = new Map(items.map(i => [i.id, i]));
-    const {events} = scan(log, null, today, items, eng);
     const norms = speedNorms(events, byId);
     const win = () => ({n: 0, wrong: 0, lapses: 0, slow: 0, slowOf: 0, help: 0, helpOf: 0, recog: [0, 0], prod: [0, 0]});
     const acc = new Map();
@@ -760,17 +785,11 @@
     return set;
   }
   // 弱项和本周课堂对排课的影响。只看今天之前的记录，所以同一天里课表不变。
-  // 页面每答一题都重排一次课表，而今天之前的记录一天里不会变，所以弱项分记住上一次的结果。
-  let weakMemo = null;
+  // 页面每答一题都重排一次课表，而今天之前的记录一天里不会变，所以弱项分记在「今天开始时」那一份底子上（startOf）。
   function weakBefore(items, log, today, eng) {
-    let n = 0, first = null, last = null;
-    for (const r of log) if (r.d < today) { n++; if (!first) first = r; last = r; }
-    // 页面没有日语语音时每次都新过滤一份题目，所以按题目的数量和头尾比，不按是不是同一个数组
-    const key = [items.length, items[0], items[items.length - 1], today, n, first, last, placeOn(eng)];
-    if (weakMemo && weakMemo.key.every((v, i) => v === key[i])) return weakMemo.out;
-    const out = weakness(items, log.filter(r => r.d < today), today, eng);
-    weakMemo = {key, out};
-    return out;
+    const b = startOf(items, log, today, eng);
+    if (!b.weak) b.weak = weakness(items, b.prefix, today, eng);
+    return b.weak;
   }
   function priorities(items, log, today, eng) {
     if (!eng) return null;
@@ -808,20 +827,33 @@
      opts.ids（2026-11-14 学习页的「练这 N 题」加的）：只出这几道题（id 的数组或 Set）。范围当作「全部」，口径和自选练习一样：
      只出学过的、今天没到期的、今天没加练过的；没做过的题不出（出了会改变他每天的新题）。可以和 skill 一起给。 */
   const SKILL_NAME = {vocab: '单词', grammar: '文法', listening: '听力'};
+  // 加练挑题的底子：只和记录、题库、今天、开关有关，和这一组要的是哪个范围、哪种技能、第几组无关。
+  // 回主界面时连着挑好几组（自选的几个范围、加练的几组），共用一份；今天的加练记录不进底子，所以做加练时也不用重算。
+  // 记住的东西只读：buildDrill 只查不改。
+  let drillMemo = null;
+  function drillBase(items, log, today, eng) {
+    const base = log.filter(r => r.d <= today && !(isDrill(r) && r.d === today));
+    const key = memoKey(items, base, today, eng);
+    if (drillMemo && sameKey(drillMemo.key, key)) return drillMemo.val;
+    const st = replay(base, undefined, eng, items), pon = !!st.place;   // 摸底开着时，摸底的作答不算弱项、难题和「今天答错」
+    const events = scan(base, null, today, items, eng).events;          // 弱项和难题用同一遍
+    const weak = new Map(); for (const w of weaknessOf(items, events, today)) if (w.status === 'weak' || w.status === 'watch') weak.set(w.id, w.score);
+    const hard = new Set(leechesOf(items, events, null).map(x => x.id));
+    const wrongToday = new Set(), seen = new Set(), drilled = new Map();
+    for (const r of base) {
+      if (r.d === today && !isDrill(r) && !(pon && isPlace(r)) && !seen.has(r.item)) { seen.add(r.item); if (!r.ok) wrongToday.add(r.item); }
+      if (isDrill(r) && r.d < today) { const x = drilled.get(r.item); if (!x || x.d !== r.d) drilled.set(r.item, {d: r.d, ok: !!r.ok}); }
+    }
+    const val = {st, weak, hard, wrongToday, drilled};
+    drillMemo = {key, val};
+    return val;
+  }
   function buildDrill(items, log, today, cfg, opts) {
     const o = opts || {}, eng = (cfg && cfg.engine) || null;
     const ids = o.ids === undefined ? null : new Set(o.ids);
     const custom = o.scope !== undefined || o.skill !== undefined || !!ids, scope = ids ? 'all' : o.scope || 'weak';
     const size = Math.max(1, o.size || (eng && eng.drillSize) || 10), round = Math.max(0, o.round || 0);
-    const base = log.filter(r => r.d <= today && !(isDrill(r) && r.d === today));
-    const st = replay(base, undefined, eng, items), pon = !!st.place;   // 摸底开着时，摸底的作答不算弱项、难题和「今天答错」
-    const weak = new Map(); for (const w of weakness(items, base, today, eng)) if (w.status === 'weak' || w.status === 'watch') weak.set(w.id, w.score);
-    const hard = new Set(leeches(items, base, today, null, eng).map(x => x.id));
-    const wrongToday = new Set(), seen = new Set(), drilled = new Map(), drilledToday = new Set();
-    for (const r of base) {
-      if (r.d === today && !isDrill(r) && !(pon && isPlace(r)) && !seen.has(r.item)) { seen.add(r.item); if (!r.ok) wrongToday.add(r.item); }
-      if (isDrill(r) && r.d < today) { const x = drilled.get(r.item); if (!x || x.d !== r.d) drilled.set(r.item, {d: r.d, ok: !!r.ok}); }
-    }
+    const {st, weak, hard, wrongToday, drilled} = drillBase(items, log, today, eng), drilledToday = new Set();
     if (custom) for (const r of log) if (r.d === today && isDrill(r)) drilledToday.add(r.item);
     const lesson = custom && scope === 'week' ? activeLessons(eng, today) : null;
     const cand = [];
@@ -866,10 +898,11 @@
      返回 [{id, item, n, misses, lapses, lastDay, recovered, recent: 最近 5 次 [{d, ok, ans}], common: 最常答错成什么 {ans, n} 或 null}]，
      答对又错多的排前面。都按每天第一次正式作答数。 */
   // eng 给了而且摸底开着时，摸底的作答不算。
-  function leeches(items, log, today, opts, eng) {
+  function leeches(items, log, today, opts, eng) { return leechesOf(items, scan(log, null, today, items, eng).events, opts); }
+  function leechesOf(items, events, opts) {
     const byId = new Map(items.map(i => [i.id, i]));
     const per = new Map();
-    for (const e of scan(log, null, today, items, eng).events) {
+    for (const e of events) {
       const it = byId.get(e.item); if (!it) continue;
       let p = per.get(e.item);
       if (!p) per.set(e.item, p = {id: e.item, item: it, n: 0, misses: 0, lapses: 0, run: 0, lastDay: null, recent: [], wrongs: new Map()});

@@ -1430,3 +1430,93 @@ test('晚到的两种比法（tools/compare_core.mjs --late-check）：今天挑
   assert.ok(lates > 100, `晚到的一共只有 ${lates} 条`);
   console.log(`晚到的两种比法：比了 ${n} 份记录，晚到的一共 ${lates} 条`);
 });
+
+/* ==================== 提速：记住「今天开始时」和加练的底子 ==================== */
+// 记住的东西不能过期、不能被改写。拿一份每次都新建的核心（什么都没记住）当参照。
+const blankCore = () => coreFrom(NOW_SRC);
+
+test('记住的不过期：换题库（同样长度换一道、少一道听力）、换日期、追加记录、同样条数但中间换了一条、换开关，结果都和什么都没记住时一样', () => {
+  const cf = SYN_CFGS[2], today = Core.addDays(D1, 11);
+  const log = genLog({items: SYN, cfg: cf, seed: 61, days: 12, start: D1, todayN: 5, places: 3});
+  const out = (C, its, lg, d, c) => ({
+    plan: C.buildPlan(its, lg, d, c, 0),
+    drill: [0, 1].map(round => C.buildDrill(its, lg, d, c, {round})),
+    custom: C.buildDrill(its, lg, d, c, {scope: 'all', skill: 'grammar', size: Infinity}),
+    place: C.buildPlacement(its, lg, d, c),
+  });
+  // 每一种改动之前先在起点上算一次，让记住的是起点那一份；改动以后要认得出来
+  const check = (its, lg, d, c, msg) => {
+    assert.deepEqual(out(Core, SYN, log, today, cf), out(blankCore(), SYN, log, today, cf), '起点');
+    assert.deepEqual(out(Core, its, lg, d, c), out(blankCore(), its, lg, d, c), msg);
+  };
+  check(SYN.filter(() => true), log, today, cf, '同一份题库的新数组（页面的 pool()）');
+  check(SYN.filter(i => i.id !== 'l1'), log, today, cf, '少一道听力题（日语语音后到）');
+  check(SYN.map(x => (x.points[0] === 'pA' ? Object.assign({}, x, {points: ['pZ']}) : x)), log, today, cf, '同样长度，几道题换了知识点');
+  check(SYN, log, Core.addDays(today, 1), cf, '换日期');
+  check(SYN, log.concat([{t: 2e12, d: today, item: 'a1', ok: false}]), today, cf, '追加一条今天的');
+  check(SYN, log.concat([{t: 2e12 + 1, d: Core.addDays(today, -1), item: 'b1', ok: false}]), today, cf, '追加一条更早的');
+  const i = log.findLastIndex((r, k) => r.d < today && !r.drill && !r.place && r.ok && !log.slice(0, k).some(x => x.item === r.item && x.d === r.d));   // 当天第一次作答（只有它改排程）里最后一条
+  const unseen = SYN.find(x => !x.probe && !log.some(r => r.item === x.id));
+  const flipped = log.slice(); flipped[i] = Object.assign({}, log[i], {item: unseen.id});   // 换成一道没做过的题：它不再是新题
+  check(SYN, flipped, today, cf, '同样条数，中间换了一条（今天以前的）');
+  const j = log.findIndex(r => r.d === today && !r.drill && !r.place);
+  const flipped2 = log.slice(); flipped2[j] = Object.assign({}, log[j], {ok: !log[j].ok});
+  check(SYN, flipped2, today, cf, '同样条数，换了一条今天的');
+  check(SYN, log, today, Object.assign({}, cf, {engine: Object.assign({}, cf.engine, {drill: 'schedule'})}), '加练改成算进排程');
+  check(SYN, log, today, Object.assign({}, cf, {engine: Object.assign({}, cf.engine, {placement: false})}), '摸底关掉');
+  check(SYN, log, today, Object.assign({}, cf, {engine: Object.assign({}, cf.engine, {weak: false})}), '弱项关掉');
+  check(SYN, log, today, cf, '最后再回到起点');
+});
+
+test('记住的状态没被改写：今天的课表算两遍、中间一题一题答（每题都整份重放、重排课表、回主界面挑几组加练），今天开始时的状态和课表都不变', () => {
+  const items = realItems(), cfgR = realCfg(), today = Core.addDays(D1, 4);
+  const log = genLog({items, cfg: cfgR, seed: 71, days: 5, start: D1, todayN: 10, places: 20});
+  const tidy = Core.tidyLog(log, {today}), all = tidy.log, pick = Core.pickLog(tidy, today);
+  const plan0 = Core.buildPlan(items.filter(() => true), pick, today, cfgR, 0);
+  const start0 = JSON.stringify([...blankCore().replay(all, today, cfgR.engine, items)]);
+  const queue = Core.sessionState(plan0, all, today, cfgR.engine).phases.flatMap(p => p.queue).slice(0, 25);
+  let t = 3e12;
+  for (const [k, it] of queue.entries()) {
+    const r = {t: t += 1000, d: today, item: it.id, ok: k % 4 > 0, ans: 'a', ms: 4000};
+    all.push(r); if (pick !== all) pick.push(r);
+    Core.replay(all, undefined, cfgR.engine, items);                  // 页面：现在的状态
+    const p = Core.buildPlan(items.filter(() => true), pick, today, cfgR, 0);
+    assert.deepEqual(p, plan0, `第 ${k + 1} 题以后今天的课表变了`);
+    assert.deepEqual(p, blankCore().buildPlan(items, pick, today, cfgR, 0));
+    for (const scope of ['weak', 'all']) Core.buildDrill(items.filter(() => true), pick, today, cfgR, {scope, size: Infinity});
+    for (let round = 0; round < 3; round++) assert.deepEqual(Core.buildDrill(items.filter(() => true), pick, today, cfgR, {round}), blankCore().buildDrill(items, pick, today, cfgR, {round}));
+  }
+  assert.equal(JSON.stringify([...Core.replay(all, today, cfgR.engine, items)]), start0, '今天开始时的状态变了');
+  // 返回的课表改了也不影响下一次（记住的东西不和返回的共用数组）
+  const p1 = Core.buildPlan(items, pick, today, cfgR, 0); p1.phases[0].items.length = 0; p1.phases.length = 0;
+  assert.deepEqual(Core.buildPlan(items, pick, today, cfgR, 0), plan0);
+  const d1 = Core.buildDrill(items, pick, today, cfgR, {round: 0}); if (d1.phases.length) d1.phases[0].items.length = 0;
+  assert.deepEqual(Core.buildDrill(items, pick, today, cfgR, {round: 0}), blankCore().buildDrill(items, pick, today, cfgR, {round: 0}));
+});
+
+test('随机对照：几百份编出来的记录（按时到达、乱序、晚到、夹着坏的和重复的），提速后和提速前（提交一）逐项完全一样（同一套比法）', () => {
+  const C1_SRC = srcAt('1133da1874caee2c0f78f4e2645b6ce79b67991a');   // 提交一：当天的课表固定住，还没提速
+  let n = 0, total = 0;
+  // 新版一直用同一份（测试文件开头引进来的 Core），让它记住的东西在各份记录之间来回换；参照每份都新建
+  for (let k = 0; k < 100; k++) {
+    const cf = SYN_CFGS[k % 3], days = 3 + (k * 11) % 26, today = Core.addDays(D1, days - 1);
+    const base = genLog({items: SYN, cfg: cf, seed: 500 + k, days, start: D1, todayN: k % 5 === 0 ? 0 : 2 + k % 9, places: k % 2 ? 3 : 0, drills: 0.15});
+    for (const shape of ['inorder', 'shuffleOld', 'noise', 'late', 'lateNoise']) {
+      const raw = arrive(base, today, shape, 13 * k + 3);
+      const its = k % 4 === 3 ? SYN.filter(i => i.id !== 'l2') : SYN;
+      const r = compareCores({Old: coreFrom(C1_SRC), New: Core, items: its, points: SYN_PTS, cfg: cf, raw, today});
+      assert.deepEqual(r.diffs, [], `第 ${k} 份 ${shape}`);
+      total += r.total; n++;
+    }
+  }
+  const items = realItems(), cfgR = realCfg(), pts = [...new Set(items.flatMap(i => i.points))].map(id => ({id, name: id, group: 'G'}));
+  for (const k of [0, 1, 2]) {
+    const days = 3 + k * 2, today = Core.addDays(D1, days - 1);
+    const base = genLog({items, cfg: cfgR, seed: 950 + k, days, start: D1, todayN: 12, places: 20});
+    const raw = arrive(base, today, ['late', 'shuffleOld', 'lateNoise'][k], 9);
+    const r = compareCores({Old: coreFrom(C1_SRC), New: Core, items, points: pts, cfg: cfgR, raw, today});
+    assert.deepEqual(r.diffs, [], `真实题库第 ${k} 份`);
+    total += r.total; n++;
+  }
+  console.log(`提速前后：比了 ${n} 份记录、${total} 项`);
+});
