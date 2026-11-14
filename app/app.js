@@ -317,7 +317,8 @@ function prevHTML(r) {
   const it = itemById.get(r.id), pt = it && pointById.get(it.points[0]);
   if (!it || !pt) return '';
   const pg = pageOf(it);
-  return `<span class="mk ${r.ok ? 'ok' : 'no'}">${r.ok ? '〇' : '✕'}</span><span class="pv-l"><span class="pv-q">${lineHTML(it)}</span>
+  const m = readMean(it);   // 读法题在答案后面接上意思（只在这一条加，学习页、结算的题目列表照旧）
+  return `<span class="mk ${r.ok ? 'ok' : 'no'}">${r.ok ? '〇' : '✕'}</span><span class="pv-l"><span class="pv-q">${lineHTML(it)}${m ? `<span class="pv-m" lang="zh-Hans">${esc(m)}</span>` : ''}</span>
     <span class="pv-s">${r.ok ? '<span class="k">上一题 · 答对</span>' : `<span class="k">上一题 · 你答了「<span lang="${ansLang(it)}">${esc(r.ans)}</span>」</span>`}<span class="go-l">学「${pageNameHTML(pg)}」</span></span></span>`;
 }
 function clearSub() {   // 台词收起：有上一题就换成上一题，没有就空着
@@ -943,6 +944,13 @@ function answer(given) {
   if (ok) {
     burst(target);   // 答对的那一声在下面：要先知道这一下有没有连对或升级的横幅
     vCombo.animate([{transform: 'scale(1)'}, {transform: 'scale(1.5)', easing: SPRING}, {transform: 'scale(1)'}], {duration: 360});
+    // 读法题答对：题干的词右边划出它的意思（2026-11-14 他要的）。换到下一题时 qText 整个重写，它跟着没了
+    const m = readMean(it);
+    if (m) {
+      const s = document.createElement('span'); s.className = 'q-mean'; s.lang = 'zh-Hans'; s.textContent = m;
+      qText.append(s);
+      if (!RM) s.animate([{opacity: 0, transform: 'translateX(-14px)'}, {opacity: 1, transform: 'none'}], {duration: 320, easing: EASE});
+    }
   } else {
     sfx.no(); shake();
     const l = pickLine('wrong', LINES.wrong); say(l.ja, l.zh);
@@ -1201,6 +1209,8 @@ function wordFacts(w) {
   const ex = (list.find(i => i.ex && typeof i.ex.furigana === 'string') || {}).ex || null;
   return {list, read, mean, ex};
 }
+// 读法题（题干就是那个词，答案是读音：看汉字选读音、看汉字打读音）的中文意思，和词页上「意思」那一行同一个来源。别的题、查不到意思的词是空的
+const readMean = it => (it && it.skill === 'vocab' && !it.qz && !it.oz && it.q === Core.wordKey(it) && wordsOf().has(it.q) ? wordFacts(it.q).mean : '');
 // 一道题属于哪一页：单词题进这个词的页，别的进它的知识点
 const pageOf = it => (it.skill === 'vocab' && wordsOf().has(Core.wordKey(it)) ? {kind: 'w', id: Core.wordKey(it)} : {kind: 'p', id: it.points[0]});
 const pageNameHTML = pg => (pg.kind === 'w' ? `<span lang="ja">${esc(pg.id)}</span>` : esc(pointById.get(pg.id).name));

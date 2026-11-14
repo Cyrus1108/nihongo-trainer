@@ -120,6 +120,8 @@ button{font:inherit;color:inherit}
 .card .meta{color:inherit;opacity:.75;font-variant-numeric:tabular-nums}
 .q-text{font:600 var(--fs-title)/1.5 var(--ja);max-width:26em}
 .q-text[lang^=zh]{font-family:var(--zh)}
+/* 读法题答对后，词右边的中文意思。放不下就整块折到下一行 */
+.q-mean{display:inline-block;margin-left:.9em;font:400 var(--fs-body)/1.75 var(--zh);color:var(--dim);overflow-wrap:anywhere;max-width:100%}
 .q-hint{color:var(--dim);max-width:40em}
 .opts{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .opt{position:relative;overflow:hidden;display:flex;align-items:baseline;gap:12px;padding:14px 2.4em 14px 16px;background:var(--panel2);border:2px solid var(--line);color:var(--ink);font:500 var(--fs-title)/1.3 var(--ja);text-align:left;cursor:pointer;transition:transform .12s var(--ease)}
@@ -198,6 +200,7 @@ button{font:inherit;color:inherit}
 .vprev .pv-q{display:flex;align-items:baseline;gap:4px 12px;min-width:0;overflow:hidden;white-space:nowrap}
 .vprev .pv-q>*{flex:none}
 .vprev .pv-q b.a{color:var(--hot2)}
+.vprev .pv-q>.pv-m{flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;color:var(--dim)}   /* 读法题的意思：一行放不下就省略，不折行 */
 .vprev .pv-s{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px;min-width:0}
 .go-l{font-weight:700;color:var(--hot2)}
 .voice.pv .bars{display:none}
