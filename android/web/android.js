@@ -20,7 +20,7 @@
   const DAY_MS = 86400000, T_MIN = Date.UTC(2020, 0, 1);
   const COUNTS = ['plays', 'slow', 'drill', 'place'];
   const FLAG_KINDS = ['answer', 'audio', 'unclear'];
-  const report = {last: '', wrote: 0, failed: 0, seeded: 0, badLines: 0, tts: 'init'};   // 给核对用
+  const report = {last: '', wrote: 0, failed: 0, seeded: 0, seedSkipped: 0, badLog: 0, badFlags: 0, tts: 'init'};   // 给核对用
   window.__android = report;
   const reply = (obj, status) => new Response(JSON.stringify(obj), {status: status || 200, headers: {'Content-Type': 'application/json; charset=utf-8'}});
   const fail = (msg, status) => { report.last = msg; return reply({error: msg}, status || 503); };
@@ -31,29 +31,41 @@
   const isNum = x => typeof x === 'number' && isFinite(x);
   const goodT = t => isNum(t) && t >= T_MIN && t <= Date.now() + DAY_MS;
   const keyOf = r => `${r.t}|${r.item}`;
+  // 和 server.py 对齐的几样：is_day 要是真的日子；长度和截断按字（码位）算，不按 UTF-16 码元；有孤立代理字符的整条拒收（Python 存不成 UTF-8）
+  const isDay = d => {
+    if (typeof d !== 'string' || !DAY.test(d)) return false;
+    const y = +d.slice(0, 4), m = +d.slice(5, 7), dd = +d.slice(8);
+    if (y < 1) return false;
+    const x = new Date(Date.UTC(2000, m - 1, dd)); x.setUTCFullYear(y);
+    return x.getUTCFullYear() === y && x.getUTCMonth() === m - 1 && x.getUTCDate() === dd;
+  };
+  const chars = str => Array.from(str);
+  const LONE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+  const goodItem = x => typeof x === 'string' && x.length > 0 && chars(x).length <= 100;
+  const noLone = rec => { for (const v of Object.values(rec)) if (typeof v === 'string' && LONE.test(v)) throw new Error('里面有存不成 UTF-8 的字符'); return rec; };
 
   // 照 server.py 的 clean_review：只收认识的字段，类型不对就拒收
   function cleanReview(b) {
     if (!b || typeof b !== 'object') throw new Error('不是对象');
-    if (typeof b.item !== 'string' || !(b.item.length > 0 && b.item.length <= 100)) throw new Error('item 不对');
-    if (!DAY.test(String(b.d))) throw new Error('d 不对');
+    if (!goodItem(b.item)) throw new Error('item 不对');
+    if (!isDay(b.d)) throw new Error('d 不对');
     if (typeof b.ok !== 'boolean') throw new Error('ok 不对');
     if (!goodT(b.t)) throw new Error('t 不对');
     const rec = {t: Math.trunc(b.t), d: b.d, item: b.item, ok: b.ok};
-    if (typeof b.ans === 'string') rec.ans = b.ans.slice(0, 200);
+    if (typeof b.ans === 'string') rec.ans = chars(b.ans).slice(0, 200).join('');
     if (isNum(b.ms) && b.ms >= 0 && b.ms <= DAY_MS) rec.ms = Math.trunc(b.ms);
     for (const k of COUNTS) { const n = b[k]; if (Number.isInteger(n) && n >= 0 && n <= 999) rec[k] = n; }
-    return rec;
+    return noLone(rec);
   }
   function cleanFlag(b) {
     if (!b || typeof b !== 'object') throw new Error('不是对象');
-    if (typeof b.item !== 'string' || !(b.item.length > 0 && b.item.length <= 100)) throw new Error('item 不对');
-    if (!DAY.test(String(b.d))) throw new Error('d 不对');
+    if (!goodItem(b.item)) throw new Error('item 不对');
+    if (!isDay(b.d)) throw new Error('d 不对');
     if (!goodT(b.t)) throw new Error('t 不对');
     if (!FLAG_KINDS.includes(b.kind)) throw new Error('kind 不对');
     const rec = {t: Math.trunc(b.t), d: b.d, item: b.item, kind: b.kind};
-    if (typeof b.ans === 'string') rec.ans = b.ans.slice(0, 200);
-    return rec;
+    if (typeof b.ans === 'string') rec.ans = chars(b.ans).slice(0, 200).join('');
+    return noLone(rec);
   }
 
   // 壳那一头：read 回 {ok, text} 或 {ok:false, error}；append 回空字符串表示写好了（已经 fsync），否则是原因
@@ -68,12 +80,20 @@
     const err = N.append(name, text);
     if (err) throw new Error(`${name} 写不进：${err}`);
   }
+  // 文件里没有的才追加：读、比、写在壳里同一把锁里做完（Activity 重建时新旧两个页面同时补种子，也只补一份）
+  function nativeAppendMissing(name, text) {
+    if (!N) throw new Error('找不到 App 的存储接口（页面不是在安卓 App 里打开的）');
+    const r = JSON.parse(N.appendMissing(name, text));
+    if (!r.ok) throw new Error(`${name} 写不进：${r.error}`);
+    return r.added | 0;
+  }
   // 逐行读，读不了的行跳过、记个数（和 server.py 一样逐行容错）。先后原样保留
-  function parseLines(text) {
+  function parseLines(text, k) {
     const out = [];
+    report[k] = 0;
     for (const line of text.split('\n')) {
       if (!line.trim()) continue;
-      try { const r = JSON.parse(line); if (r && typeof r === 'object') out.push(r); else report.badLines++; } catch (e) { report.badLines++; }
+      try { const r = JSON.parse(line); if (r && typeof r === 'object') out.push(r); else report[k]++; } catch (e) { report[k]++; }
     }
     return out;
   }
@@ -86,25 +106,29 @@
 
   async function state() {
     const [base, seed] = await Promise.all([getJson('state.json'), getJson('seed-log.json')]);
-    report.badLines = 0;
-    let log = parseLines(nativeRead('reviews.jsonl'));
-    // 安装包带来的电脑记录，文件里没有的按原来的先后补到末尾
-    const have = new Set(log.map(keyOf));
+    // 安装包带来的电脑记录，文件里没有的按原来的先后补到末尾（壳里一步做完），再读文件
+    const have = new Set(parseLines(nativeRead('reviews.jsonl'), 'badLog').map(keyOf));
     const add = [];
+    report.seedSkipped = 0;
     for (const r of Array.isArray(seed) ? seed : []) {
-      let c; try { c = cleanReview(r); } catch (e) { continue; }
+      let c; try { c = cleanReview(r); } catch (e) { report.seedSkipped++; continue; }
       const k = keyOf(c); if (have.has(k)) continue; have.add(k); add.push(c);
     }
-    if (add.length) { nativeAppend('reviews.jsonl', add.map(pyLine).join('')); report.seeded += add.length; log = log.concat(add); }
-    const flags = parseLines(nativeRead('flags.jsonl'));
+    if (add.length) report.seeded += nativeAppendMissing('reviews.jsonl', add.map(pyLine).join(''));
+    const log = parseLines(nativeRead('reviews.jsonl'), 'badLog');
+    const flags = parseLines(nativeRead('flags.jsonl'), 'badFlags');
+    const errs = [];
+    if (report.badLog) errs.push(`记录文件里有 ${report.badLog} 行读不了，没算进去（文件没动）。`);
+    if (report.badFlags) errs.push(`标记文件里有 ${report.badFlags} 行读不了，没算进去（文件没动）。`);
+    if (report.seedSkipped) errs.push(`安装包带来的电脑记录里有 ${report.seedSkipped} 条收不了（日期或时间不对，比如手机的时钟和记录差得很远），没补进去。`);
     await ttsSettled;
     const notes = [];
     if (report.tts === 'timeout') notes.push(SLOW_NOTE);
-    else if (report.tts !== 'ok' && report.tts !== 'browser') notes.push(failNote());
+    else if (report.tts !== 'ok') notes.push(failNote());
     return Object.assign({}, base, {
       log, flags, errors: [], progressDir: '这台手机的 App 里', testMode: !!base.testMode,
       backup: {dir: null, last: null,
-        error: report.badLines ? `记录文件里有 ${report.badLines} 行读不了，没算进去（文件没动）。` : null,
+        error: errs.join(' ') || null,
         mirror: null, mirrorLast: null, mirrorError: notes.join(' ') || null},
     });
   }
@@ -134,14 +158,34 @@
     return real(input, init);
   };
 
+  /* ---------- 切到别的 App 时停声音：壳的 onPause 调 window.__androidPause ---------- */
+  // 页面的声音多半是 new Audio() 出来的，不在 DOM 里，所以在 play() 上记下正在放的，停了、放完就划掉
+  const playing = new Set();
+  const play0 = HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play = function () {
+    playing.add(this);
+    const drop = () => playing.delete(this);
+    this.addEventListener('pause', drop, {once: true}); this.addEventListener('ended', drop, {once: true});
+    return play0.apply(this, arguments);
+  };
+  // 停下以后补一个 ended：页面答完要等录音放完才跳题，只停不报，回来时会一直等
+  window.__androidPause = () => { for (const a of [...playing]) { try { a.pause(); a.dispatchEvent(new Event('ended')); } catch (e) {} } playing.clear(); };
+
   /* ---------- 语音：安卓自带的 TextToSpeech 装成 speechSynthesis ---------- */
   const SLOW_NOTE = '手机上的日语语音开机时还没准备好，准备好以后没录音的单词读法才会念出来。';
   const failNote = () => `没录音的单词读法答完不念：${report.ttsWhy || report.tts}。录好的听力、台词和音效照常。`;
   let ttsDone;
   const ttsSettled = new Promise(res => { ttsDone = res; });
   setTimeout(() => { if (report.tts === 'init') { report.tts = 'timeout'; } ttsDone(); }, 4000);
-  if ('speechSynthesis' in window) { report.tts = 'browser'; ttsDone(); return; }   // 哪天 WebView 自己有了，就用它的
-  if (!N || typeof N.ttsInfo !== 'function') { report.tts = 'none'; report.ttsWhy = '找不到 App 的语音接口'; ttsDone(); return; }
+  // 哪天 WebView 自己带上了浏览器语音也不用它：页面专挑名字带 Natural、Online、Google 的，正是要联网的那种。一律走安卓那条路（只用离线的）
+  const define = (k, v) => { try { Object.defineProperty(window, k, {value: v, configurable: true, writable: true}); } catch (e) { try { window[k] = v; } catch (x) {} } };
+  if (!N || typeof N.ttsInfo !== 'function') {
+    report.tts = 'none'; report.ttsWhy = '找不到 App 的语音接口';
+    ttsDone(); return;
+  }
+  // 编号带上这一页的随机串：页面重载（过半夜、Activity 重建）以后，壳里还排着的旧句子报「念完」，不会对到新页面里同号的那一句
+  const SID = Math.random().toString(36).slice(2, 10) || 'x';
+  try { N.ttsStop(); } catch (e) {}   // 上一页没念完的先清掉
 
   const listeners = new Set();
   const pending = new Map();
@@ -175,8 +219,8 @@
   class Utterance {
     constructor(text) { this.text = String(text == null ? '' : text); this.lang = ''; this.voice = null; this.rate = 1; this.pitch = 1; this.volume = 1; this.onend = this.onerror = this.onstart = null; }
   }
-  window.SpeechSynthesisUtterance = Utterance;
-  window.speechSynthesis = {
+  define('SpeechSynthesisUtterance', Utterance);
+  define('speechSynthesis', {
     getVoices: () => voices.slice(),
     addEventListener(t, f, o) {
       if (t !== 'voiceschanged' || typeof f !== 'function') return;
@@ -185,7 +229,7 @@
     removeEventListener(t, f) { listeners.delete(f); },
     speak(u) {
       if (!(u instanceof Utterance)) return;
-      const id = String(++seq);
+      const id = SID + '_' + (++seq);
       pending.set(id, u);
       let ok = false;
       try { ok = !!N.ttsSpeak(id, u.text, +u.rate || 1, Math.max(0, Math.min(1, +u.volume || 0))); } catch (e) { ok = false; }
@@ -195,6 +239,6 @@
     pause() {}, resume() {},
     get speaking() { return pending.size > 0; },
     get pending() { return pending.size > 0; },
-  };
+  });
   try { if (N.ttsInfo && JSON.parse(N.ttsInfo()).status !== 'init') window.__androidTts.ready(); } catch (e) {}
 })();

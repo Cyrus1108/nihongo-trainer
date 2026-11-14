@@ -104,14 +104,26 @@ public class MainActivity extends Activity {
             });
         }
         startTts();
-        if (saved != null) web.restoreState(saved); else web.loadUrl(START);
+        // 只有一页。Activity 重建（后台被杀、没列进清单的配置变化）时一律重新加载：restoreState 恢复不了会返回 null、一直白屏
+        web.loadUrl(START);
+    }
+
+    // 切到别的 App、锁屏时停下语音和页面（录音也停：页面在 visibilitychange 里没有自己停，这里让 WebView 暂停）
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (tts != null) { try { tts.stop(); } catch (Exception e) { } }
+        if (web != null) { web.evaluateJavascript(PAUSE_JS, null); web.onPause(); }
     }
 
     @Override
-    protected void onSaveInstanceState(Bundle out) {
-        super.onSaveInstanceState(out);
-        if (web != null) web.saveState(out);
+    protected void onResume() {
+        super.onResume();
+        if (web != null) web.onResume();
     }
+
+    // 页面里 new Audio() 出来的声音不在 DOM 里，壳拿不到；android.js 在 window.__androidPause 里把放过的都记着、这里一起停
+    static final String PAUSE_JS = "try{window.__androidPause&&window.__androidPause()}catch(e){}";
 
     // app.js 整个包在一个函数里，view 这些变量从外面读不到，只能看页面上的东西：
     // 左上角的「返回」（#back）只在不是主界面时露出来；启动画面（#launch）露着时 Esc 是跳过它。两样都没露出来就退出应用。
@@ -150,13 +162,14 @@ public class MainActivity extends Activity {
                         if (r == TextToSpeech.LANG_MISSING_DATA) { ttsStatus = "nodata"; ttsWhy = "手机的语音引擎没有日语的语音数据"; }
                         else if (r == TextToSpeech.LANG_NOT_SUPPORTED) { ttsStatus = "nolang"; ttsWhy = "手机的语音引擎不支持日语"; }
                         else if (r < 0) { ttsStatus = "fail"; ttsWhy = "手机的语音引擎设不了日语（" + r + "）"; }
-                        else if ((ttsVoice = localJa()) == null) {
+                        else if (!(ttsVoice = localJa()).startsWith("ok:")) {
                             // 模拟器上量到：设得了日语，可引擎手上只有要联网的日语语音（ja-jp-x-jab-server），会把要念的字交给外面。不用它
-                            ttsVoice = "";
                             ttsStatus = "nodata";
-                            ttsWhy = "手机里没有装离线的日语语音，只有要联网的那种，App 不用它。可以在手机的文字转语音设置里下载日语语音数据";
+                            ttsWhy = ttsVoice;
+                            ttsVoice = "";
                         }
                         else {
+                            ttsVoice = ttsVoice.substring(3);
                             tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                                 @Override public void onStart(String id) { toPage(id, "start"); }
                                 @Override public void onDone(String id) { toPage(id, "end"); }
@@ -174,23 +187,35 @@ public class MainActivity extends Activity {
         } catch (Exception e) { ttsStatus = "fail"; ttsWhy = "安卓的语音引擎起不来（" + e + "）"; tts = null; }
     }
 
-    /** 挑一个装在手机上、不用联网的日语语音并设上，返回它的名字；没有就返回 null */
+    static final String AFTER = "。下载完要把 App 关掉再开（它只在打开时查一次）";
+    /** 挑一个装在手机上、不用联网的日语语音并设上。成了回「ok:名字」，不成回真正的原因（四种各一句） */
     String localJa() {
-        try {
-            Voice best = null;
-            for (Voice v : tts.getVoices()) {
-                if (v == null || v.getLocale() == null || !"ja".equals(v.getLocale().getLanguage())) continue;
-                if (v.isNetworkConnectionRequired()) continue;
-                if (v.getFeatures() != null && v.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) continue;
-                if (best == null || v.getQuality() > best.getQuality()) best = v;
-            }
-            if (best == null || tts.setVoice(best) != TextToSpeech.SUCCESS) return null;
-            return best.getName();
-        } catch (Exception e) { Log.w(TAG, "voices " + e); return null; }
+        java.util.Set<Voice> all;
+        try { all = tts.getVoices(); }
+        catch (Exception e) { Log.w(TAG, "voices " + e); return "手机的语音引擎列不出有哪些语音（" + e + "）"; }
+        if (all == null) return "手机的语音引擎列不出有哪些语音";
+        Voice best = null;
+        int ja = 0, online = 0, missing = 0;
+        for (Voice v : all) {
+            if (v == null || v.getLocale() == null || !"ja".equals(v.getLocale().getLanguage())) continue;
+            ja++;
+            if (v.isNetworkConnectionRequired()) { online++; continue; }
+            if (v.getFeatures() != null && v.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) { missing++; continue; }
+            if (best == null || v.getQuality() > best.getQuality()) best = v;
+        }
+        if (ja == 0) return "手机的语音引擎里没有日语语音。可以在手机的文字转语音设置里下载日语语音数据" + AFTER;
+        if (best == null) {
+            if (missing > 0) return "手机里的日语语音还没下载好" + (online > 0 ? "，现成的只有要联网的那种，App 不用它" : "") + "。可以在手机的文字转语音设置里下载日语语音数据" + AFTER;
+            return "手机里没有装离线的日语语音，只有要联网的那种，App 不用它。可以在手机的文字转语音设置里下载日语语音数据" + AFTER;
+        }
+        int r;
+        try { r = tts.setVoice(best); } catch (Exception e) { return "离线的日语语音 " + best.getName() + " 设不上（" + e + "）"; }
+        if (r != TextToSpeech.SUCCESS) return "离线的日语语音 " + best.getName() + " 设不上（" + r + "）";
+        return "ok:" + best.getName();
     }
 
     void toPage(String id, String kind) {
-        if (id == null || !id.matches("\\d{1,9}")) return;
+        if (id == null || !id.matches("[a-z0-9_]{1,40}")) return;
         runJs("window.__androidTts&&window.__androidTts.ev('" + id + "','" + kind + "')");
     }
 
@@ -264,6 +289,38 @@ public class MainActivity extends Activity {
             }
         }
 
+        /** 把几行里文件中还没有的（按「时间|题目」）追加上去，读、比、写在同一把锁里，两个页面同时补也不会补出两份。
+         *  回 {ok, added} 或 {ok:false, error}。传进来的每行必须是一条 JSON 记录 */
+        @JavascriptInterface
+        public String appendMissing(String name, String text) {
+            JSONObject o = new JSONObject();
+            try {
+                File f = file(dir, name);
+                if (f == null) throw new IOException("不认识的文件名 " + name);
+                int added = 0;
+                synchronized (LOCK) {
+                    java.util.HashSet<String> have = new java.util.HashSet<>();
+                    JSONObject cur = new JSONObject(read(name));
+                    if (!cur.optBoolean("ok")) throw new IOException(cur.optString("error"));
+                    for (String line : cur.optString("text").split("\n")) {
+                        try { JSONObject r = new JSONObject(line); have.add(r.get("t") + "|" + r.get("item")); } catch (Exception e) { }
+                    }
+                    StringBuilder add = new StringBuilder();
+                    for (String line : text.split("\n")) {
+                        if (line.trim().isEmpty()) continue;
+                        JSONObject r = new JSONObject(line);
+                        if (have.add(r.get("t") + "|" + r.get("item"))) { add.append(line).append('\n'); added++; }
+                    }
+                    if (added > 0) { String err = append(name, add.toString()); if (!err.isEmpty()) throw new IOException(err); }
+                }
+                o.put("ok", true);
+                o.put("added", added);
+            } catch (Exception e) {
+                try { o.put("ok", false); o.put("error", why(e)); } catch (Exception x) { }
+            }
+            return o.toString();
+        }
+
         @JavascriptInterface
         public String ttsInfo() {
             JSONObject o = new JSONObject();
@@ -277,6 +334,8 @@ public class MainActivity extends Activity {
             if (t == null || !"ok".equals(a.ttsStatus) || text == null) return false;
             Bundle p = new Bundle();
             p.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, Math.max(0f, Math.min(1f, volume)));
+            p.putString(TextToSpeech.Engine.KEY_FEATURE_NETWORK_SYNTHESIS, "false");   // 再说一遍不要联网合成（语音已经设成离线的那个）
+            p.putString(TextToSpeech.Engine.KEY_FEATURE_EMBEDDED_SYNTHESIS, "true");
             t.setSpeechRate(rate > 0 ? rate : 1f);
             return t.speak(text, TextToSpeech.QUEUE_ADD, p, id) == TextToSpeech.SUCCESS;
         }

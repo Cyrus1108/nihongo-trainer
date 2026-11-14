@@ -1,10 +1,11 @@
 // 安卓 App 的壳，一条命令打出签好名的安装包。不用 Gradle、不联网，只用本机 Android SDK 里现成的工具和 JDK 17。
 // 用法（在仓库根目录或任何地方）：
-//   node android/build.mjs [--version-code <数字>] [--log <作答记录的副本>] [--test 1] [--release 1]
+//   node android/build.mjs [--version-code <数字>] [--log <作答记录的副本>] [--test] [--debug]
 //   --version-code  覆盖安装时要比上一次大（默认 1）
 //   --log           带进安装包的「电脑上的记录」（seed-log.json）。不给就用一份空的。不要直接指向 progress/ 里的文件，先拷一份
-//   --test          测试版：页面的 ?selftest 才起作用（会往 App 的记录里写假作答，只装在模拟器里）
-//   --release       不带 debuggable：电脑连不进 WebView 量东西。默认是调试版
+//   --test          测试版：页面的 ?selftest 才起作用（会往 App 的记录里写假作答，只装在模拟器里）。测试版一定是调试版
+//   --debug         带 debuggable：电脑能连进 WebView 量东西（android/probe.mjs 要它）。默认是正式版（给他装的那一份）
+//   不带值的参数（--test、--debug）当作「是」；不认识的参数直接报错，不悄悄打出别的版本
 // 环境变量：KS_PASS（必填，签名口令）、KS（签名文件，默认 ~/.android/debug.keystore）、KS_ALIAS（默认 androiddebugkey）、
 //           ANDROID_SDK（默认 %LOCALAPPDATA%\Android\Sdk）。
 // 步骤：做页面（android/make_web.mjs）→ 放进 build/assets/www → aapt2 编译、链接资源 → javac → d8 → aapt add → zipalign → apksigner。
@@ -18,7 +19,14 @@ import path from 'node:path';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '..');
 const args = process.argv.slice(2), opt = {};
-for (let i = 0; i < args.length; i += 2) opt[args[i].replace(/^--/, '')] = args[i + 1];
+for (let i = 0; i < args.length; i++) {
+  const k = args[i].replace(/^--/, '');
+  if (!args[i].startsWith('--')) { console.error(`看不懂的参数：${args[i]}`); process.exit(2); }
+  if (args[i + 1] !== undefined && !args[i + 1].startsWith('--')) opt[k] = args[++i]; else opt[k] = '1';
+}
+for (const k of Object.keys(opt)) if (!['version-code', 'log', 'test', 'debug'].includes(k)) { console.error(`不认识的参数 --${k}（--release 已经不用了：默认就是正式版）`); process.exit(2); }
+const on = v => v !== undefined && v !== '0' && v !== 'false';
+const debug = on(opt.debug) || on(opt.test), test = on(opt.test);
 const versionCode = String(parseInt(opt['version-code'] || '1', 10));
 
 const SDK = process.env.ANDROID_SDK || path.join(process.env.LOCALAPPDATA || '', 'Android', 'Sdk');
@@ -40,17 +48,19 @@ mkdirSync(build, {recursive: true});
 /* ---------- 1. 页面那一份 ---------- */
 const parent = path.join(os.tmpdir(), 'nihongo-android-build'); mkdirSync(parent, {recursive: true});   // 每次一个新的子文件夹，旧的不自动删
 const web = path.join(mkdtempSync(path.join(parent, 'web-')), 'www');
-run(process.execPath, [path.join(here, 'make_web.mjs'), '--out', web, ...(opt.log ? ['--log', path.resolve(opt.log)] : []), ...(opt.test ? ['--test', '1'] : [])], repo);
+run(process.execPath, [path.join(here, 'make_web.mjs'), '--out', web, ...(opt.log ? ['--log', path.resolve(opt.log)] : []), ...(test ? ['--test', '1'] : [])], repo);
 const www = path.join(build, 'assets', 'www');
 // 不用 fs.cpSync：试装时在这个带中文的路径上量到它什么都没拷，同样的调用放在纯英文的临时文件夹里正常
 const files = d => readdirSync(d).flatMap(f => { const p = path.join(d, f); return statSync(p).isDirectory() ? files(p) : [p]; });
 for (const f of files(web)) { if (path.basename(f) === '.android-web') continue; const to = path.join(www, path.relative(web, f)); mkdirSync(path.dirname(to), {recursive: true}); copyFileSync(f, to); }
+rm(path.dirname(web));   // 临时的那一份里有 seed-log.json（整份作答记录），拷完就删
+if (existsSync(path.dirname(web))) { console.error('临时文件夹删不掉：' + path.dirname(web)); process.exit(1); }
 
 /* ---------- 2. 资源 ---------- */
 // aapt2、aapt、zipalign 打不开带中文的绝对路径（「日文学习」），所以都在 android/ 里用相对路径跑
 run(exe('aapt2'), ['compile', '--dir', 'res', '-o', 'build/res.zip']);
 run(exe('aapt2'), ['link', '-o', 'build/unsigned.apk', '-I', JAR, '--manifest', 'AndroidManifest.xml',
-  '--version-code', versionCode, '--version-name', '0.' + versionCode + (opt.test ? '-test' : ''), ...(opt.release ? [] : ['--debug-mode']), 'build/res.zip']);
+  '--version-code', versionCode, '--version-name', '0.' + versionCode + (test ? '-test' : debug ? '-debug' : ''), ...(debug ? ['--debug-mode'] : []), 'build/res.zip']);
 
 /* ---------- 3. 代码 ---------- */
 const srcs = [];
@@ -77,4 +87,4 @@ const apk = path.join(build, 'nihongo-trainer.apk');
 run('java', ['-jar', path.join(BT, 'lib', 'apksigner.jar'), 'sign', '--ks', KS, '--ks-pass', 'env:KS_PASS', '--key-pass', 'env:KS_PASS',
   '--ks-key-alias', process.env.KS_ALIAS || 'androiddebugkey', '--out', apk, path.join(build, 'aligned.apk')]);
 run('java', ['-jar', path.join(BT, 'lib', 'apksigner.jar'), 'verify', apk]);
-console.log(`安装包：${apk}（${(statSync(apk).size / 1048576).toFixed(2)} MB，versionCode ${versionCode}${opt.test ? '，测试版' : ''}${opt.release ? '' : '，调试版'}）`);
+console.log(`安装包：${apk}（${(statSync(apk).size / 1048576).toFixed(2)} MB，versionCode ${versionCode}${test ? '，测试版' : ''}${debug ? '，调试版' : '，正式版'}）`);

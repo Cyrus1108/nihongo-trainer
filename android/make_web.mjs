@@ -11,7 +11,8 @@ import path from 'node:path';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
 const args = process.argv.slice(2), opt = {};
-for (let i = 0; i < args.length; i += 2) opt[args[i].replace(/^--/, '')] = args[i + 1];
+for (let i = 0; i < args.length; i++) { const k = args[i].replace(/^--/, ''); if (args[i + 1] !== undefined && !args[i + 1].startsWith('--')) opt[k] = args[++i]; else opt[k] = '1'; }
+for (const k of Object.keys(opt)) if (!['out', 'log', 'test'].includes(k)) fail(`不认识的参数 --${k}`);
 if (!opt.out) { console.error('用法：node android/make_web.mjs --out <输出文件夹> [--log <作答记录的副本>] [--test 1]'); process.exit(2); }
 const out = path.resolve(opt.out);
 if (out === root || root.startsWith(out + path.sep) || out.startsWith(path.join(root, 'app')) || out.startsWith(path.join(root, 'content'))) { console.error('输出文件夹不能是项目本身或它的 app、content'); process.exit(2); }
@@ -20,8 +21,10 @@ const read = f => readFileSync(path.join(root, f), 'utf8').replace(/\r\n/g, '\n'
 
 /* ---------- 页面 ---------- */
 const html = read('app/index.html');
-const body = html.slice(html.indexOf('<body>') + 6, html.indexOf('<script src="core.js">'));
-if (!body.includes('id="screen"') || html.indexOf('<script src="core.js">') < 0) fail('app/index.html 的样子变了，找不到页面主体');
+const bodyAt = html.indexOf('<body>'), coreAt = html.indexOf('<script src="core.js">');
+if (bodyAt < 0 || coreAt < 0 || coreAt < bodyAt) fail('app/index.html 的样子变了，找不到 <body> 或 <script src="core.js">');
+const body = html.slice(bodyAt + 6, coreAt);
+if (!body.includes('id="screen"') || /<head[\s>]/i.test(body)) fail('app/index.html 的样子变了，找不到页面主体');
 // 页面里对着「本机服务」说的话，App 里换个说法。每句必须正好出现一次，页面改了这里会停下来提醒。
 // 原因都由 android.js 记在 window.__android.last（或接口回的原话），原样印出来，不猜。
 const WHY = '((window.__android && window.__android.last) || "没有拿到原因")';
@@ -37,9 +40,12 @@ for (const [a, b] of [
   ['条作答还没存进文件。本地服务可能已经关了，请重新双击「启动.bat」，再点重试。', '条作答还没存进 App 的记录文件。这一页先不要关，再点重试。'],
   // 存标记失败
   ["showAlert('这题的标记没记上。本地服务可能已经关了，请重新双击「启动.bat」再标一次。', false)", `showAlert('这题的标记没记上（' + ${WHY} + '）。', false)`],
+  // 被拒收的作答（android.js 回 400）：App 里没有「服务」
+  ["parts.push(`有 ${rejected.length} 条作答被服务拒收，没有存进文件${whys.length ? `（服务说：${whys.join('；')}）` : ''}。`);",
+   "parts.push(`有 ${rejected.length} 条作答格式不对，没有存进 App 的记录文件${whys.length ? `（${whys.join('；')}）` : ''}。`);"],
   // 没有日语语音时的说明：App 里不是换浏览器能解决的，原因由 android.js 另外写在主界面上
   ["notes.push('这个浏览器没有日语语音，没录配音的听力题今天不出。换 Chrome 或 Edge 打开通常会有。')", "notes.push('没录配音的听力题今天不出。')"],
-]) { if (app.split(a).length !== 2) fail(`app/app.js 里找不到这句话，或者不止一处：${a}`); app = app.replace(a, b); }
+]) { if (app.split(a).length !== 2) fail(`app/app.js 里找不到这句话，或者不止一处：${a}`); app = app.split(a).join(b); }
 // 剩下提到「启动.bat」的几句只在 accepts 不全时出现；App 的 state.json 里 accepts 是全的，走不到
 const inline = s => s.replace(/<\/script/gi, '<\\/script');
 const page = `<!doctype html>
@@ -68,8 +74,11 @@ ${inline(app)}
 const packs = readdirSync(path.join(root, 'content')).filter(f => f.endsWith('.json')).sort().map(f => {
   const p = JSON.parse(read('content/' + f)); if (!p.pack) p.pack = f.replace(/\.json$/, ''); return p;
 });
-const config = JSON.parse(read('config.json'));
-for (const k of ['backupMirror', 'backupDir', 'privateAudio', 'browser']) delete config[k];   // 本机的路径和设置不带进安装包
+// 配置只带页面用得到的几样（白名单）：本机的路径和设置（backupMirror、privateAudio、browser……），以后新加的也不会顺手带进安装包
+const KEEP_CFG = ['newPerDay', 'reviewCap', 'focus', 'share', 'engine', 'examDate', 'examDateTentative', 'plan'];
+const cfgAll = JSON.parse(read('config.json')), config = {};
+for (const k of KEEP_CFG) if (k in cfgAll) config[k] = cfgAll[k];
+const cfgLeft = Object.keys(cfgAll).filter(k => !KEEP_CFG.includes(k));
 const clips = {};
 const clipIndex = JSON.parse(read('app/audio/items/index.json'));
 for (const [id, v] of Object.entries(clipIndex)) {
@@ -114,4 +123,4 @@ copy('audio/items', f => f.endsWith('.mp3') && Object.values(clips).some(c => c.
 copy('audio/read', f => f.endsWith('.mp3') || f === 'index.json');   // 不带 _ab/（对照用的）
 
 const kb = f => Math.round(readFileSync(path.join(out, f)).length / 1024);
-console.log(`页面 ${kb('index.html')} KB，题库和配置 ${kb('state.json')} KB（${packs.length} 个题库，${packs.reduce((s, p) => s + (p.items || []).length, 0)} 道题），带进去的电脑记录 ${seed.length} 条${bad ? `（另有 ${bad} 行读不了，没带）` : ''}，录音 ${n} 个${opt.test ? '，测试版' : ''}。输出在 ${out}`);
+console.log(`页面 ${kb('index.html')} KB，题库和配置 ${kb('state.json')} KB（${packs.length} 个题库，${packs.reduce((s, p) => s + (p.items || []).length, 0)} 道题），带进去的电脑记录 ${seed.length} 条${bad ? `（另有 ${bad} 行读不了，没带）` : ''}，录音 ${n} 个${opt.test ? '，测试版' : ''}。配置没带的：${cfgLeft.join('、') || '无'}。输出在 ${out}`);
