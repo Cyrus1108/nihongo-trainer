@@ -1,0 +1,5 @@
+/* 手机版（发布到 claude.ai 的那一份）多加的几条：让开手机顶上的状态栏、底下的横条和侧边。电脑上的页面不引它。 */
+body{min-height:100%}
+.screen{min-height:calc(100svh - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.foot{padding-bottom:calc(20px + env(safe-area-inset-bottom,0px))}
