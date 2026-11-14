@@ -221,7 +221,9 @@ function lineAudio(ja) {
   return a.error ? null : a;   // 文件坏了就当没有
 }
 let jaVoice = null, voiceT = 0, playing = null;
-function setToggle(b, name, v) { b.setAttribute('aria-pressed', v); b.textContent = `${name} ${v ? '开' : '关'}`; }
+// 音效、语音两个开关是图标按钮：开没开看 aria-pressed，字写在 aria-label 和 title 里（读屏和鼠标悬停读得到），不往按钮里写字
+const setLabel = (b, t) => { b.setAttribute('aria-label', t); b.title = t; };
+function setToggle(b, name, v) { b.setAttribute('aria-pressed', v); setLabel(b, `${name} ${v ? '开' : '关'}`); }
 function pickVoice() {
   try {
     const js = speechSynthesis.getVoices().filter(v => /^ja/i.test(v.lang));
@@ -229,13 +231,13 @@ function pickVoice() {
     jaVoice = js.find(v => /natural/i.test(v.name)) || js.find(v => /online/i.test(v.name)) || js.find(v => /google/i.test(v.name)) || js[0] || null;
   } catch (e) { jaVoice = null; }
   if (jaVoice || hasClips) { tVoice.disabled = false; setToggle(tVoice, '语音', on(tVoice)); }
-  else { tVoice.disabled = true; tVoice.textContent = '没有日语语音'; }
-  voiceName.textContent = jaVoice ? jaVoice.name.replace(/^Microsoft\s+/, '').replace(/\s*-\s*Japanese.*$/i, '').slice(0, 32) : '';   // 显示在用哪个语音，方便你告诉我听到的是什么
+  else { tVoice.disabled = true; setLabel(tVoice, '没有日语语音'); }
+  voiceName.textContent = voiceName.title = jaVoice ? jaVoice.name.replace(/^Microsoft\s+/, '').replace(/\s*-\s*Japanese.*$/i, '').slice(0, 32) : '';   // 显示在用哪个语音，方便你告诉我听到的是什么
 }
 if ('speechSynthesis' in window) {
   pickVoice();
   if (speechSynthesis.addEventListener) speechSynthesis.addEventListener('voiceschanged', pickVoice);
-} else if (!hasClips) { tVoice.disabled = true; tVoice.textContent = '没有日语语音'; }
+} else if (!hasClips) { tVoice.disabled = true; setLabel(tVoice, '没有日语语音'); }
 // 语音列表是晚到的。等它到了（最多等一会儿）再排今天的课表，不然听力题会一会儿有一会儿没有。
 const voicesReady = new Promise(res => {
   if (!('speechSynthesis' in window)) return res();
