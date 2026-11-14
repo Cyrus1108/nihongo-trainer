@@ -111,25 +111,28 @@ if (ret.all.d30.n && ret.all.d30.n < 30) say('到期复习还不到 30 题，比
    口径和上面的留存一样（到期的题、当天第一次作答、加练和摸底那一组不算），只是按「来复习前排在哪一级」分开。 */
 {
   const lv = new Map(), LADDER = new Set(Core.INTERVALS), pon = Core.placeOn(eng);
+  const firstRec = new Map(); for (const r of upto) if (!firstRec.has(r.item)) firstRec.set(r.item, r);
   for (const d of [...new Set(upto.map(r => r.d))].sort()) {
     const st = Core.replay(upto, d, eng, items), seen = new Set();
     for (const r of upto) {
       if (r.d !== d || Core.isDrill(r) || (pon && Core.isPlace(r)) || seen.has(r.item)) continue;
       seen.add(r.item);
       const s = st.get(r.item); if (!s || !s.due || s.due > d || !itemById.has(r.item)) continue;
-      // 摸底时认得、直接放到 16 到 30 天后的题：只答对过一次，间隔却已经在 16 天以上
-      const key = s.reps === 1 && s.interval >= 16 ? 'place' : LADDER.has(s.interval) ? s.interval : 0;
+      const f = firstRec.get(r.item), placed = pon && Core.isPlace(f);
+      // 摸底时认得、直接放到 16 到 30 天后的题：只答对过一次，间隔却已经在 16 天以上。
+      // 摸底时不认得、还一次都没答对过的题：这是第一次学，不是「学过又答错」，单列一行，免得把下面那一行冲掉。
+      const key = s.reps === 1 && s.interval >= 16 ? 'place' : placed && !f.ok && s.reps === 0 ? 'miss' : LADDER.has(s.interval) ? s.interval : 0;
       const x = lv.get(key) || {n: 0, ok: 0}; x.n++; if (r.ok) x.ok++; lv.set(key, x);
     }
   }
   say('');
-  say('【各级留存】隔了几天来复习，当天第一次就答对的比例');
+  say('【各级留存】隔了几天来复习，当天第一次就答对的比例（按次数算，同一道题几天里来了几次就算几次）');
   if (!lv.size) say('还没有到期复习。');
-  const name = k => (k === 'place' ? '摸底认得后第一次复习（隔 16 到 30 天）' : k === 0 ? '答错后隔天重来' : `隔 ${k} 天那一级`);
-  for (const k of [0, ...Core.INTERVALS, 'place']) {
-    const x = lv.get(k); if (x) say(`${name(k)}　${x.n} 题对 ${x.ok}（${pct(x.ok, x.n)}）${x.n < 30 ? '　不到 30 题，只能参考' : ''}`);
+  const name = k => (k === 'place' ? '摸底认得后第一次复习（隔 16 到 30 天）' : k === 'miss' ? '摸底不认得，之后还没答对过' : k === 0 ? '上一次答错，隔天重来' : `隔 ${k} 天那一级`);
+  for (const k of [0, ...Core.INTERVALS, 'miss', 'place']) {
+    const x = lv.get(k); if (x) say(`${name(k)}　${x.n} 次对 ${x.ok}（${pct(x.ok, x.n)}）${x.n < 30 ? '　不到 30 次，只能参考' : ''}`);
   }
-  if (lv.size) say('哪一级明显低于八成五，那一级的间隔对他偏长；高于九成五则偏短。每一级满 30 题再看。');
+  if (lv.size) say('哪一级明显低于八成五，那一级的间隔对他偏长；高于九成五则偏短。每一级满 30 次再看。');
 }
 
 /* ---------- 题型和答错的类别 ----------
