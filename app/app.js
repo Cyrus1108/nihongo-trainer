@@ -972,11 +972,14 @@ function answer(given) {
   sayLead();   // 上面没有哪句台词把它带着念出来（答对又没有横幅）：单独念
   nextBtn.textContent = '下一题'; nextBtn.hidden = false;
   cur.given = String(given).slice(0, 200); showFlag(it);
-  if (ok && it.skill !== 'listening') {   // 答对自动下一题（听力题答完要留时间看原文，不自动跳）。正确的说法还在念，就等它念完
+  // 答对自动下一题。正确的说法还在念，就等它念完。
+  // 整句的听力题答完要留时间看原文，不自动跳；听的是单个词的（原文写成「词（读法）」，比如 喫茶店（きっさてん））没有整句要看，照样自动跳（2026-11-14 他在手机上提的）
+  if (ok && (it.skill !== 'listening' || oneWord(it))) {
     const go = () => { if (Date.now() < leadUntil) advT = setTimeout(go, 120); else advance(); };
     advT = setTimeout(go, RM ? 500 : 1000); autoAdv = true;
   }
 }
+const oneWord = it => /^[^（）。、？！?!\s]+（[^（）]+）$/.test(it.script || '');   // 听力题的原文是不是单个词：一个词加括号里的读法，没有句读
 function advance() { clearTimeout(advT); if (ready && !dayOver) showCurrent(); }
 // 过了半夜还在做前一天的课表时答的一题：照实际的日期（新的一天）存下去，不再出下一题；确认存上（或被服务拒收）以后重载。
 // 没存上（服务关了、超时）时先不重载，重载会把没存上的这条丢掉；提示条上有重试，重试存上了再重载。
