@@ -1390,7 +1390,9 @@ function enterView(v, dir) {
 }
 function showView(v) {
   for (const [k, el] of Object.entries(VIEWS)) { if (k !== v && !el.hidden) el.getAnimations({subtree: true}).forEach(a => a.cancel()); el.hidden = k !== v; }
-  $$('[data-v]').forEach(el => { el.hidden = el.dataset.v !== v; });
+  // 按屏分的元素（data-v 写的是屏的名字）。选项按钮也有 data-v，放的是选项的字，不能算进来：
+  // 算进来的话，从学习页回到做题页时选项全被藏掉（2026-11-14 他在手机上发现的）
+  $$('[data-v]:not(.opt)').forEach(el => { el.hidden = el.dataset.v !== v; });
   if (shown !== v) scrollTo(0, 0);   // 换屏时回到顶上，左上角的返回总在同一个位置（做题时升级会把知识点卡牌滚进视野）
   shown = v;
   if (v === 'home') renderHome();
@@ -2027,6 +2029,8 @@ async function selfTest() {
       }
       click(back); await tick(OUT_MS + 120);
       ck('prev-return', view === 'play' && shown === 'play' && !!cur && cur.item.id === curId && !locked && dayNow() === day0 && !vPrev.hidden, `${view} ${cur && cur.item.id}`);
+      // 回来以后作答的地方还看得见：选项一个个都在，或者输入框在（2026-11-14 他在手机上发现：从学习页返回，选项全没了）
+      ck('return-shown', !!cur && (cur.item.type === 'choice' ? $$('.opt').length > 0 && $$('.opt').every(b => b.offsetHeight > 0) : inForm.offsetHeight > 0), cur && cur.item.type);
       if (cur && cur.item.type === 'input') { ck('return-focus', document.activeElement === inBox); out.returnFocus = 'input'; }
       else out.returnFocus = cur ? cur.item.type : '';
     };
