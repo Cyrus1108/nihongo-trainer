@@ -106,6 +106,84 @@ for (const k of ['vocab', 'grammar', 'listening', 'all']) {
 }
 if (ret.all.d30.n && ret.all.d30.n < 30) say('到期复习还不到 30 题，比例只能参考。');
 
+/* ---------- 各级留存 ----------
+   每一级间隔到期时答对多少。哪一级明显偏低，就是那一级的间隔对他偏长。只统计，不改排程。
+   口径和上面的留存一样（到期的题、当天第一次作答、加练和摸底那一组不算），只是按「来复习前排在哪一级」分开。 */
+{
+  const lv = new Map(), LADDER = new Set(Core.INTERVALS), pon = Core.placeOn(eng);
+  for (const d of [...new Set(upto.map(r => r.d))].sort()) {
+    const st = Core.replay(upto, d, eng, items), seen = new Set();
+    for (const r of upto) {
+      if (r.d !== d || Core.isDrill(r) || (pon && Core.isPlace(r)) || seen.has(r.item)) continue;
+      seen.add(r.item);
+      const s = st.get(r.item); if (!s || !s.due || s.due > d || !itemById.has(r.item)) continue;
+      // 摸底时认得、直接放到 16 到 30 天后的题：只答对过一次，间隔却已经在 16 天以上
+      const key = s.reps === 1 && s.interval >= 16 ? 'place' : LADDER.has(s.interval) ? s.interval : 0;
+      const x = lv.get(key) || {n: 0, ok: 0}; x.n++; if (r.ok) x.ok++; lv.set(key, x);
+    }
+  }
+  say('');
+  say('【各级留存】隔了几天来复习，当天第一次就答对的比例');
+  if (!lv.size) say('还没有到期复习。');
+  const name = k => (k === 'place' ? '摸底认得后第一次复习（隔 16 到 30 天）' : k === 0 ? '答错后隔天重来' : `隔 ${k} 天那一级`);
+  for (const k of [0, ...Core.INTERVALS, 'place']) {
+    const x = lv.get(k); if (x) say(`${name(k)}　${x.n} 题对 ${x.ok}（${pct(x.ok, x.n)}）${x.n < 30 ? '　不到 30 题，只能参考' : ''}`);
+  }
+  if (lv.size) say('哪一级明显低于八成五，那一级的间隔对他偏长；高于九成五则偏短。每一级满 30 题再看。');
+}
+
+/* ---------- 题型和答错的类别 ----------
+   近 30 天、当天第一次作答（加练不算）。今天的课表和摸底分开列：摸底是没学过就先问，正确率本来就低。
+   答错的类别是照他答的字粗分的，只用来看趋势。 */
+{
+  const since = Core.addDays(today, -29), firstSeen = new Set(), acc = new Map(), kinds = new Map();
+  let dunno = 0, kanji = 0, wrong = 0;
+  const hira = s => s.replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60));
+  const clean = s => hira(String(s ?? '').normalize('NFKC').trim().replace(/[\s。、．.]/g, ''));
+  const kana = s => /^[ぁ-ゖー]+$/.test(s);
+  const unvoice = s => s.normalize('NFD').replace(/[゙゚]/g, '').normalize('NFC');
+  const noSoku = s => s.replace(/っ/g, ''), noLong = s => s.replace(/[ーう]/g, '');
+  const DUNNO = ['しらな', 'しらね', 'しらん', 'しりませ', 'したない', 'わから', '知ら', '分から', '不知道', '不会', '忘了'];
+  const typed = (a, goods) => {   // 打字题答错，错在哪
+    if (!a) return '没答';
+    if (DUNNO.some(w => a.startsWith(w))) { dunno++; return '打的是「不知道」一类的话'; }
+    const gs = goods.map(clean).filter(kana);
+    // 只有答案本身是假名的题（问读音）才算「该打假名却打了汉字」；变形题的答案本来就带汉字
+    if (kana(clean(goods[0])) && /[一-龯々]/.test(a)) { kanji++; return '打的是汉字，没打假名'; }
+    if (!gs.length || !kana(a)) return null;
+    if (gs.some(g => a !== g && unvoice(a) === unvoice(g))) return '只差清浊音';
+    if (gs.some(g => noSoku(a) === noSoku(g))) return '只差促音';
+    if (gs.some(g => noLong(a) === noLong(g))) return '只差长音';
+    return '别的假名写错';
+  };
+  for (const r of upto) {
+    const it = itemById.get(r.item); if (!it || r.d < since || Core.isDrill(r)) continue;
+    const k1 = r.d + '|' + r.item; if (firstSeen.has(k1)) continue; firstSeen.add(k1);
+    const where = Core.placeOn(eng) && Core.isPlace(r) ? '摸底' : '课表';
+    const key = `${where}　${SKILL[it.skill] || it.skill} ${it.type === 'input' ? '打字' : '选择'}`;
+    const x = acc.get(key) || {n: 0, ok: 0}; x.n++; if (r.ok) x.ok++; acc.set(key, x);
+    if (r.ok) continue;
+    wrong++;
+    const goods = [it.answer].concat(it.accept || []).filter(v => typeof v === 'string');
+    const kd = (it.type === 'input' ? typed(clean(r.ans), goods) : null) ||
+      (it.type === 'choice'
+        ? (it.skill === 'grammar' ? '文法选错' : it.skill === 'listening' ? '听力选错' : kana(clean(it.answer)) ? '读音选错' : '意思选错')
+        : it.skill === 'grammar' ? '变形写错' : '别的打字错');
+    kinds.set(kd, (kinds.get(kd) || 0) + 1);
+  }
+  say('');
+  say('【题型】近 30 天，当天第一次作答的正确率');
+  if (!acc.size) say('还没有作答。');
+  for (const [k, x] of [...acc].sort((a, b) => (a[0] < b[0] ? -1 : 1))) say(`${k}　${x.n} 次对 ${x.ok}（${pct(x.ok, x.n)}）`);
+  if (wrong) {
+    say('');
+    say(`【答错的类别】近 30 天答错 ${wrong} 次（当天第一次作答），照他答的字粗分`);
+    for (const [k, v] of [...kinds].sort((a, b) => b[1] - a[1])) say(`${k}　${v} 次`);
+    if (kanji) say(`其中 ${kanji} 次打的是汉字：多半是输入法转换了，不一定是不会读，现在照样算答错。`);
+    if (dunno) say(`其中 ${dunno} 次打的是「不知道」一类的话：页面没有「不知道」的键。`);
+  }
+}
+
 /* ---------- 弱项 ---------- */
 say('');
 say('【弱项】按最近的作答算，近的分量大');

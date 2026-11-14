@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>查到的学习方法（2026-11-14）</title>
+<!-- 主导会话写的一页：三个代理查了学习系统的有效性、学日语的方法、知识的编排，加上拿他的记录和题库在本机量的。
+     只是一页字，不联网、不出声、不存盘。样式照 morning.html。全文和出处在 docs/学习方法调研-2026-11-14.md。 -->
+<style>
+:root{
+  --bg:#fbf7ff; --panel:#ffffff; --panel2:#f4f1fc; --line:#dcd6ef; --ink:#1c1733; --dim:#6d6890; --on-fill:#14102a;
+  --hot:#ff2e93; --hot2:#8a4dff; --ok:#1ee6bd; --no:#ff5226; --cool:#2ea6ff; --lv3:#ffd400;
+  --fs-title:clamp(24px,3.2vw,38px); --fs-body:16px; --fs-read:13px;
+  --zh:"Noto Sans SC","Microsoft YaHei UI","Microsoft YaHei","PingFang SC",sans-serif;
+  --ja:"Yu Gothic UI","Yu Gothic","Meiryo","Hiragino Sans","Noto Sans JP",sans-serif;
+  --mono:"Cascadia Mono","Consolas","SF Mono",ui-monospace,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:var(--fs-body)/1.75 var(--zh)}
+p,h1,h2,ol,ul{margin:0;padding:0}
+ol,ul{list-style:none}
+[lang=ja]{font-family:var(--ja)}
+.page{max-width:calc(42em + 78px);margin:0 auto;padding:24px 16px 64px;display:grid;gap:14px}
+.k{font:var(--fs-read)/1.4 var(--zh);color:var(--dim);max-width:44em}
+.head{background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--ink);padding:16px 22px;display:grid;gap:6px;
+  clip-path:polygon(0 0,calc(100% - 18px) 0,100% 18px,100% 100%,0 100%)}
+.head h1{font:700 var(--fs-title)/1.3 var(--zh)}
+.sec{background:var(--panel);border:1px solid var(--line);padding:16px 22px;display:grid;gap:10px}
+.sec h2{font:700 var(--fs-body)/1.5 var(--zh)}
+.row{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 14px;padding:10px 0;border-top:1px solid var(--line)}
+.row:first-of-type{border-top:0;padding-top:0}
+.row .n{font:600 var(--fs-title)/1.1 var(--mono);font-variant-numeric:tabular-nums;min-width:1.6em;grid-row:1/6}
+.row b{font-weight:700}
+.row .k{grid-column:2}
+.row p{grid-column:2}
+.def{grid-column:2;background:var(--panel2);border-left:4px solid var(--no);padding:6px 12px}
+a{color:#8048ed;font-weight:700;text-underline-offset:3px}
+code{font:var(--fs-read)/1.6 var(--mono);background:var(--panel2);padding:2px 6px;overflow-wrap:anywhere}
+.sw{display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr);gap:2px 14px;padding:8px 0;border-top:1px solid var(--line)}
+.sw:first-of-type{border-top:0}
+.sw b{font-weight:700}
+.sw .k{grid-column:2}
+.tag{display:inline-block;font:700 var(--fs-read)/1.4 var(--zh);color:#fff;background:var(--hot2);padding:3px 12px;justify-self:start}
+@media (max-width:600px){.sw{grid-template-columns:minmax(0,1fr)}.sw .k{grid-column:1}}
+</style>
+</head>
+<body>
+<main class="page">
+
+<header class="head">
+  <span class="tag">2026-11-14 早上</span>
+  <h1>查到的学习方法</h1>
+  <p class="k">三个代理分头查了三个方向，我再拿你的记录和题库对了一遍。排程规则一条没动。</p>
+  <p class="k"><a href="morning.html">回到「你睡觉时做的」</a></p>
+</header>
+
+<section class="sec">
+  <h2>证据有多硬</h2>
+  <div class="row"><span class="n">68</span><b>个网页打开过，至少 15 个读不出来</b>
+    <p>论文大多是 PDF 或在付费墙后面，代理只读到摘要。报告里每一条都标了是读过原文、只读到摘要，还是只见搜索结果。</p></div>
+  <div class="row"><span class="n">11</span><b>条要紧的出处另派人核对</b>
+    <p>8 条页面上对得上，3 条没读到原文，没有一条和页面说的不一样。</p></div>
+  <div class="row"><span class="n">2</span><b>条中文母语者学日语的专项研究读到了页面</b>
+    <p>一条讲 <span lang="ja">に</span> 和 <span lang="ja">で</span> 的混淆，一条讲声调听得出才说得准。听力偏弱、同形异义词、清浊音这几条都只见摘要。</p></div>
+</section>
+
+<section class="sec">
+  <h2>提议</h2>
+  <div class="row"><span class="n">1</span><b>下一批内容先做成段的听力和读解</b>
+    <p>N2 分三块计分，每块至少要 19 分。工具现在没有读解题，听力只有单句，三块里有两块没在练。</p>
+    <p>做题一天只填得满 60 到 80 分钟。到 N2 还差多少小时，一家日语学校自己的数字是 600 到 925 小时，照这个算每天 2 小时在边缘。多出来的时间该给听和读。</p>
+    <p class="k">计分规则出自 JLPT 官网，已核对。小时数是那家学校自己的数据，它两篇文章的数字对不上，只能当量级看。官方没有公布过小时数。</p>
+    <p class="def">现在不改变每天的题。你不说话：先不动，照原来的先后（等课本照片、N3 词表）。你点头，我就用《いろどり》的真人录音做对话听力。</p></div>
+  <div class="row"><span class="n">2</span><b>第一天就答错的新题，当天要答对两次才放过</b>
+    <p>你的记录里，第一天答错的题第二天再来，11 题只对了 5 题。第一天答对的，16 题对了 15 题。</p>
+    <p>研究里也是这样：难的项目只学到答对一次，过后只记得 18%，容易的记得 33%。</p>
+    <p class="k">Badali、Rawson、Dunlosky 2022，已核对。你的数字每组不到 30 题，只能参考。</p>
+    <p class="def">当天会多做几道，答错的那几道各多一次。第二天的课表、哪条算对算错都不变。你不说话：不做。</p></div>
+  <div class="row"><span class="n">3</span><b>加「不知道」键；读音题打成汉字时提醒改打假名</b>
+    <p>你有 8 次打的是「<span lang="ja">しらない</span>」「不知道」，页面没有这个键。</p>
+    <p>另有 3 次打的是汉字本身（<span lang="ja">温泉、話す、玄関</span>），被算成答错。多半是输入法转换了，不一定是不会读。</p>
+    <p class="k">这两条是从你的记录里数出来的，不是查来的。</p>
+    <p class="def">不改变出什么题。打成汉字的那几次以后不算答错，要你重打。你不说话：不做。「不知道」键要先做进样张给你看。</p></div>
+  <div class="row"><span class="n">4</span><b>复习快顶到上限时，少出新题</b>
+    <p>照现在的规则往后模拟：每天 60 道新题、每天摸一组底，两周后每天到期的题就超过 250 的上限，四周后积到五六百道。每天摸两组，三周后积到一千道上下。</p>
+    <p>上限挡住了每天的用时，约 70 到 80 分钟。代价是到期的题要晚几天才轮到。</p>
+    <p class="k">这是拿你的记录在本机模拟的。正确率是假设的（复习答对 85%），只能看趋势。脚本是 <code>tools/sim_load.mjs</code>。</p>
+    <p class="def">会改变每天的题。你不说话：不做。你现在自己能控制的是摸底的速度，一天一组比较稳。</p></div>
+  <div class="row"><span class="n">5</span><b>留一批只测不练的句子，定期做官方样题</b>
+    <p>工具现在只在同一批题上看答对率。同一道题做了几轮，记住的可能是这道题，不是规则。</p>
+    <p>每个文法知识点留三到五句不进排程的新句子，每个月抽一次。每八到十周做一次 JLPT 官方样题，三块分开计分。</p>
+    <p class="k">练习时的成绩预测不了长期记得多少（Nakata 的闪卡研究，只读到摘要）。常被引用的 Duolingo 论文量的是用户第二天回不回来（代理从论文里抽的表；摘要页没核到）。</p>
+    <p class="def">不改变每天的题。你不说话：句子和样题都不做。周报已经多了三项统计，见最下面，这个不用你点头。</p></div>
+</section>
+
+<section class="sec">
+  <h2>你的记录里看到的</h2>
+  <div class="row"><span class="n">26</span><b>次是文法选错，72 次答错里最多的一类</b>
+    <p>多数是动词的几种形互相串：可能形答成被动形（<span lang="ja">書ける</span> 答成 <span lang="ja">書かれる、書けられる</span>），て形（<span lang="ja">買いて、話って</span>），自动词和他动词（<span lang="ja">乗せて</span> 答成 <span lang="ja">乗って</span>）。</p>
+    <p class="k">可能形和被动形的两页讲解里已经互相写明了区别，夜里才写的，你还没读过。</p></div>
+  <div class="row"><span class="n">2</span><b>次只差清浊音</b>
+    <p>我之前写过「你的错都只差一个假名」。数下来 72 次里只有 2 次，写错了，项目说明已经改正。</p></div>
+  <div class="row"><span class="n">86%</span><b>课表里单词打字的正确率，选择是 84%</b>
+    <p>摸底里单词打字只有 34%，那是没学过就先问。我早上报的「打字 56%」是把两样混在一起算的。</p></div>
+  <div class="row"><span class="n">54</span><b>个词今天的课表里出了两道以上</b>
+    <p>其中 7 对紧挨着。读音选择题的答案就是读音打字题的答案，前一道会把后一道带出来。</p></div>
+</section>
+
+<section class="sec">
+  <h2>现在的做法对得上的</h2>
+  <div class="sw"><b>当天对一次，隔天复习</b><span>同一天多对几次，不如分几天各对一次。</span>
+    <span class="k">Rawson、Dunlosky 的一组实验，二手转述。</span></div>
+  <div class="sw"><b>先讲清规则再练</b><span>讲明规则的教法，效果约是不讲明的两倍。</span>
+    <span class="k">Norris、Ortega 2000 的元分析，二手转述。</span></div>
+  <div class="sw"><b>同类的词一起学</b><span>有间隔复习时正确率没有差别，只是互相混的错多一点。错选项用同类词没有直接研究，不用改。</span>
+    <span class="k">Nakata、Suzuki 2019，已核对。</span></div>
+  <div class="sw"><b>读音题的错选项</b><span>1024 道里 805 道已经有只差清浊、长音、促音的错选项。</span>
+    <span class="k">拿题库数的。</span></div>
+  <div class="sw"><b>差一个假名算错</b><span>WaniKani 的读音也不容错。</span>
+    <span class="k">社区的说法。</span></div>
+  <div class="sw"><b>越拉越长的间隔</b><span>等距和越拉越长没有显著差别，要紧的是两次之间总共隔多久。</span>
+    <span class="k">Nakata 的闪卡研究，只读到摘要。</span></div>
+  <div class="sw"><b>答完马上给反馈</b><span>延后给反馈没有更好。</span>
+    <span class="k">同上。</span></div>
+</section>
+
+<section class="sec">
+  <h2>等记录多了再看的</h2>
+  <div class="sw"><b>答错只退两级</b><span>现在答错一律归零，一道排到 80 天的老题失手一次要重爬五次。WaniKani 答错只退一到两阶。</span>
+    <span class="k">WaniKani 官方说明，已核对。没有找到对照实验。</span></div>
+  <div class="sw"><b>按每一级调间隔</b><span>哪一级到期时答对率明显低于八成五，那一级就偏长。现在每一级都不到 30 题。</span>
+    <span class="k">周报里已经能看。</span></div>
+  <div class="sw"><b>摸底里的四选一</b><span>写假名的 272 个词，摸底是选意思，有四分之一的机会蒙对。蒙对的会晚两到四周才学。</span>
+    <span class="k">等第一批摸底认得的词到期，看答对率。</span></div>
+  <div class="sw"><b>同一个词的题错开</b><span>同一个词的两道题当天别挨着出，或者打字答对了就算选择也复习过。</span>
+    <span class="k">会改变每天的题。</span></div>
+  <div class="sw"><b>「没把握」键</b><span>答对但没把握时看一眼解释，过后记得的约多一倍。</span>
+    <span class="k">Butler、Karpicke、Roediger 2008，已核对。</span></div>
+  <div class="sw"><b>多个说话人的听辨题</b><span>练清浊音、长音、促音的听辨有元分析支持。你这类错只有 2 次，不急。</span>
+    <span class="k">79 项研究的元分析，已核对。研究的多是英语。</span></div>
+</section>
+
+<section class="sec">
+  <h2>没查到的</h2>
+  <p>容易混的一对该一起教还是分开教，没有日语的对照实验。</p>
+  <p>跟读对日语学习者的效果，门田、迫田的研究没读到原文。</p>
+  <p>母语中文、一年左右从 N4 到 N2 的经验文，没找到。</p>
+  <p>N2 读解要多快的阅读速度、听解是什么语速，官方没有数字。</p>
+</section>
+
+<section class="sec">
+  <h2>已经做了的</h2>
+  <p>周报多了三项：每一级间隔到期时的答对率、各题型的正确率、答错的类别。只读，不动出题。</p>
+  <p>往后模拟复习量的脚本收进了仓库，以后调题量先跑它。</p>
+  <p class="k">全文、三份代理的报告、出处核对在 <code>docs/学习方法调研-2026-11-14.md</code> 和同名文件夹里。</p>
+</section>
+
+</main>
+</body>
+</html>
