@@ -17,12 +17,14 @@ sys.path.insert(0, str(ROOT))
 import server  # noqa: E402  只用里面的函数，不启动真正的服务
 
 
-def start(data_dir, backup_dir=None, mirror_dir=None):
+def start(data_dir, backup_dir=None, mirror_dir=None, private_dir=None):
     cmd = [sys.executable, str(ROOT / "server.py"), "--port", str(PORT), "--data", data_dir, "--no-open"]
     if backup_dir:
         cmd += ["--backup", backup_dir]
     if mirror_dir:
         cmd += ["--mirror", mirror_dir]
+    if private_dir:
+        cmd += ["--private", private_dir]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     for _ in range(50):
         try:
@@ -309,6 +311,67 @@ def main():
                   and snaps()[0].read_bytes() == saved and code == 200)
         finally:
             p.kill(); p.wait()
+
+    # 用私人素材做的题（content-private/）：没指定录音的文件夹时不读；指定了才读，录音只按题目 id 给。用临时文件夹和假文件，不碰真的素材库
+    private_files = sorted((ROOT / "content-private").glob("*.json"))
+    pack = json.loads(private_files[0].read_text(encoding="utf-8")) if private_files else {"items": []}
+    with_clip = [it for it in pack["items"] if isinstance(it.get("clip"), str)]
+    check("私人题库在，里面至少两道带录音路径的题（下面的测试要用）", len(with_clip) >= 2)
+    if len(with_clip) >= 2:
+        first, second = with_clip[0], with_clip[1]
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as aud:
+            p = start(tmp)
+            try:
+                st = json.loads(get("/api/state")[1])
+                ids = {it["id"] for pk in st["packs"] for it in pk.get("items", [])}
+                check("没指定私人录音的文件夹：私人题库不读，录音也取不到", first["id"] not in ids and not any(pk.get("private") for pk in st["packs"])
+                      and first["id"] not in st["clips"] and get("/paudio/" + first["id"])[0] == 404)
+            finally:
+                p.kill(); p.wait()
+            clip = Path(aud) / first["clip"]
+            clip.parent.mkdir(parents=True)
+            clip.write_bytes(b"ID3 fake audio")
+            p = start(tmp, private_dir=aud)
+            try:
+                st = json.loads(get("/api/state")[1])
+                ids = {it["id"] for pk in st["packs"] for it in pk.get("items", [])}
+                check("指定了：私人题库读进来；文件在的题报出录音（地址按题目 id，带上题目要念的文字），文件不在的不报",
+                      first["id"] in ids and second["id"] in ids and st["clips"].get(first["id"]) == {"file": "paudio/" + first["id"], "text": first["audio"]}
+                      and second["id"] not in st["clips"] and st["errors"] == [])
+                check("原来登记的配音还在，没被私人录音盖掉", "ls-01" in st["clips"] and st["clips"]["ls-01"]["file"].startswith("audio/items/"))
+                quoted = urllib.request.quote(first["clip"])
+                check("录音按题目 id 取得到；文件不在的、没有的 id、往外指的路径、直接写文件路径都取不到",
+                      get("/paudio/" + first["id"]) == (200, b"ID3 fake audio") and get("/paudio/" + second["id"])[0] == 404 and get("/paudio/nope")[0] == 404
+                      and get("/paudio/../server.py")[0] == 404 and get("/paudio/%2e%2e/config.json")[0] == 404 and get("/paudio/" + quoted)[0] == 404)
+            finally:
+                p.kill(); p.wait()
+            gone = str(Path(aud) / "没有这个文件夹")
+            p = start(tmp, private_dir=gone)
+            try:
+                st = json.loads(get("/api/state")[1])
+                check("指定的文件夹不在：私人题库不读，页面拿得到一句说明", not any(pk.get("private") for pk in st["packs"]) and len(st["errors"]) == 1 and "找不到" in st["errors"][0])
+            finally:
+                p.kill(); p.wait()
+    with tempfile.TemporaryDirectory() as tmp:
+        base = Path(tmp).resolve()
+        root, folder = base / "root", base / "packs"
+        root.mkdir(); folder.mkdir()
+        for name in ("in.mp3", "in.txt"):
+            (root / name).write_bytes(b"x")
+        (base / "out.mp3").write_bytes(b"x")
+        (folder / "p.json").write_text(json.dumps({"items": [
+            {"id": "a", "clip": "in.mp3", "audio": "x"}, {"id": "b", "clip": "../out.mp3"}, {"id": "c", "clip": "in.txt"},
+            {"id": "d", "clip": str(base / "out.mp3")}, {"id": "e/..", "clip": "in.mp3"}, {"id": "f", "clip": "nope.mp3"}, {"id": "g"}, "不是题目"]}), encoding="utf-8")
+        (folder / "bad.json").write_text("{", encoding="utf-8")
+        errs = []
+        packs, clips = server.read_private(root, folder, errs)
+        check("私人录音只认根文件夹里面、真的在的音频：往外指的、绝对路径、不是音频的、不在的、id 带怪字符的都不认；坏掉的题库跳过并说明",
+              set(clips) == {"a"} and clips["a"] == root / "in.mp3" and len(packs) == 1 and len(errs) == 1 and "bad.json" in errs[0])
+        check("没有根文件夹：什么都不读", server.read_private(None, folder) == ([], {}))
+        check("私人录音放哪：测试进度不指定就不用（配置里写了也不用），指定的优先，平时用 config.json 的 privateAudio，文件夹不在就不用并说明",
+              server.private_dir_for("x", None, {"privateAudio": str(root)}) == (None, None) and server.private_dir_for("x", str(root), {}) == (root, None)
+              and server.private_dir_for(None, None, {"privateAudio": str(root)}) == (root, None) and server.private_dir_for(None, None, {}) == (None, None)
+              and server.private_dir_for(None, None, {"privateAudio": str(base / "nope")})[0] is None and "找不到" in server.private_dir_for(None, None, {"privateAudio": str(base / "nope")})[1])
 
     bad = [n for n, ok in checks if not ok]
     print(f"\n{len(checks) - len(bad)}/{len(checks)} 通过")

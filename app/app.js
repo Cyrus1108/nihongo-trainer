@@ -269,7 +269,7 @@ function readClip(text) {
 function leadOf(it) {
   const read = (text, rate) => { const src = readClip(text); return {text, rate, src, gain: src ? READ_GAIN : 1}; };
   if (typeof it.say === 'string') return it.say ? read(it.say, 1) : null;
-  if (it.skill === 'listening') return {text: it.audio, rate: 1, src: pickClip(it, itemClips), gain: 1};
+  if (it.skill === 'listening') return {text: it.audio, rate: 1, src: pickClip(it, itemClips), gain: 1, noTts: !!it.clip};   // 成段的对话只放录音
   const text = (it.skill === 'vocab' ? readingOf(it) : sentenceOf(it)).replace(/[〜～]/g, '').replace(/—+/g, ' ');   // 〜 和破折号语音念不了
   return text ? read(text, it.skill === 'vocab' ? .9 : 1) : null;
 }
@@ -277,7 +277,7 @@ let lead = null;   // 排在下一句台词前面先念的那一段。答完题�
 function playLead(l, then) {
   const k = voiceSeq, done = () => { if (k !== voiceSeq) return; leadUntil = 0; if (then) then(); };
   leadUntil = Date.now() + Math.min(8000, 800 + l.text.length * 280);
-  const tts = () => { leadU = jaVoice ? speakJa(l.text, l.rate) : null; if (leadU) leadU.onend = done; else done(); };
+  const tts = () => { leadU = jaVoice && !l.noTts ? speakJa(l.text, l.rate) : null; if (leadU) leadU.onend = done; else done(); };
   if (stubVoice) document.body.dataset.leadSrc = l.src || '';   // 测试时记下这一段放的是哪个录音（空着就是交给浏览器语音）
   if (l.src) {   // 录好的配音；放不出来就退回浏览器语音
     qAudio.onended = done; qAudio.onerror = () => { if (k !== voiceSeq) return; playing = null; tts(); };
@@ -353,7 +353,8 @@ function pickClip(item, clips) {
   const bare = t => String(t).replace(/\s+/g, '');
   return bare(c.text) === bare(item.audio) ? c.file : null;
 }
-const canHear = it => !!jaVoice || stubVoice || !!pickClip(it, itemClips);   // 这道听力题出得了声
+// 这道听力题出得了声。带 clip 的题是成段的真人对话（录音在仓库外的素材库里）：只放录音，没有录音就不出，不让浏览器语音一个声音去念整段对话
+const canHear = it => (it.clip ? !!pickClip(it, itemClips) : !!jaVoice || stubVoice || !!pickClip(it, itemClips));
 function speakTts(text, rate) { if (jaVoice) speakJa(text, rate); }
 function speakQ(rate) {
   if (!cur || cur.item.skill !== 'listening') return;
@@ -362,10 +363,10 @@ function speakQ(rate) {
   const it = cur.item, text = it.audio, src = pickClip(it, itemClips);
   voice.classList.add('on'); clearTimeout(voiceT);
   // 念完以后和台词一样，再留一会儿换回上一题。这里把 say() 排的那个计时取消了，不自己排一个的话，旧台词会一直挂到下一题
-  voiceT = setTimeout(() => { voice.classList.remove('on'); clearTimeout(subT); subT = setTimeout(clearSub, SUB_HOLD); }, Math.min(9000, Math.max(1500, text.length * 190 / rate)));
+  voiceT = setTimeout(() => { voice.classList.remove('on'); clearTimeout(subT); subT = setTimeout(clearSub, SUB_HOLD); }, Math.min(it.clip ? 40000 : 9000, Math.max(1500, text.length * 190 / rate)));
   if (stubVoice) { document.body.dataset.heard = text; document.body.dataset.heardClip = src || ''; return; }   // 测试时没有真语音，把要念的文字和要放的录音记下来供测试脚本读取
-  if (!src) return speakTts(text, rate);
-  qAudio.onerror = () => { if (cur && cur.item === it && playing === qAudio) { playing = null; speakTts(text, rate); } };   // 文件坏了或被删了：退回浏览器语音
+  if (!src) { if (!it.clip) speakTts(text, rate); return; }   // 带 clip 的题不退回浏览器语音
+  qAudio.onerror = () => { if (cur && cur.item === it && playing === qAudio) { playing = null; if (!it.clip) speakTts(text, rate); } };   // 文件坏了或被删了：退回浏览器语音（成段的对话除外）
   qAudio.volume = VOICE_VOL;   // 读法的录音会把它压低，这里调回来
   qAudio.src = src; qAudio.defaultPlaybackRate = qAudio.playbackRate = rate;   // 慢速是放慢录音，音高不变
   playing = qAudio; qAudio.play().catch(() => {});
@@ -1097,7 +1098,11 @@ const jaMark = t => esc(t).replace(/「([^」]*)」/g, (m, s) => ([...s].length 
 // 一道题写成一行：有空的把答案填回去；中文题干后面接答案；听力题写原文；变形、读法题写成「题干　考什么　答案」
 function lineHTML(it) {
   const a = `<b class="a" lang="${ansLang(it)}">${esc(it.answer)}</b>`;
-  if (it.skill === 'listening') return `<span lang="ja">${esc(it.script || it.audio || '')}</span><span class="k">${esc(it.q)}</span>${a}`;
+  if (it.skill === 'listening') {
+    // 成段的对话只印第一句（去掉「Ａ：」），不然六行的原文会把只有两行高的「上一题」和题目列表撑破
+    const ja = it.clip ? String(it.script || '').split('\n')[0].replace(/^[Ａ-Ｚ]：/, '') + '…' : it.script || it.audio || '';
+    return `<span lang="ja">${esc(ja)}</span><span class="k">${esc(it.q)}</span>${a}`;
+  }
   if (!it.qz && it.q.includes('（　）')) { const [x, y] = it.q.split('（　）'); return `<span lang="ja">${esc(x)}${a}${esc(y)}</span>`; }
   if (it.qz) return `<span lang="zh-Hans">${esc(it.q)}</span>${a}`;
   return `<span lang="ja">${esc(it.q)}</span><span class="k">${esc((it.hint || '').replace(/^用假名写出|^写出/, ''))}</span>${a}`;

@@ -23,16 +23,20 @@ const today = opt.today || Core.localDay(new Date());
 if (!/^\d{4}-\d{2}-\d{2}$/.test(today)) { console.error(`--today 要写成 YYYY-MM-DD：${today}`); process.exit(2); }
 
 /* ---------- 读题库、配置、记录（都只读） ---------- */
-const dir = opt.content || path.join(root, 'content');
-const packs = readdirSync(dir).filter(f => f.endsWith('.json')).sort().map(f => {
-  const p = JSON.parse(readFileSync(path.join(dir, f), 'utf8')); p.pack = p.pack || f.replace(/\.json$/, ''); return p;
-});
-const {points, items} = Core.mergePacks(packs);
-const pointById = new Map(points.map(p => [p.id, p])), itemById = new Map(items.map(i => [i.id, i]));
 let cfg = {};
 const cfgPath = opt.config || path.join(root, 'config.json');
 if (existsSync(cfgPath)) { try { cfg = JSON.parse(readFileSync(cfgPath, 'utf8')); } catch { cfg = {}; } }
 const eng = cfg.engine || null;
+const dir = opt.content || path.join(root, 'content');
+const readPacks = d => readdirSync(d).filter(f => f.endsWith('.json')).sort().map(f => {
+  const p = JSON.parse(readFileSync(path.join(d, f), 'utf8')); p.pack = p.pack || f.replace(/\.json$/, ''); return p;
+});
+const packs = readPacks(dir);
+// 用私人素材做的题（content-private/）：和服务一样，只有 config.json 的 privateAudio 指到一个在的文件夹时才算进来
+const privDir = path.join(root, 'content-private');
+if (!opt.content && typeof cfg.privateAudio === 'string' && cfg.privateAudio && existsSync(cfg.privateAudio) && existsSync(privDir)) packs.push(...readPacks(privDir));
+const {points, items} = Core.mergePacks(packs);
+const pointById = new Map(points.map(p => [p.id, p])), itemById = new Map(items.map(i => [i.id, i]));
 
 let bad = 0;
 const log = [];

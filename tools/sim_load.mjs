@@ -3,7 +3,7 @@
 // 用法：node tools/sim_load.mjs <记录的副本> [--days 56] [--new 每天新题] [--cap 复习上限] [--prev 复习答对的比例 0.85]
 //        [--pnew 新题第一次答对的比例 0.78] [--groups 每天摸几组底 2] [--known 摸底认得的比例 0.52] [--seed 1] [--start 起始日期]
 // 没给 --new、--cap 就用 config.json 里的。答对的比例是假设的，结果只能看趋势。
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -12,12 +12,16 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const Core = createRequire(import.meta.url)(path.join(root, 'app', 'core.js'));
 const [logFile, ...rest] = process.argv.slice(2);
 if (!logFile) { console.error('用法：node tools/sim_load.mjs <记录的副本> [--days 56] [--new 60] [--cap 250] [--prev 0.85]'); process.exit(2); }
-const opt = {days: 56, new: null, cap: null, prev: 0.85, pnew: 0.78, groups: 2, known: 0.52, seed: 1, start: null};
+const opt = {days: 56, new: null, cap: null, prev: 0.85, pnew: 0.78, groups: 2, known: 0.52, seed: 1, start: null, private: 0};
 for (let i = 0; i < rest.length; i += 2) { const k = rest[i].replace(/^--/, ''), v = rest[i + 1]; opt[k] = v !== undefined && v !== '' && !isNaN(+v) ? +v : v; }
 
-const packs = readdirSync(path.join(root, 'content')).filter(f => f.endsWith('.json')).sort().map(f => JSON.parse(readFileSync(path.join(root, 'content', f), 'utf8')));
-const items = Core.mergePacks(packs).items;
+const readPacks = d => readdirSync(d).filter(f => f.endsWith('.json')).sort().map(f => JSON.parse(readFileSync(path.join(d, f), 'utf8')));
 const cfg = JSON.parse(readFileSync(path.join(root, 'config.json'), 'utf8'));
+const packs = readPacks(path.join(root, 'content'));
+// 用私人素材做的题（content-private/）：和服务一样，只有 config.json 的 privateAudio 指到一个在的文件夹时才算进来；--private 1 是强制算进来，用来看打开以后的样子
+const privDir = path.join(root, 'content-private');
+if (existsSync(privDir) && (opt.private || (typeof cfg.privateAudio === 'string' && cfg.privateAudio && existsSync(cfg.privateAudio)))) packs.push(...readPacks(privDir));
+const items = Core.mergePacks(packs).items;
 if (opt.new !== null) cfg.newPerDay = opt.new;
 if (opt.cap !== null) cfg.reviewCap = opt.cap;
 const log = readFileSync(logFile, 'utf8').split(/\r?\n/).filter(Boolean).map(l => JSON.parse(l));

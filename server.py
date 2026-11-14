@@ -24,6 +24,8 @@ from urllib.parse import urlparse
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "app"
 CONTENT = ROOT / "content"
+PRIVATE = ROOT / "content-private"   # 用只限私人使用的素材做的题。只有指定了那些录音放在哪（privateAudio）才读，没指定时和没有这个文件夹一样
+CLIP_ID = re.compile(r"^[A-Za-z0-9_-]+$")   # 私人录音按题目 id 取，id 只许这些字符
 SAMPLE = ROOT / "style-sample"   # 样张：还没确认的做法先放这里给他看
 CLIP_DIR = APP / "audio" / "items"   # 听力题录好的配音，一题一个文件，登记在 index.json
 CLIP_TYPES = (".mp3", ".wav", ".ogg")
@@ -233,7 +235,7 @@ class Backup:
         return None
 
 
-def load_state(progress: Path, test_mode: bool = False, backup=None) -> dict:
+def load_state(progress: Path, test_mode: bool = False, backup=None, private=None, private_note=None) -> dict:
     errors = []
     config = read_config(errors)
     packs = []
@@ -244,6 +246,16 @@ def load_state(progress: Path, test_mode: bool = False, backup=None) -> dict:
             packs.append(pack)
         except (OSError, ValueError) as e:
             errors.append(f"题库 {f.name} 读不了：{e}")
+    # 用私人素材做的题：指定了录音的文件夹才读。录音按题目 id 给（/paudio/<id>），登记的文字就是题目现在的 audio，页面照老办法比对
+    if private_note:
+        errors.append(private_note)
+    clips = read_clips()
+    private_packs, private_clips = read_private(private, errors=errors)
+    packs += private_packs
+    for pack in private_packs:
+        for it in pack.get("items") if isinstance(pack.get("items"), list) else []:
+            if isinstance(it, dict) and it.get("id") in private_clips and isinstance(it.get("audio"), str):
+                clips[it["id"]] = {"file": "paudio/" + it["id"], "text": it["audio"]}
     log, bad = [], 0
     path = progress / LOG_NAME
     if path.exists():
@@ -264,7 +276,7 @@ def load_state(progress: Path, test_mode: bool = False, backup=None) -> dict:
         errors.append(f"进度记录里有 {bad} 行读不了，已跳过")
     # testMode：进度文件夹是手动指定的（测试用），页面的自动自检只在这种时候才允许运行
     return {"config": config, "packs": packs, "log": log, "errors": errors, "progressDir": str(progress), "testMode": test_mode,
-            "backup": dict(backup.status) if backup else None, "flags": read_flags(progress), "clips": read_clips(),
+            "backup": dict(backup.status) if backup else None, "flags": read_flags(progress), "clips": clips,
             "accepts": list(COUNTS)}   # 这个服务认得哪些可选字段：页面靠它知道服务是不是新的，旧服务会把不认得的字段丢掉
 
 
@@ -344,6 +356,52 @@ def read_clips(folder=None) -> dict:
     return out
 
 
+def private_dir_for(data, private_arg, config):
+    """只限私人使用的录音放在哪个文件夹（素材库里，在仓库外面）。返回 (文件夹或 None, 要告诉他的话或 None)。
+    --private 优先；测试进度（--data）不指定就不用，配置里写了也不用；平时用 config.json 的 privateAudio。文件夹不在就不用，并说明。"""
+    raw = private_arg or (None if data else (config or {}).get("privateAudio"))
+    if not raw or not isinstance(raw, str):
+        return None, None
+    try:
+        p = Path(raw).expanduser().resolve()
+    except OSError:
+        return None, f"私人录音的文件夹读不了：{raw}"
+    if not p.is_dir():
+        return None, f"私人录音的文件夹找不到：{raw}。用到它的听力题这次不出。"
+    return p, None
+
+
+def read_private(root, folder=None, errors=None):
+    """用私人素材做的题库。返回 (题库列表, {题目 id: 录音文件})。root（录音的根文件夹）没有时两样都是空的。
+    题目的 clip 是相对 root 的路径；只认解析以后还在 root 里面、是服务给得了的音频、文件真的在的。"""
+    packs, clips = [], {}
+    if not root:
+        return packs, clips
+    folder = Path(folder) if folder else PRIVATE
+    for f in sorted(folder.glob("*.json")):
+        try:
+            pack = read_json(f)
+            if not isinstance(pack, dict):
+                raise ValueError("不是一个题库")
+        except (OSError, ValueError) as e:
+            if errors is not None:
+                errors.append(f"题库 {f.name} 读不了：{e}")
+            continue
+        pack.setdefault("pack", f.stem)
+        packs.append(pack)
+        items = pack.get("items")
+        for it in items if isinstance(items, list) else []:
+            if not (isinstance(it, dict) and isinstance(it.get("id"), str) and CLIP_ID.match(it["id"]) and isinstance(it.get("clip"), str)):
+                continue
+            try:
+                target = (root / it["clip"]).resolve()
+            except OSError:
+                continue
+            if root in target.parents and target.suffix.lower() in MIME and target.suffix.lower() in CLIP_TYPES and target.is_file():
+                clips[it["id"]] = target
+    return packs, clips
+
+
 def read_flags(progress: Path) -> list:
     path, out = progress / FLAG_NAME, []
     if path.exists():
@@ -369,7 +427,7 @@ def append_review(progress: Path, rec: dict, backup=None) -> None:
             os.fsync(fh.fileno())
 
 
-def make_handler(progress: Path, test_mode: bool = False, backup=None):
+def make_handler(progress: Path, test_mode: bool = False, backup=None, private=None, private_note=None):
     class Handler(BaseHTTPRequestHandler):
         server_version = "Nihongo/1"
 
@@ -394,7 +452,15 @@ def make_handler(progress: Path, test_mode: bool = False, backup=None):
                 if backup:
                     with LOCK:
                         backup.ensure()   # 打开页面时顺便看一眼：过了一天要备份，网盘那份没放成要再试
-                return self.send_json(200, load_state(progress, test_mode, backup))
+                return self.send_json(200, load_state(progress, test_mode, backup, private, private_note))
+            if path.startswith("/paudio/"):      # 私人素材的录音：只按题目 id 给，路径由服务自己从题库里查，不接受外面传进来的路径
+                clip = read_private(private)[1].get(path[len("/paudio/"):]) if private else None
+                if not clip:
+                    return self.send_json(404, {"error": "没有这个录音"})
+                try:
+                    return self.send(200, clip.read_bytes(), MIME[clip.suffix.lower()])
+                except OSError:
+                    return self.send_json(404, {"error": "没有这个录音"})
             base = APP
             if path.startswith("/sample/"):      # 样张，比如 /sample/home.html
                 base, path = SAMPLE, path[len("/sample"):]
@@ -447,6 +513,7 @@ def main():
     ap.add_argument("--data", help="进度记录放哪个文件夹（默认是主文件夹的 progress）")
     ap.add_argument("--backup", help="进度备份放哪个文件夹（默认在「文档」下；用了 --data 时不指定就不备份）")
     ap.add_argument("--mirror", help="第二份备份放哪个文件夹（网盘的同步文件夹；用了 --data 时不指定就不放）")
+    ap.add_argument("--private", help="只限私人使用的录音放在哪个文件夹（素材库里）；用了 --data 时不指定就不用")
     ap.add_argument("--no-open", action="store_true", help="不自动打开浏览器")
     args = ap.parse_args()
 
@@ -454,13 +521,14 @@ def main():
     progress = Path(data).resolve() if data else main_checkout(ROOT) / "progress"
     cfg = read_config()
     backup = Backup(progress, backup_dir_for(data, args.backup, cfg, Path.home()), mirror_dir_for(data, args.mirror, cfg))
+    private, private_note = private_dir_for(data, args.private, cfg)
     with LOCK:
         backup.ensure()
 
     httpd = None
     for port in range(args.port, args.port + 10):
         try:
-            httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(progress, bool(data), backup))
+            httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(progress, bool(data), backup, private, private_note))
             break
         except OSError:
             continue
@@ -479,6 +547,10 @@ def main():
         print(f"网盘备份    {st['mirrorError']}", flush=True)
     elif st["mirror"] and st["mirrorLast"]:
         print(f"网盘备份在  {st['mirror']}（最近一份 {st['mirrorLast']}）", flush=True)
+    if private_note:
+        print(f"私人录音    {private_note}", flush=True)
+    elif private:
+        print(f"私人录音在  {private}（{len(read_private(private)[1])} 道题有录音）", flush=True)
     print("关掉这个窗口就会停止。", flush=True)
     if not args.no_open:
         if browser_command(cfg.get("browser")):

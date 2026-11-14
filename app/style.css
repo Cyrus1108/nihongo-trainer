@@ -156,6 +156,7 @@ button{font:inherit;color:inherit}
 /* 答完的解释接在题干下面、选项上面（2026-11-14 他在样张里选的）：正确答案短的用标题那一档的字，解释用正文 */
 .q-why,.q-script{max-width:none;background:var(--panel2);border-left-width:6px;padding:10px 16px 12px}
 .q-why b,.q-script b{display:block;margin:0 0 2px}
+.q-script b,.q-script span{white-space:pre-line}   /* 成段的对话，原文和中文按说话人分行 */
 .q-why b.big,.q-script b.big{font:700 var(--fs-title)/1.3 var(--ja)}
 .q-why b[lang^=zh]{font-family:var(--zh)}
 .q-foot{display:flex;justify-content:flex-end;gap:10px;min-height:40px;flex-wrap:wrap}
