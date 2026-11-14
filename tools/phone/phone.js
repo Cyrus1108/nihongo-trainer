@@ -70,10 +70,14 @@
   // 两条路一起问：读一次（get）和监听（onSnapshot）。再次打开时数据库可能先交回上次留下的副本，
   // 读一次的那条路就只有这份副本，监听的那条路随后才收到确认过的。哪条路先拿到确认过的就用哪份，然后退订。
   // 交回来的记录是冻结的，不能往上面加东西，所以抄一份再用。
+  // 两条路互不连累：读一次的那条路 2026-11-14 在他手机上跑通过，监听那条路没在真的页面里跑过。
+  // 监听用不了或报错，只要读一次交回确认过的，照样算读到；两条路都没指望了，或者等满时间，才算读不到。
   function readAll(kind) {
     return new Promise((resolve, reject) => {
-      let stop = null, done = false, cached = false;
+      let stop = null, done = false, cached = false, subDead = '', getErr = '', getOver = false;
+      const say = e => String(e && (e.code || e.message) || e);
       const end = (fn, v) => { if (done) return; done = true; clearTimeout(timer); try { if (typeof stop === 'function') stop(); } catch (e) {} fn(v); };
+      const giveUp = () => { if (!done && subDead && getOver) end(reject, new Error(subDead + (getErr ? `，读一次也报错（${getErr}）` : cached ? '，读一次只交回上次留下的副本' : ''))); };
       const take = snap => {
         if (done) return;
         try {
@@ -84,13 +88,14 @@
           end(resolve, out);
         } catch (e) { end(reject, e); }
       };
-      const timer = setTimeout(() => end(reject, new Error(cached ? `数据库 ${READ_MS / 1000} 秒里只交回上次留下的副本，网上的那一份没到` : `数据库 ${READ_MS / 1000} 秒没有回应`)), READ_MS);
+      const timer = setTimeout(() => end(reject, new Error((cached ? `数据库 ${READ_MS / 1000} 秒里只交回上次留下的副本，网上的那一份没到` : `数据库 ${READ_MS / 1000} 秒没有回应`) + (getErr ? `（读一次时报错：${getErr}）` : ''))), READ_MS);
+      let q;
+      try { q = db.collection(kind).limit(1000); } catch (e) { return end(reject, e); }
       try {
-        const q = db.collection(kind).limit(1000);
-        stop = q.onSnapshot(take, e => end(reject, new Error('数据库报错（' + String(e && (e.code || e.message) || e) + '）')));
+        stop = q.onSnapshot(take, e => { subDead = `数据库报错（${say(e)}）`; giveUp(); });
         if (done && typeof stop === 'function') stop();   // 回调比退订的把手先到，在这里补退订
-        q.get().then(take, () => {});                     // 这条路出错不算数，由监听和计时来定
-      } catch (e) { end(reject, e); }
+      } catch (e) { subDead = `数据库的监听用不了（${say(e)}）`; }
+      Promise.resolve().then(() => q.get()).then(take, e => { getErr = say(e); }).then(() => { getOver = true; giveUp(); });
     });
   }
 

@@ -34,13 +34,15 @@ const FAKE = `(() => {
           calls.get++;
           if (mode === 'silent') return new Promise(() => {});
           if (mode === 'error') return Promise.reject({ code: 'unavailable', message: 'x' });
-          const cache = mode === 'cacheFirst' || mode === 'cacheOnly';
+          const cache = mode === 'cacheFirst' || mode === 'cacheOnly' || mode === 'subErrorCache';
           return new Promise(res => setTimeout(() => res(snapOf(kind, cache)), cache ? 5 : 60));
         },
         onSnapshot(next, error) {
+          if (mode === 'noSub') throw new TypeError('onSnapshot is not part of this runtime');
           calls.sub++;
           let live = true;
           if (mode === 'error') setTimeout(() => live && error({ code: 'unavailable', message: 'x' }), 40);
+          else if (mode === 'subError' || mode === 'subErrorCache') setTimeout(() => live && error({ code: 'capability_removed', message: 'x' }), 5);
           else if (mode === 'cacheFirst') { next(snapOf(kind, true)); setTimeout(() => live && next(snapOf(kind, false)), 300); }
           else if (mode === 'cacheOnly') setTimeout(() => live && next(snapOf(kind, true)), 5);
           else if (mode === 'silent') {}
@@ -102,6 +104,10 @@ export default async (p) => {
   await run('网上有一条手机答的', 'out-new', 'fresh', { cloud: REAL, ever: true }, { 开: base + 1 });
   await run('再次打开先给副本，随后给确认的', 'out-new', 'cacheFirst', { cloud: REAL, ever: true }, { 开: base + 1 });
   await run('回调比退订的把手先到', 'out-new', 'syncFresh', { cloud: REAL, ever: true }, { 开: base + 1 });
+  // 监听那条路坏了，读一次的那条路照样算数
+  await run('监听报错，读一次给确认的', 'out-new', 'subError', { cloud: REAL, ever: true }, { 开: base + 1 });
+  await run('监听根本用不了，读一次给确认的', 'out-new', 'noSub', { cloud: REAL, ever: true }, { 开: base + 1 });
+  await run('监听报错，读一次只给副本', 'out-new', 'subErrorCache', { cloud: REAL, ever: true }, { 停: 'capability_removed' });
   await run('只给副本', 'out-new', 'cacheOnly', { cloud: REAL, ever: true, wait: 11500 }, { 停: '只交回上次留下的副本' });
   await p.shot('halt-390');
   await run('数据库不回应', 'out-new', 'silent', { cloud: REAL, ever: true, wait: 11500 }, { 停: '没有回应' });
