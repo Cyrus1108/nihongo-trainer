@@ -1251,8 +1251,9 @@ function pickedHTML(it, given) {
   if (g === it.answer) return '';
   const hits = (wordsByRead().get(g) || []).filter(x => x.w !== it.q).slice(0, 2);
   if (!hits.length) return '';
-  const one = x => `「<span lang="ja">${esc(x.w)}</span>」，${esc(x.mean)}`;
-  return `<span class="q-pick">你选的 <span lang="ja">${esc(g)}</span> 是${hits.map(one).join('；也可能是')}。</span>`;
+  // 全是假名的词就是这串假名本身，只写意思（不然成了「のど 是「のど」」）。意思里本来就有「；」，两个词之间用句号分开
+  const one = x => (x.w === g ? esc(x.mean) : `「<span lang="ja">${esc(x.w)}</span>」，${esc(x.mean)}`);
+  return `<span class="q-pick">你选的 <span lang="ja">${esc(g)}</span> 是${hits.map(one).join('。也可能是')}。</span>`;
 }
 // 一道题属于哪一页：单词题进这个词的页，别的进它的知识点
 const pageOf = it => (it.skill === 'vocab' && wordsOf().has(Core.wordKey(it)) ? {kind: 'w', id: Core.wordKey(it)} : {kind: 'p', id: it.points[0]});
