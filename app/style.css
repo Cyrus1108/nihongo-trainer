@@ -146,7 +146,9 @@ button{font:inherit;color:inherit}
 .q-text[lang^=zh]{font-family:var(--zh)}
 /* 读法题答对后，词右边的中文意思。放不下就整块折到下一行 */
 .q-mean{display:inline-block;margin-left:.9em;font:400 var(--fs-body)/1.75 var(--zh);color:var(--dim);overflow-wrap:anywhere;max-width:100%}
-.q-hint{color:var(--dim);max-width:40em}
+/* 题干下面这一行写的是这道题在问什么（「读法」「这个「で」表示什么？」）。2026-11-15 他说不够明显：改成正文的深色、加粗，往题干靠近一点 */
+.q-hint{color:var(--ink);font-weight:700;max-width:40em;margin-top:-4px}
+.q-hint:empty{margin-top:0}
 .opts{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .opt{position:relative;overflow:hidden;display:flex;align-items:baseline;gap:12px;padding:14px 2.4em 14px 16px;background:var(--panel2);border:2px solid var(--line);color:var(--ink);font:500 var(--fs-title)/1.3 var(--ja);text-align:left;cursor:pointer;transition:transform .12s var(--ease)}
 .opt[lang^=zh]{font-family:var(--zh)}
