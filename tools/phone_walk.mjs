@@ -10,6 +10,8 @@
 //
 // 2026-11-14 写这份的起因：上一份走查用的假数据库交回的是普通对象、只读一次也不给副本，五种情况全过，
 // 发布以后他在手机上答完第一题再打开就一直停在「读不到网上的进度」。假的东西要照文档写的样子做，不照自己代码以为的样子做。
+import { createRequire } from 'node:module';
+
 const FAKE = `(() => {
   const said = [];
   const synth = { speak(u) { said.push(u && u.text); }, cancel() {}, pause() {}, resume() {}, getVoices() { return []; }, speaking: false, pending: false, paused: false, addEventListener() {}, removeEventListener() {} };
@@ -66,8 +68,16 @@ const FAKE = `(() => {
 export default async (p) => {
   await p.send('Page.addScriptToEvaluateOnNewDocument', { source: FAKE });
   const now = new Date(), day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  // 「网上已经有一条手机上答的」：今天的日期，题目随便取一个不在电脑记录里的时刻
-  const REAL = { [`log/${day}_earlier0`]: { d: day, recs: [{ ans: '帰れない', d: day, item: 'pot-08', ms: 14495, ok: true, t: now.getTime() - 600000 }] } };
+  // 挑两道「今天的课表里有、今天还没答过、不是听力」的题：多一条它的记录，主界面的「N 题做完」正好多 1。
+  // 不能写死题目：种子换成真记录的副本以后，写死的那道今天可能已经答过，数字就不会变（2026-11-14 遇到过）。
+  const [stateJson, seedLog] = await Promise.all(['state.json', 'seed-log.json'].map(f => fetch(`${p.url}/out-new/${f}`).then(r => r.json())));
+  const Core = createRequire(import.meta.url)('../app/core.js');
+  const bank = Core.mergePacks(stateJson.packs).items, tidySeed = Core.tidyLog ? Core.tidyLog(seedLog, { today: day }).log : seedLog;
+  const doneToday = new Set(tidySeed.filter(r => r.d === day).map(r => r.item)), picks = [];
+  (function walk(v) { if (!v) return; if (Array.isArray(v)) return v.forEach(walk); if (typeof v === 'object') { if (typeof v.id === 'string' && v.skill) { if (v.skill !== 'listening' && !doneToday.has(v.id) && !picks.includes(v.id)) picks.push(v.id); } else Object.values(v).forEach(walk); } })(Core.buildPlan(bank, tidySeed, day, stateJson.config, 0));
+  if (picks.length < 2) throw new Error('今天的课表里挑不出两道还没答过的题，换一份记录的副本再跑');
+  // 「网上已经有一条手机上答的」
+  const REAL = { [`log/${day}_earlier0`]: { d: day, recs: [{ ans: 'x', d: day, item: picks[0], ms: 14495, ok: true, t: now.getTime() - 600000 }] } };
   const out = [];
   // 每种情况：先到空白页摆好「网上有什么、这台手机存上过没有、数据库怎么表现」，再打开页面
   const open = async (build, mode, { cloud = {}, ever = false, keep = false, wait = 1500 } = {}) => {
@@ -116,7 +126,7 @@ export default async (p) => {
   await run('没拿到数据库，这台手机从没存上过', 'out-new', 'null', {}, { 开: base });
 
   // 存一条：写在自己的文档里，原来的文档不动；再打开读得回来
-  const post = () => p.eval(`fetch('/api/review', {method: 'POST', body: JSON.stringify({t: Date.now(), d: ${JSON.stringify(day)}, item: 'pot-09', ok: true, ans: 'x', ms: 1000})}).then(r => r.status)`);
+  const post = () => p.eval(`fetch('/api/review', {method: 'POST', body: JSON.stringify({t: Date.now(), d: ${JSON.stringify(day)}, item: ${JSON.stringify(picks[1])}, ok: true, ans: 'x', ms: 1000})}).then(r => r.status)`);
   await open('out-new', 'fresh', { cloud: REAL, ever: true });
   const s1 = await post(); await p.sleep(200);
   const a1 = await look(), cloud1 = JSON.parse(await p.eval(`localStorage.getItem('__fake.cloud')`)), k0 = Object.keys(REAL)[0];
