@@ -96,7 +96,7 @@ if (!add.length) done('\n没有要追加的，什么都没写。');
 /* ---------- 谁来写：服务在不在听 ---------- */
 async function probe() {
   try {
-    const r = await fetch(VIA + '/api/state', { signal: AbortSignal.timeout(5000) });
+    const r = await fetch(VIA + '/api/state', { signal: AbortSignal.timeout(20000) });
     let body = null; try { body = await r.json(); } catch (e) {}
     return { up: true, status: r.status, body };
   } catch (e) {

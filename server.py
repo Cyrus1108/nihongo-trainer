@@ -134,7 +134,8 @@ def _no_constant(name):
     raise ValueError(f"不收 {name}")
 
 
-_DEPTH_TOKENS = re.compile(r'"(?:[^"\\]|\\.)*"|[\[\]{}]', re.S)
+# 一个字符串（没有收尾的引号就一直算到末尾，所以不会回头重试）或一个括号。占有式的写法不回溯，2MB 的正文也只扫一遍
+_DEPTH_TOKENS = re.compile(r'"(?:[^"\\]++|\\.)*+(?:"|\Z)|[\[\]{}]', re.S)
 
 
 def json_depth(text: str) -> int:
@@ -142,6 +143,8 @@ def json_depth(text: str) -> int:
     depth = top = 0
     for m in _DEPTH_TOKENS.finditer(text):
         tok = m.group()
+        if tok[0] == '"':
+            continue
         if tok in "[{":
             depth += 1
             if depth > top:
@@ -173,7 +176,12 @@ def is_day(s) -> bool:
 
 
 def is_num(x) -> bool:
-    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+    """有限的数。很长的整数（几百位）转不成浮点数，math.isfinite 会抛 OverflowError，所以整数不交给它，后面的范围比较照样能挡住。"""
+    if isinstance(x, bool):
+        return False
+    if isinstance(x, int):
+        return True
+    return isinstance(x, float) and math.isfinite(x)
 
 
 def good_t(t) -> bool:
@@ -222,7 +230,7 @@ def read_records(path: Path, clean):
                     rec = clean(parse_body(raw.strip()))
                     encode_line(rec)
                     out.append(rec)
-                except (ValueError, RecursionError):
+                except Exception:   # 一行坏了只算这一行
                     bad += 1
     except OSError as e:
         raise Unreadable(f"{path.name} 现在读不了，多半是被别的程序（网盘同步、杀毒软件、编辑器）占着。"
@@ -560,7 +568,7 @@ def existing_keys(path: Path) -> set:
                 r = json.loads(raw.decode("utf-8"), parse_constant=_no_constant)
                 if isinstance(r, dict) and is_num(r.get("t")) and isinstance(r.get("item"), str):
                     keys.add(rec_key(r))
-            except (ValueError, RecursionError):
+            except Exception:
                 continue
     return keys
 
@@ -717,6 +725,7 @@ class Server(ThreadingHTTPServer):
     看着正常、请求却还是旧的那个在答。这里关掉复用，Windows 上再要独占绑定。"""
     allow_reuse_address = False
     daemon_threads = True
+    request_queue_size = 64   # 默认只排 5 个，电脑忙时一起来的请求会被直接拒绝连接
 
     def server_bind(self):
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):

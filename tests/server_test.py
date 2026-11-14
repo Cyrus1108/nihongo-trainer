@@ -28,9 +28,9 @@ def start(data_dir, backup_dir=None, mirror_dir=None, private_dir=None):
     if private_dir:
         cmd += ["--private", private_dir]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-    for _ in range(50):
+    for _ in range(100):
         try:
-            urllib.request.urlopen(BASE + "/api/state", timeout=1).read()
+            urllib.request.urlopen(BASE + "/api/state", timeout=5).read()
             return p
         except OSError:
             time.sleep(0.1)
@@ -40,7 +40,7 @@ def start(data_dir, backup_dir=None, mirror_dir=None, private_dir=None):
 
 def get(path):
     try:
-        with urllib.request.urlopen(BASE + path, timeout=3) as r:
+        with urllib.request.urlopen(BASE + path, timeout=15) as r:
             return r.status, r.read()
     except urllib.error.HTTPError as e:
         return e.code, e.read()
@@ -50,7 +50,7 @@ def post(path, obj, headers=None, raw=None):
     body = raw if raw is not None else json.dumps(obj).encode("utf-8")
     req = urllib.request.Request(BASE + path, data=body, method="POST", headers={"Content-Type": "application/json", **(headers or {})})
     try:
-        with urllib.request.urlopen(req, timeout=3) as r:
+        with urllib.request.urlopen(req, timeout=15) as r:
             return r.status, r.read()
     except urllib.error.HTTPError as e:
         return e.code, e.read()
@@ -127,6 +127,14 @@ def hardening(check):
             c, _ = post("/api/review", None, raw=b'{"t": 1794480000000, "d": "2026-11-12", "item": "big-ms", "ok": true, "ms": 1e400}')
             last = json.loads(lines_of(tmp)[-2])
             check("ms 是 1e400：整条照收，只丢掉 ms", c == 200 and last["item"] == "big-ms" and "ms" not in last and len([x for x in lines_of(tmp) if x]) == n0 + 1)
+            huge = b"1" + b"0" * 400
+            c_t = post("/api/review", None, raw=b'{"t": ' + huge + b', "d": "2026-11-12", "item": "huge-t", "ok": true}')[0]
+            c_ms, _ = post("/api/review", None, raw=b'{"t": 1794480000000, "d": "2026-11-12", "item": "huge-ms", "ok": true, "ms": ' + huge + b'}')
+            last = json.loads(lines_of(tmp)[-2])
+            check("400 位的整数：t 是它回 400，ms 是它只丢掉 ms", c_t == 400 and c_ms == 200 and last["item"] == "huge-ms" and "ms" not in last)
+            t0 = time.time()
+            c_esc = post("/api/merge", None, raw=b'{"recs": ["' + b'\\"' * 900000 + b'"]}')[0]
+            check("2MB 以内满是转义引号的正文：很快回应，不卡住", c_esc == 200 and time.time() - t0 < 10)
             check("服务挨了这些还活着", get("/api/state")[0] == 200)
 
             # 半行：上次写到一半
@@ -158,6 +166,13 @@ def hardening(check):
                 fh.write(b'{"t": 1794480000000, "d": "2026-11-12\\n", "item": "nl", "ok": true}\n{"t": Infinity, "d": "2026-11-12", "item": "inf", "ok": true}\n')
             st = json.loads(get("/api/state")[1])
             check("读的时候也照同一套：日期带换行、Infinity 的行算坏行", "4 行读不了" in " ".join(st["errors"]) and not any(r["item"] in ("nl", "inf") for r in st["log"]))
+            with log.open("ab") as fh:
+                fh.write(b'{"t": ' + b"9" * 400 + b', "d": "2026-11-12", "item": "huge", "ok": true}\n')
+            code, body = get("/api/state")
+            st = json.loads(body)
+            mc = post("/api/merge", {"recs": [{**good, "item": "after-huge"}]})
+            check("文件里有一行 t 是 400 位的整数：状态照常读出、只算一行坏的，合并接口照常能用",
+                  code == 200 and "5 行读不了" in " ".join(st["errors"]) and mc[0] == 200 and json.loads(mc[1])["added"] == 1)
 
             # 被别的程序锁住
             fh = log.open("rb")
@@ -199,8 +214,8 @@ def hardening(check):
         b = run_server(tmp2, port)
         try:
             out = b["out"]
-            st = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/state", timeout=3).read())
-            st2 = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port + 1}/api/state", timeout=3).read())
+            st = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/state", timeout=15).read())
+            st2 = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port + 1}/api/state", timeout=15).read())
             check("同一个端口起第二个服务：它换到下一个端口并说出来，原来的端口还是第一个在答",
                   f"改用 {port + 1}" in out and f"127.0.0.1:{port + 1}/" in out and Path(st["progressDir"]).resolve() == Path(tmp).resolve()
                   and Path(st2["progressDir"]).resolve() == Path(tmp2).resolve())
@@ -270,7 +285,7 @@ def _raises(fn):
 def get_h(path, headers):
     req = urllib.request.Request(BASE + path, headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=3) as r:
+        with urllib.request.urlopen(req, timeout=15) as r:
             return r.status, r.read()
     except urllib.error.HTTPError as e:
         return e.code, e.read()
