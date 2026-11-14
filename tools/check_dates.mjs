@@ -23,17 +23,20 @@ const KN = ['', '一', '二', '三', '四', '五', '六', '七', '八', '九', '
 const kanjiOf = n => (n <= 10 ? KN[n] : (n >= 20 ? KN[Math.floor(n / 10)] : '') + '十' + KN[n % 10]) + '日';
 
 // 1. 表里写出来的：{日子: {kanji, kana}}
+// 表的每一行：第一栏是中文（「N 号」或一段说明），第二栏是一串「漢字 かな」。几号从汉字认；第一栏是「N 号」的，要和汉字对得上
+const dayOf = new Map(); for (let n = 1; n <= 31; n++) dayOf.set(kanjiOf(n), n);
 const listed = new Map(), problems = [];
-for (const row of pt.learn.rule.rows) for (const cell of row) {
-  if (!Array.isArray(cell)) continue;
-  for (const u of cell) {
-    const [ja, zh] = Array.isArray(u) ? u : [u, ''];
-    const m = /^(\d+) 号$/.exec(zh), [kanji, kana] = String(ja).split(' ');
-    if (!m || !kana) { problems.push(`表里有一组认不出是几号：${ja} / ${zh}`); continue; }
-    const n = +m[1];
-    if (kanjiOf(n) !== kanji) problems.push(`表里的「${ja}」写的是 ${n} 号，汉字应该是「${kanjiOf(n)}」`);
-    if (listed.has(n)) problems.push(`表里 ${n} 号写了两次`);
-    listed.set(n, {kanji, kana});
+for (const row of pt.learn.rule.rows) {
+  const head = /^(\d+) 号$/.exec(String(row[0]));
+  for (const cell of row) {
+    if (!Array.isArray(cell)) continue;
+    for (const u of cell) {
+      const ja = Array.isArray(u) ? u[0] : u, [kanji, kana] = String(ja).split(' '), n = dayOf.get(kanji);
+      if (!n || !kana) { problems.push(`表里有一组认不出是几号：${ja}`); continue; }
+      if (head && +head[1] !== n) problems.push(`表里写着 ${head[1]} 号，念法那一格却是「${ja}」`);
+      if (listed.has(n)) problems.push(`表里 ${n} 号写了两次`);
+      listed.set(n, {kanji, kana});
+    }
   }
 }
 // 2. 个位 7、9 的念法从表里 17、19 号的例子取
