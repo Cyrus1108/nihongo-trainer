@@ -2,6 +2,8 @@
 """本地服务测试：python tests/server_test.py
 进度一律写进临时文件夹，不会碰真正的进度记录。"""
 import json
+import msvcrt
+import socket
 import subprocess
 import sys
 import tempfile
@@ -52,6 +54,300 @@ def post(path, obj, headers=None, raw=None):
             return r.status, r.read()
     except urllib.error.HTTPError as e:
         return e.code, e.read()
+
+
+def lines_of(folder, name="reviews.jsonl"):
+    p = Path(folder) / name
+    return p.read_bytes().split(b"\n") if p.exists() else []
+
+
+def free_port():
+    """一个现在没人听的端口（不是 8765、8791）。"""
+    while True:
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+        s.close()
+        if port not in (8765, PORT):
+            return port
+
+
+def now_ms():
+    return int(time.time() * 1000)
+
+
+def hardening(check):
+    """2026-11-14 审阅实测查出来的那批：半行、坏字节、锁住的文件、主机名、校验、合并接口、同一个端口两个服务、备份的名字、配置读不了。"""
+    good = {"t": 1794480000000, "d": "2026-11-12", "item": "te-01", "ok": True, "ans": "買って", "ms": 1234}
+    # 页面正常写的记录：t 是 Date.now()，d 是本地日期，ms 是答题用时
+    page = {"t": now_ms(), "d": time.strftime("%Y-%m-%d"), "item": "vc-01", "ok": False, "ans": "二类", "ms": 5321, "plays": 2, "slow": 0, "place": 1}
+    check("页面正常写的记录照收，字段一个不少", server.clean_review(page) == page and server.clean_flag({**page, "kind": "answer"})["t"] == page["t"])
+
+    # ---- 校验收严（纯函数） ----
+    rej = lambda **kw: _raises(lambda: server.clean_review({**good, **kw}))
+    check("日期：末尾带换行、全角数字、不是真的日期、多一位都拒收", rej(d="2026-11-14\n") and rej(d="２０２６-１１-１４") and rej(d="2026-02-30")
+          and rej(d="2026-13-01") and rej(d="2026-11-140") and rej(d=20261114) and not rej(d="2024-02-29"))
+    check("t：不是有限的数、早于 2020 年、晚于现在加一天都拒收；现在和 2020-01-01 照收", rej(t=float("inf")) and rej(t=float("nan")) and rej(t=0)
+          and rej(t=server.T_MIN - 1) and rej(t=now_ms() + 2 * server.DAY_MS) and rej(t=True) and rej(t="1794480000000")
+          and not rej(t=now_ms()) and not rej(t=server.T_MIN) and not rej(t=now_ms() + server.DAY_MS - 60000))
+    keep_ms = lambda v: server.clean_review({**good, "ms": v}).get("ms")
+    check("ms：0 到一天之间才留，超出、负数、无穷、不是数就丢掉这个字段，整条照收",
+          keep_ms(0) == 0 and keep_ms(server.DAY_MS) == server.DAY_MS and keep_ms(1234.9) == 1234 and all(keep_ms(v) is None for v in
+          (server.DAY_MS + 1, -1, float("inf"), float("nan"), "12", True)))
+    check("孤立的代理字符拒收（ans、item 都算）；成对的照收", rej(ans="\ud800") and rej(item="a\udc00")
+          and server.clean_review({**good, "ans": "\U0001F600"})["ans"] == "\U0001F600"
+          and _raises(lambda: server.clean_flag({**good, "kind": "audio", "ans": "\ud800"})))
+    check("JSON 里的 Infinity、NaN、嵌套太深都拒收", _raises(lambda: server.parse_body(b'{"t": Infinity}')) and _raises(lambda: server.parse_body(b'[NaN]'))
+          and _raises(lambda: server.parse_body(b"[" * 4000 + b"]" * 4000)) and _raises(lambda: server.parse_body(b'"\xff"'))
+          and server.parse_body(b'{"a": "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[["}') == {"a": "[" * 40})
+
+    # ---- 走服务 ----
+    with tempfile.TemporaryDirectory() as tmp:
+        log = Path(tmp) / "reviews.jsonl"
+        p = start(tmp)
+        try:
+            evil = {"Host": f"evil.example:{PORT}"}
+            check("主机名不对：GET 和 POST 都回 403，什么都没写", get_h("/api/state", evil)[0] == 403 and get_h("/", evil)[0] == 403
+                  and post("/api/review", good, evil)[0] == 403 and post("/api/merge", {"recs": [good]}, evil)[0] == 403 and not log.exists())
+            check("主机名不带端口、端口不对也回 403；localhost 加端口照收", get_h("/api/state", {"Host": "127.0.0.1"})[0] == 403
+                  and get_h("/api/state", {"Host": "127.0.0.1:8765"})[0] == 403 and post("/api/review", good, {"Host": f"localhost:{PORT}"})[0] == 200)
+            check("来源检查还在：主机名对、来源是别的网站也拒收", post("/api/review", good, {"Origin": "http://evil.example"})[0] == 403)
+
+            codes = {name: post("/api/review", None, raw=raw) for name, raw in {
+                "inf": b'{"t": Infinity, "d": "2026-11-12", "item": "x", "ok": true}',
+                "ans": b'{"t": 1794480000000, "d": "2026-11-12", "item": "x", "ok": true, "ans": "\\ud800"}',
+                "deep": b"[" * 4000 + b"]" * 4000,
+                "nl": b'{"t": 1794480000000, "d": "2026-11-14\\n", "item": "x", "ok": true}',
+                "wide": '{"t": 1794480000000, "d": "２０２６-１１-１４", "item": "x", "ok": true}'.encode("utf-8"),
+                "utf8": b'{"t": 1794480000000, "d": "2026-11-12", "item": "\xff", "ok": true}',
+            }.items()}
+            check("Infinity、孤立代理字符、嵌套 4000 层、日期带换行、全角日期、坏的 UTF-8：都回 400 的 JSON，连接没断",
+                  all(c == 400 and "error" in json.loads(b) for c, b in codes.values()))
+            n0 = len([x for x in lines_of(tmp) if x])
+            c, _ = post("/api/review", None, raw=b'{"t": 1794480000000, "d": "2026-11-12", "item": "big-ms", "ok": true, "ms": 1e400}')
+            last = json.loads(lines_of(tmp)[-2])
+            check("ms 是 1e400：整条照收，只丢掉 ms", c == 200 and last["item"] == "big-ms" and "ms" not in last and len([x for x in lines_of(tmp) if x]) == n0 + 1)
+            check("服务挨了这些还活着", get("/api/state")[0] == 200)
+
+            # 半行：上次写到一半
+            with log.open("ab") as fh:
+                fh.write(b'{"t": 17944800')
+            c, _ = post("/api/review", {**good, "item": "after-half"})
+            raw = log.read_bytes()
+            st = json.loads(get("/api/state")[1])
+            check("文件末尾有半行时再存一条：先补换行，新的一条完整地占一行，读得出来，半行算一行坏的",
+                  c == 200 and raw.endswith(b'{"t": 17944800\n' + server.encode_line(server.clean_review({**good, "item": "after-half"})))
+                  and st["log"][-1]["item"] == "after-half" and "1 行读不了" in " ".join(st["errors"]))
+            with (Path(tmp) / "flags.jsonl").open("ab") as fh:
+                fh.write(b'{"t": 1')
+            c = post("/api/flag", {**good, "kind": "audio"})[0]
+            st = json.loads(get("/api/state")[1])
+            check("标记也一样：半行后面补换行，新的一条读得出来", c == 200 and len(st["flags"]) == 1 and st["flags"][0]["kind"] == "audio")
+
+            # 坏的 UTF-8 字节
+            with log.open("ab") as fh:
+                fh.write(b'{"t": 1794480000000, "d": "2026-11-12", "item": "bad-\xff", "ok": true}\n')
+            post("/api/review", {**good, "item": "after-bad"})
+            code, body = get("/api/state")
+            st = json.loads(body)
+            check("记录里有一个坏的 UTF-8 字节：照常回 200，只跳过那一行，前后的都读得出", code == 200 and "2 行读不了" in " ".join(st["errors"])
+                  and st["log"][-1]["item"] == "after-bad" and any(r["item"] == "after-half" for r in st["log"]))
+
+            # 读的时候用同一套校验
+            with log.open("ab") as fh:
+                fh.write(b'{"t": 1794480000000, "d": "2026-11-12\\n", "item": "nl", "ok": true}\n{"t": Infinity, "d": "2026-11-12", "item": "inf", "ok": true}\n')
+            st = json.loads(get("/api/state")[1])
+            check("读的时候也照同一套：日期带换行、Infinity 的行算坏行", "4 行读不了" in " ".join(st["errors"]) and not any(r["item"] in ("nl", "inf") for r in st["log"]))
+
+            # 被别的程序锁住
+            fh = log.open("rb")
+            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, max(1, log.stat().st_size))
+            try:
+                code, body = get("/api/state")
+            finally:
+                fh.seek(0)
+                msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, max(1, log.stat().st_size))
+                fh.close()
+            check("记录被别的程序锁住：回 503 和一句说明，连接没断；解锁后照常", code == 503 and "读不了" in json.loads(body)["error"] and get("/api/state")[0] == 200)
+
+            # 合并接口
+            before = log.read_bytes()
+            early = {**good, "t": 1794400000000, "item": "early"}
+            recs = [{**good, "item": "m-1"}, {**good, "item": "m-1"}, good, {**good, "d": "x"}, early, {**good, "t": 1794480000000.7, "item": "m-2"}]
+            code, body = post("/api/merge", {"recs": recs})
+            res = json.loads(body)
+            after = log.read_bytes()
+            added = [json.loads(x) for x in after[len(before):].split(b"\n") if x]
+            check("合并接口：按 int(t)|item 和文件里的、这一批前面的去重，不合格的不收，比最后一条早的照写",
+                  code == 200 and res == {"added": 3, "dup": 2, "bad": 1} and after.startswith(before) and [r["item"] for r in added] == ["m-1", "early", "m-2"]
+                  and added[2]["t"] == 1794480000000)
+            again = json.loads(post("/api/merge", {"recs": recs})[1])
+            check("同一批再并一次：一条都不加", again == {"added": 0, "dup": 5, "bad": 1} and log.read_bytes() == after)
+            check("合并接口：正文不对回 400", post("/api/merge", {"recs": "x"})[0] == 400 and post("/api/merge", [good])[0] == 400
+                  and post("/api/merge", None, raw=b"[" * 5000 + b"]" * 5000)[0] == 400 and post("/api/merge", {"recs": [good] * (server.MERGE_RECS + 1)})[0] == 400)
+            big = {"recs": [{**good, "item": f"b-{i}", "ans": "あ" * 150} for i in range(5000)]}
+            check("合并接口：正文 2MB 以内照收，超过 2MB 回 400", len(json.dumps(big).encode()) > server.MERGE_MAX and post("/api/merge", big)[0] == 400
+                  and len(json.dumps({"recs": big["recs"][:1500]}).encode()) > 1024 * 1024
+                  and json.loads(post("/api/merge", {"recs": big["recs"][:1500]})[1])["added"] == 1500)
+        finally:
+            p.kill(); p.wait()
+
+    # 同一个端口不许起两个服务
+    with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as tmp2:
+        port = free_port()
+        a = run_server(tmp, port)
+        b = run_server(tmp2, port)
+        try:
+            out = b["out"]
+            st = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/state", timeout=3).read())
+            st2 = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port + 1}/api/state", timeout=3).read())
+            check("同一个端口起第二个服务：它换到下一个端口并说出来，原来的端口还是第一个在答",
+                  f"改用 {port + 1}" in out and f"127.0.0.1:{port + 1}/" in out and Path(st["progressDir"]).resolve() == Path(tmp).resolve()
+                  and Path(st2["progressDir"]).resolve() == Path(tmp2).resolve())
+        finally:
+            for s in (a, b):
+                s["p"].kill(); s["p"].wait()
+
+    # 题库格式不对、配置读不了
+    with tempfile.TemporaryDirectory() as tmp:
+        cdir, prog = Path(tmp) / "content", Path(tmp) / "p"
+        cdir.mkdir(); prog.mkdir()
+        (cdir / "a.json").write_text("[1, 2]", encoding="utf-8")
+        (cdir / "b.json").write_text('{"items": []}', encoding="utf-8")
+        cfg = Path(tmp) / "config.json"
+        cfg.write_text('{"newPerDay": 60,,}', encoding="utf-8")
+        old = server.CONTENT, server.CONFIG
+        server.CONTENT, server.CONFIG = cdir, cfg
+        try:
+            st = server.load_state(prog)
+            errs = " ".join(st["errors"])
+            check("题库是数组不是对象：记进 errors，别的题库照读", len(st["packs"]) == 1 and st["packs"][0]["pack"] == "b" and "a.json" in errs)
+            check("config.json 读不了：errors 里有一句大白话（哪一行、现在用默认的、摸底关着），设置退回默认",
+                  "config.json 读不了" in errs and "第 1 行" in errs and "摸底" in errs and st["config"]["newPerDay"] == server.DEFAULT_CONFIG["newPerDay"])
+            cfg.write_text("[]", encoding="utf-8")
+            check("config.json 不是一组设置：同样说出来", "不是一组设置" in " ".join(server.load_state(prog)["errors"]))
+            cfg.write_bytes(b'{"newPerDay": 60}')
+            check("config.json 好了：不再提示", "config.json" not in " ".join(server.load_state(prog)["errors"]) and server.load_state(prog)["config"]["newPerDay"] == 60)
+        finally:
+            server.CONTENT, server.CONFIG = old
+        cfg.write_text("{坏的", encoding="utf-8")
+        s = run_server(str(prog), free_port(), env={"NIHONGO_CONFIG": str(cfg)})
+        try:
+            check("config.json 读不了：启动时打印一句", "设置有问题" in s["out"] and "config.json 读不了" in s["out"])
+        finally:
+            s["p"].kill(); s["p"].wait()
+
+    # 备份只认自己的文件；网盘那份比内容
+    with tempfile.TemporaryDirectory() as tmp:
+        prog, dest, mirror = Path(tmp) / "p", Path(tmp) / "b", Path(tmp) / "m"
+        prog.mkdir(); dest.mkdir(); mirror.mkdir()
+        log = prog / "reviews.jsonl"
+        log.write_bytes(b'{"a":1}\n')
+        odd = ["reviews-2099-01-01.jsonl", "reviews-２０２６-１１-０１.jsonl", "reviews-2026-02-30.jsonl", "reviews-2026-11-1.jsonl", "Reviews-2026-11-01.jsonl"]
+        for name in odd:
+            (dest / name).write_bytes(b'{"x":0}\n{"x":0}\n')
+        bk = server.Backup(prog, dest, mirror)
+        bk.ensure("2026-11-14")
+        check("备份文件夹里名字不对、日期是假的、日期在今天以后的文件：不当成备份，不比、不删", bk.status["error"] is None
+              and (dest / "reviews-2026-11-14.jsonl").read_bytes() == b'{"a":1}\n' and all((dest / n).exists() for n in odd)
+              and [f.name for f in bk.snapshots()] == ["reviews-2026-11-14.jsonl"])
+        check("今天以后的日期不算：is_backup_name", server.is_backup_name("reviews-2026-11-14.jsonl", "2026-11-14")
+              and not server.is_backup_name("reviews-2026-11-15.jsonl", "2026-11-14") and not server.is_backup_name("reviews-2026-11-14.jsonl\n", "2026-11-14"))
+        (mirror / "reviews-2026-11-14.jsonl").write_bytes(b'{"a":9}\n')   # 一样长、内容不同
+        again = server.Backup(prog, dest, mirror)
+        again.ensure("2026-11-14")
+        check("网盘里同名的那份一样长、内容不同：换成本机的", (mirror / "reviews-2026-11-14.jsonl").read_bytes() == b'{"a":1}\n' and again.status["mirrorError"] is None)
+
+
+def _raises(fn):
+    try:
+        fn()
+    except ValueError:
+        return True
+    return False
+
+
+def get_h(path, headers):
+    req = urllib.request.Request(BASE + path, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=3) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+
+
+def run_server(data_dir, port, env=None):
+    """起一个服务，读它打印的头几行，直到打印出地址。返回 {p, out}。"""
+    import os
+    p = subprocess.Popen([sys.executable, str(ROOT / "server.py"), "--port", str(port), "--data", data_dir, "--no-open"],
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env={**os.environ, "PYTHONIOENCODING": "utf-8", **(env or {})})
+    out = []
+    for _ in range(30):
+        ln = p.stdout.readline().decode("utf-8", "replace")
+        if not ln:
+            break
+        out.append(ln)
+        if "训练台地址" in ln:
+            break
+    return {"p": p, "out": "".join(out)}
+
+
+def phone_merge(check):
+    """tools/phone_merge.mjs：有服务在听就经过 /api/merge 写；没有才直接写。一律带 --via，不碰 8765。"""
+    tool = str(ROOT / "tools" / "phone_merge.mjs")
+    base = {"d": "2026-11-12", "ok": True, "ans": "x", "ms": 900}
+
+    def run(dump, log, bak, via, write=True):
+        cmd = ["node", tool, "--dump", str(dump), "--log", str(log), "--via", via] + (["--write", "--backup", str(bak)] if write else [])
+        r = subprocess.run(cmd, capture_output=True)
+        return r.returncode, (r.stdout + r.stderr).decode("utf-8", "replace")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        prog, other, dump, bak = t / "p", t / "o", t / "dump", t / "bak"
+        for d in (prog, other, dump):
+            d.mkdir()
+        log = prog / "reviews.jsonl"
+        orig = b"".join(server.encode_line({"t": 1794480000000 + i, **base, "item": f"pc-{i}"}) for i in range(3))
+        log.write_bytes(orig)
+        phone = [{"t": 1794480000000 + 10 + i, **base, "item": f"ph-{i}"} for i in range(3)] + [{"t": 1794480000000, **base, "item": "pc-0"}]
+        early = {"t": 1794400000000, **base, "item": "ph-early"}
+        (dump / "a.json").write_text(json.dumps({"recs": phone + [early, {"t": "x"}]}), encoding="utf-8")
+        nobody = f"http://127.0.0.1:{free_port()}"
+
+        code, out = run(dump, log, bak, nobody, write=False)
+        check("并手机记录，只看：列出要加 4 条、有 1 条比最后一条早，什么都没写", code == 0 and "要追加 4 条" in out and "1 条比电脑上最后一条" in out and log.read_bytes() == orig)
+        code, out = run(dump, log, bak, nobody)
+        check("没有服务在听、要直接写：比最后一条早的照旧不写，整份不动", code == 3 and log.read_bytes() == orig and "没有写入" in out)
+
+        s = run_server(str(other), free_port())
+        try:
+            via = f"http://127.0.0.1:{s['out'].split('127.0.0.1:')[1].split('/')[0]}"
+            code, out = run(dump, log, bak, via)
+            check("服务写的是另一份记录：停下，不写", code == 5 and "不是同一个文件" in out and log.read_bytes() == orig and not (other / "reviews.jsonl").exists())
+        finally:
+            s["p"].kill(); s["p"].wait()
+
+        s = run_server(str(prog), free_port())
+        try:
+            via = f"http://127.0.0.1:{s['out'].split('127.0.0.1:')[1].split('/')[0]}"
+            code, out = run(dump, log, bak, via)
+            after = log.read_bytes()
+            added = [json.loads(x) for x in after[len(orig):].split(b"\n") if x]
+            baks = list(bak.glob("reviews-并回之前-*.jsonl"))
+            check("有服务在听：经过 /api/merge 写，比最后一条早的照写并说出来；先备份，原来的一个字节没变，多出来的正是这 4 条",
+                  code == 0 and "经过" in out and "1 条比电脑上最后一条" in out and after.startswith(orig)
+                  and sorted(r["item"] for r in added) == ["ph-0", "ph-1", "ph-2", "ph-early"] and len(baks) == 1 and baks[0].read_bytes() == orig)
+            code, out = run(dump, log, bak, via)
+            check("再并一次：没有要追加的，什么都没写", code == 0 and "没有要追加的" in out and log.read_bytes() == after)
+        finally:
+            s["p"].kill(); s["p"].wait()
+
+        log.write_bytes(orig)
+        (dump / "a.json").write_text(json.dumps({"recs": phone}), encoding="utf-8")
+        code, out = run(dump, log, bak, nobody)
+        check("没有服务在听、都比最后一条晚：直接追加（原来的做法）", code == 0 and "直接追加了 3 条" in out
+              and log.read_bytes().startswith(orig) and len([x for x in log.read_bytes().split(b"\n") if x]) == 6)
 
 
 def main():
@@ -372,6 +668,9 @@ def main():
               server.private_dir_for("x", None, {"privateAudio": str(root)}) == (None, None) and server.private_dir_for("x", str(root), {}) == (root, None)
               and server.private_dir_for(None, None, {"privateAudio": str(root)}) == (root, None) and server.private_dir_for(None, None, {}) == (None, None)
               and server.private_dir_for(None, None, {"privateAudio": str(base / "nope")})[0] is None and "找不到" in server.private_dir_for(None, None, {"privateAudio": str(base / "nope")})[1])
+
+    hardening(check)
+    phone_merge(check)
 
     bad = [n for n, ok in checks if not ok]
     print(f"\n{len(checks) - len(bad)}/{len(checks)} 通过")

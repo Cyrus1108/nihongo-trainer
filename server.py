@@ -7,10 +7,13 @@
 每天第一次用到时把进度记录复制一份到备份文件夹（默认在「文档」下，项目文件夹之外）。
 """
 import argparse
+import hashlib
 import json
+import math
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -29,7 +32,7 @@ CLIP_ID = re.compile(r"^[A-Za-z0-9_-]+$")   # 私人录音按题目 id 取，id 
 SAMPLE = ROOT / "style-sample"   # 样张：还没确认的做法先放这里给他看
 CLIP_DIR = APP / "audio" / "items"   # 听力题录好的配音，一题一个文件，登记在 index.json
 CLIP_TYPES = (".mp3", ".wav", ".ogg")
-CONFIG = ROOT / "config.json"
+CONFIG = Path(os.environ["NIHONGO_CONFIG"]) if os.environ.get("NIHONGO_CONFIG") else ROOT / "config.json"   # 环境变量只给测试用
 DEFAULT_CONFIG = {"newPerDay": 20, "reviewCap": 80, "focus": 3, "examDate": "2027-12-05", "examDateTentative": True, "browser": "chrome"}
 EDGE_PATHS = (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe")
 CHROME_PATHS = (r"C:\Program Files\Google\Chrome\Application\chrome.exe", r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
@@ -39,12 +42,18 @@ MIME = {
     ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
     ".json": "application/json; charset=utf-8", ".mp3": "audio/mpeg", ".svg": "image/svg+xml", ".png": "image/png",
 }
-DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+DAY = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}\Z")   # 不用 \d 和 $：\d 会收全角数字，$ 会放过末尾的换行
 LOCK = threading.Lock()
 LOG_NAME = "reviews.jsonl"
 FLAG_NAME = "flags.jsonl"   # 他标出「这题有问题」的记录，和作答记录分开放
 FLAG_KINDS = ("answer", "audio", "unclear")   # 答案不对、念错了、题目看不懂
-BACKUP_NAME = re.compile(r"^reviews-\d{4}-\d{2}-\d{2}\.jsonl$")
+BACKUP_NAME = re.compile(r"^reviews-([0-9]{4}-[0-9]{2}-[0-9]{2})\.jsonl\Z")   # \Z 不放过末尾的换行，日期还要是真的、不晚于今天（is_backup_name）
+DAY_MS = 86400000
+T_MIN = 1577836800000        # 2020-01-01（UTC）的毫秒数；记录的 t 不能比它早
+MAX_DEPTH = 32               # 收到的 JSON 最多嵌套几层；真的记录只有两层
+REVIEW_MAX = 8192            # 一条作答、一条标记的正文上限
+MERGE_MAX = 2 * 1024 * 1024  # /api/merge 的正文上限
+MERGE_RECS = 20000           # /api/merge 一次最多几条
 BACKUP_FOLDER = "日语训练台备份"
 KEEP_BACKUPS = 14
 MIRROR_RETRY = 60            # 网盘那份没放成时，至少隔这么多秒再试
@@ -91,18 +100,134 @@ def read_json(path: Path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def config_problem(e) -> str:
+    """config.json 读不了时给他看的一句话。"""
+    if isinstance(e, json.JSONDecodeError):
+        why = f"第 {e.lineno} 行第 {e.colno} 个字附近写法不对"
+    elif isinstance(e, UnicodeDecodeError):
+        why = "文件不是 UTF-8 编码"
+    elif isinstance(e, OSError):
+        why = "打不开，可能正被别的程序占着"
+    else:
+        why = str(e)
+    return (f"设置文件 config.json 读不了（{why}），这次全部用默认设置：每天新题 {DEFAULT_CONFIG['newPerDay']} 道，"
+            f"摸底和学习引擎都是关着的。改好 config.json 后刷新页面就会用上；备份放哪、私人录音这几项要重启服务才生效。")
+
+
 def read_config(errors=None) -> dict:
     config = dict(DEFAULT_CONFIG)
     if CONFIG.exists():
         try:
             got = read_json(CONFIG)
             if not isinstance(got, dict):
-                raise ValueError("不是对象")
+                raise ValueError("里面不是一组设置")
             config.update(got)
         except (OSError, ValueError) as e:
             if errors is not None:
-                errors.append(f"config.json 读不了：{e}")
+                errors.append(config_problem(e))
     return config
+
+
+# ---------- 收进来的 JSON 和记录的校验 ----------
+
+def _no_constant(name):
+    raise ValueError(f"不收 {name}")
+
+
+_DEPTH_TOKENS = re.compile(r'"(?:[^"\\]|\\.)*"|[\[\]{}]', re.S)
+
+
+def json_depth(text: str) -> int:
+    """数 JSON 最深嵌套几层（字符串里的括号不算）。json 模块遇到很深的嵌套会抛 RecursionError，先数一遍挡在外面。"""
+    depth = top = 0
+    for m in _DEPTH_TOKENS.finditer(text):
+        tok = m.group()
+        if tok in "[{":
+            depth += 1
+            if depth > top:
+                top = depth
+                if top > MAX_DEPTH:
+                    return top
+        elif tok in "]}":
+            depth -= 1
+    return top
+
+
+def parse_body(raw: bytes):
+    """把收到的正文解成 JSON：必须是 UTF-8，不收 Infinity、NaN，嵌套不能太深。出错一律 ValueError。"""
+    text = raw.decode("utf-8")   # UnicodeDecodeError 也是 ValueError
+    if json_depth(text) > MAX_DEPTH:
+        raise ValueError("嵌套太深")
+    return json.loads(text, parse_constant=_no_constant)
+
+
+def is_day(s) -> bool:
+    """正好十个 ASCII 字符的 YYYY-MM-DD，并且是真的日期。"""
+    if not isinstance(s, str) or len(s) != 10 or not DAY.fullmatch(s):
+        return False
+    try:
+        date(int(s[:4]), int(s[5:7]), int(s[8:]))
+    except ValueError:
+        return False
+    return True
+
+
+def is_num(x) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+
+
+def good_t(t) -> bool:
+    """时间戳：有限的数，毫秒，在 2020-01-01 到现在加一天之间。"""
+    return is_num(t) and T_MIN <= t <= time.time() * 1000 + DAY_MS
+
+
+def encode_line(rec: dict) -> bytes:
+    """一条记录写进文件的样子。字符串里有孤立的代理字符（存不成 UTF-8）就抛 ValueError。"""
+    try:
+        return (json.dumps(rec, ensure_ascii=False) + "\n").encode("utf-8")
+    except UnicodeEncodeError:
+        raise ValueError("里面有存不成 UTF-8 的字符") from None
+
+
+def append_bytes(path: Path, data: bytes) -> None:
+    """追加到文件末尾。文件最后一个字节不是换行（上次写到一半留下的半行），先补一个，免得把这一条也拖坏。调用时要拿着 LOCK。"""
+    with path.open("a+b") as fh:
+        fh.seek(0, os.SEEK_END)
+        if fh.tell() > 0:
+            fh.seek(-1, os.SEEK_END)
+            if fh.read(1) != b"\n":
+                data = b"\n" + data
+        fh.seek(0, os.SEEK_END)
+        fh.write(data)
+        fh.flush()
+        os.fsync(fh.fileno())
+
+
+class Unreadable(Exception):
+    """记录文件在，但读不了（多半是被别的程序锁住了）。"""
+
+
+def read_records(path: Path, clean):
+    """二进制逐行读，每行单独解码、单独校验。返回 (合格的记录, 坏行数)。坏一行只跳过这一行。
+    文件读不了抛 Unreadable，不当作「没有记录」。"""
+    out, bad = [], 0
+    if not path.exists():
+        return out, bad
+    try:
+        with path.open("rb") as fh:
+            for raw in fh:
+                if not raw.strip():
+                    continue
+                try:
+                    rec = clean(parse_body(raw.strip()))
+                    encode_line(rec)
+                    out.append(rec)
+                except (ValueError, RecursionError):
+                    bad += 1
+    except OSError as e:
+        raise Unreadable(f"{path.name} 现在读不了，多半是被别的程序（网盘同步、杀毒软件、编辑器）占着。"
+                         f"什么都没丢，关掉那个程序后刷新页面。") from None
+    return out, bad
 
 
 def backup_dir_for(data, backup_arg, config, home: Path):
@@ -131,6 +256,19 @@ def mirror_dir_for(data, mirror_arg, config):
     return None
 
 
+def is_backup_name(name: str, today=None) -> bool:
+    m = BACKUP_NAME.fullmatch(name)
+    return bool(m) and is_day(m.group(1)) and m.group(1) <= (today or date.today().isoformat())
+
+
+def file_hash(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 16), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def continues(src: Path, old: Path) -> bool:
     """进度记录只追加，所以现在的文件应该以旧备份的内容开头。"""
     if src.stat().st_size < old.stat().st_size:
@@ -156,13 +294,14 @@ class Backup:
                        "mirror": str(self.mirror) if self.mirror else None, "mirrorLast": None, "mirrorError": None}
 
     @staticmethod
-    def listing(folder: Path):
+    def listing(folder: Path, today=None):
+        """备份文件夹里算作备份的文件：名字正好是 reviews-YYYY-MM-DD.jsonl、日期是真的、不晚于今天。别的文件不比也不删。"""
         if not folder.is_dir():
             return []
-        return sorted((f for f in folder.iterdir() if f.is_file() and BACKUP_NAME.match(f.name)), key=lambda f: f.name)
+        return sorted((f for f in folder.iterdir() if f.is_file() and is_backup_name(f.name, today)), key=lambda f: f.name)
 
     def snapshots(self):
-        return self.listing(self.dest)
+        return self.listing(self.dest, self.day)
 
     def ensure(self, today=None):
         today = today or date.today().isoformat()
@@ -197,12 +336,12 @@ class Backup:
         have = target.stat().st_size if target.is_file() else -1
         if have > size:
             return f"网盘里的 {newest.name} 比本机的长，没有覆盖。请检查 {self.mirror}。"
-        if have != size:
+        if have != size or file_hash(target) != file_hash(newest):   # 一样长不等于一样，比内容
             tmp = self.mirror / (newest.name + ".tmp")
             shutil.copyfile(newest, tmp)
             os.replace(tmp, target)
         self.status["mirrorLast"] = newest.name[8:18]
-        for old in self.listing(self.mirror)[:-KEEP_BACKUPS]:
+        for old in self.listing(self.mirror, self.day)[:-KEEP_BACKUPS]:
             try:
                 old.unlink()
             except OSError:
@@ -242,6 +381,8 @@ def load_state(progress: Path, test_mode: bool = False, backup=None, private=Non
     for f in sorted(CONTENT.glob("*.json")):
         try:
             pack = read_json(f)
+            if not isinstance(pack, dict):
+                raise ValueError("不是一个题库（最外层应当是对象）")
             pack.setdefault("pack", f.stem)
             packs.append(pack)
         except (OSError, ValueError) as e:
@@ -256,27 +397,15 @@ def load_state(progress: Path, test_mode: bool = False, backup=None, private=Non
         for it in pack.get("items") if isinstance(pack.get("items"), list) else []:
             if isinstance(it, dict) and it.get("id") in private_clips and isinstance(it.get("audio"), str):
                 clips[it["id"]] = {"file": "paudio/" + it["id"], "text": it["audio"]}
-    log, bad = [], 0
-    path = progress / LOG_NAME
-    if path.exists():
-        with path.open(encoding="utf-8") as fh:
-            for line in fh:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    rec = json.loads(line)
-                    if isinstance(rec, dict) and isinstance(rec.get("item"), str) and DAY.match(str(rec.get("d", ""))):
-                        log.append(rec)
-                    else:
-                        bad += 1
-                except ValueError:
-                    bad += 1
+    log, bad = read_records(progress / LOG_NAME, clean_review)   # 读不了抛 Unreadable，由接口回 503
     if bad:
         errors.append(f"进度记录里有 {bad} 行读不了，已跳过")
+    flags, fbad = read_records(progress / FLAG_NAME, clean_flag)
+    if fbad:
+        errors.append(f"「这题有问题」的记录里有 {fbad} 行读不了，已跳过")
     # testMode：进度文件夹是手动指定的（测试用），页面的自动自检只在这种时候才允许运行
     return {"config": config, "packs": packs, "log": log, "errors": errors, "progressDir": str(progress), "testMode": test_mode,
-            "backup": dict(backup.status) if backup else None, "flags": read_flags(progress), "clips": clips,
+            "backup": dict(backup.status) if backup else None, "flags": flags, "clips": clips,
             "accepts": list(COUNTS)}   # 这个服务认得哪些可选字段：页面靠它知道服务是不是新的，旧服务会把不认得的字段丢掉
 
 
@@ -287,22 +416,23 @@ def clean_review(body) -> dict:
     item, day, ok, t = body.get("item"), body.get("d"), body.get("ok"), body.get("t")
     if not isinstance(item, str) or not 0 < len(item) <= 100:
         raise ValueError("item 不对")
-    if not isinstance(day, str) or not DAY.match(day):
+    if not is_day(day):
         raise ValueError("d 不对")
     if not isinstance(ok, bool):
         raise ValueError("ok 不对")
-    if not isinstance(t, (int, float)) or isinstance(t, bool):
+    if not good_t(t):
         raise ValueError("t 不对")
     rec = {"t": int(t), "d": day, "item": item, "ok": ok}
     ans, ms = body.get("ans"), body.get("ms")
     if isinstance(ans, str):
         rec["ans"] = ans[:200]
-    if isinstance(ms, (int, float)) and not isinstance(ms, bool):
+    if is_num(ms) and 0 <= ms <= DAY_MS:   # 用时超出一天就不要这个字段
         rec["ms"] = int(ms)
     for key in COUNTS:   # 可有可无的字段：不对就丢掉，不拒收整条记录（拒收的话页面会一直重试）
         n = body.get(key)
         if isinstance(n, int) and not isinstance(n, bool) and 0 <= n <= 999:
             rec[key] = n
+    encode_line(rec)   # 有存不成 UTF-8 的字符就整条拒收
     return rec
 
 
@@ -313,24 +443,24 @@ def clean_flag(body) -> dict:
     item, day, t, kind = body.get("item"), body.get("d"), body.get("t"), body.get("kind")
     if not isinstance(item, str) or not 0 < len(item) <= 100:
         raise ValueError("item 不对")
-    if not isinstance(day, str) or not DAY.match(day):
+    if not is_day(day):
         raise ValueError("d 不对")
-    if not isinstance(t, (int, float)) or isinstance(t, bool):
+    if not good_t(t):
         raise ValueError("t 不对")
-    if kind not in FLAG_KINDS:
+    if not isinstance(kind, str) or kind not in FLAG_KINDS:
         raise ValueError("kind 不对")
     rec = {"t": int(t), "d": day, "item": item, "kind": kind}
     if isinstance(body.get("ans"), str):
         rec["ans"] = body["ans"][:200]
+    encode_line(rec)
     return rec
 
 
 def append_flag(progress: Path, rec: dict) -> None:
+    data = encode_line(rec)
     progress.mkdir(parents=True, exist_ok=True)
-    with LOCK, (progress / FLAG_NAME).open("a", encoding="utf-8", newline="\n") as fh:
-        fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
-        fh.flush()
-        os.fsync(fh.fileno())
+    with LOCK:
+        append_bytes(progress / FLAG_NAME, data)
 
 
 def read_clips(folder=None) -> dict:
@@ -403,36 +533,98 @@ def read_private(root, folder=None, errors=None):
 
 
 def read_flags(progress: Path) -> list:
-    path, out = progress / FLAG_NAME, []
-    if path.exists():
-        with path.open(encoding="utf-8") as fh:
-            for line in fh:
-                try:
-                    rec = json.loads(line)
-                except ValueError:
-                    continue
-                if isinstance(rec, dict) and isinstance(rec.get("item"), str) and rec.get("kind") in FLAG_KINDS:
-                    out.append(rec)
-    return out
+    return read_records(progress / FLAG_NAME, clean_flag)[0]
 
 
 def append_review(progress: Path, rec: dict, backup=None) -> None:
+    data = encode_line(rec)
     progress.mkdir(parents=True, exist_ok=True)
     with LOCK:
         if backup:
             backup.ensure()   # 服务开着过了一天，写新的一天之前先备份
-        with (progress / LOG_NAME).open("a", encoding="utf-8", newline="\n") as fh:
-            fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
-            fh.flush()
-            os.fsync(fh.fileno())
+        append_bytes(progress / LOG_NAME, data)
+
+
+def rec_key(rec) -> str:
+    return f"{int(rec['t'])}|{rec['item']}"
+
+
+def existing_keys(path: Path) -> set:
+    """文件里已有记录的「时间|题目」。只要能解出 t 和 item 就算（坏行、不合格的行也拿来去重，宁可少并不重复）。"""
+    keys = set()
+    if not path.exists():
+        return keys
+    with path.open("rb") as fh:
+        for raw in fh:
+            try:
+                r = json.loads(raw.decode("utf-8"), parse_constant=_no_constant)
+                if isinstance(r, dict) and is_num(r.get("t")) and isinstance(r.get("item"), str):
+                    keys.add(rec_key(r))
+            except (ValueError, RecursionError):
+                continue
+    return keys
+
+
+def merge_reviews(progress: Path, recs, backup=None) -> dict:
+    """并进一批作答（手机上答的）：每条过 clean_review，按「时间|题目」和文件里已有的、这一批前面的去重，在同一把锁里一次追加。
+    追加进去的可以比文件里最后一条早，页面按时间重排。"""
+    good, bad = [], 0
+    for raw in recs:
+        try:
+            good.append(clean_review(raw))
+        except ValueError:
+            bad += 1
+    progress.mkdir(parents=True, exist_ok=True)
+    path = progress / LOG_NAME
+    with LOCK:
+        if backup:
+            backup.ensure()
+        have = existing_keys(path)
+        add, dup = [], 0
+        for rec in good:
+            k = rec_key(rec)
+            if k in have:
+                dup += 1
+                continue
+            have.add(k)
+            add.append(rec)
+        if add:
+            append_bytes(path, b"".join(encode_line(r) for r in add))
+    return {"added": len(add), "dup": dup, "bad": bad}
 
 
 def make_handler(progress: Path, test_mode: bool = False, backup=None, private=None, private_note=None):
     class Handler(BaseHTTPRequestHandler):
         server_version = "Nihongo/1"
+        timeout = 30   # 正文迟迟不来的连接不一直占着线程
 
         def log_message(self, fmt, *args):  # 不刷屏
             pass
+
+        def host_ok(self) -> bool:
+            """只认 127.0.0.1:<端口> 和 localhost:<端口>。别的主机名（比如把恶意域名解析到本机）一律不答。"""
+            port = self.server.server_address[1]
+            return (self.headers.get("Host") or "").strip().lower() in (f"127.0.0.1:{port}", f"localhost:{port}")
+
+        def guarded(self, fn):
+            """任何没料到的异常都回一句 JSON，不断开连接、不让线程带着异常退出。"""
+            try:
+                if not self.host_ok():
+                    return self.send_json(403, {"error": "主机名不对"})
+                return fn()
+            except (ConnectionError, TimeoutError):
+                raise
+            except Exception as e:
+                try:
+                    self.send_json(500, {"error": f"服务出了没料到的错：{type(e).__name__}"})
+                except Exception:
+                    pass
+
+        def do_GET(self):
+            return self.guarded(self.get)
+
+        def do_POST(self):
+            return self.guarded(self.post)
 
         def send(self, code: int, body: bytes, ctype: str):
             self.send_response(code)
@@ -446,13 +638,17 @@ def make_handler(progress: Path, test_mode: bool = False, backup=None, private=N
         def send_json(self, code: int, obj):
             self.send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"), MIME[".json"])
 
-        def do_GET(self):
+        def get(self):
             path = urlparse(self.path).path
             if path == "/api/state":
                 if backup:
                     with LOCK:
                         backup.ensure()   # 打开页面时顺便看一眼：过了一天要备份，网盘那份没放成要再试
-                return self.send_json(200, load_state(progress, test_mode, backup, private, private_note))
+                try:
+                    state = load_state(progress, test_mode, backup, private, private_note)
+                except Unreadable as e:
+                    return self.send_json(503, {"error": str(e)})
+                return self.send_json(200, state)
             if path.startswith("/paudio/"):      # 私人素材的录音：只按题目 id 给，路径由服务自己从题库里查，不接受外面传进来的路径
                 clip = read_private(private)[1].get(path[len("/paudio/"):]) if private else None
                 if not clip:
@@ -472,35 +668,60 @@ def make_handler(progress: Path, test_mode: bool = False, backup=None, private=N
                 return self.send_json(404, {"error": "没有这个文件"})
             self.send(200, target.read_bytes(), MIME[target.suffix])
 
-        def do_POST(self):
-            what = {"/api/review": "review", "/api/flag": "flag"}.get(urlparse(self.path).path)
+        def post(self):
+            what = {"/api/review": "review", "/api/flag": "flag", "/api/merge": "merge"}.get(urlparse(self.path).path)
             if not what:
                 return self.send_json(404, {"error": "没有这个接口"})
             origin = self.headers.get("Origin")
             host = self.headers.get("Host", "")
-            if origin and urlparse(origin).netloc != host:   # 别的网站不能替你写进度
+            if origin and urlparse(origin).netloc.lower() != host.strip().lower():   # 别的网站不能替你写进度
                 return self.send_json(403, {"error": "来源不对"})
             try:
                 size = int(self.headers.get("Content-Length", "0"))
             except ValueError:
                 size = -1
-            if not 0 < size <= 8192:
+            if not 0 < size <= (MERGE_MAX if what == "merge" else REVIEW_MAX):
+                left = min(size, 16 * 1024 * 1024)   # 先把正文读掉（最多 16MB），对方才收得到这句回应，而不是连接被掐断
+                while left > 0:
+                    chunk = self.rfile.read(min(left, 1 << 16))
+                    if not chunk:
+                        break
+                    left -= len(chunk)
                 return self.send_json(400, {"error": "内容大小不对"})
             try:
-                body = json.loads(self.rfile.read(size).decode("utf-8"))
-                rec = clean_review(body) if what == "review" else clean_flag(body)
-            except (ValueError, UnicodeDecodeError) as e:
+                body = parse_body(self.rfile.read(size))
+                if what == "merge":
+                    recs = body.get("recs") if isinstance(body, dict) else None
+                    if not isinstance(recs, list) or len(recs) > MERGE_RECS:
+                        raise ValueError(f"要有 recs，是一列记录，最多 {MERGE_RECS} 条")
+                else:
+                    rec = clean_review(body) if what == "review" else clean_flag(body)
+            except (ValueError, RecursionError) as e:
                 return self.send_json(400, {"error": f"记录格式不对：{e}"})
             try:
+                if what == "merge":
+                    return self.send_json(200, merge_reviews(progress, recs, backup))
                 if what == "review":
                     append_review(progress, rec, backup)
                 else:
                     append_flag(progress, rec)
             except OSError as e:
-                return self.send_json(500, {"error": f"写不进文件：{e}"})
+                return self.send_json(500, {"error": f"写不进文件：{e.strerror or e}"})
             self.send_json(200, {"ok": True})
 
     return Handler
+
+
+class Server(ThreadingHTTPServer):
+    """不许两个服务占同一个端口。HTTPServer 默认开地址复用，在 Windows 上这会让第二个服务也绑得上 8765，
+    看着正常、请求却还是旧的那个在答。这里关掉复用，Windows 上再要独占绑定。"""
+    allow_reuse_address = False
+    daemon_threads = True
+
+    def server_bind(self):
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
 
 def main():
@@ -519,7 +740,10 @@ def main():
 
     data = args.data or os.environ.get("NIHONGO_DATA")
     progress = Path(data).resolve() if data else main_checkout(ROOT) / "progress"
-    cfg = read_config()
+    cfg_errors = []
+    cfg = read_config(cfg_errors)
+    for msg in cfg_errors:
+        print(f"设置有问题  {msg}", flush=True)
     backup = Backup(progress, backup_dir_for(data, args.backup, cfg, Path.home()), mirror_dir_for(data, args.mirror, cfg))
     private, private_note = private_dir_for(data, args.private, cfg)
     with LOCK:
@@ -528,13 +752,16 @@ def main():
     httpd = None
     for port in range(args.port, args.port + 10):
         try:
-            httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(progress, bool(data), backup, private, private_note))
+            httpd = Server(("127.0.0.1", port), make_handler(progress, bool(data), backup, private, private_note))
             break
         except OSError:
             continue
     if httpd is None:
         print(f"端口 {args.port} 到 {args.port + 9} 都被占用了。")
         return 1
+    if httpd.server_address[1] != args.port:
+        print(f"端口 {args.port} 已经被占用（可能是之前开的服务还没关），这次改用 {httpd.server_address[1]}。"
+              f"旧的那个窗口要是还开着，先关掉它，再重新打开。", flush=True)
     url = f"http://127.0.0.1:{httpd.server_address[1]}/"
     print(f"训练台地址  {url}", flush=True)
     print(f"进度记录在  {progress}", flush=True)
