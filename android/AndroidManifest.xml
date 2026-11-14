@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 一屏 WebView 的壳。故意不声明 INTERNET 权限，页面和壳都发不出网络请求，页面文件全从安装包的 assets 里读。 -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="app.nihongo.trainer">
+    <!-- versionCode / versionName 由 build.mjs 交给 aapt2 填（清单里写了的话 aapt2 给的版本号不起作用，试装时踩到过） -->
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
+    <!-- 安卓 11 起要写明会找哪类应用，不然 TextToSpeech 找不到系统的语音引擎 -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+    <application
+        android:label="@string/app_name"
+        android:allowBackup="false"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <!-- WebView 的用量统计和安全浏览由系统的 WebView、Google Play 服务代为上传，App 没有联网权限不一定挡得住。两样都关 -->
+        <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />
+        <meta-data android:name="android.webkit.WebView.EnableSafeBrowsing" android:value="false" />
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:configChanges="mcc|mnc|locale|layoutDirection|fontScale|touchscreen|navigation|orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|uiMode|density"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
