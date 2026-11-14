@@ -285,6 +285,11 @@ function playLead(l, then) {
   const tts = () => { leadU = jaVoice && !l.noTts ? speakJa(l.text, l.rate) : null; if (leadU) leadU.onend = done; else done(); };
   if (stubVoice) document.body.dataset.leadSrc = l.src || '';   // 测试时记下这一段放的是哪个录音（空着就是交给浏览器语音）
   if (l.src) {   // 录好的配音；放不出来就退回浏览器语音
+    // 录音有多长，要等它读进来才知道；按字数估的会偏短（两个字的词估 1.4 秒，录音自己就有 1.3 秒，还要加上读文件的时间），
+    // 自动跳题照估的走，就会在录音放完之前换题，下一题的声音把它打断（2026-11-14 他在听写单词上遇到的）。
+    // 所以先按上限等；长度一到手改成「这么长再加一点余量」；放完的通知一到，done 把它清零，马上可以跳
+    leadUntil = Date.now() + 8000;
+    qAudio.onloadedmetadata = () => { const d = qAudio.duration; if (k === voiceSeq && isFinite(d) && d > 0) leadUntil = Date.now() + Math.min(8000, d * 1000 + 600); };
     qAudio.onended = done; qAudio.onerror = () => { if (k !== voiceSeq) return; playing = null; tts(); };
     qAudio.volume = VOICE_VOL * (l.gain || 1);
     qAudio.src = l.src; qAudio.defaultPlaybackRate = qAudio.playbackRate = 1; playing = qAudio; qAudio.play().catch(() => {});
