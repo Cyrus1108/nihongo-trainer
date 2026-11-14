@@ -161,6 +161,7 @@ button{font:inherit;color:inherit}
 .q-script b,.q-script span{white-space:pre-line}   /* 成段的对话，原文和中文按说话人分行 */
 .q-why b.big,.q-script b.big{font:700 var(--fs-title)/1.3 var(--ja)}
 .q-why b[lang^=zh]{font-family:var(--zh)}
+.q-why .q-pick{display:block;overflow-wrap:anywhere}   /* 读法选择题答错：他选的那个读法是哪个词，接在解释下面另起一行 */
 .q-foot{display:flex;justify-content:flex-end;gap:10px;min-height:40px;flex-wrap:wrap}
 /* 「这题有问题」：平时不抢眼，靠左放，和右边的「下一题」分开 */
 .flagbox{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-right:auto}
@@ -200,7 +201,7 @@ button{font:inherit;color:inherit}
 .vprev .pv-q{display:flex;align-items:baseline;gap:4px 12px;min-width:0;overflow:hidden;white-space:nowrap}
 .vprev .pv-q>*{flex:none}
 .vprev .pv-q b.a{color:var(--hot2)}
-.vprev .pv-q>.pv-m{flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;color:var(--dim)}   /* 读法题的意思：一行放不下就省略，不折行 */
+.vprev .pv-q>.pv-m{flex:0 1 auto;line-height:1.4;overflow:hidden;text-overflow:ellipsis;color:var(--dim)}   /* 读法题的意思：一行放不下就省略，不折行 */
 .vprev .pv-s{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px;min-width:0}
 .go-l{font-weight:700;color:var(--hot2)}
 .voice.pv .bars{display:none}

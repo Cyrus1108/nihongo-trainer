@@ -954,7 +954,7 @@ function answer(given) {
   } else {
     sfx.no(); shake();
     const l = pickLine('wrong', LINES.wrong); say(l.ja, l.zh);
-    qWhy.innerHTML = `<b lang="${it.type === 'choice' && it.oz ? 'zh-Hans' : 'ja'}"${bigAns(it.answer) ? ' class="big"' : ''}>${esc(it.answer)}</b><span>${esc(it.why || '')}</span>`;
+    qWhy.innerHTML = `<b lang="${it.type === 'choice' && it.oz ? 'zh-Hans' : 'ja'}"${bigAns(it.answer) ? ' class="big"' : ''}>${esc(it.answer)}</b><span>${esc(it.why || '')}</span>${pickedHTML(it, given)}`;
     qWhy.hidden = false;
     qWhy.animate([{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], {duration: 280, easing: EASE});
   }
@@ -1211,6 +1211,29 @@ function wordFacts(w) {
 }
 // 读法题（题干就是那个词，答案是读音：看汉字选读音、看汉字打读音）的中文意思，和词页上「意思」那一行同一个来源。别的题、查不到意思的词是空的
 const readMean = it => (it && it.skill === 'vocab' && !it.qz && !it.oz && it.q === Core.wordKey(it) && wordsOf().has(it.q) ? wordFacts(it.q).mean : '');
+// 读法选择题答错时，他选的那串假名是题库里哪个词、什么意思（2026-11-14 他要的）。只从题库里找：读法正好是这串假名的词，
+// 意思和词页同一个来源；最多列两个，找不到就不写。按读法分好记住（题库读进来以后就不变）
+let readMemo = null;
+function wordsByRead() {
+  if (readMemo) return readMemo;
+  readMemo = new Map();
+  for (const w of wordsOf().keys()) {
+    const f = wordFacts(w), r = f.read || (KANA.test(w) ? w : '');
+    if (!r || !f.mean) continue;
+    if (!readMemo.has(r)) readMemo.set(r, []);
+    readMemo.get(r).push({w, mean: f.mean});
+  }
+  return readMemo;
+}
+function pickedHTML(it, given) {
+  if (!it || it.skill !== 'vocab' || it.type !== 'choice' || it.qz || it.oz || it.q !== Core.wordKey(it)) return '';
+  const g = String(given);
+  if (g === it.answer) return '';
+  const hits = (wordsByRead().get(g) || []).filter(x => x.w !== it.q).slice(0, 2);
+  if (!hits.length) return '';
+  const one = x => `「<span lang="ja">${esc(x.w)}</span>」，${esc(x.mean)}`;
+  return `<span class="q-pick">你选的 <span lang="ja">${esc(g)}</span> 是${hits.map(one).join('；也可能是')}。</span>`;
+}
 // 一道题属于哪一页：单词题进这个词的页，别的进它的知识点
 const pageOf = it => (it.skill === 'vocab' && wordsOf().has(Core.wordKey(it)) ? {kind: 'w', id: Core.wordKey(it)} : {kind: 'p', id: it.points[0]});
 const pageNameHTML = pg => (pg.kind === 'w' ? `<span lang="ja">${esc(pg.id)}</span>` : esc(pointById.get(pg.id).name));
