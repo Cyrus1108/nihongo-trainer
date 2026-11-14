@@ -193,13 +193,27 @@ def hardening(check):
             res = json.loads(body)
             after = log.read_bytes()
             added = [json.loads(x) for x in after[len(before):].split(b"\n") if x]
-            check("合并接口：按 int(t)|item 和文件里的、这一批前面的去重，不合格的不收，比最后一条早的照写",
-                  code == 200 and res == {"added": 3, "dup": 2, "bad": 1} and after.startswith(before) and [r["item"] for r in added] == ["m-1", "early", "m-2"]
+            check("合并接口：按 int(t)|item 和文件里的、这一批前面的去重，不合格的不收，比最后一条早的照写（这一批按日期、时间排好再写）",
+                  code == 200 and res == {"added": 3, "dup": 2, "bad": 1} and after.startswith(before) and [r["item"] for r in added] == ["early", "m-1", "m-2"]
                   and added[2]["t"] == 1794480000000)
             again = json.loads(post("/api/merge", {"recs": recs})[1])
             check("同一批再并一次：一条都不加", again == {"added": 0, "dup": 5, "bad": 1} and log.read_bytes() == after)
             check("合并接口：正文不对回 400", post("/api/merge", {"recs": "x"})[0] == 400 and post("/api/merge", [good])[0] == 400
                   and post("/api/merge", None, raw=b"[" * 5000 + b"]" * 5000)[0] == 400 and post("/api/merge", {"recs": [good] * (server.MERGE_RECS + 1)})[0] == 400)
+            # 一批里今天的排在昨天前面：按（日期，时间）稳定排好再追加，文件里原有的一字不动
+            before2 = log.read_bytes()
+            mix = [{**good, "d": "2026-11-14", "t": 1794600000000, "item": "s-today-1"}, {**good, "d": "2026-11-13", "t": 1794590000000, "item": "s-yest-2"},
+                   {**good, "d": "2026-11-14", "t": 1794500000000, "item": "s-today-0"}, {**good, "d": "2026-11-13", "t": 1794510000000, "item": "s-yest-1"},
+                   {**good, "d": "2026-11-13", "t": 1794510000000, "item": "s-yest-1b"}, {**good, "d": "2026-11-13", "t": 1794510000000.4, "item": "s-yest-1"}]
+            res2 = json.loads(post("/api/merge", {"recs": mix})[1])
+            after2 = log.read_bytes()
+            got = [json.loads(x) for x in after2[len(before2):].split(b"\n") if x]
+            check("合并接口：一批按（日期，时间）稳定排序后追加（今天的不会排在昨天前面），同一刻的保持原来的先后，去重照旧，文件里原有的不动",
+                  res2 == {"added": 5, "dup": 1, "bad": 0} and after2.startswith(before2)
+                  and [r["item"] for r in got] == ["s-yest-1", "s-yest-1b", "s-yest-2", "s-today-0", "s-today-1"])
+            # 排好的这一批在页面的整理里不会有「晚到的」：昨天的在今天的前面
+            seq = [(r["d"], r["t"]) for r in got]
+            check("合并接口：追加的这一批里日期不往回走", all(seq[i] <= seq[i + 1] for i in range(len(seq) - 1)))
             big = {"recs": [{**good, "item": f"b-{i}", "ans": "あ" * 150} for i in range(5000)]}
             check("合并接口：正文 2MB 以内照收，超过 2MB 回 400", len(json.dumps(big).encode()) > server.MERGE_MAX and post("/api/merge", big)[0] == 400
                   and len(json.dumps({"recs": big["recs"][:1500]}).encode()) > 1024 * 1024
