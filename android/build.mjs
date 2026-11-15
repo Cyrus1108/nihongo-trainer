@@ -5,13 +5,17 @@
 //   --log           带进安装包的「电脑上的记录」（seed-log.json）。不给就用一份空的。不要直接指向 progress/ 里的文件，先拷一份
 //   --test          测试版：页面的 ?selftest 才起作用（会往 App 的记录里写假作答，只装在模拟器里）。测试版一定是调试版
 //   --debug         带 debuggable：电脑能连进 WebView 量东西（android/probe.mjs 要它）。默认是正式版（给他装的那一份）
+//   --sync          同步的设置文件（JSON）。只读里面的 url 和 key 两项，写进安装包的 assets/sync-config.json；别的（续期令牌之类）一概不读进安装包。
+//                   不给就和以前一样：不同步、清单里没有联网权限、页面上不出现同步那一行。正式版的 url 必须是 https；
+//                   测试版、调试版装上以后只连本机（10.0.2.2），地址是别的就一个请求都不发（docs/同步的约定.md 12.1）
 //   不带值的参数（--test、--debug）当作「是」；不认识的参数直接报错，不悄悄打出别的版本
+// 构建完自动跑 android/check_apk.mjs：包里没有令牌、没有只限私人使用的素材、清单里的权限和明文对得上。不过就停下
 // 环境变量：KS_PASS（必填，签名口令）、KS（签名文件，默认 ~/.android/debug.keystore）、KS_ALIAS（默认 androiddebugkey）、
 //           ANDROID_SDK（默认 %LOCALAPPDATA%\Android\Sdk）。
 // 步骤：做页面（android/make_web.mjs）→ 放进 build/assets/www → aapt2 编译、链接资源 → javac → d8 → aapt add → zipalign → apksigner。
 // 输出：android/build/nihongo-trainer.apk。build/ 整个被 .gitignore 忽略。
-import { execFileSync } from 'node:child_process';
-import { existsSync, unlinkSync, rmdirSync, mkdirSync, mkdtempSync, readdirSync, statSync, copyFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, unlinkSync, rmdirSync, mkdirSync, mkdtempSync, readdirSync, statSync, copyFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
@@ -24,10 +28,34 @@ for (let i = 0; i < args.length; i++) {
   if (!args[i].startsWith('--')) { console.error(`看不懂的参数：${args[i]}`); process.exit(2); }
   if (args[i + 1] !== undefined && !args[i + 1].startsWith('--')) opt[k] = args[++i]; else opt[k] = '1';
 }
-for (const k of Object.keys(opt)) if (!['version-code', 'log', 'test', 'debug'].includes(k)) { console.error(`不认识的参数 --${k}（--release 已经不用了：默认就是正式版）`); process.exit(2); }
+for (const k of Object.keys(opt)) if (!['version-code', 'log', 'test', 'debug', 'sync'].includes(k)) { console.error(`不认识的参数 --${k}（--release 已经不用了：默认就是正式版）`); process.exit(2); }
 const on = v => v !== undefined && v !== '0' && v !== 'false';
 const debug = on(opt.debug) || on(opt.test), test = on(opt.test);
 const versionCode = String(parseInt(opt['version-code'] || '1', 10));
+const mode = test ? 'test' : debug ? 'debug' : 'release';
+
+/* ---------- 0. 同步的设置（--sync <文件>）：只读 url 和 key 两项，别的一概不碰、不打包 ---------- */
+// 电脑上现成的 sync.json 里还有续期令牌：那些值只在内存里留着，构建完拿来查「安装包里搜不到」，不打印
+let sync = null, syncSecrets = [];
+if (opt.sync !== undefined) {
+  if (opt.sync === '1' && !existsSync(opt.sync)) { console.error('--sync 后面要给一个文件'); process.exit(2); }
+  let j;
+  try { j = JSON.parse(readFileSync(path.resolve(opt.sync), 'utf8').replace(/^﻿/, '')); } catch (e) { console.error(`--sync 的文件读不了或不是 JSON（${e.message}）`); process.exit(2); }
+  if (!j || typeof j !== 'object' || Array.isArray(j)) { console.error('--sync 的文件里不是一组设置'); process.exit(2); }
+  let u;
+  try { u = new URL(String(j.url)); } catch (e) { console.error('--sync 的文件里 url 不对'); process.exit(2); }
+  if (!['https:', 'http:'].includes(u.protocol) || u.username || u.password || u.search || u.hash || !['', '/'].includes(u.pathname) || /\s/.test(String(j.url))) { console.error('--sync 的 url 要 https:// 开头，只写到域名'); process.exit(2); }
+  if (typeof j.key !== 'string' || !/^[\x21-\x7e]{1,4096}$/.test(j.key)) { console.error('--sync 的文件里没有公开密钥（key）'); process.exit(2); }
+  const local = ['10.0.2.2', '127.0.0.1', 'localhost'].includes(u.hostname);
+  if (mode === 'release' && u.protocol !== 'https:') { console.error('正式版只用 https，--sync 的 url 是 http'); process.exit(2); }
+  if (mode !== 'release' && !local) console.log(`注意：${mode === 'test' ? '测试版' : '调试版'}只连本机，这个安装包装上以后一个同步请求都不会发（状态里写「测试版不同步」）`);
+  sync = {url: String(j.url).replace(/\/+$/, ''), key: j.key, build: mode};
+  (function walk(v, k) {   // 除了 url、key，文件里所有的字符串值都当成「不许进安装包的」
+    if (typeof v === 'string') { if (!['url', 'key'].includes(k) && v.length >= 8) syncSecrets.push(v); }
+    else if (v && typeof v === 'object') for (const [kk, vv] of Object.entries(v)) walk(vv, kk);
+  })(j, '');
+  j = null;
+}
 
 const SDK = process.env.ANDROID_SDK || path.join(process.env.LOCALAPPDATA || '', 'Android', 'Sdk');
 const BT = path.join(SDK, 'build-tools', '35.0.0');
@@ -56,10 +84,26 @@ for (const f of files(web)) { if (path.basename(f) === '.android-web') continue;
 rm(path.dirname(web));   // 临时的那一份里有 seed-log.json（整份作答记录），拷完就删
 if (existsSync(path.dirname(web))) { console.error('临时文件夹删不掉：' + path.dirname(web)); process.exit(1); }
 
-/* ---------- 2. 资源 ---------- */
+if (sync) writeFileSync(path.join(build, 'assets', 'sync-config.json'), JSON.stringify(sync));   // 在 www/ 外面：页面读不到，只有壳读
+
+/* ---------- 2. 清单和资源（给了 --sync 才有联网权限和明文的规矩） ---------- */
 // aapt2、aapt、zipalign 打不开带中文的绝对路径（「日文学习」），所以都在 android/ 里用相对路径跑
-run(exe('aapt2'), ['compile', '--dir', 'res', '-o', 'build/res.zip']);
-run(exe('aapt2'), ['link', '-o', 'build/unsigned.apk', '-I', JAR, '--manifest', 'AndroidManifest.xml',
+const res = path.join(build, 'res');
+for (const f of files(path.join(here, 'res'))) { const to = path.join(res, path.relative(path.join(here, 'res'), f)); mkdirSync(path.dirname(to), {recursive: true}); copyFileSync(f, to); }
+let manifest = readFileSync(path.join(here, 'AndroidManifest.xml'), 'utf8');
+if (sync) {
+  // 正式版一律不许明文；可调试的只对模拟器里宿主机的回环（10.0.2.2）和本机放行明文，给本机的假后端用
+  const local = mode === 'release' ? '' : '\n    <domain-config cleartextTrafficPermitted="true">\n        <domain includeSubdomains="false">10.0.2.2</domain>\n        <domain includeSubdomains="false">127.0.0.1</domain>\n        <domain includeSubdomains="false">localhost</domain>\n    </domain-config>';
+  mkdirSync(path.join(res, 'xml'), {recursive: true});
+  writeFileSync(path.join(res, 'xml', 'network_security_config.xml'), `<?xml version="1.0" encoding="utf-8"?>\n<network-security-config>\n    <base-config cleartextTrafficPermitted="false" />${local}\n</network-security-config>\n`);
+  const a = manifest.split('<application').length, b = manifest.split('<queries>').length;
+  if (a !== 2 || b !== 2) { console.error('AndroidManifest.xml 的样子变了，找不到 <application 或 <queries>'); process.exit(1); }
+  manifest = manifest.replace('<queries>', '<!-- 同步：只有 Sync.java 往打进包的那一个后端发请求，页面本身不联网（壳的拦截器只放行 app.local） -->\n    <uses-permission android:name="android.permission.INTERNET" />\n    <queries>')
+    .replace('<application', `<application\n        android:usesCleartextTraffic="${mode === 'release' ? 'false' : 'true'}"\n        android:networkSecurityConfig="@xml/network_security_config"`);
+}
+writeFileSync(path.join(build, 'AndroidManifest.xml'), manifest);
+run(exe('aapt2'), ['compile', '--dir', 'build/res', '-o', 'build/res.zip']);
+run(exe('aapt2'), ['link', '-o', 'build/unsigned.apk', '-I', JAR, '--manifest', 'build/AndroidManifest.xml',
   '--version-code', versionCode, '--version-name', '0.' + versionCode + (test ? '-test' : debug ? '-debug' : ''), ...(debug ? ['--debug-mode'] : []), 'build/res.zip']);
 
 /* ---------- 3. 代码 ---------- */
@@ -87,4 +131,11 @@ const apk = path.join(build, 'nihongo-trainer.apk');
 run('java', ['-jar', path.join(BT, 'lib', 'apksigner.jar'), 'sign', '--ks', KS, '--ks-pass', 'env:KS_PASS', '--key-pass', 'env:KS_PASS',
   '--ks-key-alias', process.env.KS_ALIAS || 'androiddebugkey', '--out', apk, path.join(build, 'aligned.apk')]);
 run('java', ['-jar', path.join(BT, 'lib', 'apksigner.jar'), 'verify', apk]);
-console.log(`安装包：${apk}（${(statSync(apk).size / 1048576).toFixed(2)} MB，versionCode ${versionCode}${test ? '，测试版' : ''}${debug ? '，调试版' : '，正式版'}）`);
+
+/* ---------- 5. 自动检查：没有令牌、没有只限私人使用的素材、清单对得上 ---------- */
+const chk = spawnSync(process.execPath, [path.join(here, 'check_apk.mjs'), apk, '--mode', mode, ...(sync ? ['--sync-url', sync.url] : [])],
+  {input: JSON.stringify({secrets: syncSecrets, key: sync ? sync.key : null}), encoding: 'utf8', cwd: here});
+process.stdout.write(chk.stdout || ''); process.stderr.write(chk.stderr || '');
+syncSecrets = [];
+if (chk.status !== 0) { console.error('安装包没通过检查，别装、别发：' + apk); process.exit(1); }
+console.log(`安装包：${apk}（${(statSync(apk).size / 1048576).toFixed(2)} MB，versionCode ${versionCode}${test ? '，测试版' : ''}${debug ? '，调试版' : '，正式版'}${sync ? `，同步到 ${sync.url}` : '，不同步'}）`);
