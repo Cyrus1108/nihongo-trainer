@@ -725,6 +725,7 @@ class Sync:
         self.thread = None
         self.access, self.access_until = None, 0.0   # 访问令牌只放内存，过期时间按单调时钟算
         self.last_full = None                 # 上一轮推和拉开始的时间（单调时钟）
+        self.full_done = None                 # 排着或正在做的那一轮推和拉做完时设上的 Event（启动时那一轮还没做完，页面要状态就等它）
         self.secrets = set()                  # 出错的原话放进状态之前要遮掉的：口令、令牌、公开密钥
         self.st = {"busy": False, "last": None, "pushed": 0, "pulled": 0, "error": None, "kind": None}
 
@@ -802,6 +803,8 @@ class Sync:
                 self.thread = threading.Thread(target=self._loop, name="sync", daemon=True)
                 self.thread.start()
             self.want = "full" if full or self.want == "full" else "push"
+            if full:
+                self.full_done = self.next_done
             self.cond.notify()
             return self.next_done
 
@@ -812,8 +815,13 @@ class Sync:
             ev.wait(wait)
 
     def before_state(self):
-        """页面来要状态：离上一轮推和拉开始超过 SYNC_EVERY 秒，先同步一轮（最多等 5 秒）再回答。"""
-        if self.path.exists() and (self.last_full is None or time.monotonic() - self.last_full >= SYNC_EVERY):
+        """页面来要状态：有一轮推和拉排着或正在做（比如启动时那一轮），等它做完；不然离上一轮开始超过 SYNC_EVERY 秒，先同步一轮。都最多等 5 秒。"""
+        if not self.path.exists():
+            return
+        pend = self.full_done
+        if pend is not None and not pend.is_set():
+            pend.wait(SYNC_WAIT)
+        elif self.last_full is None or time.monotonic() - self.last_full >= SYNC_EVERY:
             self.now()
 
     def _loop(self):
@@ -988,6 +996,8 @@ class Sync:
                 rec = clean(parse_body(line.strip()))
             except Exception:   # 坏行不推，游标照样往后走
                 continue
+            if any(isinstance(v, str) and "\x00" in v for v in rec.values()):   # 后端的 jsonb 存不了 \u0000，一行就让整批被拒、游标卡住：这种行留在本机，不推
+                continue
             rows.append({"key": rec_key(rec), "rec": rec})
             ends.append(pos)
         sent = 0
@@ -1069,13 +1079,13 @@ class Sync:
     # ---- 登录 ----
     def login(self, email, password):
         """他在页面上输一次。成功返回 None，不然返回给他看的一句话。口令只在这个函数里用一下，不存、不写日志。"""
-        cfg, err = self.read()
-        if err or cfg is None:
-            return err or "没开同步"
         if not self.lock.acquire(timeout=3 * SYNC_WAIT):
             return "正在同步，等一下再登录"
         self.secrets.add(password)
         try:
+            cfg, err = self.read()   # 拿到锁以后再读：正在做的那一轮可能刚改写过游标
+            if err or cfg is None:
+                return err or "没开同步"
             try:
                 code, raw, _ = self.auth(cfg, "password", {"email": email, "password": password})
             except SyncError as e:

@@ -538,6 +538,13 @@ def sync_tests(check):
         check("同步：联网以后断网时答的两条补上去，错误消失",
               st["error"] is None and {f"{r['t']}|{r['item']}" for r in off} <= {r["key"] for r in fake.visible("sync_reviews", uid)})
 
+        a.req("POST", "/api/review", {**rec("nul-1"), "ans": "a\u0000b"})
+        a.answer("after-nul")
+        st = keep(a.now())
+        items = {r["rec"]["item"] for r in fake.visible("sync_reviews", uid)}
+        check("同步：答案里有空字符的那一行（后端的 jsonb 存不了，会整批被拒）留在本机不推，同一批别的照常推上去",
+              st["error"] is None and "nul-1" not in items and "after-nul" in items and any(json.loads(x)["item"] == "nul-1" for x in a.lines()))
+
         # ---- 很慢、回 500、掐断：做题和存记录照常，状态里有原因；页面最多等 5 秒 ----
         b = svc("b", env={"NIHONGO_SYNC_EVERY": "0"})
         keep(b.login(EMAIL, PASSWORD))
@@ -566,6 +573,23 @@ def sync_tests(check):
         n_req = fake.count()
         keep(a.state())   # a 设的是 3600 秒
         check("同步：离上一轮不到设定的秒数：要状态不联网", fake.count() == n_req)
+
+        # ---- 启动时那一轮还在联网：第一次要状态要等它，交出去的记录里要有拉下来的 ----
+        g = svc("g")
+        keep(g.login(EMAIL, PASSWORD))
+        shown.append(g.stop())
+        fake.insert("sync_reviews", uid, [rec("boot-pull", t=now_ms() - 1000)])
+        fake.mode, fake.slow = "slow", 0.4   # 每个请求慢 0.4 秒：启动那一轮要一秒多
+        try:
+            g = Svc(g.data)
+            svcs.append(g)
+            t0 = time.time()
+            st = keep(g.state())
+            t_first = time.time() - t0
+        finally:
+            fake.mode, fake.slow = "ok", 8.0
+        check(f"同步：启动时那一轮还没做完，第一次要状态等它做完（{t_first:.1f} 秒），交出去的记录里有刚拉下来的",
+              any(r["item"] == "boot-pull" for r in st["log"]) and t_first < 6.5 and st["sync"]["error"] is None)
 
         # ---- 两台电脑各答三题 ----
         c1, c2 = svc("c1"), svc("c2")

@@ -352,6 +352,8 @@ class Handler(BaseHTTPRequestHandler):
                           "rec_size": len(json.dumps(rec, ensure_ascii=False).encode("utf-8")) <= 4096,
                           "key_size": isinstance(key, str) and 3 <= len(key) <= 160,
                           "key_matches": key_of(rec) is not None and key == key_of(rec)}
+                if "\\u0000" in json.dumps(rec):   # jsonb 存不了空字符：整条语句失败
+                    return self.reply(400, {"code": "22P05", "message": "unsupported Unicode escape sequence", "details": "\\u0000 cannot be converted to text."})
                 bad = [n for n, ok in checks.items() if not ok]
                 if bad:
                     return self.reply(400, {"code": "23514", "message": f'new row for relation "{t}" violates check constraint "{t}_{bad[0]}"'})
