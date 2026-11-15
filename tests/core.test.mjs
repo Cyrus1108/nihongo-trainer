@@ -1624,3 +1624,20 @@ test('显示字段：内容检查拦得住写坏的', () => {
   assert.deepEqual(errs(zh), []);
   assert.ok(errs({...zh, qShow: '「{乗|の}せる」是{什|#}么？'}).some(e => e.includes('「」里')));   // 中文的题干只在「」里标
 });
+
+test('显示字段：真实题库里文法题印在学习页上的日语，有汉字的都写了读音（# 和中文的除外）', () => {
+  const g = realItems().filter(i => i.skill === 'grammar');
+  assert.equal(g.length, 168);
+  const kanji = /[㐀-鿿々〆ヶ]/;
+  // 答案是中文、或者是「て形」这类讲文法用的说法的，不标读音（只是排在日语那一格里）
+  const ZH_ANS = new Set(['pot-09', 'js-02', 'pk-04', 'md-04', 'no-02']);
+  const bare = s => Core.showParts(s).filter(p => p[0] === 'text').map(p => p[1]).join('');   // 没包在 {漢字|かな} 里的字
+  let n = 0;
+  for (const it of g) {
+    if (!it.qz && kanji.test(it.q)) { assert.ok(it.qShow, it.id); assert.ok(!kanji.test(bare(it.qShow)), `${it.id} 题干还有没标读音的汉字`); }
+    if (it.qz) for (const m of (it.qShow || it.q).matchAll(/「([^」]+)」/g)) assert.ok(!kanji.test(bare(m[1])), `${it.id} 「」里还有没标读音的汉字`);
+    if (!it.oz && kanji.test(it.answer) && !ZH_ANS.has(it.id)) { assert.ok(it.aShow, it.id); assert.ok(!kanji.test(bare(it.aShow)), it.id); }
+    if (it.qShow || it.aShow) { n++; assert.ok(/学习页上的读音/.test(it.prov || ''), `${it.id} prov 里要写读音照什么`); }
+  }
+  assert.ok(n >= 140, `带读音的题只有 ${n} 道`);
+});
