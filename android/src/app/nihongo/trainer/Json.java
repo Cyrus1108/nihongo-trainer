@@ -151,7 +151,9 @@ final class Json {
             if (j < s.length() && isDigit(s.charAt(j))) { frac = true; i = j; while (i < s.length() && isDigit(s.charAt(i))) i++; }
         }
         String t = s.substring(st, i);
-        if (frac) return Double.valueOf(t);   // 1e400 是 Infinity，和 Python 的 float 一样，校验时当不是有限的数
+        if (frac) return Double.valueOf(t);   // 1e400 是 Infinity，-1e-400 是 -0.0，和 Python 的 float 一样
+        // Python 3.11 起整数超过 4300 位 json.loads 就报错（int 的 max_str_digits），整段都不收；这里一样
+        if (t.length() - (t.charAt(0) == '-' ? 1 : 0) > 4300) throw new Bad("整数超过 4300 位");
         BigInteger b = new BigInteger(t);
         return b.bitLength() < 64 ? (Object) b.longValue() : b;
     }

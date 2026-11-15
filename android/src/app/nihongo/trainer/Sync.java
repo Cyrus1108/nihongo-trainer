@@ -87,8 +87,8 @@ final class Sync {
     private long lastFull = 0;           // 上一轮推和拉开始的时间（elapsedRealtime），0 是还没有
     private Thread worker;
     private String loginEmail, loginPass;
-    private long loginTicket;
-    private final Map<Long, String[]> loginResults = new HashMap<>();
+    private long loginId, loginSeq;
+    private final Map<Long, String[]> loginResults = new HashMap<>();   // 按登录自己的号
 
     // 给页面看的（拿着 st）
     private final Object st = new Object();
@@ -195,23 +195,26 @@ final class Sync {
 
     synchronized boolean isDone(long t) { return done >= t; }
 
-    /** 登录：排进下一轮，这一轮先登录再推和拉。口令只放到工作线程拿走为止。返回号。 */
-    synchronized long login(String email, String password) {
-        if (!on()) return 0;
+    /** 登录：排进下一轮，这一轮先登录再推和拉。口令只放到工作线程拿走为止。
+     *  回 {这一次登录自己的号, 那一轮的号}。每次登录一个号：还没轮到就被后一次顶掉的，马上给它一个结果（说被后一次取代了），不让它一直等。 */
+    synchronized long[] login(String email, String password) {
+        if (!on()) return new long[]{0, 0};
+        if (loginEmail != null && !loginResults.containsKey(loginId))
+            loginResults.put(loginId, new String[]{"", "又点了一次登录，这一次不算，看后一次的结果"});
+        loginId = ++loginSeq;
         loginEmail = email;
         loginPass = password;
         long t = kick(true);
-        loginTicket = t;
-        return t;
+        return new long[]{loginId, t};
     }
 
-    /** 那一次登录的结果：还没有回 null，成了回 {"ok"}，不成回 {"", 原因}。 */
-    synchronized String[] loginResult(long t) { return loginResults.get(t); }
+    /** 那一次登录（按登录自己的号）的结果：还没有回 null，成了回 {"ok"}，不成回 {"", 原因}。 */
+    synchronized String[] loginResult(long id) { return loginResults.get(id); }
 
     private void loop() {
         while (true) {
             boolean full;
-            long id;
+            long id, lid = 0;
             String em = null, pw = null;
             synchronized (this) {
                 while (want == null) { try { wait(); } catch (InterruptedException e) { return; } }
@@ -219,20 +222,22 @@ final class Sync {
                 want = null;
                 id = queued++;
                 if (full) lastFull = SystemClock.elapsedRealtime();
-                if (loginEmail != null && loginTicket == id) { em = loginEmail; pw = loginPass; }
-                loginEmail = null; loginPass = null;
+                if (loginEmail != null) {   // 排着的登录一律在这一轮做（它的号一定是这一轮或更早的）
+                    em = loginEmail; pw = loginPass; lid = loginId;
+                    loginEmail = null; loginPass = null;
+                }
             }
             try {
                 if (em != null) {
                     String err = doLogin(em, pw);
                     pw = null;
-                    synchronized (this) { loginResults.put(id, err == null ? new String[]{"ok"} : new String[]{"", err}); }
+                    synchronized (this) { loginResults.put(lid, err == null ? new String[]{"ok"} : new String[]{"", err}); }
                 }
                 run(full);
             } catch (Throwable e) {   // 没料到的错也只写进状态
                 setErr("同步出了没料到的错：" + e.getClass().getSimpleName(), "net", null);
                 Log.w(TAG, "sync unexpected " + e.getClass().getSimpleName());
-                synchronized (this) { if (em != null && !loginResults.containsKey(id)) loginResults.put(id, new String[]{"", "登录时出了没料到的错：" + e.getClass().getSimpleName()}); }
+                synchronized (this) { if (em != null && !loginResults.containsKey(lid)) loginResults.put(lid, new String[]{"", "登录时出了没料到的错：" + e.getClass().getSimpleName()}); }
             } finally {
                 synchronized (st) { busy = false; }
                 synchronized (this) { done = id; notifyAll(); }
@@ -696,7 +701,7 @@ final class Sync {
         }
         File f = new File(dir, fname);
         long[] res;
-        try { res = MainActivity.Bridge.appendMissingLines(f, lines.toString()); }   // {加了几条, 追加前多长, 追加后多长}
+        try { res = MainActivity.Bridge.appendMissingLines(f, lines.toString(), true); }   // 去重、按（日期，时间）排好再一次追加。回 {加了几条, 追加前多长, 追加后多长}
         catch (IOException e) { throw new SyncErr("net", "拉下来的记录写不进 App 的 " + fname + "（" + why(e) + "）"); }
         n[1] += (int) res[0];
         if (res[0] > 0 && c.getLong("push") == res[1]) movePush(c, f, res[2]);   // 推的游标原来在末尾：跟着挪
@@ -768,7 +773,8 @@ final class Sync {
     static int cmp(Object x, long v) {
         if (x instanceof Long) return Long.compare((Long) x, v);
         if (x instanceof BigInteger) return ((BigInteger) x).compareTo(BigInteger.valueOf(v));
-        return Double.compare((Double) x, (double) v);
+        double d = (Double) x, w = v;   // 不用 Double.compare：它认为 -0.0 比 0 小，Python 认为一样（0 <= -0.0）
+        return d < w ? -1 : d > w ? 1 : 0;
     }
 
     static long trunc(Object x) {

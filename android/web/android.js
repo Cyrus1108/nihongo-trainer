@@ -133,17 +133,17 @@
     if (!(typeof email === 'string' && email.trim().length >= 3 && email.trim().length <= 254 && email.includes('@') && !/[\u0000-\u001f]/.test(email))) return bad('记录格式不对：邮箱不对');
     if (!(typeof password === 'string' && password.length > 0 && password.length <= 1024)) return bad('记录格式不对：口令不对');
     if (!syncStatus().on) return reply({error: '没开同步'}, 404);
-    let t;
-    try { t = String(N.syncLogin(email.trim(), password)); } catch (e) { return reply({ok: false, error: '登录交不给 App', sync: syncStatus()}); }
+    let lid, round;
+    try { [lid, round] = String(N.syncLogin(email.trim(), password)).split('|'); } catch (e) { return reply({ok: false, error: '登录交不给 App', sync: syncStatus()}); }
     body.password = null;
-    // 登录那一个请求最多 5 秒，再留一点
+    // 登录那一个请求最多 5 秒，再留一点。前面有一轮正在做（比如第一次把九百多条推上去）时，登录排在它后面，等不到就照实说
     const end = Date.now() + SYNC_WAIT + 2000;
     let res = '';
-    while (Date.now() < end) { try { res = N.syncLoginResult(t); } catch (e) { res = ''; } if (res) break; await sleep(100); }
-    if (!res) return reply({ok: false, error: '登录接口一直没有回应，过一会儿再试', sync: syncStatus()});
+    while (Date.now() < end) { try { res = N.syncLoginResult(lid); } catch (e) { res = ''; } if (res) break; await sleep(100); }
+    if (!res) return reply({ok: false, error: '登录排在正在做的那一轮同步后面，还没轮到。过一会儿看这一行登没登录上', sync: syncStatus()});
     let j; try { j = JSON.parse(res); } catch (e) { j = {ok: false, error: '登录的结果读不懂'}; }
     if (!j.ok) return reply({ok: false, error: j.error || '没登录上', sync: syncStatus()});
-    await syncWait(t, SYNC_WAIT);   // 登录以后接着推、拉一轮，最多等 5 秒
+    await syncWait(round, SYNC_WAIT);   // 登录以后接着推、拉一轮，最多等 5 秒
     return reply({ok: true, error: null, sync: syncStatus()});
   }
   async function syncNow() {

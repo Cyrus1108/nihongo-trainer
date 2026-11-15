@@ -299,8 +299,12 @@ public class MainActivity extends Activity {
 
         /** 把几行里文件中还没有的（按「时间|题目」，和 server.py 的 existing_keys 同一个算法）追加到末尾。读、比、写在同一把锁里，
          *  两个页面同时补种子、同步同时拉下来，也不会补出两份。传进来的每行必须是一条记录（解不出 t 和 item 就整批不加）。
-         *  回 {加了几条, 追加前文件多长, 追加后多长}。同步拉下来的也走这里（Sync.pull）。 */
-        static long[] appendMissingLines(File f, String text) throws IOException {
+         *  回 {加了几条, 追加前文件多长, 追加后多长}。同步拉下来的也走这里（Sync.pull）。
+         *  sort：去重以后、追加之前，这一批按（日期，时间）稳定排好，和 server.py 的 merge_records 一样（同步拉下来的要；补种子不要，种子照电脑文件里原来的先后）。
+         *  不排的话，一批里今天的排在昨天前面时，昨天那些在手机上就成了今天晚到的，电脑上却不是。文件里原有的一个字节不动。 */
+        static long[] appendMissingLines(File f, String text) throws IOException { return appendMissingLines(f, text, false); }
+
+        static long[] appendMissingLines(File f, String text, boolean sort) throws IOException {
             synchronized (LOCK) {
                 java.util.HashSet<String> have = new java.util.HashSet<>();
                 byte[] cur = new byte[0];
@@ -311,15 +315,31 @@ public class MainActivity extends Activity {
                 for (int s = 0, i = 0; i <= cur.length; i++) {
                     if (i == cur.length || cur[i] == '\n') { String k = Sync.lineKey(cur, s, i - s); if (k != null) have.add(k); s = i + 1; }
                 }
-                StringBuilder add = new StringBuilder();
-                long added = 0;
+                final java.util.List<String> keep = new java.util.ArrayList<>();
+                final java.util.List<Object[]> order = new java.util.ArrayList<>();   // {日期, 时间, 第几行}
                 for (String line : text.split("\n")) {
                     if (line.trim().isEmpty()) continue;
                     byte[] b = line.getBytes(StandardCharsets.UTF_8);
                     String k = Sync.lineKey(b, 0, b.length);
                     if (k == null) throw new IOException("要追加的行不是一条记录");
-                    if (have.add(k)) { add.append(line).append('\n'); added++; }
+                    if (!have.add(k)) continue;
+                    if (sort) {
+                        Object d = null, t = null;
+                        try { Object o = Json.parse(line, 32); d = ((java.util.Map<?, ?>) o).get("d"); t = ((java.util.Map<?, ?>) o).get("t"); } catch (Exception e) { }
+                        if (!(d instanceof String) || !(t instanceof Long)) throw new IOException("要排序的行没有日期和整数的时间");
+                        order.add(new Object[]{d, t, keep.size()});
+                    }
+                    keep.add(line);
                 }
+                if (sort) java.util.Collections.sort(order, new java.util.Comparator<Object[]>() {   // 稳定排序：同一刻的保持这一批里原来的先后
+                    @Override public int compare(Object[] x, Object[] y) {
+                        int c = ((String) x[0]).compareTo((String) y[0]);
+                        return c != 0 ? c : Long.compare((Long) x[1], (Long) y[1]);
+                    }
+                });
+                StringBuilder add = new StringBuilder();
+                for (int i = 0; i < keep.size(); i++) add.append(keep.get(sort ? (Integer) order.get(i)[2] : i)).append('\n');
+                long added = keep.size();
                 long before = f.exists() ? f.length() : 0;
                 if (added > 0) appendTo(f, add.toString());
                 return new long[]{added, before, f.exists() ? f.length() : 0};
@@ -363,7 +383,7 @@ public class MainActivity extends Activity {
 
         /** 登录：口令交给工作线程用一次，不存、不写日志。回号。 */
         @JavascriptInterface
-        public String syncLogin(String email, String password) { return String.valueOf(Sync.get(a).login(email, password)); }
+        public String syncLogin(String email, String password) { long[] r = Sync.get(a).login(email, password); return r[0] + "|" + r[1]; }   // 「登录的号|那一轮的号」
 
         /** 那一次登录：还没结果回空字符串，不然回 {ok, error}。 */
         @JavascriptInterface
