@@ -524,6 +524,42 @@
     return errs;
   }
 
+  /* ---------- 注音 ----------
+     2026-11-15 他要的：读音直接标在汉字上方。这里只管怎么拆，画成 ruby 是页面的事。
+     解释里原有的「漢字（かな）」：题库里的字不动，显示时才拆。 */
+  const RUBY_RE = /([㐀-鿿々〆ヶぁ-ゟァ-ヿー]*[㐀-鿿々〆ヶ][㐀-鿿々〆ヶぁ-ゟァ-ヿー]*)（([ぁ-ゟァ-ヿー]+)）/g;
+  const RUBY_RUN = /[㐀-鿿々〆ヶ]+|[ぁ-ゟァ-ヿー]+/g;
+  const isKanji = c => /[㐀-鿿々〆ヶ]/.test(c);
+  const toHira = s => s.replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60));
+  // 「遅れる」「おくれる」拆成 [['遅','おく'],['れる',null]]：送假名和前面的 お、ご 对得上时，读音只落在汉字上。
+  // 对不上，或者哪一段汉字分到的读音比汉字的字数还少（多半是把前面的中文也算进来了），返回 null，页面就原样留着括号
+  function rubyParts(base, reading) {
+    const runs = String(base).match(RUBY_RUN);
+    if (!runs || runs.join('') !== base) return null;
+    const m = new RegExp('^' + runs.map(r => (isKanji(r[0]) ? '(.+?)' : toHira(r))).join('') + '$').exec(toHira(String(reading)));
+    if (!m) return null;
+    const out = []; let k = 1, at = 0;
+    for (const r of runs) {
+      if (!isKanji(r[0])) { out.push([r, null]); at += r.length; continue; }
+      const len = m[k++].length;
+      if (len < [...r].length) return null;
+      out.push([r, reading.slice(at, at + len)]); at += len;   // 从原来的读音里切，片假名写的读音照原样
+    }
+    return out;
+  }
+  // 一段文字拆成普通文字和要注音的词：['上课是 ', [['授業','じゅぎょう']], '，两个词结尾很像。']
+  function rubySplit(text) {
+    const s = String(text == null ? '' : text), out = []; let last = 0;
+    for (const m of s.matchAll(RUBY_RE)) {   // matchAll 自己抄一份正则，不碰共用的那个的位置
+      const parts = rubyParts(m[1], m[2]);
+      if (!parts) continue;
+      if (m.index > last) out.push(s.slice(last, m.index));
+      out.push(parts); last = m.index + m[0].length;
+    }
+    if (last < s.length) out.push(s.slice(last));
+    return out;
+  }
+
   // 返回错误清单，空数组表示内容没问题。
   function validateContent(packs) {
     const errs = [], pointIds = new Set(), itemIds = new Set();
@@ -552,6 +588,9 @@
       if (!TYPES.includes(it.type)) errs.push(`${w}：type 只能是 ${TYPES.join(' / ')}`);
       if (!str(it.q)) errs.push(`${w}：缺少题干 q`);
       if (!str(it.why)) errs.push(`${w}：缺少解释 why`);
+      if (str(it.why)) {   // 解释里的「漢字（かな）」显示时读音会标到汉字上方：对不上的在这里拦下，免得页面上有的标、有的不标
+        for (const m of it.why.matchAll(RUBY_RE)) if (!rubyParts(m[1], m[2])) errs.push(`${w}：解释里的「${m[0]}」读音和写法对不上（词前面是中文时要空一格）`);
+      }
       if (!str(it.src)) errs.push(`${w}：缺少出处 src`);
       if (!str(it.answer)) errs.push(`${w}：缺少 answer`);
       if (it.type === 'choice') {
@@ -1052,7 +1091,7 @@
 
   const ENGINE = {HALF_LIFE, FRESH_WEIGHT, LAPSE_COST, SOFT_COST, PRIOR, MIN_ANSWERS, MIN_REPEAT, WEAK, WATCH, MS_AWAY, MS_CAP, MIN_SPEED};
 
-  return {LEARNED_AT, wordStats, wordKey, wordGroups, planValue, planDayFor, planStatus, planReport,
+  return {LEARNED_AT, wordStats, wordKey, wordGroups, planValue, planDayFor, planStatus, planReport, rubyParts, rubySplit,
           tidyLog, pickLog, INTERVALS, MATURE, LEVELS, localDay, addDays, dayDiff, nextInterval, replay, itemMastery, levelOf, levelProgress,
           pointStats, focusOrder, buildPlan, sessionState, streak, norm, checkAnswer, seededShuffle, mergePacks, validateContent, checkLearn, LEARN,
           ENGINE, isDrill, drillMode, weakness, activeLessons, buildDrill, drillState, leeches, retention, forecast, dailyStats,

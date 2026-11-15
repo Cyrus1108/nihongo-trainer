@@ -1547,3 +1547,30 @@ test('随机对照：几百份编出来的记录（按时到达、乱序、晚�
   }
   console.log(`提速前后：比了 ${n} 份记录、${total} 项`);
 });
+
+/* ---------- 注音（2026-11-15）：解释里的「漢字（かな）」和听力原文的 furi ---------- */
+test('注音：送假名和前面的 お、ご 对得上时读音只落在汉字上；对不上、或者读音比汉字还少的不拆', () => {
+  assert.deepEqual(Core.rubyParts('遅れる', 'おくれる'), [['遅', 'おく'], ['れる', null]]);
+  assert.deepEqual(Core.rubyParts('お金持ち', 'おかねもち'), [['お', null], ['金持', 'かねも'], ['ち', null]]);
+  assert.deepEqual(Core.rubyParts('間に合う', 'まにあう'), [['間', 'ま'], ['に', null], ['合', 'あ'], ['う', null]]);
+  assert.deepEqual(Core.rubyParts('香港', 'ホンコン'), [['香港', 'ホンコン']]);
+  assert.deepEqual(Core.rubyParts('時々', 'ときどき'), [['時々', 'ときどき']]);
+  assert.equal(Core.rubyParts('遅れる', 'おくれた'), null);
+  assert.equal(Core.rubyParts('毕业是卒業', 'そつ'), null);          // 前面的中文被算进来：五个字只分到两个假名
+  assert.deepEqual(Core.rubySplit('上课是 授業（じゅぎょう），两个词结尾很像。'), ['上课是 ', [['授業', 'じゅぎょう']], '，两个词结尾很像。']);
+  assert.deepEqual(Core.rubySplit('のち 是之后。'), ['のち 是之后。']);
+  assert.deepEqual(Core.rubySplit('毕业是卒業（そつ）'), ['毕业是卒業（そつ）']);
+  assert.deepEqual(Core.rubySplit(''), []);
+  assert.deepEqual(Core.rubySplit(undefined), []);
+});
+
+test('注音：真实题库里每条解释拆开再拼回去一个字不差，写着「漢字（かな）」的都拆得开', () => {
+  let n = 0;
+  for (const it of realItems()) {
+    const parts = Core.rubySplit(it.why || '');
+    const back = parts.map(x => (typeof x === 'string' ? x : x.map(([k]) => k).join('') + '（' + x.map(([k, r]) => r || k).join('') + '）')).join('');
+    assert.equal(back, it.why || '', it.id);
+    n += parts.filter(x => typeof x !== 'string').length;
+  }
+  assert.ok(n > 2000, `拆出来的词只有 ${n} 个`);
+});

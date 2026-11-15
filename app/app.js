@@ -982,7 +982,8 @@ function answer(given) {
   } else {
     sfx.no(); shake();
     const l = wrongLine(combo0, mode === 'place'); say(l.ja, l.zh);   // 连对 10 以上断掉的，换成「断掉了」那几句；摸底答错照旧
-    qWhy.innerHTML = `<b lang="${it.type === 'choice' && it.oz ? 'zh-Hans' : 'ja'}"${bigAns(it.answer) ? ' class="big"' : ''}>${esc(it.answer)}</b><span>${esc(it.why || '')}</span>${pickedHTML(it, given)}`;
+    const whyH = rubyHTML(it.why || '');
+    qWhy.innerHTML = `<b lang="${it.type === 'choice' && it.oz ? 'zh-Hans' : 'ja'}"${bigAns(it.answer) ? ' class="big"' : ''}>${esc(it.answer)}</b><span class="why${rbCls(whyH)}">${whyH}</span>${pickedHTML(it, given)}`;
     qWhy.hidden = false;
     qWhy.animate([{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], {duration: 280, easing: EASE});
   }
@@ -1278,6 +1279,10 @@ const pageOnly = pid => (pageOnlyMemo || (pageOnlyMemo = new Set(content.points.
 const pointsOfWord = w => content.points.filter(p => learnWords(p).includes(w));
 // 例句的注音：{漢字|かな} 写成 ruby；读音以 # 开头的是来源里标了不注的
 const furi = s => esc(s).replace(/\{([^|}]+)\|([^}]+)\}/g, (_, k, r) => (r.startsWith('#') ? k : `<ruby>${k}<rt>${r}</rt></ruby>`));
+/* 解释里的「漢字（かな）」：读音标到汉字上方，括号不要了（2026-11-15 他要的）。题库里的 why 一个字不动，只改显示；
+   送假名对得上的只标在汉字上，对不上的原样留着括号（Core.rubySplit）。带了注音的那一块加 rb，行距要拉开 */
+const rubyHTML = s => Core.rubySplit(s).map(x => (typeof x === 'string' ? esc(x) : x.map(([k, r]) => (r ? `<ruby>${esc(k)}<rt>${esc(r)}</rt></ruby>` : esc(k))).join(''))).join('');
+const rbCls = h => (h.includes('<ruby') ? ' rb' : '');
 
 let learnFrom = 'map', learnStack = [], pendAdv = false;   // pendAdv：进学习页时正等着自动跳到下一题，回来再跳
 const learnTop = () => learnStack[learnStack.length - 1] || null;
@@ -1330,10 +1335,12 @@ function ruleCell(c, k, big) {
 function exHTML(it, m) {
   const last = m[m.length - 1];
   const rec = last ? `<p class="rec"><span class="miss">答错过 ${m.length} 次</span><span class="said">${esc(String(last.d).slice(5))} 你答了「<b lang="${ansLang(it)}">${esc(last.ans || '')}</b>」</span></p>` : '';
-  return `<li class="ex${m.length ? ' missed' : ''}" data-item="${esc(it.id)}"><p class="line">${lineHTML(it)}</p><p class="why">${esc(it.why || '')}</p>${rec}</li>`;
+  const whyH = rubyHTML(it.why || '');   // 解释空着的（原文上标了读音的听力题）不留空行
+  return `<li class="ex${m.length ? ' missed' : ''}" data-item="${esc(it.id)}"><p class="line">${lineHTML(it)}</p>${whyH ? `<p class="why${rbCls(whyH)}">${whyH}</p>` : ''}${rec}</li>`;
 }
 const pinHTML = (pinIt, pin) => `<section class="pin in" id="lPin" data-item="${esc(pinIt.id)}"><span class="k">刚才那一题</span><p class="line">${lineHTML(pinIt)}</p>
-    <p class="said ${pin.ok ? 'ok' : 'no'}">${pin.ok ? '你答对了' : `你答了「<span lang="${ansLang(pinIt)}">${esc(pin.ans || '')}</span>」`}</p><p>${esc(pinIt.why || '')}</p></section>`;
+    <p class="said ${pin.ok ? 'ok' : 'no'}">${pin.ok ? '你答对了' : `你答了「<span lang="${ansLang(pinIt)}">${esc(pin.ans || '')}</span>」`}</p>${pinWhy(pinIt)}</section>`;
+const pinWhy = it => { const h = rubyHTML(it.why || ''); return h ? `<p class="why${rbCls(h)}">${h}</p>` : ''; };
 // 学习页上的题：这一页的所有题 id（「练这 N 题」从里面挑）
 // 「相关」：一排链接，点了进那个知识点的页。label：要不要在前面写「相关」两个字
 const seeHTML = (ids, label = true) => (ids.length ? `<p class="see">${label ? '<span class="k">相关</span>' : ''}${ids.map(id => `<button class="link" type="button" data-see="${esc(id)}">${esc(pointById.get(id).name)}</button>`).join('')}</p>` : '');
@@ -1872,6 +1879,8 @@ async function boot() {
   if (stubVoice) window.__sfx = sfx;   // 只在测试进度上：让测试脚本能单独触发每一种音效，看它放的是哪个文件
   // 同样只在测试进度上：念一段（不给文字就只看现在的状态），看放的是不是录音、音量压了没有、放完有没有清掉等待
   if (stubVoice) window.__lead = text => { if (text) { hush(); const src = readClip(text); playLead({text, rate: 1, src, gain: src ? READ_GAIN : 1}); } return {src: document.body.dataset.leadSrc || '', vol: +qAudio.volume.toFixed(3), cur: qAudio.currentSrc, ended: qAudio.ended, err: !!qAudio.error, until: leadUntil}; };
+  // 同样只在测试进度上：现在是哪一屏、哪一道题（截图脚本要挑着某几道题答错，页面里的变量它够不着）
+  if (stubVoice) window.__cur = () => ({view, id: cur && cur.item ? cur.item.id : '', type: cur && cur.item ? cur.item.type : '', answer: cur && cur.item ? cur.item.answer : '', accept: cur && cur.item && cur.item.accept ? cur.item.accept[0] : ''});
   canListen = content.items.some(i => i.skill === 'listening' && canHear(i));
   const notes = [];
   if (!jaVoice && !stubVoice && content.items.some(i => i.skill === 'listening' && !canHear(i))) notes.push('这个浏览器没有日语语音，没录配音的听力题今天不出。换 Chrome 或 Edge 打开通常会有。');
@@ -1897,7 +1906,7 @@ async function selfTest() {
   const settle = async () => { for (let i = 0; i < 100 && (pending.length || flushing); i++) await tick(50); };
   try {
     out.total = plan.total; out.cards = cardsEl.children.length;
-    const used = {click: 0, key: 0, form: 0, nextBtn: 0, enter: 0, listen: 0, slow: 0, down: 0, read: 0, readG: 0, readL: 0, clip: 0};
+    const used = {click: 0, key: 0, form: 0, nextBtn: 0, enter: 0, listen: 0, slow: 0, down: 0, read: 0, readG: 0, readL: 0, clip: 0, whyRuby: 0};
     const readBad = [];
     const checkRead = it => {   // 每次作答之后调用：单词题念读法，文法题念整句或答案，听力题再放一遍
       const r = document.body.dataset.read || '';
@@ -1934,6 +1943,11 @@ async function selfTest() {
           const combo0 = sess.combo;
           wrongChoice = true; click(btns.find(b => b.dataset.v !== it.answer));
           if (qWhy.hidden) throw new Error('选择题答错后没显示解释');
+          {   // 解释里写着「漢字（かな）」的，读音要标到汉字上方、括号不留；没写的不该有注音（2026-11-15）
+            const want = Core.rubySplit(it.why || '').some(x => typeof x !== 'string'), sp = qWhy.querySelector('.why');
+            if (want !== !!sp.querySelector('ruby') || want !== sp.classList.contains('rb')) throw new Error(`题 ${it.id} 解释里的读音没有标到汉字上方`);
+            if (want) used.whyRuby++;
+          }
           if (combo0 > 0) { if (dCombo.hidden || dCombo.textContent !== `-${combo0}`) throw new Error('连对断了，旁边没有显示减了多少'); used.down++; }
           // 顺手标一次「答案不对」：先点「这题有问题」，再点类别
           if (flagBox.hidden || flagBtn.hidden) throw new Error('答完没有出现「这题有问题」');
@@ -2418,6 +2432,10 @@ async function selfTest() {
       ck('read-clips', !stale.length && !bad.length, JSON.stringify(out.read));
     }
     out.clipHeard = used.clip;   // 这次自检里有几道听力题放的是录音（题库里有录音的才会大于 0）
+    // 注音（2026-11-15）：解释里的「漢字（かな）」拆得对不对；这次自检里答错时看到过几道带注音的解释
+    out.ruby = {why: used.whyRuby};
+    ck('ruby-html', rubyHTML('上课是 授業（じゅぎょう），迟到是 遅れる（おくれる）。') === '上课是 <ruby>授業<rt>じゅぎょう</rt></ruby>，迟到是 <ruby>遅<rt>おく</rt></ruby>れる。'
+      && rubyHTML('お金持ち（おかねもち），有钱人。') === 'お<ruby>金持<rt>かねも</rt></ruby>ち，有钱人。' && rubyHTML('毕业是卒業（そつ）') === '毕业是卒業（そつ）' && rubyHTML('') === '');
     out.readOk = used.read > 0 && used.readG > 0 && used.readL > 0 && !readBad.length; if (readBad.length) out.readBad = readBad.slice(0, 5);
     out.skipOk = out.skip.length > 0 && out.skip.every(x => x === true);
     out.phaseOk = phaseChecked;
