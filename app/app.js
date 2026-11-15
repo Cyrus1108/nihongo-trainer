@@ -1389,6 +1389,12 @@ const REPLAY_IN_LIST = false;
 const SPEAKER = '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M4 9.5h3.2L12 5.6v12.8l-4.8-3.9H4z"/><path class="s w1" d="M15.6 9.2a4 4 0 0 1 0 5.6"/><path class="s w2" d="M18.3 6.6a7.6 7.6 0 0 1 0 10.8"/></svg>';
 const replayBtnHTML = it => (leadOf(it) ? `<button class="btn ico replay" type="button" data-replay="${esc(it.id)}" aria-pressed="false" aria-label="重听这一句" title="重听这一句">${SPEAKER}</button>` : '');
 let replayOn = null, replayT = 0, replayK = 0;   // replayOn：正在放的那个喇叭；replayK：这一次放的编号，旧的结束通知认得出自己过期了
+// 兜底的定时器：放完的通知万一没来，到点也把喇叭恢复原样。只是兜底，宁长勿短，短了会在还在念的时候先复位。
+// 浏览器语音按字数估（照念的速度放宽），不像 playLead 那样封顶 8 秒：整句可以念十几秒。
+// 录音等读到时长再改成「时长加 3 秒」；时长读不到时用 REPLAY_MAX（最长的对话录音是 23 秒）
+const REPLAY_MAX = 60000;
+const replayEst = l => Math.min(REPLAY_MAX, 1500 + l.text.length * 300 / (l.rate || 1));
+let replayReal = false;   // 只给页面自检用：测试进度上也真的放录音（自检先把声音静掉），好走到录音的结束、暂停那条路
 function replayStop() {   // 只把喇叭恢复原样；声音由调用的人停（hush 里会调用这里）
   clearTimeout(replayT); replayT = 0; replayK++;
   if (!replayOn) return;
@@ -1402,12 +1408,20 @@ function replayPlay(btn) {
   if (again || !l) return;
   replayOn = btn; btn.setAttribute('aria-pressed', 'true');
   const k = ++replayK, end = () => { if (k === replayK) replayStop(); };
-  const est = Math.min(8000, 800 + l.text.length * 280);   // 和 playLead 的估法一样
+  const est = replayEst(l);
   if (stubVoice) { document.body.dataset.replayText = l.text; document.body.dataset.replaySrc = l.src || ''; document.body.dataset.replayOn = it.id; }
-  if (stubVoice) { replayT = setTimeout(end, est); return; }   // 测试进度上什么都不放（浏览器语音一句不交出去），按估的时长当作在放；放的是哪个录音记在 data-replay-src
+  if (stubVoice && !(replayReal && l.src)) { replayT = setTimeout(end, est); return; }   // 测试进度上什么都不放（浏览器语音一句不交出去），按估的时长当作在放；放的是哪个录音记在 data-replay-src
   playLead(l, end);
-  if (l.src) { const p = () => { qAudio.removeEventListener('pause', p); end(); }; qAudio.addEventListener('pause', p); replayT = setTimeout(end, 20000); }
-  else replayT = setTimeout(end, est);
+  if (l.src) {
+    const p = () => { qAudio.removeEventListener('pause', p); end(); };
+    const fit = () => {   // 读到时长：兜底的定时器改成「这么长再加 3 秒」
+      qAudio.removeEventListener('loadedmetadata', fit);
+      const d = qAudio.duration;
+      if (k === replayK && isFinite(d) && d > 0) { clearTimeout(replayT); replayT = setTimeout(end, Math.min(REPLAY_MAX, d * 1000 / (qAudio.playbackRate || 1) + 3000)); }
+    };
+    qAudio.addEventListener('pause', p); qAudio.addEventListener('loadedmetadata', fit);
+    replayT = setTimeout(end, REPLAY_MAX);
+  } else replayT = setTimeout(end, est);
 }
 // 学习页上的题：这一页的所有题 id（「练这 N 题」从里面挑）
 // 「相关」：一排链接，点了进那个知识点的页。label：要不要在前面写「相关」两个字
@@ -1950,6 +1964,13 @@ async function boot() {
   if (stubVoice) window.__sfx = sfx;   // 只在测试进度上：让测试脚本能单独触发每一种音效，看它放的是哪个文件
   // 同样只在测试进度上：念一段（不给文字就只看现在的状态），看放的是不是录音、音量压了没有、放完有没有清掉等待
   if (stubVoice) window.__lead = text => { if (text) { hush(); const src = readClip(text); playLead({text, rate: 1, src, gain: src ? READ_GAIN : 1}); } return {src: document.body.dataset.leadSrc || '', vol: +qAudio.volume.toFixed(3), cur: qAudio.currentSrc, ended: qAudio.ended, err: !!qAudio.error, until: leadUntil}; };
+  // 同样只在测试进度上：「重听」真的放录音的那条路。自检的时间是快进的，录音按真的时间放，放完的通知等不到，
+  // 所以另有一个不快进的走查（?fakevoice）用它：__replay(题目 id, true) 打开那道题的学习页、静音、让喇叭真的放录音；不给 id 只看现在的状态
+  if (stubVoice) window.__replay = (id, real) => {
+    if (id === 'pause') { qAudio.pause(); return true; }
+    if (id) { const it = itemById.get(id); if (!it) return null; replayReal = !!real; qAudio.muted = !!real; openPage(pageOf(it), {id, ans: 'x', ok: false}); return (leadOf(it) || {}).src || ''; }
+    return {on: !!replayOn, ct: +qAudio.currentTime.toFixed(2), dur: qAudio.duration, ended: qAudio.ended, paused: qAudio.paused, src: qAudio.currentSrc};
+  };
   // 同样只在测试进度上：现在是哪一屏、哪一道题（截图脚本要挑着某几道题答错，页面里的变量它够不着）
   if (stubVoice) window.__cur = () => ({view, id: cur && cur.item ? cur.item.id : '', type: cur && cur.item ? cur.item.type : '', answer: cur && cur.item ? cur.item.answer : '', accept: cur && cur.item && cur.item.accept ? cur.item.accept[0] : ''});
   canListen = content.items.some(i => i.skill === 'listening' && canHear(i));
@@ -2313,7 +2334,7 @@ async function selfTest() {
       click(btn); await tick(30);
       ck('replay-again-stops', btn.getAttribute('aria-pressed') === 'false' && !document.body.dataset.replayOn);
       // 放完自己恢复（测试进度上什么都不放，按估的时长当作在放）
-      click(btn); await tick(Math.min(8000, 800 + want.length * 280) + 200);
+      click(btn); await tick(replayEst(leadOf(qz)) + 200);
       ck('replay-end', btn.getAttribute('aria-pressed') === 'false' && !document.body.dataset.replayOn);
       // 别的声音一响，这一句停下
       click(btn); await tick(30); hush();
@@ -2330,6 +2351,27 @@ async function selfTest() {
       // 没有可念的题，「刚才那一题」里没有喇叭
       openPage(pageOf(mute), {id: mute.id, ans: 'x', ok: false}); await tick(OUT_MS + 60);
       ck('replay-none', !!$('lPin') && !$('lPin').querySelector('[data-replay]'), mute.id);
+      // 真的放录音的那条路（playLead 加录音的暂停事件）：挑一道有录音的题，把声音静掉，真的放。
+      // 放出来、读到时长；中途暂停（pause），喇叭恢复。放完（ended）那一下这里等不到：自检的时间是快进的，录音按真的时间放，
+      // 快进的兜底定时器总是先到。放完那条路由不快进的走查（?fakevoice 加 window.__replay）去走
+      const rec = g.find(i => { const l = leadOf(i); return l && l.src; });
+      if (rec) {
+        openPage(pageOf(rec), {id: rec.id, ans: 'x', ok: false}); await tick(OUT_MS + 60);
+        const rb = $('lPin') && $('lPin').querySelector('[data-replay]'), src = leadOf(rec).src;
+        const mutedWas = qAudio.muted; qAudio.muted = true; replayReal = true;
+        const r = out.replayReal = {id: rec.id, src, played: false, metaMs: 0, pausedOk: false};
+        try {
+          click(rb); await tick(30);
+          r.played = rb.getAttribute('aria-pressed') === 'true' && qAudio.currentSrc.endsWith(src) && !qAudio.paused;
+          const t0 = Date.now();
+          for (let i = 0; i < 300 && replayOn && !r.metaMs; i++) { await tick(20); if (isFinite(qAudio.duration) && qAudio.duration > 0) r.metaMs = Date.now() - t0; }
+          r.dur = +(qAudio.duration || 0).toFixed(2);
+          const was = !!replayOn; qAudio.pause(); await tick(60);
+          r.pausedOk = was && !replayOn && rb.getAttribute('aria-pressed') === 'false';
+        } finally { replayReal = false; hush(); qAudio.muted = mutedWas; }
+        ck('replay-real-play', r.played && r.metaMs > 0, JSON.stringify(r));
+        ck('replay-real-pause', r.pausedOk, JSON.stringify(r));
+      } else ck('replay-real-play', false, '题库里没有带录音的文法题');
       setToggle(tVoice, '语音', onT === 'true');
       while (view === 'learn') { press('Escape'); await tick(OUT_MS + 60); }
       ck('replay-return', view === 'play' && !sumEl.hidden, view);
