@@ -67,7 +67,7 @@ COUNTS = ("plays", "slow", "drill", "place")   # 听力题：答题前播放了�
 SYNC_NAME = "sync.json"
 SYNC_WAIT = 5            # 页面最多等几秒；每个请求也最多等这么久
 SYNC_EVERY = float(os.environ.get("NIHONGO_SYNC_EVERY") or 60)   # 页面来要状态时，离上一轮开始超过这么多秒才先同步（环境变量只给测试用）
-SYNC_SETTLE = 120        # 拉取的游标只挪到「到达时间比服务器现在早这么多秒」的行
+SYNC_SETTLE = 300        # 拉取的游标只挪到「到达时间比服务器现在早这么多秒」的行（登录的人语句超时几秒、管理员两分钟，见约定第 6 节）
 SYNC_PAGE = 1000         # 拉取一页要多少行（Supabase 默认最多给 1000）
 SYNC_BATCH = 500         # 推的时候一批最多几行
 SYNC_PAGES_MAX = 2000    # 一轮最多翻几页，防止后端出毛病时一直翻下去
@@ -713,12 +713,17 @@ def parse_time(s):
 class Sync:
     """电脑这一头的同步。进度文件夹里没有 sync.json 就什么都不做，状态只报 {"on": false}。
     一轮同步：先推（本机文件里游标后面的行），再拉（后端序号大于游标的行，收齐再一次追加，和 /api/merge 同一把锁、同一套校验和去重）。
-    联网的那一段不拿记录文件的锁；同一时间只有一轮（self.lock），续期也只在这一轮里做。出错只写进状态，不影响做题和存记录。"""
+    联网的那一段不拿记录文件的锁；同一时间只有一轮（self.lock），续期也只在这一轮里做。出错只写进状态，不影响做题和存记录。
+    三道闸（2026-11-15 复核以后加的），都在发任何请求之前：
+      用 --data 起的测试服务，sync.json 里的地址不是本机就一个请求都不发（整个进度文件夹复制去试跑时，sync.json 和真的续期令牌会跟着过去）；
+      同一个进度文件夹上只有一个服务同步（进度文件夹里的 sync.lock，进程活着时一直占着，进程没了系统自己放掉）；
+      sync.json 里的地址和登录时的对不上，续期令牌作废、要重新登录，不把旧令牌发给新地址。"""
 
-    def __init__(self, progress: Path, backup=None):
-        self.progress, self.backup = progress, backup
+    def __init__(self, progress: Path, backup=None, test_mode=False):
+        self.progress, self.backup, self.test_mode = progress, backup, test_mode
         self.path = progress / SYNC_NAME
-        self.lock = threading.Lock()          # 一轮同步、一次登录：同一时间只有一个
+        self.lock = threading.Lock()          # 一轮同步、一次登录：同一时间只有一个（这个进程里）
+        self.lockfh = None                    # 跨进程的锁：拿到就一直拿着
         self.cond = threading.Condition()
         self.want = None                      # 排着的下一轮：None、"push"（只推）、"full"（推和拉）
         self.next_done = threading.Event()    # 排着的下一轮做完时设上
@@ -727,7 +732,15 @@ class Sync:
         self.last_full = None                 # 上一轮推和拉开始的时间（单调时钟）
         self.full_done = None                 # 排着或正在做的那一轮推和拉做完时设上的 Event（启动时那一轮还没做完，页面要状态就等它）
         self.secrets = set()                  # 出错的原话放进状态之前要遮掉的：口令、令牌、公开密钥
-        self.st = {"busy": False, "last": None, "pushed": 0, "pulled": 0, "error": None, "kind": None}
+        self.live = None                      # 续期换来的新令牌没能存进 sync.json 时先留在内存：{"url", "file": 文件里那个旧的, "new"}
+        self.file_rt = None                   # 这一轮读进来时文件里的续期令牌
+        self.save_err = None                  # 最近一次写 sync.json 失败的原因
+        self.st = {"busy": False, "last": None, "pushed": 0, "pulled": 0, "badPush": 0, "badPull": 0, "error": None, "kind": None}
+        tmp = self.path.with_name(SYNC_NAME + ".tmp")   # 上次写到一半被杀留下的临时文件，里面可能有令牌
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
 
     # ---- sync.json ----
     def read(self):
@@ -757,18 +770,28 @@ class Sync:
             self.secrets.add(cfg["refresh"])
         return cfg, None
 
-    def save(self, cfg):
-        """先写临时文件再改名，写到一半断电也不会留下半个文件。Windows 上目标正被别人读时改名会失败，稍等再试几次。"""
+    def save(self, cfg) -> bool:
+        """先写临时文件再改名，写到一半断电也不会留下半个文件。Windows 上目标正被别人读时改名会失败，稍等再试几次。
+        写不进返回 False，原因记在 save_err（状态里照实说）；不抛出，免得一轮停在半路。"""
         tmp = self.path.with_name(SYNC_NAME + ".tmp")
-        tmp.write_bytes(json.dumps(cfg, ensure_ascii=False, indent=1).encode("utf-8"))
-        for i in range(20):
+        try:
+            tmp.write_bytes(json.dumps(cfg, ensure_ascii=False, indent=1).encode("utf-8"))
+            for i in range(10):
+                try:
+                    os.replace(tmp, self.path)
+                    self.save_err = None
+                    return True
+                except PermissionError:
+                    if i == 9:
+                        raise
+                    time.sleep(0.03)
+        except OSError as e:
+            self.save_err = f"sync.json 写不进（{e.strerror or type(e).__name__}）"
             try:
-                os.replace(tmp, self.path)
-                return
-            except PermissionError:
-                if i == 19:
-                    raise
-                time.sleep(0.05)
+                tmp.unlink()   # 临时文件里有令牌，不留着
+            except OSError:
+                pass
+        return False
 
     def scrub(self, msg) -> str:
         msg = str(msg)
@@ -777,18 +800,52 @@ class Sync:
                 msg = msg.replace(s, "…")
         return msg
 
+    def blocked(self, cfg):
+        """用 --data 起的测试服务只连本机的假后端：地址不是本机，返回不同步的原因。"""
+        if self.test_mode and not _local_host(urlparse(cfg["url"]).hostname):
+            return "测试进度不同步：用 --data 起的服务只连本机的假后端，sync.json 里的地址不是本机"
+        return None
+
+    def own(self) -> bool:
+        """同一个进度文件夹上只许一个服务同步：拿进度文件夹里 sync.lock 的独占锁，拿到就一直拿着，进程没了系统自己放掉。"""
+        if self.lockfh:
+            return True
+        try:
+            fd = os.open(self.progress / "sync.lock", os.O_RDWR | os.O_CREAT, 0o600)
+        except OSError:
+            return False
+        try:
+            if os.name == "nt":
+                import msvcrt
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            os.close(fd)
+            return False
+        self.lockfh = fd
+        return True
+
     def status(self) -> dict:
         """给页面的样子。没有口令、令牌、公开密钥。"""
         if not self.path.exists():
             return {"on": False}
         cfg, err = self.read()
         st = dict(self.st)
-        out = {"on": True, "login": bool(cfg and cfg.get("refresh")), "needLogin": bool(cfg and not cfg.get("refresh") and cfg.get("relogin")),
+        out = {"on": True, "login": bool(cfg and (cfg.get("refresh") or self.live)), "needLogin": bool(cfg and not cfg.get("refresh") and cfg.get("relogin")),
                "email": cfg.get("email") if cfg and isinstance(cfg.get("email"), str) else None,
                "busy": st["busy"], "last": st["last"], "pushed": st["pushed"], "pulled": st["pulled"],
-               "error": st["error"], "kind": st["kind"]}
+               "badPush": st["badPush"], "badPull": st["badPull"], "error": st["error"], "kind": st["kind"], "warn": None}
+        if self.live:
+            out["warn"] = f"续期换来的新令牌没存进 sync.json（{self.save_err or '写不进'}），先用着内存里的；存进去之前关掉服务就要重新登录"
+        elif self.save_err:
+            out["warn"] = f"{self.save_err}，同步到哪儿了没记下，下一轮会多推、多拉一遍"
         if err:
             out.update(error=err, kind="config", login=False)
+        elif self.blocked(cfg):
+            out.update(error=self.blocked(cfg), kind="test")
         elif out["needLogin"] and not out["error"]:
             out.update(error=self.scrub(cfg.get("relogin")), kind="login")
         return out
@@ -840,6 +897,31 @@ class Sync:
                 self.st["busy"] = False
                 done.set()
 
+    def prepare(self, cfg):
+        """一轮或一次登录开始时、发任何请求之前：三道闸，再把内存里没存下的续期令牌补回去。返回不同步的原因（kind, 话），能同步返回 None。"""
+        why = self.blocked(cfg)
+        if why:
+            return "test", why
+        if not self.own():
+            return "other", "另一个服务正在同步这个文件夹（同一份进度上开了两个服务），这个服务不同步。关掉多开的那个窗口"
+        self.file_rt = cfg.get("refresh")
+        live = self.live
+        if live:
+            if live["url"] == cfg["url"] and self.file_rt == live["file"]:   # 文件里还是那个已经用掉的旧令牌：换成内存里的新的，再试着存
+                cfg["refresh"] = live["new"]
+                if self.save(cfg):
+                    self.live = None
+            else:   # 文件已经是新的了，或者被换掉了（重新登录、改了地址）：内存里的不要了
+                self.live = None
+        if cfg.get("refresh") and cfg.get("authUrl") != cfg["url"]:   # 地址和登录时的对不上：不把续期令牌发给新地址
+            was = cfg.get("authUrl")
+            cfg.pop("refresh", None)
+            cfg["relogin"] = f"sync.json 里的地址改过了（登录时是 {was or '别的地址'}）"
+            self.access, self.live = None, None
+            self.save(cfg)
+            return "login", f"要重新登录（{cfg['relogin']}）"
+        return None
+
     # ---- 一轮 ----
     def run(self, full: bool):
         """调用时要拿着 self.lock。"""
@@ -850,21 +932,25 @@ class Sync:
             if err:
                 self.st.update(error=err, kind="config")
             return
+        stop = self.prepare(cfg)
+        if stop:
+            self.st.update(error=stop[1], kind=stop[0])
+            return
         if not cfg.get("refresh"):
             return   # 没登录：什么都不做，状态里 login 是 false
         self.st["busy"] = True
-        pushed = pulled = 0
+        n = {"pushed": 0, "pulled": 0, "badPush": 0, "badPull": 0}
         try:
             cur = self.cursor(cfg)
             for name, table, fname in SYNC_TABLES:
-                pushed += self.push(cfg, cur[name], table, fname)
+                self.push(cfg, cur[name], table, fname, n)
             if full:
                 for name, table, fname in SYNC_TABLES:
-                    pulled += self.pull(cfg, cur[name], table, fname)
+                    self.pull(cfg, cur[name], table, fname, n)
         except SyncError as e:
-            self.st.update(error=self.scrub(e.msg), kind=e.kind, pushed=pushed, pulled=pulled)
+            self.st.update(error=self.scrub(e.msg), kind=e.kind, **n)
             return
-        self.st.update(last=int(time.time() * 1000), pushed=pushed, pulled=pulled, error=None, kind=None)
+        self.st.update(last=int(time.time() * 1000), error=None, kind=None, **n)
 
     def cursor(self, cfg) -> dict:
         """推和拉的游标，绑在「地址加登录的人」上：换了项目或帐号就归零（整份重推、重拉，去重会挡住重复）。"""
@@ -907,7 +993,8 @@ class Sync:
                          {"apikey": cfg["key"], "Content-Type": "application/json"}, body)
 
     def take_session(self, cfg, raw) -> dict:
-        """登录、续期成功的回应：新的续期令牌先写回 sync.json，访问令牌只放内存。"""
+        """登录、续期成功的回应：新的续期令牌先写回 sync.json，访问令牌只放内存。
+        写不进时新令牌先留在内存里用（后端已经换了令牌，文件里那个旧的再过 10 秒就用不了），之后每一轮再试着写回。"""
         try:
             j = json.loads(raw.decode("utf-8"))
             at, rt, exp = j["access_token"], j["refresh_token"], j.get("expires_in", 3600)
@@ -920,25 +1007,37 @@ class Sync:
         user = (j.get("user") or {}).get("id") if isinstance(j.get("user"), dict) else None
         if isinstance(user, str) and user:
             cfg["user"] = user
-        cfg["refresh"] = rt
+        cfg["refresh"], cfg["authUrl"] = rt, cfg["url"]
         cfg.pop("relogin", None)
-        self.save(cfg)   # 续期令牌只能用一次：先存下新的，再用新的访问令牌
         self.access, self.access_until = at, time.monotonic() + exp
+        if self.save(cfg):   # 续期令牌只能用一次：先存下新的
+            self.live = None
+        else:
+            self.live = {"url": cfg["url"], "file": self.file_rt, "new": rt}
         return j
 
     def token(self, cfg, force=False) -> str:
-        """访问令牌。没有、快过期、或者 force（数据接口回了 401）就续期。"""
+        """访问令牌。没有、快过期、或者 force（数据接口回了 401）就续期。
+        续期的请求发出去以后连不上、回应读不懂：后端可能已经换了令牌，马上用同一个旧令牌再试一次（10 秒的宽限之内，后端会给同一个新的）。"""
         if self.access and not force and time.monotonic() < self.access_until - SYNC_EARLY:
             return self.access
         self.access = None
-        code, raw, _ = self.auth(cfg, "refresh_token", {"refresh_token": cfg["refresh"]})
-        if 200 <= code < 300:
-            self.take_session(cfg, raw)
-            return self.access
+        for attempt in (0, 1):
+            try:
+                code, raw, _ = self.auth(cfg, "refresh_token", {"refresh_token": cfg["refresh"]})
+                if 200 <= code < 300:
+                    self.take_session(cfg, raw)
+                    return self.access
+            except SyncError:
+                if attempt == 0:
+                    continue
+                raise
+            break
         why = body_msg(raw) or str(code)
         if code in (400, 401, 403) and body_code(raw) in SYNC_RELOGIN:
             cfg.pop("refresh", None)
             cfg["relogin"] = why
+            self.live = None
             self.save(cfg)
             raise SyncError("login", f"要重新登录（{why}）")
         raise SyncError("net", f"续期没成功：后端回了 {code}（{why}）")
@@ -967,8 +1066,8 @@ class Sync:
         return SyncError(kind, msg)
 
     # ---- 推 ----
-    def push(self, cfg, c, table, fname) -> int:
-        """把本机文件里游标后面的行推上去，500 行一批，每批成功才挪游标。返回推了几行。"""
+    def push(self, cfg, c, table, fname, n):
+        """把本机文件里游标后面的行推上去，500 行一批，每批成功才挪游标。推了几行、几行收不了记在 n 里。"""
         path = self.progress / fname
         clean = clean_review if fname == LOG_NAME else clean_flag
         try:
@@ -976,31 +1075,38 @@ class Sync:
         except FileNotFoundError:
             size = 0
         off = c["push"]
-        if off > size or (off and not self.tail_ok(path, off, c["tail"])):   # 文件被换过、变短了：整份重推，重复的会被后端忽略
-            off = c["push"] = 0
+        if off > size or (off and not self.tail_ok(path, off, c["tail"])):
+            # 文件被换过、变短了（比如从备份恢复了一份旧的）：整份重推，拉的游标也归零，整份重拉。
+            # 不然备份之后从别的设备拉下来过的行，序号都在拉的游标以下，电脑上会一直缺着。重复的两头都会去掉
+            off = c["push"] = c["pull"] = 0
             c["tail"] = ""
         if off >= size:
-            return 0
+            return
         with path.open("rb") as fh:
             fh.seek(off)
             data = fh.read(size - off)
         end = data.rfind(b"\n") + 1   # 只推到最后一个换行：写到一半的行下次再说
         if not end:
-            return 0
-        rows, ends, pos = [], [], 0
+            return
+        rows, ends, pos, seen = [], [], 0, set()
         for line in data[:end].split(b"\n")[:-1]:
             pos += len(line) + 1
             if not line.strip():
                 continue
             try:
                 rec = clean(parse_body(line.strip()))
-            except Exception:   # 坏行不推，游标照样往后走
+            except Exception:   # 坏行不推，游标照样往后走，数一下
+                n["badPush"] += 1
                 continue
             if any(isinstance(v, str) and "\x00" in v for v in rec.values()):   # 后端的 jsonb 存不了 \u0000，一行就让整批被拒、游标卡住：这种行留在本机，不推
+                n["badPush"] += 1
                 continue
-            rows.append({"key": rec_key(rec), "rec": rec})
+            k = rec_key(rec)
+            if k in seen:   # 同一批里重复的键先在本地去掉，不赌后端怎么处理
+                continue
+            seen.add(k)
+            rows.append({"key": k, "rec": rec})
             ends.append(pos)
-        sent = 0
         for i in range(0, len(rows), SYNC_BATCH):
             batch = rows[i:i + SYNC_BATCH]
             code, raw, _ = self.rest(cfg, "POST", f"/rest/v1/{table}?on_conflict=user_id,key", batch,
@@ -1009,11 +1115,10 @@ class Sync:
                 raise self.failed(code, raw, "推不上去")
             self.move_push(c, path, off + ends[i + len(batch) - 1])
             self.save(cfg)
-            sent += len(batch)
-        if c["push"] != off + end:   # 最后几行是坏行或空行：游标也越过它们
+            n["pushed"] += len(batch)
+        if c["push"] != off + end:   # 最后几行是坏行、空行或重复的：游标也越过它们
             self.move_push(c, path, off + end)
             self.save(cfg)
-        return sent
 
     @staticmethod
     def move_push(c, path, off):
@@ -1034,8 +1139,8 @@ class Sync:
             return fh.read(len(want)) == want
 
     # ---- 拉 ----
-    def pull(self, cfg, c, table, fname) -> int:
-        """拉后端序号大于游标的行：一直翻到空页，收齐再一次追加。返回真的加进本机的条数。"""
+    def pull(self, cfg, c, table, fname, n):
+        """拉后端序号大于游标的行：一直翻到空页，收齐再一次追加。真的加进本机的、校验不收的条数记在 n 里。"""
         after, rows, server_now = c["pull"], [], None
         for _ in range(SYNC_PAGES_MAX):
             code, raw, hdrs = self.rest(cfg, "GET", f"/rest/v1/{table}?select=seq,rec,arrived&seq=gt.{after}&order=seq.asc&limit={SYNC_PAGE}")
@@ -1059,12 +1164,14 @@ class Sync:
         else:
             raise SyncError("net", f"拉不下来：翻了 {SYNC_PAGES_MAX} 页还没完")
         if not rows:
-            return 0
+            return
         recs = [r.get("rec") for r in rows]
         if fname == LOG_NAME:
             res, before, after_size = merge_records(self.progress, LOG_NAME, clean_review, recs, self.backup)
         else:
             res, before, after_size = merge_records(self.progress, FLAG_NAME, clean_flag, recs)
+        n["pulled"] += res["added"]
+        n["badPull"] += res["bad"]   # 校验不收的（比如那台设备的钟快了一天以上）：不追加，照实报出来
         path = self.progress / fname
         if res["added"] and c["push"] == before:   # 推的游标原来在末尾：跟着挪，免得把刚拉下来的再推回去
             self.move_push(c, path, after_size)
@@ -1074,7 +1181,6 @@ class Sync:
         if settled:
             c["pull"] = max(c["pull"], max(settled))
         self.save(cfg)
-        return res["added"]
 
     # ---- 登录 ----
     def login(self, email, password):
@@ -1086,17 +1192,22 @@ class Sync:
             cfg, err = self.read()   # 拿到锁以后再读：正在做的那一轮可能刚改写过游标
             if err or cfg is None:
                 return err or "没开同步"
+            why = self.blocked(cfg)
+            if why:
+                return why
+            if not self.own():
+                return "另一个服务正在同步这个文件夹（同一份进度上开了两个服务），在这里登录不了。关掉多开的那个窗口"
+            self.file_rt = cfg.get("refresh")
             try:
                 code, raw, _ = self.auth(cfg, "password", {"email": email, "password": password})
             except SyncError as e:
                 return self.scrub(e.msg)
             if 200 <= code < 300:
+                cfg["email"] = email
                 try:
                     self.take_session(cfg, raw)
                 except SyncError as e:
                     return self.scrub(e.msg)
-                cfg["email"] = email
-                self.save(cfg)
                 self.st.update(error=None, kind=None)
                 return None
             ec = body_code(raw)
@@ -1296,7 +1407,7 @@ def main():
     private, private_note = private_dir_for(data, args.private, cfg)
     with LOCK:
         backup.ensure()
-    sync = Sync(progress, backup)
+    sync = Sync(progress, backup, test_mode=bool(data))
 
     httpd = None
     for port in range(args.port, args.port + 10):
@@ -1329,8 +1440,8 @@ def main():
         print(f"私人录音在  {private}（{len(read_private(private)[1])} 道题有录音）", flush=True)
     if sync.path.exists():
         sst = sync.status()
-        if sst.get("kind") == "config":
-            print(f"同步有问题  {sst['error']}", flush=True)
+        if sst.get("kind") in ("config", "test"):
+            print(f"同步不进行  {sst['error']}", flush=True)
         else:
             print("同步        " + (f"已登录 {sst['email'] or ''}，在后台同步" if sst["login"] else "没登录，在页面最底下登录"), flush=True)
             sync.kick(True)   # 启动时推、拉一轮，在后台做

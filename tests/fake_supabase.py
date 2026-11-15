@@ -56,6 +56,8 @@ class FakeSupabase:
         self.sessions = {}         # 会话 -> 还有效吗
         self.mode, self.slow = "ok", 8.0
         self.clock = 0.0           # 服务器的钟往前拨几秒
+        self.garble = 0            # 接下来几次续期：后端照常换了令牌，回应却是读不懂的（回应丢在半路的样子）
+        self.batch_dups = 0        # 收到的插入里，同一批里重复的键一共几个
         self.requests = []         # (方法, 路径) 每个请求一条
         self.issued = []           # 发出去的每一个令牌（测试拿来查有没有漏到状态、输出里）
         self.httpd = None
@@ -146,6 +148,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def date_time_string(self, timestamp=None):   # 回应的 Date 头用服务器的钟（可以被测试往前拨）
         return format_datetime(self.fake.now(), usegmt=True)
+
+    def reply_raw(self, code, body):
+        self.send_response(code)
+        self.send_header("Content-Type", "text/html")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def reply(self, code, obj=None, extra=None):
         body = b"" if obj is None else json.dumps(obj, ensure_ascii=False).encode("utf-8")
@@ -251,6 +260,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(400, {"code": 400, "error_code": "refresh_token_already_used", "msg": "Invalid Refresh Token: Already Used"})
                 out = f.session_for(r["uid"], r["session"])
                 r["used"], r["child"] = time.monotonic(), out["refresh_token"]
+                if f.garble > 0:   # 令牌已经换了，回应却坏了
+                    f.garble -= 1
+                    return self.reply_raw(200, b"<html>gateway hiccup")
                 return self.reply(200, out)
         self.reply(400, {"code": 400, "error_code": "unsupported_grant_type", "msg": "unsupported_grant_type"})
 
@@ -339,6 +351,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(403, {"code": "42501", "message": f"permission denied for table {t}"})
         if ignore and conflict is not None and set(conflict.split(",")) != {"user_id", "key"}:
             return self.reply(400, {"code": "42P10", "message": "there is no unique or exclusion constraint matching the ON CONFLICT specification"})
+        ks = [r.get("key") for r in rows]
+        f.batch_dups += len(ks) - len(set(map(str, ks)))
         with f.lock:   # 一条语句：先全部检查，有一行不过整批不进；序号照样用掉
             at = f.now()
             have = {r["key"] for r in f.rows[t] if r["user_id"] == uid}

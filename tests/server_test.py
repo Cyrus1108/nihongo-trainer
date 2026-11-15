@@ -514,8 +514,8 @@ def sync_tests(check):
         st = keep(a.now())
         got = a.lines()
         tail = [json.loads(x) for x in got[len(n0):]]
-        check("同步：拉下来三条，追加在文件末尾、原来的一个字节不动；不合格的（2 月 30 日）和别人的不收",
-              got[:len(n0)] == n0 and [r["item"] for r in tail] == ["ph-1", "ph-2", "ph-3"] and st["pulled"] == 3 and st["error"] is None
+        check("同步：拉下来三条，追加在文件末尾、原来的一个字节不动；不合格的（2 月 30 日）和别人的不收，状态里报「1 条收不了」",
+              got[:len(n0)] == n0 and [r["item"] for r in tail] == ["ph-1", "ph-2", "ph-3"] and st["pulled"] == 3 and st["badPull"] == 1 and st["error"] is None
               and all(server.encode_line(server.clean_review(r)).strip() == x for r, x in zip(tail, got[len(n0):])))
         rows0 = len(fake.visible("sync_reviews", uid))
         st1, st2 = keep(a.now()), keep(a.now())
@@ -657,7 +657,7 @@ def sync_tests(check):
         keep(e.login(EMAIL, PASSWORD))
         pull_cur = lambda: json.loads((e.data / "sync.json").read_text(encoding="utf-8"))["cursor"]["reviews"]["pull"]
         top = lambda: max(r["seq"] for r in fake.visible("sync_reviews", uid))
-        fake.clock = 300   # 服务器的钟先拨快五分钟：已有的行都到达两分钟以上了，游标走到最大的序号
+        fake.clock = 600   # 服务器的钟先拨快十分钟：已有的行都到达五分钟以上了，游标走到最大的序号
         keep(e.now())
         cur0, top0 = pull_cur(), top()
         fake.clock = 0
@@ -670,11 +670,11 @@ def sync_tests(check):
         keep(e.now())
         check(f"同步：两台设备同时写，序号小的那一批晚提交：这一轮先拉到序号大的，游标停在 {cur1}（没越过还没提交的那一行），下一轮照样拉到它",
               cur0 == top0 and saw_early and cur1 == cur0 and any(json.loads(x)["item"] == "late-commit" for x in e.lines()))
-        fake.clock = 300
+        fake.clock = 600
         keep(e.now())
         cur2 = pull_cur()
         fake.clock = 0
-        check(f"同步：拉的游标只挪到到达两分钟以上的行：刚到的时候停在 {cur1}，五分钟后挪到最大的序号 {cur2}", cur1 < top() and cur2 == top())
+        check(f"同步：拉的游标只挪到到达五分钟以上的行：刚到的时候停在 {cur1}，十分钟后挪到最大的序号 {cur2}", cur1 < top() and cur2 == top())
 
         # ---- 拉下来的更早日期的记录不换掉今天的课表（晚到的规矩） ----
         f = svc("f")
@@ -697,6 +697,160 @@ def sync_tests(check):
               [r["item"] for r in last3] == early and all(r["d"] == yesterday for r in last3)
               and after["late"] == 3 and after["ids"] == before["ids"] and before["late"] == 0)
         check("同步：（对照）不按晚到的规矩、用全部记录排，课表会变：上面那条守住的是真的会变的情况", full["ids"] != before["ids"])
+
+        # ======== 复核以后加的（2026-11-15） ========
+        # ---- 1. 用 --data 的测试服务：sync.json 的地址不是本机，一个请求都不发 ----
+        real_url = "https://nsqsucdmgdabnlroidya.supabase.co"
+        copied = {"url": real_url, "key": "sb_publishable_copiedKEY123", "refresh": "rt-copied-from-real-progress", "authUrl": real_url, "user": "u-real"}
+
+        def guard_probe(test_mode):
+            """在这个进程里直接用 server.Sync：发请求的函数换成一发就记一笔的。返回 (记下的地址, 状态, 登录的回话, sync.json 原样不动, 有没有建锁文件)。"""
+            with tempfile.TemporaryDirectory() as t1:
+                tp = Path(t1)
+                (tp / "sync.json").write_text(json.dumps(copied), encoding="utf-8")
+                (tp / "reviews.jsonl").write_bytes(server.encode_line(rec("copied-1")))
+                sent = []
+
+                def record(method, url, headers, body=None):
+                    sent.append(url)
+                    raise server.SyncError("net", "测试：不许发")
+                sy = server.Sync(tp, test_mode=test_mode)
+                sy.http = record
+                sy.run(True); sy.run(False)
+                said = sy.login(EMAIL, PASSWORD)
+                st = sy.status()
+                same = json.loads((tp / "sync.json").read_text(encoding="utf-8")) == copied
+                locked = (tp / "sync.lock").exists()
+                if sy.lockfh is not None:
+                    import os
+                    os.close(sy.lockfh)
+                return sent, st, said, same, locked
+        sent, st, said, same, locked = guard_probe(True)
+        check("同步（复核 1）：--data 的测试服务、sync.json 指着真的后端（带着复制过来的续期令牌）：推、拉、登录一个请求都没发，"
+              "状态写「测试进度不同步」，sync.json 原样不动",
+              sent == [] and st["kind"] == "test" and "测试进度不同步" in st["error"] and "测试进度不同步" in said and same and not locked)
+        sent2, _, _, _, _ = guard_probe(False)
+        check(f"同步（复核 1，对照）：同样的设置、不是测试服务时，上面那个记录的函数确实会被叫到（{len(sent2)} 次），所以上一条的 0 次是闸挡下的",
+              len(sent2) > 0 and all(u.startswith(real_url) for u in sent2))
+        hdir = root / "h"
+        hdir.mkdir()
+        cfg_h = {"url": "https://sync-guard.invalid", "key": fake.key, "refresh": "rt-copied-two", "authUrl": "https://sync-guard.invalid", "user": "u"}
+        (hdir / "sync.json").write_text(json.dumps(cfg_h), encoding="utf-8")
+        h = Svc(hdir)
+        svcs.append(h)
+        st_h, now_h, login_h = keep(h.state())["sync"], keep(h.now()), keep(h.login(EMAIL, PASSWORD))
+        out_h = h.stop()
+        shown.append(out_h)
+        check("同步（复核 1）：起一个真的测试服务（--data，地址是外面的）：状态、现在同步、登录都说「测试进度不同步」，sync.json 原样，启动时也照实打印",
+              st_h["kind"] == "test" and now_h["kind"] == "test" and not login_h["ok"] and "测试进度不同步" in login_h["error"]
+              and json.loads((h.data / "sync.json").read_text(encoding="utf-8")) == cfg_h and "测试进度不同步" in out_h)
+
+        # ---- 2. 记录文件从备份恢复：拉的游标也归零，备份之后拉下来的行补回来 ----
+        rr = svc("restore")
+        keep(rr.login(EMAIL, PASSWORD))
+        for i in range(3):
+            rr.answer(f"rs-{i}", t=now_ms() - 9000 + i)
+        keep(rr.now())
+        backup_bytes = (rr.data / "reviews.jsonl").read_bytes()
+        fake.insert("sync_reviews", uid, [rec("rs-phone-1", t=now_ms() - 3000), rec("rs-phone-2", t=now_ms() - 2000)])
+        keep(rr.now())
+        fake.clock = 600   # 拨快十分钟：游标走到最大的序号，越过刚拉下来的两行
+        keep(rr.now())
+        fake.clock = 0
+        cur_r = json.loads((rr.data / "sync.json").read_text(encoding="utf-8"))["cursor"]["reviews"]["pull"]
+        had = any(json.loads(x)["item"] == "rs-phone-1" for x in rr.lines())
+        (rr.data / "reviews.jsonl").write_bytes(backup_bytes)   # 从备份恢复一份旧的
+        st = keep(rr.now())
+        back = [json.loads(x)["item"] for x in rr.lines()]
+        check(f"同步（复核 2）：记录文件换成备份以后（拉的游标原来已经到 {cur_r}）：推和拉的游标都归零，备份之后从手机拉下来的两行补回来，不重复",
+              had and cur_r > 0 and st["error"] is None and "rs-phone-1" in back and "rs-phone-2" in back and len(back) == len(set(back)))
+
+        # ---- 3. 同一个进度文件夹上起两个服务：只有一个同步 ----
+        t1 = svc("two")
+        keep(t1.login(EMAIL, PASSWORD))
+        t2 = Svc(t1.data)
+        svcs.append(t2)
+        st2 = keep(t2.now())
+        t1.answer("two-from-1")
+        st1 = keep(t1.now())
+        check("同步（复核 3）：同一个 --data 上起第二个服务：它不同步，状态写「另一个服务正在同步这个文件夹」；第一个照常",
+              st2["kind"] == "other" and "另一个服务正在同步这个文件夹" in st2["error"] and st1["error"] is None
+              and any(r["rec"]["item"] == "two-from-1" for r in fake.visible("sync_reviews", uid))
+              and "另一个服务" in keep(t2.login(EMAIL, PASSWORD))["error"])
+        shown.append(t1.stop())   # 先起的关掉（进程被杀，锁跟着没了）
+        t2.answer("two-from-2")
+        st2 = keep(t2.now())
+        check("同步（复核 3）：先起的那个被关掉以后，后起的接上：错误消失，它答的那一条推上去",
+              st2["error"] is None and any(r["rec"]["item"] == "two-from-2" for r in fake.visible("sync_reviews", uid)))
+
+        # ---- 5. 续期换来的新令牌存不进 sync.json：先用内存里的，之后补存 ----
+        import os
+        import stat
+        w = svc("ro")
+        keep(w.login(EMAIL, PASSWORD))
+        sj = w.data / "sync.json"
+        rt0 = json.loads(sj.read_text(encoding="utf-8"))["refresh"]
+        fake.reuse = 0   # 旧的续期令牌一用过就作废，再用整个会话吊销
+        os.chmod(sj, stat.S_IREAD)
+        try:
+            fake.expire_access()
+            w.answer("ro-1")
+            keep(w.now()); wait_until(lambda: not w.req("GET", "/api/sync")[1]["busy"], 20)
+            st_a = keep(w.req("GET", "/api/sync")[1])
+            fake.expire_access()
+            w.answer("ro-2")
+            keep(w.now()); wait_until(lambda: not w.req("GET", "/api/sync")[1]["busy"], 20)
+            st_b = keep(w.req("GET", "/api/sync")[1])
+            still_old = json.loads(sj.read_text(encoding="utf-8"))["refresh"] == rt0
+        finally:
+            os.chmod(sj, stat.S_IREAD | stat.S_IWRITE)
+        st_c = keep(w.now())
+        rt1 = json.loads(sj.read_text(encoding="utf-8"))["refresh"]
+        items = {r["rec"]["item"] for r in fake.visible("sync_reviews", uid)}
+        check("同步（复核 5）：sync.json 写不进时续期：状态里说新令牌先用着内存里的；再过期再续，用的是内存里的新令牌（旧的已经作废），两条都推上去",
+              st_a["error"] is None and st_a["warn"] and "内存" in st_a["warn"] and st_b["error"] is None and not st_b["needLogin"]
+              and still_old and {"ro-1", "ro-2"} <= items)
+        check("同步（复核 5）：sync.json 又能写了：下一轮把新令牌存进去，提示消失", st_c["error"] is None and not st_c["warn"] and rt1 != rt0 and rt1 in fake.refresh)
+        fake.garble = 1   # 续期请求到了、令牌换了，回应却读不懂
+        fake.reuse = 10.0
+        fake.expire_access()
+        w.answer("garble-1")
+        st_g = keep(w.now())
+        check("同步（复核 5）：续期的回应读不懂：马上用同一个旧令牌再试一次（10 秒宽限之内），照常推上去，不用重新登录",
+              st_g["error"] is None and st_g["login"] and any(r["rec"]["item"] == "garble-1" for r in fake.visible("sync_reviews", uid)))
+
+        # ---- 6. sync.json 的地址改了：不把续期令牌发给新地址 ----
+        fake2 = FakeSupabase(key=fake.key)
+        try:
+            cfg_w = json.loads(sj.read_text(encoding="utf-8"))
+            cfg_w["url"] = fake2.url
+            sj.write_text(json.dumps(cfg_w), encoding="utf-8")
+            st_u = keep(w.now())
+            cfg_w2 = json.loads(sj.read_text(encoding="utf-8"))
+            check("同步（复核 6）：sync.json 的地址被改成别的：新地址一个请求都没收到，续期令牌清掉，状态写要重新登录、地址改过了",
+                  fake2.count() == 0 and st_u["needLogin"] and "地址改过了" in st_u["error"] and "refresh" not in cfg_w2)
+        finally:
+            fake2.stop()
+
+        # ---- 7. 同一批推里有重复的键：本地先去掉 ----
+        dd = svc("dups")
+        keep(dd.login(EMAIL, PASSWORD))
+        twin = server.encode_line({"t": now_ms() - 777, "d": today, "item": "twin", "ok": True})
+        with (dd.data / "reviews.jsonl").open("ab") as fh:
+            fh.write(twin + twin + b'{"t": 1794480000000, "d": "2026-02-30", "item": "bad-day", "ok": true}\n')
+        d0 = fake.batch_dups
+        st_d = keep(dd.now())
+        check("同步（复核 7、4）：文件里同一条记录写了两遍：送给后端的那一批里没有重复的键，后端只有一行；不合格的那一行不推，状态里报「本机 1 条推不了」",
+              st_d["error"] is None and st_d["badPush"] == 1 and fake.batch_dups == d0 and sum(r["rec"]["item"] == "twin" for r in fake.visible("sync_reviews", uid)) == 1)
+
+        # ---- 9. 上次写到一半留下的 sync.json.tmp（里面可能有令牌）：启动时删掉 ----
+        tdir = root / "tmpleft"
+        tdir.mkdir()
+        (tdir / "sync.json").write_text(json.dumps({"url": fake.url, "key": fake.key}), encoding="utf-8")
+        (tdir / "sync.json.tmp").write_text('{"refresh": "rt-left-behind"}', encoding="utf-8")
+        tl = Svc(tdir)
+        svcs.append(tl)
+        check("同步（复核 9）：进度文件夹里留着上次写到一半的 sync.json.tmp：服务启动时删掉", not (tdir / "sync.json.tmp").exists())
 
         # ---- 假后端本身照文档的样子（不是给 server.py 看的，是给手机那一头下一次照着写的） ----
         def raw(method, path, headers, body=None):
