@@ -87,7 +87,10 @@ final class Content {
             if (!sha.matches("[0-9a-f]{64}") || path.contains("..") || path.startsWith("/")) throw new IOException("清单不对：" + path);
             File b = new File(blobs, sha);
             if (!b.isFile() || b.length() != f.getLong("size")) throw new IOException(path + " 不在或大小不对");
-            if (full && !sha.equals(sha256(b))) throw new IOException(path + " 的 sha256 对不上");
+            if (full && !sha.equals(sha256(b))) {
+                b.delete();   // 坏的那个删掉，下次照清单重新下（不删的话「大小对」会让它一直被当成已经有了）
+                throw new IOException(path + " 的 sha256 对不上");
+            }
             m.put(path, b);
         }
         return m;
