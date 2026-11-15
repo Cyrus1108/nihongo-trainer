@@ -252,8 +252,8 @@ button{font:inherit;color:inherit}
 /* 学习页：一栏，从上往下是标题、是什么、怎么变、容易混、题库里的题。字号还是三档 */
 /* 栏宽照「一行不超过 42 个字」定：42 个字，加提示框两边的 28，加每一节两边的 46。这样提示框、表格、题目的右边是齐的 */
 .learn{display:grid;gap:14px;max-width:calc(42em + 74px);min-width:0}
-.lhead{background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--ink);padding:16px 22px;display:grid;gap:6px;justify-items:start;
-  clip-path:polygon(0 0,calc(100% - 18px) 0,100% 18px,100% 100%,0 100%)}
+/* 页名：不做成卡片（2026-11-15 他说标题看起来像下面的一张知识卡），直接排在页面底上，和下面第一张卡之间多空一段 */
+.lhead{padding:2px 0 18px;display:grid;gap:6px;justify-items:start}
 .lhead h1{font:700 var(--fs-title)/1.3 var(--zh);overflow-wrap:anywhere}
 .lhead .tag{--pc:var(--hot2);--pon:var(--on-hot)}
 .lsec{background:var(--panel);border:1px solid var(--line);padding:16px 22px;display:grid;gap:10px;min-width:0}
@@ -325,7 +325,7 @@ b.a{font-weight:700;color:var(--hot2)}
 .card.tap{cursor:pointer;transition:transform .12s var(--ease)}
 .card.tap:hover{transform:translateY(-2px)}
 .card.tap:active{transform:scale(.97)}
-@media (max-width:520px){.lhead,.lsec{padding:14px 16px}.vprev .mk{width:40px}}
+@media (max-width:520px){.lsec{padding:14px 16px}.vprev .mk{width:40px}}
 
 /* 卡牌 */
 /* 知识点卡片：做题时收起，结算时放在结算卡右边那一块（2026-11-14 他定的）。结算时题目卡分两栏：左边是标题和几个数，右边是卡片 */
