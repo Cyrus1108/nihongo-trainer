@@ -48,7 +48,9 @@ class C(BaseHTTPRequestHandler):
         q = dict(parse_qsl(u.query))
         if u.path == "/info":
             return self.out({"requests": len(fake.requests), "mode": fake.mode, "clock": fake.clock, "running": fake.httpd is not None,
-                             "rows": {t: len(fake.visible(t)) for t in ("sync_reviews", "sync_flags")}, "batch_dups": fake.batch_dups})
+                             "rows": {t: len(fake.visible(t)) for t in ("sync_reviews", "sync_flags")}, "batch_dups": fake.batch_dups,
+                             "objects": len(fake.objects), "releases": [{"seq": r["seq"], "min_shell": r["min_shell"], "files": len(r["manifest"].get("files", {}))} for r in fake.releases],
+                             "storage_gets": sum(1 for m, q in list(fake.requests) if m == "GET" and q.startswith("/storage/"))})
         if u.path == "/rows":
             return self.out([{k: (v.isoformat() if k == "arrived" else v) for k, v in r.items()} for r in fake.visible(q.get("table", "sync_reviews"))])
         if u.path == "/requests":
@@ -65,12 +67,16 @@ class C(BaseHTTPRequestHandler):
             uids[b["email"]] = fake.add_user(b["email"], b["password"])
             return self.out({"uid": uids[b["email"]]})
         if p == "/set":
-            for k in ("mode", "slow", "clock", "max_rows"):
+            for k in ("mode", "slow", "clock", "max_rows", "storage_get_limit"):
                 if k in b:
                     setattr(fake, k, b[k])
             return self.out({"ok": True})
         if p == "/insert":
             fake.insert(b["table"], uids[b["email"]], b["recs"], visible=b.get("visible", True))
+            return self.out({"ok": True})
+        if p == "/corrupt":   # 桶里的一个文件换成别的内容（核对 sha256 用）
+            name = "blobs/" + b["sha"]
+            fake.objects[name] = fake.objects[name][:-1] + bytes([fake.objects[name][-1] ^ 1])
             return self.out({"ok": True})
         if p == "/reveal":
             fake.reveal(b["table"])

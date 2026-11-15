@@ -152,6 +152,29 @@
     return reply({ok: true, error: null, sync: syncStatus()});
   }
 
+  /* ---------- 内容是哪一版（壳里的 Content.java，docs/同步的约定.md 第 15 节）：写在同步那一行底下 ---------- */
+  // 页面（app.js）不改：这里在 #syncLine 后面加一行小字，隔两秒照壳里说的更新一次。同步那一行不出现时它也不出现
+  function contentText() {
+    let c; try { c = JSON.parse(N.contentStatus()); } catch (e) { return ''; }
+    const p2 = n => String(n).padStart(2, '0');
+    const when = s => { const d = new Date(s); return isNaN(d) ? '' : `${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())} 发布`; };
+    const parts = [c.seq > 0 ? `内容 · 第 ${c.seq} 版（${when(c.published)}）` : '内容 · 安装包自带'];
+    if (c.pendingSeq > c.seq) parts.push(`有新版本（第 ${c.pendingSeq} 版），下次打开换上`);
+    if (c.needSeq > Math.max(c.seq, c.pendingSeq)) parts.push(`第 ${c.needSeq} 版要重新安装 App 才能用（要求 App 至少是第 ${c.needMin} 版，这个是第 ${c.shell} 版）`);
+    if (c.error) parts.push(c.error);
+    if (c.note) parts.push(c.note);
+    return parts.join(' · ');
+  }
+  if (N && typeof N.contentStatus === 'function') setInterval(() => {
+    const line = document.getElementById('syncLine');
+    if (!line) return;
+    let el = document.getElementById('contentLine');
+    if (!el) { el = document.createElement('p'); el.id = 'contentLine'; el.className = 'k'; el.style.margin = '4px 0 0'; line.insertAdjacentElement('afterend', el); }
+    const t = contentText();
+    if (el.textContent !== t) el.textContent = t;
+    report.content = t;
+  }, 2000);
+
   async function state() {
     const [base, seed] = await Promise.all([getJson('state.json'), getJson('seed-log.json')]);
     // 安装包带来的电脑记录，文件里没有的按原来的先后补到末尾（壳里一步做完），再读文件

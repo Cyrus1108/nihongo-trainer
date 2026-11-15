@@ -380,6 +380,50 @@ final class Sync {
             pushed = n[0]; pulled = n[1]; badPush = n[2]; badPull = n[3];
         }
         Log.i(TAG, "sync ok pushed=" + n[0] + " pulled=" + n[1] + " badPush=" + n[2] + " badPull=" + n[3]);
+        if (full) checkContent(loc);
+    }
+
+    /** 推和拉做完以后：查最新的发布记录，有比正在用的、已经下好的都新的，就在后台下载（docs/同步的约定.md 第 15 节）。
+     *  只下本机没有的文件，逐个核对 sha256；全部到齐才写 pending.json，下次打开 App 才换上。出错只记在 Content.error，不算同步出错，现在用的那一份不动。 */
+    private void checkContent(JSONObject loc) {
+        if (Content.dir == null) return;
+        long seq = 0;
+        try {
+            Resp r = rest(loc, "GET", "/rest/v1/content_releases?select=seq,manifest,min_shell,published&order=seq.desc&limit=1", null, null);
+            if (r.code < 200 || r.code >= 300) throw failed(r.code, r.body, "查不到新内容");
+            org.json.JSONArray a = new org.json.JSONArray(utf8(r.body));
+            if (a.length() == 0) { Content.error = null; return; }
+            JSONObject row = a.getJSONObject(0);
+            seq = row.getLong("seq");
+            if (seq <= Math.max(Content.activeSeq, Content.pendingSeq)) { Content.error = null; return; }
+            int min = row.optInt("min_shell", 1);
+            if (min > Content.shell) { Content.needSeq = seq; Content.needMin = min; Content.error = null; return; }
+            JSONObject files = row.getJSONObject("manifest").getJSONObject("files");
+            int got = 0;
+            for (java.util.Iterator<String> it = files.keys(); it.hasNext(); ) {
+                JSONObject f = files.getJSONObject(it.next());
+                String sha = f.getString("sha256");
+                long size = f.getLong("size");
+                if (!sha.matches("[0-9a-f]{64}")) throw new IOException("清单里的 sha256 不对");
+                if (Content.haveBlob(sha, size)) continue;
+                Resp b = rest(loc, "GET", "/storage/v1/object/authenticated/content/blobs/" + sha, null, null);
+                if (b.code < 200 || b.code >= 300) throw failed(b.code, b.body, "下载不了 " + sha.substring(0, 12));
+                Content.putBlob(sha, size, b.body);
+                got++;
+            }
+            JSONObject rel = new JSONObject();
+            rel.put("seq", seq);
+            rel.put("published", row.optString("published", ""));
+            rel.put("minShell", min);
+            rel.put("files", files);
+            Content.verify(rel, false);
+            Content.markPending(rel);
+            Content.error = null;
+            Log.i(TAG, "content " + seq + " ready, downloaded " + got);
+        } catch (Exception e) {
+            Content.error = "新内容" + (seq > 0 ? "（第 " + seq + " 版）" : "") + "没下载完：" + scrub(why(e)) + "，继续用现在这一份";
+            Log.i(TAG, "content " + Content.error);
+        }
     }
 
     /** 游标绑在「地址加登录的人」上：换了就归零。 */

@@ -107,6 +107,8 @@ public class MainActivity extends Activity {
             });
         }
         startTts();
+        // 内容更新：进程开始时把上次下好的那一版换上（只在进程开始时一次，Activity 重建不换，不在他做题时换）
+        Content.init(this);
         // 只有一页。Activity 重建（后台被杀、没列进清单的配置变化）时一律重新加载：restoreState 恢复不了会返回 null、一直白屏
         web.loadUrl(START);
     }
@@ -368,6 +370,10 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String syncStatus() { return Sync.get(a).status(); }
 
+        /** 内容是哪一版、有没有下好等下次打开换上的、要不要重装（Content.java），不联网。 */
+        @JavascriptInterface
+        public String contentStatus() { return Content.status(); }
+
         /** kind 是 before（页面要状态）、full（推和拉）、push（只推）。回要等的号，"0" 是不用等。 */
         @JavascriptInterface
         public String syncStart(String kind) {
@@ -478,6 +484,14 @@ public class MainActivity extends Activity {
             String mime = MIME.containsKey(ext) ? MIME.get(ext) : "application/octet-stream";
             String enc = mime.startsWith("text/") || mime.equals("application/json") || mime.equals("image/svg+xml") ? "utf-8" : null;
             try {
+                // 下载换上的那一版（Content.active）整份用它，不和安装包里的混着用；清单里没有的就是没有。
+                // 只有 seed-log.json（安装包带的电脑记录）一律从安装包读：它是记录、不是内容，发布的那份里是空的
+                java.util.Map<String, java.io.File> act = Content.active;
+                if (act != null && !p.equals("/seed-log.json")) {
+                    java.io.File f = act.get(p.substring(1));
+                    if (f == null) { Log.w(TAG, "missing " + p); return fail(404, "Not Found"); }
+                    return new WebResourceResponse(mime, enc, 200, "OK", headers(), new FileInputStream(f));
+                }
                 InputStream in = assets.open("www" + p, AssetManager.ACCESS_STREAMING);
                 return new WebResourceResponse(mime, enc, 200, "OK", headers(), in);
             } catch (IOException e) {

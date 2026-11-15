@@ -85,6 +85,10 @@ rm(path.dirname(web));   // 临时的那一份里有 seed-log.json（整份作�
 if (existsSync(path.dirname(web))) { console.error('临时文件夹删不掉：' + path.dirname(web)); process.exit(1); }
 
 if (sync) writeFileSync(path.join(build, 'assets', 'sync-config.json'), JSON.stringify(sync));   // 在 www/ 外面：页面读不到，只有壳读
+// 这个壳是第几版（android/shell_version.txt）。发布的内容写着要求壳至少是第几版，壳比它低就不换（Content.java）。壳和接线（android.js）对不上时改这个数
+const shellVersion = parseInt(readFileSync(path.join(here, 'shell_version.txt'), 'utf8'), 10);
+if (!(shellVersion >= 1)) { console.error('android/shell_version.txt 里要是 1 以上的整数'); process.exit(1); }
+writeFileSync(path.join(build, 'assets', 'shell.json'), JSON.stringify({shell: shellVersion}));
 
 /* ---------- 2. 清单和资源（给了 --sync 才有联网权限和明文的规矩） ---------- */
 // aapt2、aapt、zipalign 打不开带中文的绝对路径（「日文学习」），所以都在 android/ 里用相对路径跑
