@@ -712,7 +712,7 @@ def sync_tests(check):
                 (tp / "reviews.jsonl").write_bytes(server.encode_line(rec("copied-1")))
                 sent = []
 
-                def record(method, url, headers, body=None):
+                def record(method, url, headers, body=None, **kw):
                     sent.append(url)
                     raise server.SyncError("net", "测试：不许发")
                 sy = server.Sync(tp, test_mode=test_mode)
@@ -1165,9 +1165,9 @@ def sync_stuck_tests(check):
         server.SYNC_SELFCHECK = 0.6
         sy.kick(False).wait(8)
         st2 = status(sy)
-        check(f"同步（第五轮 ④）：域名解析一直不回来：登录 {t_login:.1f} 秒就放开锁、说没有回应；同步的一轮 {t_round:.1f} 秒收尾、状态写原因、锁放开；"
+        check(f"同步（第五轮 ④）：域名解析一直不回来：登录 {t_login:.1f} 秒就放开锁、说没有回应；同步的一轮 {t_round:.1f} 秒收尾（登录那个请求还在路上就不发新的）、状态写原因、锁放开；"
               "被放弃的请求醒过来一个都没发；解析好了以后那一条推上去",
-              said and "没有回应" in said and t_login < 5 and free_after_login and t_round < 10 and st["kind"] == "net" and "没有回应" in st["error"]
+              said and "没有回应" in said and t_login < 5 and free_after_login and t_round < 10 and st["kind"] == "net" and ("没有回应" in st["error"] or "上一个请求还没回来" in st["error"])
               and st["holder"] is None and quiet and st2["error"] is None and on_backend("dn", 1))
 
         # ---- ⑤ 定时自查：别的工具直接往记录末尾追加、没人叫同步，也会推上去；线程不在了自己重起 ----
@@ -1244,7 +1244,7 @@ def sync_stuck_tests(check):
             old.shutdown(); old.server_close()
         check("同步（第五轮 ⑥）：认人用 /api/whoami（只回进度文件夹）：认得出同一个文件夹、认得出不是；问的时候对方没有同步（后端请求数不变）；"
               "对方是旧版、没有 /api/whoami：退回问 /api/state",
-              same and not other and c0 == c1 and whoami == (200, {"app": "nihongo", "progressDir": str(dd)})
+              same and not other and c0 == c1 and whoami == (200, {"app": "nihongo", "progressDir": str(dd), "version": server.SERVER_VERSION})
               and old_same and hits == ["/api/whoami", "/api/state"])
     finally:
         for k, v in keep_consts.items():
@@ -1263,6 +1263,267 @@ def sync_stuck_tests(check):
     toks = [x for x in fake.issued]
     check(f"同步（第五轮）：新加的字段（queued、picked、holder、waiting、stuck）、窗口里印的字、调用栈（{len(seen)} 份）里找不到口令和 {len(toks)} 个令牌",
           PASSWORD not in everything and not any(x in everything for x in toks) and "stacks" in everything)
+
+
+def sync_r6_tests(check):
+    """第六轮（复核实测出来的）：被放弃的请求过后还发出去、小线程越积越多、定时自查没有退避、bug 很快被盖掉、
+    被开着的旧版服务骗、定时自查可能起两条、假后端少了续期的第二条例外。在这个进程里直接用 server.Sync，一律对着本机假后端。"""
+    import queue
+    import socket as _socket
+    from urllib import request as _ur
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from fake_supabase import FakeSupabase
+    EMAIL, PASSWORD = "r6.fake@example.com", "fake-PASS-r6-55120"
+    fake, fake2 = FakeSupabase(), FakeSupabase()
+    uid = fake.add_user(EMAIL, PASSWORD)
+    uid2 = fake2.add_user(EMAIL, PASSWORD)
+    keep_consts = {k: getattr(server, k) for k in ("SYNC_STUCK", "SYNC_TICK", "SYNC_SELFCHECK", "SYNC_HARD")}
+    server.SYNC_STUCK, server.SYNC_TICK, server.SYNC_SELFCHECK, server.SYNC_HARD = 1.0, 0.1, 999.0, 2.0
+    tmp = tempfile.TemporaryDirectory()
+    root = Path(tmp.name)
+    seen, syncs = [], []
+
+    def fresh(name, fk=fake):
+        d = root / name
+        d.mkdir()
+        (d / "sync.json").write_text(json.dumps({"url": fk.url, "key": fk.key}), encoding="utf-8")
+        sy = server.Sync(d, test_mode=True)
+        sy.out = queue.Queue()
+        syncs.append(sy)
+        assert sy.login(EMAIL, PASSWORD) is None
+        sy.now()
+        return d, sy
+
+    def status(sy):
+        st = sy.status()
+        seen.append(json.dumps(st, ensure_ascii=False))
+        while True:
+            try:
+                seen.append(sy.out.get_nowait())
+            except queue.Empty:
+                break
+        return st
+
+    def rec(i, tag):
+        return {"t": now_ms() - 5000 + i, "d": time.strftime("%Y-%m-%d"), "item": f"{tag}-{i}", "ok": True, "ans": "x", "ms": 700}
+
+    def on_backend(fk, u, tag, n):
+        return sum(r["rec"]["item"].startswith(tag + "-") for r in fk.visible("sync_reviews", u)) == n
+
+    refreshes = lambda fk: fk.count("POST", "/auth/v1/token?grant_type=refresh_token")
+    try:
+        # ---- 1a. 续期请求已经发出去、回应迟到（后端已经换了令牌）：迟到的新令牌照样存下，不拿旧令牌再续；两种后端行为下都过 ----
+        for parent_ok in (True, False):
+            fake.parent_ok, fake.reuse = parent_ok, 0
+            d, sy = fresh(f"late-{parent_ok}")
+            tag = f"lt{int(parent_ok)}"
+            sy.access = None
+            fake.delay_refresh = 3.0
+            n0 = refreshes(fake)
+            server.append_review(d, rec(0, tag))
+            sy.kick(False).wait(10)
+            st1 = status(sy)
+            time.sleep(2.0)            # 迟到的回应这时回来了
+            fake.delay_refresh = 0.0
+            sy.kick(False).wait(10)
+            st2 = status(sy)
+            cfg = json.loads((d / "sync.json").read_text(encoding="utf-8"))
+            rt = cfg.get("refresh")
+            check(f"同步（第六轮 1）：续期的回应迟到（后端{'有' if parent_ok else '没有'}「上一个令牌换回当前令牌」那条例外）：这一轮按连不上收尾；"
+                  "下一轮收下迟到的新令牌（存进 sync.json），不再拿旧令牌去续（一共只发了 1 个续期请求），那一条推上去",
+                  st1["kind"] == "net" and st2["error"] is None and not st2["needLogin"] and refreshes(fake) - n0 == 1
+                  and rt in fake.refresh and fake.refresh[rt]["used"] is None and on_backend(fake, uid, tag, 1))
+        fake.parent_ok, fake.reuse = True, 10.0
+
+        # ---- 1b. 卡在做 opener 那一步（还没发）：这边不等了，放开以后什么都不发 ----
+        d, sy = fresh("gate")
+        hold = threading.Event()
+        real_bo = _ur.build_opener
+
+        def slow_bo(*a, **k):
+            if threading.current_thread().name == "sync-net":
+                hold.wait(30)
+            return real_bo(*a, **k)
+        _ur.build_opener = slow_bo
+        try:
+            sy.access = None
+            server.append_review(d, rec(0, "gt"))
+            n0 = refreshes(fake)
+            sy.kick(False).wait(10)
+            st1 = status(sy)
+        finally:
+            _ur.build_opener = real_bo
+            hold.set()
+        time.sleep(1.5)
+        quiet = refreshes(fake) == n0
+        sy.kick(False).wait(10)
+        st2 = status(sy)
+        check("同步（第六轮 1）：卡在做 opener 那一步、这边不等了：放开以后那条小线程看到不等了，一个续期请求都没发；下一轮照常续期、推上去",
+              st1["kind"] == "net" and quiet and st2["error"] is None and on_backend(fake, uid, "gt", 1))
+
+        # ---- 2. 域名解析一直卡着：同一时间只有一个请求在路上，小线程不越积越多；状态写「上一个请求还没回来」；解析好了照常 ----
+        d, sy = fresh("one", fake2)
+        hang, entered = threading.Event(), []
+        real_gai = _socket.getaddrinfo
+
+        def stuck_gai(host, port, *a, **k):
+            if threading.current_thread().name == "sync-net" and port == fake2.port:
+                entered.append(1)
+                hang.wait(60)
+            return real_gai(host, port, *a, **k)
+        _socket.getaddrinfo = stuck_gai
+        try:
+            server.append_review(d, rec(0, "on"))
+            for _ in range(8):
+                sy.kick(False).wait(5)
+            st = status(sy)
+            alive = sum(1 for th in threading.enumerate() if th.name == "sync-net" and th.is_alive())
+        finally:
+            _socket.getaddrinfo = real_gai
+            hang.set()
+        time.sleep(0.5)
+        sy.kick(False).wait(10)
+        st2 = status(sy)
+        check(f"同步（第六轮 2）：域名解析一直卡着、排了 8 轮：只开过 {len(entered)} 个请求，状态写「上一个请求还没回来」和在路上的是哪个；解析好了以后推上去",
+              len(entered) == 1 and "上一个请求还没回来" in (st["error"] or "") and st["inflight"] is not None and st2["error"] is None
+              and on_backend(fake2, uid2, "on", 1))
+
+        # ---- 3. 定时自查的退避：一直失败时间隔翻倍；存题触发的一轮不受影响，并把间隔拉回去 ----
+        d, sy = fresh("backoff", fake2)
+        server.SYNC_SELFCHECK = 0.3
+        with (d / "reviews.jsonl").open("ab") as fh:
+            fh.write(server.encode_line(rec(0, "bo")))
+        fake2.mode = "500"
+        p0 = fake2.count("POST", "/rest/v1/sync_reviews")
+        time.sleep(5.0)
+        tries = fake2.count("POST", "/rest/v1/sync_reviews") - p0
+        st = status(sy)
+        fake2.mode = "ok"
+        server.append_review(d, rec(1, "bo"))
+        sy.kick(False).wait(10)
+        st2 = status(sy)
+        server.SYNC_SELFCHECK = 999.0
+        check(f"同步（第六轮 3）：后端一直回 500：5 秒里定时自查只试了 {tries} 次（间隔一路翻倍到 {st['selfcheckEvery']:g} 秒）；"
+              f"存题那一轮照常做、推上去，间隔回到 {st2['selfcheckEvery']:g} 秒",
+              2 <= tries <= 6 and st["selfcheckEvery"] >= 2.4 and st2["error"] is None and st2["selfcheckEvery"] == 0.3 and on_backend(fake2, uid2, "bo", 2))
+
+        # ---- 4. bug 不被后来成功的一轮盖掉：lastBug 留着 ----
+        d, sy = fresh("lastbug")
+        server.SYNC_SELFCHECK = 0.3
+        real_push, boom = sy.push, [True]
+
+        def bad_push(*a):
+            if boom[0]:
+                boom[0] = False
+                raise SystemExit("第六轮的 SystemExit")
+            return real_push(*a)
+        sy.push = bad_push
+        server.append_review(d, rec(0, "lb"))
+        sy.kick(False).wait(5)
+        ok_later = wait_until(lambda: on_backend(fake, uid, "lb", 1) and sy.status()["error"] is None, 6)
+        st = status(sy)
+        server.SYNC_SELFCHECK = 999.0
+        check("同步（第六轮 4）：线程里抛 SystemExit、随后定时自查补推成功：error 清掉了，lastBug 还留着那一次的时间和原话",
+              ok_later and st["error"] is None and (st.get("lastBug") or {}).get("msg", "").find("SystemExit") >= 0)
+
+        # ---- 6. 定时自查不会起两条 ----
+        d6 = root / "ticker"
+        d6.mkdir()
+        (d6 / "sync.json").write_text(json.dumps({"url": fake.url, "key": fake.key, "refresh": "rt-not-used", "authUrl": fake.url}), encoding="utf-8")
+        sy6 = server.Sync(d6, test_mode=True)
+        started = []
+
+        def fake_tick():
+            started.append(1)
+            time.sleep(3)
+        sy6._tick = fake_tick
+        bar = threading.Barrier(30)
+
+        def race():
+            bar.wait()
+            sy6.start_ticker()
+        ths = [threading.Thread(target=race) for _ in range(30)]
+        for th in ths:
+            th.start()
+        for th in ths:
+            th.join()
+        check(f"同步（第六轮 6）：30 条线程同时叫起定时自查：只起了 {len(started)} 条", len(started) == 1)
+
+        # ---- 7. 假后端：拿「当前有效令牌的上一个」来续，交回当前那一个；关掉这条例外就是作废 ----
+        def tok(body):
+            r = urllib.request.Request(fake.url + "/auth/v1/token?grant_type=" + ("password" if "email" in body else "refresh_token"),
+                                       data=json.dumps(body).encode(), method="POST", headers={"apikey": fake.key, "Content-Type": "application/json"})
+            try:
+                with urllib.request.urlopen(r, timeout=10) as resp:
+                    return resp.status, json.loads(resp.read())
+            except urllib.error.HTTPError as e:
+                return e.code, json.loads(e.read())
+        fake.reuse = 0
+        res = {}
+        for parent_ok in (True, False):
+            fake.parent_ok = parent_ok
+            rt1 = tok({"email": EMAIL, "password": PASSWORD})[1]["refresh_token"]
+            rt2 = tok({"refresh_token": rt1})[1]["refresh_token"]
+            res[parent_ok] = tok({"refresh_token": rt1})
+            res[(parent_ok, "rt2")] = rt2
+        fake.parent_ok, fake.reuse = True, 10.0
+        check("假后端（第六轮 7）：拿当前有效令牌的上一个来续，交回当前那一个（文档的第二条例外）；关掉这条例外、过了宽限，就整个作废",
+              res[True][0] == 200 and res[True][1]["refresh_token"] == res[(True, "rt2")]
+              and res[False][0] == 400 and res[False][1].get("error_code") == "refresh_token_already_used")
+    finally:
+        fake.delay_refresh = 0.0
+        fake2.mode = "ok"
+        for k, v in keep_consts.items():
+            setattr(server, k, v)
+        for sy in syncs:
+            if sy.lockfh is not None:
+                try:
+                    import os as _os
+                    _os.close(sy.lockfh)
+                except OSError:
+                    pass
+        fake.stop()
+        fake2.stop()
+        tmp.cleanup()
+
+    # ---- 5. 起服务时对方是旧版：照实说，打开那一页、退出，不去关别人 ----
+    from http.server import BaseHTTPRequestHandler as _B, ThreadingHTTPServer as _T
+    outs = {}
+    with tempfile.TemporaryDirectory() as t9:
+        dd = Path(t9)
+        for label, whoami in (("没有 whoami", None), ("版本旧", server.SERVER_VERSION - 1), ("版本一样", server.SERVER_VERSION)):
+            class Stub(_B):
+                def log_message(self, *x):
+                    pass
+
+                def do_GET(self, whoami=whoami):
+                    if self.path == "/api/whoami" and whoami is not None:
+                        body, code = json.dumps({"app": "nihongo", "progressDir": str(dd), "version": whoami}).encode(), 200
+                    elif self.path == "/api/state":
+                        body, code = json.dumps({"progressDir": str(dd)}).encode(), 200
+                    else:
+                        body, code = b'{"error": "nope"}', 404
+                    self.send_response(code)
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+            stub = _T(("127.0.0.1", 0), Stub)
+            threading.Thread(target=stub.serve_forever, daemon=True).start()
+            try:
+                r = subprocess.run([sys.executable, str(ROOT / "server.py"), "--port", str(stub.server_address[1]), "--data", str(dd), "--no-open"],
+                                   capture_output=True, timeout=60, env={**__import__("os").environ, "PYTHONIOENCODING": "utf-8"})
+                outs[label] = (r.returncode, r.stdout.decode("utf-8", "replace"))
+            finally:
+                stub.shutdown(); stub.server_close()
+    seen.extend(o for _, o in outs.values())
+    check("同步（第六轮 5）：开着的是旧版（没有 /api/whoami，或版本比自己旧）：窗口里照实说「开着的是旧版本……先关掉开着的那个黑窗口」，照旧退出；版本一样时不说",
+          all(outs[k][0] == 0 and "开着的是旧版本" in outs[k][1] and "训练台已经开着" in outs[k][1] for k in ("没有 whoami", "版本旧"))
+          and outs["版本一样"][0] == 0 and "开着的是旧版本" not in outs["版本一样"][1])
+
+    everything = "\n".join(seen)
+    toks = list(fake.issued) + list(fake2.issued)
+    check(f"同步（第六轮）：状态的新字段（lastBug、inflight、selfcheckEvery）、窗口里印的字（{len(seen)} 份）里找不到口令和 {len(toks)} 个令牌",
+          PASSWORD not in everything and not any(x in everything for x in toks) and "selfcheckEvery" in everything)
 
 
 def plan_of(root, state, use_full=False):
@@ -1611,6 +1872,7 @@ def main():
     phone_merge(check)
     sync_tests(check)
     sync_stuck_tests(check)
+    sync_r6_tests(check)
 
     bad = [n for n, ok in checks if not ok]
     print(f"\n{len(checks) - len(bad)}/{len(checks)} 通过")

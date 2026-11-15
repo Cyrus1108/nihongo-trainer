@@ -15,6 +15,7 @@ import os
 import re
 import shutil
 import socket
+import ssl
 import subprocess
 import sys
 import threading
@@ -80,6 +81,8 @@ SYNC_STUCK = float(os.environ.get("NIHONGO_SYNC_STUCK") or 60)          # 一轮
 SYNC_TICK = float(os.environ.get("NIHONGO_SYNC_TICK") or 15)            # 定时自查多久看一眼卡没卡住
 SYNC_SELFCHECK = float(os.environ.get("NIHONGO_SYNC_SELFCHECK") or 60)  # 定时自查多久看一眼记录文件里有没有没推的
 SYNC_REPRINT = 300       # 同一次卡住，隔这么多秒才在窗口里再印一次
+SYNC_SELFCHECK_MAX = 1800   # 定时自查连着失败时间隔翻倍，最多隔这么多秒
+SERVER_VERSION = 6       # 本地服务的版本：/api/whoami 交出去，新起的服务认出开着的是旧版时照实说（每次改了 server.py 里同步的做法就加一）
 SYNC_TABLES = (("reviews", "sync_reviews", LOG_NAME), ("flags", "sync_flags", FLAG_NAME))
 # 续期时后端回这些，说明续期令牌没了或作废，要重新登录（docs/同步的约定.md 第 4 节）。别的错都当暂时的
 SYNC_RELOGIN = {"refresh_token_not_found", "refresh_token_already_used", "session_expired", "session_not_found",
@@ -656,6 +659,44 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+class _Gone(Exception):
+    """这个请求这边已经不等了：小线程在连接前、发出前看到它就停下，什么都不发。"""
+
+
+def _gated_handlers(gone, ctx):
+    """urllib 的 http、https 处理换成会看闸门的：连接之前、往外发每一段之前都看一次 gone。"""
+    def check():
+        if gone.is_set():
+            raise _Gone()
+
+    class Conn(http.client.HTTPConnection):
+        def connect(self):
+            check()
+            super().connect()
+
+        def send(self, data):
+            check()
+            super().send(data)
+
+    class SConn(http.client.HTTPSConnection):
+        def connect(self):
+            check()
+            super().connect()
+
+        def send(self, data):
+            check()
+            super().send(data)
+
+    class H(urllib.request.HTTPHandler):
+        def http_open(self, req):
+            return self.do_open(Conn, req)
+
+    class HS(urllib.request.HTTPSHandler):
+        def https_open(self, req):
+            return self.do_open(SConn, req, context=ctx)
+    return [H(), HS(context=ctx)]
+
+
 def _local_host(host) -> bool:
     return (host or "").lower() in ("127.0.0.1", "localhost")
 
@@ -756,7 +797,15 @@ class Sync:
         self.stuck_said = (None, 0.0)         # 上一次在窗口里印卡住是哪一种、什么时候：同一次卡住隔一段再印
         self.said = {}                        # 窗口里印过的话 -> 时间：同一句话隔一段再印
         self.ticker = None                    # 定时自查的线程：登录着、没被闸拦下时才起
+        self.ticker_lock = threading.Lock()   # 看一眼再起定时自查，两件事要一起做，不然可能起两条
         self.last_selfcheck = 0.0
+        self.fail_streak = 0                  # 连着几轮没做成：定时自查照它把间隔翻倍（存题、成功一次就归零）
+        self.last_bug = None                  # 最近一次没料到的错 {"at", "msg"}：不会被后来成功的一轮盖掉，给查问题的人看
+        # 同一时间只有一个请求在路上（一条 sync-net 小线程）：上一个没回来就不发新的。inflight：{"t", "since", "what"}
+        self.net_lock = threading.Lock()
+        self.inflight = None
+        self.late = None                      # 不等了、还在路上的那个续期请求 {"t", "box", "url", "old"}：它迟到但成功了，新令牌照样存下
+        self.ssl_ctx = None                   # https 用的证书设置只做一次（要读 Windows 的证书库，慢）
 
     # ---- sync.json ----
     def read(self):
@@ -848,6 +897,8 @@ class Sync:
         """没料到的错：类型和原话（遮掉令牌）写进状态、印到窗口，不吞掉。"""
         msg = self.scrub(f"{where}出了没料到的错：{type(e).__name__}" + (f"：{e}" if str(e) else ""))[:300]
         self.st.update(error=msg, kind="bug")
+        self.last_bug = {"at": int(time.time() * 1000), "msg": msg}
+        self.fail_streak += 1
         self.tried = {"at": int(time.time() * 1000), "what": (self.tried or {}).get("what"), "result": "error", "why": msg}
         self.say(msg)
 
@@ -920,12 +971,14 @@ class Sync:
         return bool(cfg and cfg.get("refresh") and not self.blocked(cfg))
 
     def start_ticker(self, cfg=None):
-        if self.ticker is not None and self.ticker.is_alive():
-            return
-        if not self.ticker_ok(cfg):
-            return
-        self.ticker = threading.Thread(target=self._tick, name="sync-tick", daemon=True)
-        self.ticker.start()
+        with self.ticker_lock:   # 看一眼、再起，两步要连着做，不然两条线程同时看到「没有」就起了两条
+            if self.ticker is not None and self.ticker.is_alive():
+                return
+            if not self.ticker_ok(cfg):
+                return
+            self.last_selfcheck = time.monotonic()   # 第一次看「有没有没推的」从起的时候算，不是一起来就看
+            self.ticker = threading.Thread(target=self._tick, name="sync-tick", daemon=True)
+            self.ticker.start()
 
     def _tick(self):
         while True:
@@ -943,19 +996,23 @@ class Sync:
         自己不联网，只排一轮；没 sync.json、没登录、被闸拦下时什么都不做。"""
         self.check_stuck()
         now = time.monotonic()
-        if now - self.last_selfcheck < SYNC_SELFCHECK:
+        if now - self.last_selfcheck < self.selfcheck_every():
             return
         self.last_selfcheck = now
         cfg, err = self.read()
         if err or not self.ticker_ok(cfg):
             return
         if self.thread is not None and not self.thread.is_alive():
-            self.kick(False)
+            self.kick(False, by_self=True)
             return
         if self.want is not None or self.st["busy"] or self.holder is not None:
             return
         if self.unpushed(cfg):
-            self.kick(False)
+            self.kick(False, by_self=True)
+
+    def selfcheck_every(self) -> float:
+        """定时自查隔多久看一眼有没有没推的：连着失败一轮翻一倍，最多 SYNC_SELFCHECK_MAX 秒；成功一次、有新存题就回到 SYNC_SELFCHECK。"""
+        return min(SYNC_SELFCHECK_MAX, SYNC_SELFCHECK * (2 ** min(self.fail_streak, 20)))
 
     def unpushed(self, cfg) -> bool:
         """记录文件里推的游标后面还有完整的行（或者文件比游标短：被换过）。只看文件大小和游标后面一小段。"""
@@ -1027,7 +1084,11 @@ class Sync:
                "tried": dict(self.tried) if self.tried else None, "checked": dict(self.checked) if self.checked else None,
                "worker": "running" if self.thread is not None and self.thread.is_alive() else ("dead" if self.thread is not None else "none"),
                "queued": dict(self.queued) if self.queued else None, "picked": dict(self.picked) if self.picked else None,
-               "holder": None, "waiting": None, "stuck": None}
+               "holder": None, "waiting": None, "stuck": None,
+               "lastBug": dict(self.last_bug) if self.last_bug else None, "inflight": None, "selfcheckEvery": self.selfcheck_every()}
+        fl = self.inflight
+        if fl is not None and fl["t"].is_alive():
+            out["inflight"] = {"what": fl["what"], "since": fl["since"], "seconds": int(time.time() - fl["since"] / 1000)}
         now = time.monotonic()
         h, w = self.holder, self.waiting
         if h:
@@ -1055,10 +1116,13 @@ class Sync:
         return out
 
     # ---- 什么时候做 ----
-    def kick(self, full: bool):
-        """排一轮（full 是推和拉，不然只推），返回那一轮做完时会设上的 Event。没有 sync.json 返回 None。不等。"""
+    def kick(self, full: bool, by_self=False):
+        """排一轮（full 是推和拉，不然只推），返回那一轮做完时会设上的 Event。没有 sync.json 返回 None。不等。
+        by_self：定时自查排的。别的（存题、页面要状态、登录、现在同步）都把定时自查的退避归零。"""
         if not self.path.exists():
             return None
+        if not by_self:
+            self.fail_streak = 0
         with self.cond:
             if self.thread is None or not self.thread.is_alive():
                 if self.thread is not None:   # 不该发生（_loop 什么都接住）；真发生了照实说，再起一个
@@ -1143,6 +1207,7 @@ class Sync:
         if not self.own():
             return "other", "另一个服务正在同步这个文件夹（同一份进度上开了两个服务），这个服务不同步。关掉多开的那个窗口"
         self.file_rt = cfg.get("refresh")
+        self.adopt_late(cfg)
         live = self.live
         if live:
             if live["url"] == cfg["url"] and self.file_rt == live["file"]:   # 文件里还是那个已经用掉的旧令牌：换成内存里的新的，再试着存
@@ -1176,6 +1241,7 @@ class Sync:
         if stop:
             self.st.update(error=stop[1], kind=stop[0])
             t.update(result="skipped", why=stop[1])
+            self.fail_streak += 1
             if stop[0] != "test":
                 self.say(f"这一轮没同步：{stop[1]}")
             return
@@ -1196,8 +1262,10 @@ class Sync:
         except SyncError as e:
             self.st.update(error=self.scrub(e.msg), kind=e.kind, **n)
             t.update(result="error", why=self.scrub(e.msg))
+            self.fail_streak += 1
             self.say(f"同步不上：{self.scrub(e.msg)}")
             return
+        self.fail_streak = 0
         self.st.update(last=int(time.time() * 1000), error=None, kind=None, **n)
         t.update(result="ok", why=f"推 {n['pushed']} 条、拉 {n['pulled']} 条")
 
@@ -1216,8 +1284,9 @@ class Sync:
         return cur
 
     # ---- 联网 ----
-    def http(self, method, url, headers, body=None):
-        """发一个请求，最多等 SYNC_WAIT 秒。返回 (状态码, 正文, 回应头)。连不上、超时抛 SyncError('net')。"""
+    def http(self, method, url, headers, body=None, late_cfg=None):
+        """发一个请求，最多等 SYNC_WAIT 秒。返回 (状态码, 正文, 回应头)。连不上、超时抛 SyncError('net')。
+        late_cfg：这是续期请求；不等了而它还在路上时记下来，迟到但成功了的新令牌下一轮照样存下（adopt_late）。"""
         u = urlparse(url)
         handlers = [_NoRedirect()]
         if _local_host(u.hostname):
@@ -1227,6 +1296,8 @@ class Sync:
         # urllib 的超时管连接、收发，管不到域名解析（2026-11-15 复核：电脑开着 VPN，解析可能卡很久，拿着锁的人就一直不放）。
         # 所以请求放到一条小线程里做，最多等 SYNC_HARD 秒；到点不等了，这一轮照常按连不上收尾、放开锁。
         # 那条小线程先单独解析域名，解析回来时这边已经不等了，就什么都不发（不然一个迟到的续期请求会把令牌换掉）；它只往自己的盒子里写结果，不碰状态、游标和 sync.json
+        # 每一步（解析完、做好证书设置、做好 opener、连接前、往外发之前）都再看一次 gone：这边不等了就停下，什么都不发。
+        # 已经发出去的就收完回应放进盒子里：续期请求迟到但成功了，新令牌由 adopt_late 存下
         box, gone = {}, threading.Event()
 
         def go():
@@ -1234,9 +1305,14 @@ class Sync:
                 socket.getaddrinfo(u.hostname, u.port or (443 if u.scheme == "https" else 80), 0, socket.SOCK_STREAM)
                 if gone.is_set():
                     return
-                # 做 opener 也放在这条小线程里：它每次都要读 Windows 的证书库（复核的调用栈里抓到过同步线程停在 _load_windows_store_certs），
-                # 放在外面就不受 SYNC_HARD 管
-                opener = urllib.request.build_opener(*handlers)
+                # 证书设置只做一次（要读 Windows 的证书库，复核的调用栈里抓到过同步线程停在 _load_windows_store_certs）；opener 也在这条小线程里做
+                if u.scheme == "https" and self.ssl_ctx is None:
+                    self.ssl_ctx = ssl.create_default_context()
+                if gone.is_set():
+                    return
+                opener = urllib.request.build_opener(*handlers, *_gated_handlers(gone, self.ssl_ctx))
+                if gone.is_set():
+                    return
                 try:
                     with self.open_url(opener, req) as r:
                         box["r"] = (r.status, r.read(SYNC_READ_MAX), r.headers)
@@ -1246,13 +1322,23 @@ class Sync:
                     except Exception:
                         raw = b""
                     box["r"] = (e.code, raw, e.headers)
+            except _Gone:
+                return
             except BaseException as e:
                 box["e"] = e
-        t = threading.Thread(target=go, name="sync-net", daemon=True)
-        t.start()
+        with self.net_lock:   # 同一时间只有一个请求在路上：上一个还没回来就不发新的，小线程不会越积越多
+            fl = self.inflight
+            if fl is not None and fl["t"].is_alive():
+                since = time.strftime("%H:%M:%S", time.localtime(fl["since"] / 1000))
+                raise SyncError("net", f"上一个请求还没回来（{fl['what']}，从 {since} 起），这一次先不发")
+            t = threading.Thread(target=go, name="sync-net", daemon=True)
+            self.inflight = {"t": t, "since": int(time.time() * 1000), "what": f"{method} {u.path}"}
+            t.start()
         t.join(SYNC_HARD)
         if t.is_alive():
             gone.set()
+            if late_cfg is not None:
+                self.late = {"t": t, "box": box, "url": late_cfg["url"], "old": late_cfg.get("refresh")}
             raise SyncError("net", f"连不上 {u.netloc}（等了 {SYNC_HARD:g} 秒还没有回应，可能卡在域名解析上；这个请求不等了）")
         e = box.get("e")
         if isinstance(e, (OSError, http.client.HTTPException)):
@@ -1268,7 +1354,26 @@ class Sync:
 
     def auth(self, cfg, grant, body):
         return self.http("POST", f"{cfg['url']}/auth/v1/token?grant_type={grant}",
-                         {"apikey": cfg["key"], "Content-Type": "application/json"}, body)
+                         {"apikey": cfg["key"], "Content-Type": "application/json"}, body,
+                         late_cfg=cfg if grant == "refresh_token" else None)
+
+    def adopt_late(self, cfg):
+        """不等了的那个续期请求后来回来了：成功的话后端已经换了令牌，新令牌照样存下（不然文件里那个旧的再用就作废了）。
+        还在路上就先不动（同一时间只有一个请求在路上，新的续期也发不出去）。期间重新登录过、改了地址，就不要它了。"""
+        lt = self.late
+        if not lt or lt["t"].is_alive():
+            return
+        self.late = None
+        r = lt["box"].get("r")
+        if not r or not 200 <= r[0] < 300:
+            return
+        if cfg.get("url") != lt["url"] or cfg.get("refresh") != lt["old"]:
+            return
+        try:
+            self.take_session(cfg, r[1])
+            self.say("上一次不等了的续期请求后来回来了，新令牌已经存下")
+        except SyncError:
+            pass
 
     def take_session(self, cfg, raw) -> dict:
         """登录、续期成功的回应：新的续期令牌先写回 sync.json，访问令牌只放内存。
@@ -1297,6 +1402,9 @@ class Sync:
     def token(self, cfg, force=False) -> str:
         """访问令牌。没有、快过期、或者 force（数据接口回了 401）就续期。
         续期的请求发出去以后连不上、回应读不懂：后端可能已经换了令牌，马上用同一个旧令牌再试一次（10 秒的宽限之内，后端会给同一个新的）。"""
+        if self.access and not force and time.monotonic() < self.access_until - SYNC_EARLY:
+            return self.access
+        self.adopt_late(cfg)   # 迟到的续期刚回来：用它换来的令牌，不再拿旧令牌去续
         if self.access and not force and time.monotonic() < self.access_until - SYNC_EARLY:
             return self.access
         self.access = None
@@ -1560,7 +1668,7 @@ def make_handler(progress: Path, test_mode: bool = False, backup=None, private=N
                     return self.send_json(503, {"error": str(e)})
                 return self.send_json(200, state)
             if path == "/api/whoami":            # 只回读写哪个进度文件夹（又双击了一次启动.bat 时，新起的那个拿它认人；不同步、不备份、不读记录）
-                return self.send_json(200, {"app": "nihongo", "progressDir": str(progress)})
+                return self.send_json(200, {"app": "nihongo", "progressDir": str(progress), "version": SERVER_VERSION})
             if path == "/api/sync":              # 同步的情况，不联网
                 return self.send_json(200, sync.status() if sync else {"on": False})
             if path.startswith("/paudio/"):      # 私人素材的录音：只按题目 id 给，路径由服务自己从题库里查，不接受外面传进来的路径
@@ -1665,25 +1773,33 @@ class Server(ThreadingHTTPServer):
 
 
 def serving_same(port: int, progress: Path) -> bool:
+    return probe_same(port, progress) is not None
+
+
+def probe_same(port: int, progress: Path):
     """这个端口上是不是已经有本训练台的服务、读写的就是这个进度文件夹。先问只回文件夹位置的 /api/whoami；
     对方是旧版、没有这个接口（404）才退回问 /api/state（它会顺手同步一轮、备份一次、交回整份记录）。10 秒没回答就当不是。"""
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    got = None
+    got, version = None, None
     for path in ("/api/whoami", "/api/state"):
         try:
             with opener.open(f"http://127.0.0.1:{port}{path}", timeout=10) as r:
-                got = json.loads(r.read(64 * 1024 * 1024).decode("utf-8")).get("progressDir")
+                j = json.loads(r.read(64 * 1024 * 1024).decode("utf-8"))
+            got = j.get("progressDir")
+            v = j.get("version") if path == "/api/whoami" else None
+            version = v if isinstance(v, int) and not isinstance(v, bool) else None
             break
         except urllib.error.HTTPError as e:
             if e.code == 404 and path == "/api/whoami":
                 continue
-            return False
+            return None
         except Exception:
-            return False
+            return None
     try:
-        return isinstance(got, str) and os.path.normcase(str(Path(got).resolve())) == os.path.normcase(str(progress.resolve()))
+        same = isinstance(got, str) and os.path.normcase(str(Path(got).resolve())) == os.path.normcase(str(progress.resolve()))
     except OSError:
-        return False
+        return None
+    return {"version": version} if same else None   # version 是 None：对方是旧版（没有 /api/whoami 或不报版本）
 
 
 def main():
@@ -1720,9 +1836,14 @@ def main():
         except OSError:
             # 端口被占着：要是占着它的正是本训练台、读写同一个进度文件夹（比如又双击了一次「启动.bat」），就打开那一个，不再起第二个。
             # 第二个服务会把浏览器开到下一个端口，他在那一页上答的题，同步要等另一个服务关掉才做（2026-11-15 真的遇到了）
-            if serving_same(port, progress):
+            info = probe_same(port, progress)
+            if info is not None:
                 url = f"http://127.0.0.1:{port}/"
                 print(f"训练台已经开着  {url}（进度记录在 {progress}），不再起第二个，直接打开它。这个窗口可以关掉。", flush=True)
+                if info["version"] is None or info["version"] < SERVER_VERSION:
+                    # 他多半是想换上新版才双击的：照实说开着的是旧的，要他自己关；不替他关别人的进程
+                    print(f"注意        开着的是旧版本的服务（版本 {info['version'] if info['version'] is not None else '不知道'}，这一份是 {SERVER_VERSION}）。"
+                          f"要换新版：先关掉开着的那个黑窗口，再双击「启动.bat」。这次先打开开着的那一页。", flush=True)
                 if not args.no_open:
                     open_page(url, cfg.get("browser"))
                     time.sleep(1)

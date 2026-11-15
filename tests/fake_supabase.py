@@ -58,6 +58,10 @@ class FakeSupabase:
         self.clock = 0.0           # 服务器的钟往前拨几秒
         self.garble = 0            # 接下来几次续期：后端照常换了令牌，回应却是读不懂的（回应丢在半路的样子）
         self.batch_dups = 0        # 收到的插入里，同一批里重复的键一共几个
+        # 续期的第二条例外（https://supabase.com/docs/guides/auth/sessions）：拿「当前有效令牌的上一个」来续，交回当前那一个（不管过了多久）。
+        # 测试可以关掉它，看只有 10 秒宽限的后端上行不行
+        self.parent_ok = True
+        self.delay_refresh = 0.0   # 续期：令牌照常换掉，回应晚这么多秒才回（回应迟到的样子）
         self.requests = []         # (方法, 路径) 每个请求一条
         self.issued = []           # 发出去的每一个令牌（测试拿来查有没有漏到状态、输出里）
         self.httpd = None
@@ -237,6 +241,8 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self.reply(400, {"code": 400, "error_code": "bad_json", "msg": "Could not parse request body as JSON"})
         with f.lock:
+            if grant not in ("password", "refresh_token"):
+                return self.reply(400, {"code": 400, "error_code": "unsupported_grant_type", "msg": "unsupported_grant_type"})
             if grant == "password":
                 u = f.users.get(b.get("email"))
                 if not u or u["password"] != b.get("password"):
@@ -248,7 +254,9 @@ class Handler(BaseHTTPRequestHandler):
                 if not r or not f.sessions.get(r["session"]):
                     return self.reply(400, {"code": 400, "error_code": "refresh_token_not_found", "msg": "Invalid Refresh Token: Refresh Token Not Found"})
                 if r["used"] is not None:
-                    if time.monotonic() - r["used"] <= f.reuse and r["child"]:   # 宽限之内：给同一个新令牌
+                    cr = f.refresh.get(r["child"]) if r["child"] else None
+                    parent_of_active = f.parent_ok and cr is not None and cr["used"] is None
+                    if parent_of_active or (time.monotonic() - r["used"] <= f.reuse and r["child"]):   # 宽限之内、或者是当前有效令牌的上一个：给当前那一个
                         child = r["child"]
                         at = "at-" + secrets.token_urlsafe(24)
                         f.access[at] = {"uid": r["uid"], "until": time.monotonic() + f.expires_in}
@@ -263,8 +271,13 @@ class Handler(BaseHTTPRequestHandler):
                 if f.garble > 0:   # 令牌已经换了，回应却坏了
                     f.garble -= 1
                     return self.reply_raw(200, b"<html>gateway hiccup")
-                return self.reply(200, out)
-        self.reply(400, {"code": 400, "error_code": "unsupported_grant_type", "msg": "unsupported_grant_type"})
+                delay = f.delay_refresh
+                if not delay:
+                    return self.reply(200, out)
+            else:
+                return self.reply(400, {"code": 400, "error_code": "unsupported_grant_type", "msg": "unsupported_grant_type"})
+        time.sleep(delay)   # 令牌已经换了，回应晚一点才回（不拿着假后端的锁等）
+        self.reply(200, out)
 
     # ---- 数据接口 ----
     def user(self):
