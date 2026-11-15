@@ -575,6 +575,52 @@
     }
     return errs;
   }
+  /* 学习页上显示用的题干、答案、解释（2026-11-15）：qShow、aShow、whyShow，原来的 q、answer、why 一个字不动（出题、判分、配音读的是它们）。
+     qShow、aShow 里可以写读音 {漢字|かな}（读音写 # 是故意不注）；qShow、whyShow 里可以写成分 ⟦m:…⟧ 修饰名词的那一串、⟦n:…⟧ 名词、⟦v:…⟧ 动词，可以套着写。
+     题干里的空（　）照原样留着，学习页把答案填进去时，空被哪种成分包着，答案就算哪种成分。去掉读音和成分以后，要和原来的字段一字不差 */
+  const SHOW_RE = /\{([^{}|⟦⟧]+)\|([^{}|⟦⟧]+)\}|⟦([mnv]):|⟧|（　）/g;
+  // 拆成一串：['text', 字]、['furi', 漢字, かな]、['open', m|n|v]、['close']、['blank']
+  function showParts(s) {
+    const str = String(s == null ? '' : s), out = []; let last = 0;
+    for (const m of str.matchAll(SHOW_RE)) {   // matchAll 自己抄一份正则，不碰共用的那个的位置
+      if (m.index > last) out.push(['text', str.slice(last, m.index)]);
+      if (m[1] !== undefined) out.push(['furi', m[1], m[2]]);
+      else if (m[3]) out.push(['open', m[3]]);
+      else if (m[0] === '⟧') out.push(['close']);
+      else out.push(['blank']);
+      last = m.index + m[0].length;
+    }
+    if (last < str.length) out.push(['text', str.slice(last)]);
+    return out;
+  }
+  const showPlain = s => showParts(s).map(p => (p[0] === 'text' ? p[1] : p[0] === 'furi' ? p[1] : p[0] === 'blank' ? '（　）' : '')).join('');
+  const SHOW_FIELDS = [['qShow', 'q'], ['aShow', 'answer'], ['whyShow', 'why']];
+  function checkShow(it) {
+    const errs = [];
+    for (const [f, orig] of SHOW_FIELDS) {
+      const v = it[f];
+      if (v === undefined) continue;
+      if (typeof v !== 'string' || !v.trim()) { errs.push(`${f} 要是一句带读音或成分标记的${orig}`); continue; }
+      if (/[{}⟦⟧]/.test(String(it[orig]))) errs.push(`${orig} 里有 { } ⟦ ⟧，${f} 分不清哪些是标记`);
+      const parts = showParts(v);
+      if (showPlain(v) !== it[orig]) errs.push(`${f} 去掉读音和成分以后要和 ${orig} 一字不差`);
+      if (parts.some(p => p[0] === 'text' && /[{}|⟦⟧]/.test(p[1]))) errs.push(`${f} 里有没配成对的 { | } 或 ⟦ ⟧`);
+      let depth = 0, quote = 0;
+      for (const p of parts) {
+        if (p[0] === 'open') { depth++; if (f === 'aShow') errs.push('aShow 里不写成分（答案的成分看题干里的空被哪种成分包着）'); }
+        else if (p[0] === 'close') { depth--; if (depth < 0) errs.push(`${f} 里 ⟧ 比 ⟦ 多`); }
+        else if (p[0] === 'text') for (const c of p[1]) { if (c === '「') quote++; else if (c === '」') quote--; }
+        else if (p[0] === 'furi') {
+          if (f === 'whyShow') errs.push('whyShow 里不写读音（解释里的读音照旧写成「漢字（かな）」）');
+          if (p[2] !== '#' && !/^[ぁ-ゟー]+$/.test(p[2])) errs.push(`${f} 里「${p[1]}」的读音要全是平假名`);
+          if (!/[㐀-鿿々〆ヶ0-9０-９]/.test(p[1])) errs.push(`${f} 里「${p[1]}」不是汉字或数字，不用注音`);
+          if (f === 'qShow' && it.qz && quote <= 0) errs.push(`题干是中文，读音只能标在「」里的日语上（「${p[1]}」不在「」里）`);
+        }
+      }
+      if (depth > 0) errs.push(`${f} 里 ⟦ 比 ⟧ 多`);
+    }
+    return errs;
+  }
 
   // 返回错误清单，空数组表示内容没问题。
   function validateContent(packs) {
@@ -606,6 +652,7 @@
       // 原文上标了读音的听力题，解释可以空着：逐词的中文解释去掉以后，有的题就没有别的话要说（2026-11-15）
       if (!str(it.why) && !(it.skill === 'listening' && str(it.furi) && it.why === '')) errs.push(`${w}：缺少解释 why`);
       if (it.furi !== undefined) for (const e of checkFuri(it)) errs.push(`${w}：${e}`);
+      for (const e of checkShow(it)) errs.push(`${w}：${e}`);
       if (str(it.why)) {   // 解释里的「漢字（かな）」显示时读音会标到汉字上方：对不上的在这里拦下，免得页面上有的标、有的不标
         for (const m of it.why.matchAll(RUBY_RE)) if (!rubyParts(m[1], m[2])) errs.push(`${w}：解释里的「${m[0]}」读音和写法对不上（词前面是中文时要空一格）`);
       }
@@ -1109,7 +1156,7 @@
 
   const ENGINE = {HALF_LIFE, FRESH_WEIGHT, LAPSE_COST, SOFT_COST, PRIOR, MIN_ANSWERS, MIN_REPEAT, WEAK, WATCH, MS_AWAY, MS_CAP, MIN_SPEED};
 
-  return {LEARNED_AT, wordStats, wordKey, wordGroups, planValue, planDayFor, planStatus, planReport, rubyParts, rubySplit, furiPlain,
+  return {LEARNED_AT, wordStats, wordKey, wordGroups, planValue, planDayFor, planStatus, planReport, rubyParts, rubySplit, furiPlain, showParts, showPlain,
           tidyLog, pickLog, INTERVALS, MATURE, LEVELS, localDay, addDays, dayDiff, nextInterval, replay, itemMastery, levelOf, levelProgress,
           pointStats, focusOrder, buildPlan, sessionState, streak, norm, checkAnswer, seededShuffle, mergePacks, validateContent, checkLearn, LEARN,
           ENGINE, isDrill, drillMode, weakness, activeLessons, buildDrill, drillState, leeches, retention, forecast, dailyStats,

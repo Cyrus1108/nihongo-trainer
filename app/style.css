@@ -302,6 +302,7 @@ b.a{font-weight:700;color:var(--hot2)}
    中文的答案保留紫色加粗，中文的题干是普通的字 */
 .pin .line>[lang^=zh]{order:2;flex-basis:100%;font:400 var(--fs-body)/1.75 var(--zh)}
 .pin .line>b.a[lang^=zh]{font-weight:700}
+.pin .line .rb{line-height:calc(1.3em + 16px)}   /* 「刚才那一题」带读音的句子折行时，第二行的读音不贴着第一行：标题字 65、正文 37 */
 .pin .said.no{color:var(--no)}
 .pin .said.ok{color:var(--ok-ink)}
 

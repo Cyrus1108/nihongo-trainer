@@ -1594,3 +1594,33 @@ test('注音：听力句子的 furi 去掉读音就是原文；单个词的题�
   assert.deepEqual(errs({...base, script: '林さんは。', audio: '林さんは。', furi: '{林|#}さんは。', why: '有话。'}), []);   // # 是故意不注
   assert.ok(errs({...base, why: '毕业是卒業（そつ）。'}).some(e => e.includes('对不上')));
 });
+
+/* ---------- 学习页上只管显示的 qShow、aShow、whyShow（2026-11-15）：读音和名词修饰的成分 ---------- */
+test('显示字段：读音、成分、空拆得开，去掉标记就是原文', () => {
+  assert.deepEqual(Core.showParts('⟦m:おいしいコーヒーが⟦v:（　）⟧⟧⟦n:{店|みせ}⟧'),
+    [['open', 'm'], ['text', 'おいしいコーヒーが'], ['open', 'v'], ['blank'], ['close'], ['close'], ['open', 'n'], ['furi', '店', 'みせ'], ['close']]);
+  assert.equal(Core.showPlain('⟦m:{夏休|なつやす}みに⟦v:（　）⟧⟧⟦n:{所|ところ}⟧'), '夏休みに（　）所');
+  assert.equal(Core.showPlain('{林|#}さん'), '林さん');
+  assert.deepEqual(Core.showParts(''), []);
+});
+
+test('显示字段：内容检查拦得住写坏的', () => {
+  const pts = [{id: 'p', name: 'p', group: 'g'}];
+  const base = {id: 'g1', points: ['p'], skill: 'grammar', mode: 'recog', type: 'choice', q: '母を車に（　）駅まで行く。', options: ['乗せて', '乗って'], answer: '乗せて',
+    why: '修饰名词的那一串。', src: 's', qShow: '{母|はは}を{車|くるま}に（　）{駅|えき}まで{行|い}く。', aShow: '{乗|の}せて', whyShow: '⟦m:修饰名词的那一串⟧。'};
+  const errs = it => Core.validateContent([{pack: 't', points: pts, items: [it]}]);
+  assert.deepEqual(errs(base), []);
+  assert.ok(errs({...base, qShow: '{母|はは}を{車|くるま}に{駅|えき}まで{行|い}く。'}).some(e => e.includes('一字不差')));   // 空被吃掉了
+  assert.ok(errs({...base, aShow: '{乗|の}って'}).some(e => e.includes('一字不差')));
+  assert.ok(errs({...base, qShow: '{母|ハハ}を{車|くるま}に（　）{駅|えき}まで{行|い}く。'}).some(e => e.includes('平假名')));
+  assert.ok(errs({...base, qShow: '{母を|ははを}車に（　）駅まで行く。'}).length === 0);   // 底字里带假名的不拦（只要有汉字）
+  assert.ok(errs({...base, qShow: '⟦m:{母|はは}を{車|くるま}に（　）{駅|えき}まで{行|い}く。'}).some(e => e.includes('⟦ 比 ⟧ 多')));
+  assert.ok(errs({...base, qShow: '{母|はは}を{車|くるま}に（　）⟧{駅|えき}まで{行|い}く。'}).some(e => e.includes('⟧ 比 ⟦ 多')));
+  assert.ok(errs({...base, qShow: '⟦x:{母|はは}を⟧{車|くるま}に（　）{駅|えき}まで{行|い}く。'}).some(e => e.includes('没配成对')));
+  assert.ok(errs({...base, aShow: '⟦v:{乗|の}せて⟧'}).some(e => e.includes('aShow 里不写成分')));
+  assert.ok(errs({...base, whyShow: '⟦m:修饰名词的那一串⟧'}).some(e => e.includes('一字不差')));
+  assert.ok(errs({...base, whyShow: '{修|しゅう}饰名词的那一串。'}).some(e => e.includes('whyShow 里不写读音')));
+  const zh = {...base, id: 'g2', qz: true, q: '「乗せる」是什么？', qShow: '「{乗|の}せる」是什么？', aShow: undefined, answer: '他动词', options: ['他动词', '自动词'], oz: true};
+  assert.deepEqual(errs(zh), []);
+  assert.ok(errs({...zh, qShow: '「{乗|の}せる」是{什|#}么？'}).some(e => e.includes('「」里')));   // 中文的题干只在「」里标
+});

@@ -1228,17 +1228,25 @@ const jaMark = t => esc(t).replace(/「([^」]*)」/g, (m, s) => ([...s].length 
 // 一道题写成一行：有空的把答案填回去；中文题干后面接答案；听力题写原文；变形、读法题写成「题干　考什么　答案」
 // rb：听力句子的原文带上注音（furi）。只在学习页的题目列表和「刚才那一题」用：逐词的读音从解释里挪到了原文上，
 // 学习页不画就一处都看不到读音了。字幕条的「上一题」是定高、不折行的一条，结算右边答错的题是一行一题，这两处不加
+// rb 时文法题也用只管显示的 qShow、aShow：读音标在汉字上方，名词修饰这类题再用颜色标出成分（2026-11-15）
 function lineHTML(it, rb) {
-  const a = `<b class="a" lang="${ansLang(it)}">${esc(it.answer)}</b>`;
+  const show = rb && it.skill !== 'listening';
+  const aIn = show ? showHTML(it.aShow || it.answer) : esc(it.answer);
+  const a = `<b class="a${rbCls(aIn)}" lang="${ansLang(it)}">${aIn}</b>`;
+  const span = (lang, h) => `<span lang="${lang}"${rbCls(h) ? ' class="rb"' : ''}>${h}</span>`;
   if (it.skill === 'listening') {
     // 成段的对话只印第一句（去掉「Ａ：」），不然六行的原文会把只有两行高的「上一题」和题目列表撑破
     const ja = it.clip ? String(it.script || '').split('\n')[0].replace(/^[Ａ-Ｚ]：/, '') + '…' : it.script || it.audio || '';
     const jaH = rb && it.furi && !it.clip ? furi(it.furi) : esc(ja);
-    return `<span lang="ja"${rbCls(jaH) ? ' class="rb"' : ''}>${jaH}</span><span class="k">${esc(it.q)}</span>${a}`;
+    return `${span('ja', jaH)}<span class="k">${esc(it.q)}</span>${a}`;
   }
-  if (!it.qz && it.q.includes('（　）')) { const [x, y] = it.q.split('（　）'); return `<span lang="ja">${esc(x)}${a}${esc(y)}</span>`; }
-  if (it.qz) return `<span lang="zh-Hans">${esc(it.q)}</span>${a}`;
-  return `<span lang="ja">${esc(it.q)}</span><span class="k">${esc((it.hint || '').replace(/^用假名写出|^写出/, ''))}</span>${a}`;
+  const q = show ? it.qShow || it.q : it.q;
+  if (!it.qz && it.q.includes('（　）')) {
+    if (show) return span('ja', showHTML(q, a));   // 答案填回空里；空被哪种成分包着，答案就在那一层里面
+    const [x, y] = it.q.split('（　）'); return `<span lang="ja">${esc(x)}${a}${esc(y)}</span>`;
+  }
+  if (it.qz) return `${span('zh-Hans', show ? showHTML(q) : esc(q))}${a}`;
+  return `${span('ja', show ? showHTML(q) : esc(q))}<span class="k">${esc((it.hint || '').replace(/^用假名写出|^写出/, ''))}</span>${a}`;
 }
 const missesOf = id => log.filter(r => r.item === id && r.ok === false);
 const pointOf = it => (it ? pointById.get(it.points[0]) : null);
@@ -1303,6 +1311,12 @@ const furi = s => esc(s).replace(/\{([^|}]+)\|([^}]+)\}/g, (_, k, r) => (r.start
    送假名对得上的只标在汉字上，对不上的原样留着括号（Core.rubySplit）。带了注音的那一块加 rb，行距要拉开 */
 const rubyHTML = s => Core.rubySplit(s).map(x => (typeof x === 'string' ? esc(x) : x.map(([k, r]) => (r ? `<ruby>${esc(k)}<rt>${esc(r)}</rt></ruby>` : esc(k))).join(''))).join('');
 const rbCls = h => (h.includes('<ruby') ? ' rb' : '');
+/* 学习页上只管显示的 qShow、aShow、whyShow（Core.showParts 拆）：{漢字|かな} 画成 ruby（# 是故意不注），⟦m:⟧ ⟦n:⟧ ⟦v:⟧ 是成分，
+   画成 seg-m（修饰名词的那一串，浅色的底）、seg-n（名词的字色）、seg-v（动词的字色）。blank 是填回空里的答案；普通的字照 rubyHTML（解释里的「漢字（かな）」） */
+const showHTML = (s, blank) => Core.showParts(s).map(p => (p[0] === 'text' ? rubyHTML(p[1])
+  : p[0] === 'furi' ? (p[2] === '#' ? esc(p[1]) : `<ruby>${esc(p[1])}<rt>${esc(p[2])}</rt></ruby>`)
+  : p[0] === 'open' ? `<span class="seg seg-${p[1]}">` : p[0] === 'close' ? '</span>' : blank !== undefined ? blank : '（　）')).join('');
+const whyShowHTML = it => (it.whyShow ? showHTML(it.whyShow) : rubyHTML(it.why || ''));
 
 let learnFrom = 'map', learnStack = [], pendAdv = false;   // pendAdv：进学习页时正等着自动跳到下一题，回来再跳
 const learnTop = () => learnStack[learnStack.length - 1] || null;
@@ -1355,12 +1369,12 @@ function ruleCell(c, k, big) {
 function exHTML(it, m) {
   const last = m[m.length - 1];
   const rec = last ? `<p class="rec"><span class="miss">答错过 ${m.length} 次</span><span class="said">${esc(String(last.d).slice(5))} 你答了「<b lang="${ansLang(it)}">${esc(last.ans || '')}</b>」</span></p>` : '';
-  const whyH = rubyHTML(it.why || '');   // 解释空着的（原文上标了读音的听力题）不留空行
+  const whyH = whyShowHTML(it);   // 解释空着的（原文上标了读音的听力题）不留空行
   return `<li class="ex${m.length ? ' missed' : ''}" data-item="${esc(it.id)}"><p class="line">${lineHTML(it, true)}</p>${whyH ? `<p class="why${rbCls(whyH)}">${whyH}</p>` : ''}${rec}</li>`;
 }
 const pinHTML = (pinIt, pin) => `<section class="pin in" id="lPin" data-item="${esc(pinIt.id)}"><span class="k">刚才那一题</span><p class="line">${lineHTML(pinIt, true)}</p>
     <p class="said ${pin.ok ? 'ok' : 'no'}">${pin.ok ? '你答对了' : `你答了「<span lang="${ansLang(pinIt)}">${esc(pin.ans || '')}</span>」`}</p>${pinWhy(pinIt)}</section>`;
-const pinWhy = it => { const h = rubyHTML(it.why || ''); return h ? `<p class="why${rbCls(h)}">${h}</p>` : ''; };
+const pinWhy = it => { const h = whyShowHTML(it); return h ? `<p class="why${rbCls(h)}">${h}</p>` : ''; };
 // 学习页上的题：这一页的所有题 id（「练这 N 题」从里面挑）
 // 「相关」：一排链接，点了进那个知识点的页。label：要不要在前面写「相关」两个字
 const seeHTML = (ids, label = true) => (ids.length ? `<p class="see">${label ? '<span class="k">相关</span>' : ''}${ids.map(id => `<button class="link" type="button" data-see="${esc(id)}">${esc(pointById.get(id).name)}</button>`).join('')}</p>` : '');
@@ -2222,6 +2236,29 @@ async function selfTest() {
       ck('end-card', view === 'learn' && !$('lPin') && lHdr.textContent.includes('L'), `${view} ${card && card.className} ${card && card.dataset.id} ${cardsEl.children.length} ${launching}`);
       press('Escape'); await tick(OUT_MS + 60);
       ck('end-card-return', view === 'play' && !sumEl.hidden, view);
+    }
+    if (content.items.some(i => i.skill === 'grammar' && i.qShow)) {   // 学习页的读音（2026-11-15）：「刚才那一题」和题目列表里的日语带读音，去掉读音就是原文。从结算进学习页，看完回到结算
+      const noRt = n => { const c = n.cloneNode(true); c.querySelectorAll('rt, button').forEach(x => x.remove()); return c.textContent; };
+      const rubyN = s => Core.showParts(s).filter(p => p[0] === 'furi' && p[2] !== '#').length;
+      const g = content.items.filter(i => i.skill === 'grammar');
+      const qz = g.find(i => i.qz && i.qShow), fill = g.find(i => !i.qz && i.q.includes('（　）') && i.qShow && i.aShow);
+      out.show = {qz: qz && qz.id, fill: fill && fill.id, withShow: g.filter(i => i.qShow || i.aShow).length};
+      // 题干是中文、「」里夹着日语的：那一段日语带读音，去掉读音就是原来的题干
+      openPage(pageOf(qz), {id: qz.id, ans: 'x', ok: false}); await tick(OUT_MS + 60);
+      let first = $('lPin') && $('lPin').querySelector('.line > span');
+      ck('show-pin', !!first && noRt(first) === qz.q && first.querySelectorAll('ruby').length === rubyN(qz.qShow) && first.classList.contains('rb'), first && first.innerHTML.slice(0, 80));
+      // 日语句子填日语答案：答案填回空里，句子和答案都带读音，去掉读音就是填好的句子
+      openPage(pageOf(fill), {id: fill.id, ans: 'x', ok: false}); await tick(OUT_MS + 60);
+      first = $('lPin') && $('lPin').querySelector('.line > span');
+      const filled = fill.q.replace('（　）', fill.answer);
+      ck('show-fill', !!first && noRt(first) === filled && first.querySelectorAll('ruby').length === rubyN(fill.qShow) + rubyN(fill.aShow) && !!first.querySelector('b.a ruby') === rubyN(fill.aShow) > 0, first && noRt(first));
+      // 题目列表里的每一行也带读音：这个知识点那一页上那道题那一行
+      while (view === 'learn') { press('Escape'); await tick(OUT_MS + 60); }
+      openPage(pageOf(fill)); await tick(OUT_MS + 60);
+      const ex = learnEl.querySelector(`.ex[data-item="${CSS.escape(fill.id)}"] .line > span`);
+      ck('show-list', !!ex && noRt(ex) === filled && ex.querySelectorAll('ruby').length === rubyN(fill.qShow) + rubyN(fill.aShow), ex && noRt(ex));
+      while (view === 'learn') { press('Escape'); await tick(OUT_MS + 60); }
+      ck('show-return', view === 'play' && !sumEl.hidden, view);
     }
     const doneDistinct = sess.distinct;
     press('Enter'); await tick(OUT_MS + 60);   // 结算时按确认就是回主界面
