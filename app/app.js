@@ -1705,11 +1705,14 @@ function syncClock(ms) {   // 今天的只写几点几分，别的日子带上�
 function syncText(s) {   // [那一行的字, 是不是出了问题]
   const err = typeof s.error === 'string' ? s.error : '';
   if (s.kind === 'config') return [`同步设置读不了：${err}`, true];
+  if (s.kind === 'test' || s.kind === 'other') return [`同步不上：${err}`, true];   // 测试进度、同一份记录上另一个服务在同步：和登没登录无关
   if (s.needLogin) return [`同步 · ${err.startsWith('要重新登录') ? err : `要重新登录${err ? `（${err}）` : ''}`}`, true];
   if (!s.login) return ['同步 · 没登录', false];
   if (err) return [`同步不上：${err}${s.last ? ` · 上次同步 ${syncClock(s.last)}` : ''}`, true];
   if (!s.last) return [s.busy ? '同步 · 正在同步' : '同步 · 还没同步过', false];
-  return [`同步 · 已同步到 ${syncClock(s.last)}${s.pushed ? ` · 推 ${s.pushed} 条` : ''}${s.pulled ? ` · 拉 ${s.pulled} 条` : ''}`, false];
+  // 收不了、推不了的几条，sync.json 写不进：照实接在后面，和出错一样醒目
+  const more = [s.badPull > 0 ? `后端有 ${s.badPull} 条收不了` : '', s.badPush > 0 ? `本机有 ${s.badPush} 条推不了` : '', typeof s.warn === 'string' ? s.warn : ''].filter(Boolean);
+  return [`同步 · 已同步到 ${syncClock(s.last)}${s.pushed ? ` · 推 ${s.pushed} 条` : ''}${s.pulled ? ` · 拉 ${s.pulled} 条` : ''}${more.map(x => ` · ${x}`).join('')}`, more.length > 0];
 }
 function renderSync() {
   syncBox.hidden = !syncOn(syncSt);
@@ -1748,6 +1751,7 @@ async function syncPost(path, body) {
   return j;
 }
 syncLine.addEventListener('click', () => { if (syncOn(syncSt)) { syncShowForm(syncForm.hidden); syncSay(''); } });
+syncForm.addEventListener('keydown', e => { if (e.key === 'Escape') { syncShowForm(false); syncLine.focus(); } });   // 表单浮在上面，Esc 收起
 syncForm.addEventListener('submit', async e => {
   e.preventDefault();
   const email = syncEmail.value.trim(), password = syncPass.value;
@@ -2185,7 +2189,7 @@ async function selfTest() {
     const box = el => { const b = el.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom].map(Math.round).join(','); };
     const goBoxes = {}, backBoxes = {}, fails = [];
     const ck = (name, ok, got) => { if (!ok) { fails.push(got === undefined ? name : `${name}(${got})`); out.fails = fails; } };   // 中途抛错时也看得到前面哪几项没过
-    ck('sync-hidden', syncBox.hidden && !syncSt, `${syncBox.hidden} ${JSON.stringify(syncSt)}`);   // 测试进度里没有 sync.json：同步那一行不出现
+    ck('sync-hidden', !syncSt && !syncBox.getClientRects().length && !syncLine.offsetHeight, `${syncBox.getClientRects().length} ${JSON.stringify(syncSt)}`);   // 测试进度里没有 sync.json：同步那一行实际上没显示出来
     const curLi = () => phasesEl.querySelector('li.cur');
     const curText = () => (curLi() ? curLi().textContent : '');
     const barList = () => [...phasesEl.children].map(li => li.firstChild ? li.firstChild.textContent : '').join(',');
