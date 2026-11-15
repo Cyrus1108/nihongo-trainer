@@ -14,7 +14,7 @@ export default async (p) => {
   }
   if (!st) return {没有结果: true, state: await p.eval(`document.body ? JSON.stringify({err: document.body.dataset.err || '', sfx: document.body.dataset.sfx || '', ready: document.readyState, txt: document.body.innerText.slice(0, 120)}) : '没有 body，' + document.readyState + ' ' + location.href`)};
   const o = JSON.parse(st), pick = {};
-  for (const k of ['ok', 'done', 'cleared', 'planned', 'total', 'wrong', 'spoke', 'sfx', 'readOk', 'linesOk', 'clipPick', 'skipOk', 'phaseOk', 'fails', 'error', 'place', 'drill', 'know', 'ruby', 'weakRows', 'show']) if (k in o) pick[k] = o[k];
+  for (const k of ['ok', 'done', 'cleared', 'planned', 'total', 'wrong', 'spoke', 'sfx', 'readOk', 'linesOk', 'clipPick', 'skipOk', 'phaseOk', 'fails', 'error', 'place', 'drill', 'know', 'ruby', 'weakRows', 'show', 'replay']) if (k in o) pick[k] = o[k];
   pick.err = await p.eval(`document.body.dataset.err || ''`);
   return pick;
 };

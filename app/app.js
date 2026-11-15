@@ -252,6 +252,7 @@ let leadUntil = 0;  // 答完先念的那一段大概念到什么时候（估的
 let leadU = null;   // 留住正在念的那一句，免得没念完就被浏览器回收、收不到念完的通知
 function hush() {
   voiceSeq++; leadUntil = 0;
+  replayStop();   // 学习页「重听这一句」的喇叭跟着停下、恢复原样
   if (playing) { playing.pause(); playing = null; }
   if ('speechSynthesis' in window) { try { speechSynthesis.cancel(); } catch (e) {} }
 }
@@ -1228,25 +1229,28 @@ const jaMark = t => esc(t).replace(/「([^」]*)」/g, (m, s) => ([...s].length 
 // 一道题写成一行：有空的把答案填回去；中文题干后面接答案；听力题写原文；变形、读法题写成「题干　考什么　答案」
 // rb：听力句子的原文带上注音（furi）。只在学习页的题目列表和「刚才那一题」用：逐词的读音从解释里挪到了原文上，
 // 学习页不画就一处都看不到读音了。字幕条的「上一题」是定高、不折行的一条，结算右边答错的题是一行一题，这两处不加
-// rb 时文法题也用只管显示的 qShow、aShow：读音标在汉字上方，名词修饰这类题再用颜色标出成分（2026-11-15）
-function lineHTML(it, rb) {
+// rb 时文法题也用只管显示的 qShow、aShow：读音标在汉字上方，名词修饰这类题再用颜色标出成分（2026-11-15）。
+// btn：重听的喇叭（「刚才那一题」才给），接在要念的那一段后面：句子的题放在句子末尾（跟着句子折行），念答案的放在答案后面
+function lineHTML(it, rb, btn = '') {
   const show = rb && it.skill !== 'listening';
   const aIn = show ? showHTML(it.aShow || it.answer) : esc(it.answer);
   const a = `<b class="a${rbCls(aIn)}" lang="${ansLang(it)}">${aIn}</b>`;
-  const span = (lang, h) => `<span lang="${lang}"${rbCls(h) ? ' class="rb"' : ''}>${h}</span>`;
+  const span = (lang, h, b = '') => `<span lang="${lang}"${rbCls(h) ? ' class="rb"' : ''}>${h}${b}</span>`;
   if (it.skill === 'listening') {
     // 成段的对话只印第一句（去掉「Ａ：」），不然六行的原文会把只有两行高的「上一题」和题目列表撑破
     const ja = it.clip ? String(it.script || '').split('\n')[0].replace(/^[Ａ-Ｚ]：/, '') + '…' : it.script || it.audio || '';
     const jaH = rb && it.furi && !it.clip ? furi(it.furi) : esc(ja);
-    return `${span('ja', jaH)}<span class="k">${esc(it.q)}</span>${a}`;
+    return `${span('ja', jaH, btn)}<span class="k">${esc(it.q)}</span>${a}`;
   }
   const q = show ? it.qShow || it.q : it.q;
   if (!it.qz && it.q.includes('（　）')) {
-    if (show) return span('ja', showHTML(q, a));   // 答案填回空里；空被哪种成分包着，答案就在那一层里面
-    const [x, y] = it.q.split('（　）'); return `<span lang="ja">${esc(x)}${a}${esc(y)}</span>`;
+    if (show) return span('ja', showHTML(q, a), btn);   // 答案填回空里；空被哪种成分包着，答案就在那一层里面
+    const [x, y] = it.q.split('（　）'); return `<span lang="ja">${esc(x)}${a}${esc(y)}${btn}</span>`;
   }
-  if (it.qz) return `${span('zh-Hans', show ? showHTML(q) : esc(q))}${a}`;
-  return `${span('ja', show ? showHTML(q) : esc(q))}<span class="k">${esc((it.hint || '').replace(/^用假名写出|^写出/, ''))}</span>${a}`;
+  // 题干是中文：念的是日语的答案时喇叭跟着答案，念的是题干里「」的日语时喇叭在题干末尾
+  if (it.qz) return !it.oz && isJa(it.answer) ? `${span('zh-Hans', show ? showHTML(q) : esc(q))}${a}${btn}` : `${span('zh-Hans', show ? showHTML(q) : esc(q), btn)}${a}`;
+  const k = `<span class="k">${esc((it.hint || '').replace(/^用假名写出|^写出/, ''))}</span>`;
+  return !it.oz && isJa(it.answer) ? `${span('ja', show ? showHTML(q) : esc(q))}${k}${a}${btn}` : `${span('ja', show ? showHTML(q) : esc(q), btn)}${k}${a}`;   // 念答案的（变形、读法）喇叭跟着答案
 }
 const missesOf = id => log.filter(r => r.item === id && r.ok === false);
 const pointOf = it => (it ? pointById.get(it.points[0]) : null);
@@ -1370,11 +1374,41 @@ function exHTML(it, m) {
   const last = m[m.length - 1];
   const rec = last ? `<p class="rec"><span class="miss">答错过 ${m.length} 次</span><span class="said">${esc(String(last.d).slice(5))} 你答了「<b lang="${ansLang(it)}">${esc(last.ans || '')}</b>」</span></p>` : '';
   const whyH = whyShowHTML(it);   // 解释空着的（原文上标了读音的听力题）不留空行
-  return `<li class="ex${m.length ? ' missed' : ''}" data-item="${esc(it.id)}"><p class="line">${lineHTML(it, true)}</p>${whyH ? `<p class="why${rbCls(whyH)}">${whyH}</p>` : ''}${rec}</li>`;
+  const btn = REPLAY_IN_LIST ? replayBtnHTML(it) : '';
+  return `<li class="ex${m.length ? ' missed' : ''}" data-item="${esc(it.id)}"><p class="line">${lineHTML(it, true, btn)}</p>${whyH ? `<p class="why${rbCls(whyH)}">${whyH}</p>` : ''}${rec}</li>`;
 }
-const pinHTML = (pinIt, pin) => `<section class="pin in" id="lPin" data-item="${esc(pinIt.id)}"><span class="k">刚才那一题</span><p class="line">${lineHTML(pinIt, true)}</p>
+const pinHTML = (pinIt, pin) => `<section class="pin in" id="lPin" data-item="${esc(pinIt.id)}"><span class="k">刚才那一题</span><p class="line">${lineHTML(pinIt, true, replayBtnHTML(pinIt))}</p>
     <p class="said ${pin.ok ? 'ok' : 'no'}">${pin.ok ? '你答对了' : `你答了「<span lang="${ansLang(pinIt)}">${esc(pin.ans || '')}</span>」`}</p>${pinWhy(pinIt)}</section>`;
 const pinWhy = it => { const h = whyShowHTML(it); return h ? `<p class="why${rbCls(h)}">${h}</p>` : ''; };
+/* ---------- 重听这一句（2026-11-15 他要的）：学习页「刚才那一题」那一行旁边的喇叭 ----------
+   放的和「答完念一遍」是同一条路（leadOf）：有录音放录音，没有的用浏览器语音，音量照原来的常数。leadOf 说没有可念的就不出喇叭。
+   是他自己点的，不看右上角「语音」开关。正在放时再点一下是停。和别的声音不叠：别的声音一响都先 hush()，hush() 会把这里一起停下、喇叭恢复原样；
+   离开学习页、换到别的学习页也停。什么时候算放完：录音看结束、暂停、出错；浏览器语音看念完的通知，再加按字数估的定时器兜底（最多 8 秒）。
+   测试进度上（stubVoice）一句都不交给浏览器语音，要放的字记在 body 的 data-replay-text 上。题目列表的每一行先不放，REPLAY_IN_LIST 打开就有 */
+const REPLAY_IN_LIST = false;
+const SPEAKER = '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M4 9.5h3.2L12 5.6v12.8l-4.8-3.9H4z"/><path class="s w1" d="M15.6 9.2a4 4 0 0 1 0 5.6"/><path class="s w2" d="M18.3 6.6a7.6 7.6 0 0 1 0 10.8"/></svg>';
+const replayBtnHTML = it => (leadOf(it) ? `<button class="btn ico replay" type="button" data-replay="${esc(it.id)}" aria-pressed="false" aria-label="重听这一句" title="重听这一句">${SPEAKER}</button>` : '');
+let replayOn = null, replayT = 0, replayK = 0;   // replayOn：正在放的那个喇叭；replayK：这一次放的编号，旧的结束通知认得出自己过期了
+function replayStop() {   // 只把喇叭恢复原样；声音由调用的人停（hush 里会调用这里）
+  clearTimeout(replayT); replayT = 0; replayK++;
+  if (!replayOn) return;
+  replayOn.setAttribute('aria-pressed', 'false'); replayOn = null;
+  if (stubVoice) document.body.dataset.replayOn = '';
+}
+function replayPlay(btn) {
+  const it = itemById.get(btn.dataset.replay), l = it && leadOf(it);
+  const again = btn === replayOn;
+  hush();   // 先停下别的声音（连同正在放的这一句）
+  if (again || !l) return;
+  replayOn = btn; btn.setAttribute('aria-pressed', 'true');
+  const k = ++replayK, end = () => { if (k === replayK) replayStop(); };
+  const est = Math.min(8000, 800 + l.text.length * 280);   // 和 playLead 的估法一样
+  if (stubVoice) { document.body.dataset.replayText = l.text; document.body.dataset.replaySrc = l.src || ''; document.body.dataset.replayOn = it.id; }
+  if (stubVoice) { replayT = setTimeout(end, est); return; }   // 测试进度上什么都不放（浏览器语音一句不交出去），按估的时长当作在放；放的是哪个录音记在 data-replay-src
+  playLead(l, end);
+  if (l.src) { const p = () => { qAudio.removeEventListener('pause', p); end(); }; qAudio.addEventListener('pause', p); replayT = setTimeout(end, 20000); }
+  else replayT = setTimeout(end, est);
+}
 // 学习页上的题：这一页的所有题 id（「练这 N 题」从里面挑）
 // 「相关」：一排链接，点了进那个知识点的页。label：要不要在前面写「相关」两个字
 const seeHTML = (ids, label = true) => (ids.length ? `<p class="see">${label ? '<span class="k">相关</span>' : ''}${ids.map(id => `<button class="link" type="button" data-see="${esc(id)}">${esc(pointById.get(id).name)}</button>`).join('')}</p>` : '');
@@ -1382,6 +1416,7 @@ const seeHTML = (ids, label = true) => (ids.length ? `<p class="see">${label ? '
 const pageIds = t => [...new Set((t.kind === 'w' ? (wordsOf().get(t.id) || [])
   : pointItems(t.id).concat(...learnWords(pointById.get(t.id)).map(w => wordsOf().get(w)))).map(i => i.id))];
 function renderLearn() {
+  if (replayOn) hush();   // 换到别的学习页：正在重听的那一句停下
   const t = learnTop(); if (!t) return;
   const miss = new Map();   // 题目 id -> 答错的那几条记录。整份记录只过一遍，不是每道题过一遍
   for (const r of log) if (r.ok === false) { const a = miss.get(r.item); if (a) a.push(r); else miss.set(r.item, [r]); }
@@ -1486,6 +1521,7 @@ cardsEl.addEventListener('click', cardClick);
 wList.addEventListener('click', e => { const b = e.target.closest('.wrow'); if (!b) return; const it = itemById.get(b.dataset.i); openPage(pageOf(it), {id: it.id, ans: b.dataset.ans, ok: false}); });
 vPrev.addEventListener('click', () => { const r = prevRec, it = r && itemById.get(r.id); if (it) openPage(pageOf(it), r); });
 learnEl.addEventListener('click', e => {
+  const rp = e.target.closest('button[data-replay]'); if (rp) return replayPlay(rp);
   const s = e.target.closest('[data-see]'); if (s) return openLearn(s.dataset.see);
   const w = e.target.closest('[data-w]'); if (w) openPage({kind: 'w', id: w.dataset.w});
 });
@@ -1527,6 +1563,7 @@ function showView(v) {
 let streakRoll = null;   // 回到主界面时连续天数要不要当面加一：{from, to}
 function nav(v, {dir = 1, instant = false} = {}) {
   const seq = ++navSeq; clearTimeout(navT);
+  if (v !== 'learn' && replayOn) hush();   // 离开学习页：正在重听的那一句停下，喇叭恢复原样
   const from = shown; view = v; chrome();
   const swap = () => {
     if (seq !== navSeq) return;
@@ -2259,6 +2296,43 @@ async function selfTest() {
       ck('show-list', !!ex && noRt(ex) === filled && ex.querySelectorAll('ruby').length === rubyN(fill.qShow) + rubyN(fill.aShow), ex && noRt(ex));
       while (view === 'learn') { press('Escape'); await tick(OUT_MS + 60); }
       ck('show-return', view === 'play' && !sumEl.hidden, view);
+    }
+    {   // 重听这一句的喇叭（2026-11-15）：有可念的题在「刚才那一题」里有喇叭；点了在放、再点停、放完恢复、别的声音一响停、离开学习页和换页都停
+      const g = content.items.filter(i => i.skill === 'grammar');
+      const qz = g.find(i => i.qz && leadOf(i)), other = g.find(i => !i.qz && leadOf(i)), mute = g.find(i => !leadOf(i));
+      out.replay = {qz: qz && qz.id, other: other && other.id, mute: mute && mute.id};
+      openPage(pageOf(qz), {id: qz.id, ans: 'x', ok: false}); await tick(OUT_MS + 60);
+      const btn = $('lPin') && $('lPin').querySelector('[data-replay]');
+      ck('replay-btn', !!btn && btn.getAttribute('aria-pressed') === 'false' && btn.getAttribute('aria-label') === '重听这一句' && !learnEl.querySelector('.ex [data-replay]'), btn && btn.outerHTML.slice(0, 60));
+      // 点了就是在放：喇叭按下、要放的那一句记下来；再点一下停
+      const want = leadOf(qz).text, onT = tVoice.getAttribute('aria-pressed');
+      setToggle(tVoice, '语音', false);   // 不看右上角「语音」开关
+      document.body.dataset.replayText = '';
+      click(btn); await tick(30);
+      ck('replay-play', btn.getAttribute('aria-pressed') === 'true' && document.body.dataset.replayText === want && document.body.dataset.replayOn === qz.id, `${btn.getAttribute('aria-pressed')} ${document.body.dataset.replayText}`);
+      click(btn); await tick(30);
+      ck('replay-again-stops', btn.getAttribute('aria-pressed') === 'false' && !document.body.dataset.replayOn);
+      // 放完自己恢复（测试进度上什么都不放，按估的时长当作在放）
+      click(btn); await tick(Math.min(8000, 800 + want.length * 280) + 200);
+      ck('replay-end', btn.getAttribute('aria-pressed') === 'false' && !document.body.dataset.replayOn);
+      // 别的声音一响，这一句停下
+      click(btn); await tick(30); hush();
+      ck('replay-hush', btn.getAttribute('aria-pressed') === 'false');
+      // 离开学习页（回到结算）：停下，喇叭恢复原样
+      click(btn); await tick(30); press('Escape'); await tick(OUT_MS + 60);
+      ck('replay-leave', view === 'play' && !replayOn && btn.getAttribute('aria-pressed') === 'false' && !document.body.dataset.replayOn, view);
+      // 换到别的学习页：也停下
+      openPage(pageOf(qz), {id: qz.id, ans: 'x', ok: false}); await tick(OUT_MS + 60);
+      click($('lPin').querySelector('[data-replay]')); await tick(30);
+      const wasOn = !!replayOn;
+      openPage(pageOf(other), {id: other.id, ans: 'x', ok: false}); await tick(OUT_MS + 60);
+      ck('replay-page', wasOn && !replayOn && !document.body.dataset.replayOn && !!$('lPin').querySelector('[data-replay]'));
+      // 没有可念的题，「刚才那一题」里没有喇叭
+      openPage(pageOf(mute), {id: mute.id, ans: 'x', ok: false}); await tick(OUT_MS + 60);
+      ck('replay-none', !!$('lPin') && !$('lPin').querySelector('[data-replay]'), mute.id);
+      setToggle(tVoice, '语音', onT === 'true');
+      while (view === 'learn') { press('Escape'); await tick(OUT_MS + 60); }
+      ck('replay-return', view === 'play' && !sumEl.hidden, view);
     }
     const doneDistinct = sess.distinct;
     press('Enter'); await tick(OUT_MS + 60);   // 结算时按确认就是回主界面

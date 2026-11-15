@@ -302,7 +302,18 @@ b.a{font-weight:700;color:var(--hot2)}
    中文的答案保留紫色加粗，中文的题干是普通的字 */
 .pin .line>[lang^=zh]{order:2;flex-basis:100%;font:400 var(--fs-body)/1.75 var(--zh)}
 .pin .line>b.a[lang^=zh]{font-weight:700}
+/* 重听这一句（2026-11-15 他要的）：和右上角音效开关同一个喇叭，透明底、没有边框。点按的范围 40×40，手机 44×44（.btn.ico 管）。
+   放的时候两道声波由近到远一道一道亮起来，循环，一圈 900 毫秒，只动 opacity 和 transform；一停就回到静止的样子。
+   这几个数是起点，他还没看过 */
+.btn.ico.replay{align-self:center}
+.line span>.btn.ico.replay{vertical-align:middle;margin:-12px 0 -12px 4px}   /* 跟在句子末尾时不撑高那一行 */
 .pin .line .rb{line-height:calc(1.3em + 16px)}   /* 「刚才那一题」带读音的句子折行时，第二行的读音不贴着第一行：标题字 65、正文 37 */
+.btn.ico.replay .f{fill:currentColor}   /* 喇叭本身一直是实心的（右上角开关关着时的空心是「关」的意思，这里不用） */
+.replay .s{transform-box:fill-box;transform-origin:left center}
+.replay[aria-pressed=true] .w1{animation:wave 900ms var(--ease) infinite backwards}
+.replay[aria-pressed=true] .w2{animation:wave 900ms var(--ease) 300ms infinite backwards}
+@keyframes wave{0%{opacity:.25;transform:none}22%{opacity:1;transform:translateX(1px)}60%{opacity:1;transform:translateX(1px)}85%,100%{opacity:.25;transform:none}}
+@media (prefers-reduced-motion:reduce){.replay[aria-pressed=true] .s{animation:none;opacity:1;stroke:var(--hot)}}   /* 减少动画：不循环，两道声波直接用强调色 */
 .pin .said.no{color:var(--no)}
 .pin .said.ok{color:var(--ok-ink)}
 
