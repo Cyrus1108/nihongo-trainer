@@ -91,18 +91,21 @@ ol,ul{list-style:none}
 .hd-r[data-v=play]{align-self:center}
 .rd ~ .hd-r .tools{flex-wrap:nowrap;min-width:0}
 #voiceName{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-/* 音效、语音的开关：小的图标按钮。开着是深色实心底、白图标；关着是描边、图标空心，加一道斜线 */
-.btn.ico{flex:none;width:40px;height:40px;padding:0}
+/* 音效、语音的开关：小的图标按钮，透明底、没有边框（2026-11-15 他要的，原来开着是深色实心底）。
+   开着是实心的图标；关着是空心的图标，加一道斜线 */
+.btn.ico{flex:none;width:40px;height:40px;padding:0;background:transparent;border-color:transparent}
+.btn.ico[aria-pressed=true]{background:transparent;border-color:transparent;color:var(--ink)}
+.btn.ico:hover{border-color:transparent}
 .ico svg{display:block;width:20px;height:20px;overflow:visible}
 .ico .f{fill:currentColor;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round}
 .ico .s,.ico .in,.ico .x{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
-.ico .in{stroke:var(--solid)}
+.ico .in{stroke:var(--bg)}   /* 实心图标里面的两道线：用页面的底色，像镂空 */
 .ico .x{display:none;stroke-width:2}
 .btn.ico[aria-pressed=false]{color:var(--ink)}
 .ico[aria-pressed=false] .f,.ico:disabled .f{fill:none}
 .ico[aria-pressed=false] .in,.ico:disabled .in{stroke:currentColor}
 .ico[aria-pressed=false] .x,.ico:disabled .x{display:inline}
-.btn.ico:disabled{background:transparent;color:var(--dim)}
+.btn.ico:disabled{background:transparent;border-color:transparent;color:var(--dim)}
 button{font:inherit;color:inherit}
 .btn{background:transparent;border:1px solid var(--line);color:var(--ink);padding:7px 14px;font:var(--fs-body)/1.5 var(--zh);cursor:pointer;transition:transform .12s var(--ease);display:inline-flex;align-items:center;justify-content:center;gap:8px}
 .btn:hover{border-color:var(--ink);transform:translateY(-1px)}
