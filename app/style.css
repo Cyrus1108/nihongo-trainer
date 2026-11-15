@@ -214,7 +214,13 @@ button{font:inherit;color:inherit}
 .sum .n.warn{color:var(--hot2)}
 .mapsum h2{font:700 var(--fs-body)/1.5 var(--zh);margin-bottom:8px}
 .plan-note{margin-top:10px}
-.weak{color:var(--dim);max-width:40em}
+/* 今天答错过：一个知识点一行，左边名字、右边答错几次（2026-11-15 他嫌连成一串难读）。行线和学习页的表一样 */
+.weak{max-width:40em;align-self:start}
+.weak h2{font:700 var(--fs-body)/1.5 var(--zh);margin-bottom:6px}
+.weak li{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:14px;padding:5px 0;border-top:1px solid var(--line)}
+.weak .nm{overflow-wrap:anywhere}
+.weak .c{font:var(--fs-read)/1.4 var(--zh);color:var(--dim);white-space:nowrap;text-align:right}
+.weak .c .read{font-variant-numeric:tabular-nums}
 
 /* 语音字幕 */
 /* 字幕贴在题目卡最上面一条（2026-11-14 他在样张里选的）：日语、中文各一行，空着也留这两行的高度，台词来了不推动题目 */

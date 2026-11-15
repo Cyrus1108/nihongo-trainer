@@ -1072,6 +1072,19 @@ flagChoices.forEach(b => b.addEventListener('click', async () => {
   }
 }));
 
+// 结算的「今天答错过」：今天课表里第一次就答错的题所在的知识点（2026-11-15 他要一个知识点一行）。
+// 次数是今天课表里这些题答错的记录条数（答错后重问又错也算），加练、摸底的不算。错得多的排前面，一样多的照第一次答错的先后
+function weakRows() {
+  const inPlan = new Set(plan.phases.flatMap(ph => ph.items.map(i => i.id)));
+  const order = [...new Set(sess.wrongItems.map(id => itemById.get(id)).filter(Boolean).map(i => i.points[0]).filter(pid => pointById.has(pid)))];
+  const n = new Map(order.map(pid => [pid, 0]));
+  for (const r of log) {
+    if (r.d !== today || r.ok !== false || !inPlan.has(r.item) || Core.isDrill(r) || r.place) continue;
+    const it = itemById.get(r.item), pid = it && it.points[0];
+    if (n.has(pid)) n.set(pid, n.get(pid) + 1);
+  }
+  return order.map((pid, k) => [pointById.get(pid), n.get(pid), k]).sort((a, b) => b[1] - a[1] || a[2] - b[2]).map(([p, c]) => [p, c]);
+}
 function showSummary() {
   cur = null; clearPanel();
   qText.lang = 'zh-Hans';
@@ -1093,9 +1106,11 @@ function showSummary() {
   const justDone = !summaryFired && sess.answered > 0 && answeredThisVisit && lastPhase !== null;   // 刚做完最后一题才数数字；回头再看、从加练回来时直接显示
   sumEl.innerHTML = rows.map(([n, t, c]) => `<li><span class="n ${c}">${n}</span><span>${t}</span></li>`).join('');
   sumEl.hidden = false;
-  const byId = new Map(content.items.map(i => [i.id, i]));
-  const weak = [...new Set(sess.wrongItems.map(id => byId.get(id)).filter(Boolean).map(i => (pointById.get(i.points[0]) || {}).name).filter(Boolean))];
-  if (weak.length) { weakEl.textContent = `今天答错过 · ${weak.join(' · ')}`; weakEl.hidden = false; }
+  const weak = weakRows();
+  if (weak.length) {
+    weakEl.innerHTML = `<h2>今天答错过</h2><ul>${weak.map(([p, n]) => `<li><span class="nm">${esc(p.name)}</span><span class="c"><span class="read">${n}</span> 次</span></li>`).join('')}</ul>`;
+    weakEl.hidden = false;
+  }
   moreBtn.hidden = plan.moreNew <= 0; toHomeBtn.hidden = false;   // 出路：再来一组，或者回主界面（地图在主界面上）
   if (justDone && !RM) { enter([qText]); countRows(rows); } else enter([qText, sumEl]);
   showCards(justDone, ups.map(p => p.id));
@@ -2176,6 +2191,15 @@ async function selfTest() {
     out.topOk = vDone.textContent === `${sess.cleared}/${sess.total}` && nCombo.textContent === String(sess.combo);
     out.sumOk = !sumEl.hidden && sumEl.firstChild.firstChild.textContent === String(sess.distinct) && !toHomeBtn.hidden && curText() === '结算';
     Object.assign(out, {done: sess.done, cleared: sess.cleared, planned: plan.total, answered: sess.answered, wrong: sess.wrongItems.length, summary: !sumEl.hidden});
+    {   // 今天答错过：一个知识点一行，就是第一次答错的题所在的那几个；次数加起来是今天课表里答错的记录条数；多的在前
+      const lis = $$('#weak li'), names = lis.map(li => li.querySelector('.nm').textContent), nums = lis.map(li => +li.querySelector('.c .read').textContent);
+      const want = new Set(sess.wrongItems.map(id => pointById.get(itemById.get(id).points[0]).name));
+      const inPlan = new Set(plan.phases.flatMap(ph => ph.items.map(i => i.id)));
+      const total = log.filter(r => r.d === today && r.ok === false && inPlan.has(r.item) && !Core.isDrill(r) && !r.place).length;
+      out.weakRows = lis.map((li, k) => `${names[k]} ${nums[k]}`);
+      ck('end-weak', !weakEl.hidden && weakEl.querySelector('h2').textContent === '今天答错过' && names.length === want.size && names.every(x => want.has(x))
+        && nums.reduce((a, b) => a + b, 0) === total && nums.every((x, k) => x >= 1 && (k === 0 || nums[k - 1] >= x)) && !/ · /.test(weakEl.textContent), JSON.stringify(out.weakRows));
+    }
     {
       const rows = $$('.wrow', wList).map(b => b.dataset.i);
       ck('end-wrongs', !endSide.hidden && !wList.hidden && rows.length === 2 && rows.join() === sess.wrongItems.join() && wList.compareDocumentPosition(cardsEl) & Node.DOCUMENT_POSITION_FOLLOWING, rows.join());
