@@ -51,7 +51,7 @@ if (opt.sync !== undefined) {
   if (mode !== 'release' && !local) console.log(`注意：${mode === 'test' ? '测试版' : '调试版'}只连本机，这个安装包装上以后一个同步请求都不会发（状态里写「测试版不同步」）`);
   sync = {url: String(j.url).replace(/\/+$/, ''), key: j.key, build: mode};
   (function walk(v, k) {   // 除了 url、key，文件里所有的字符串值都当成「不许进安装包的」
-    if (typeof v === 'string') { if (!['url', 'key'].includes(k) && v.length >= 8) syncSecrets.push(v); }
+    if (typeof v === 'string') { if (!['url', 'key'].includes(k) && v !== j.key && v.replace(/\/+$/, '') !== String(j.url).replace(/\/+$/, '') && v.length >= 8) syncSecrets.push(v); }   // 和地址、公开密钥一样的值（authUrl）本来就在包里，不算
     else if (v && typeof v === 'object') for (const [kk, vv] of Object.entries(v)) walk(vv, kk);
   })(j, '');
   j = null;

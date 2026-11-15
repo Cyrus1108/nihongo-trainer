@@ -25,7 +25,8 @@ if (!process.stdin.isTTY) {
 }
 if (opt['secrets-from']) {
   const j = JSON.parse(readFileSync(opt['secrets-from'], 'utf8').replace(/^﻿/, ''));
-  (function walk(v, k) { if (typeof v === 'string') { if (!['url', 'key'].includes(k) && v.length >= 8) secrets.push(v); } else if (v && typeof v === 'object') for (const [kk, vv] of Object.entries(v)) walk(vv, kk); })(j, '');
+  // 地址和公开密钥本来就要打进包：和它们一样的值（比如 authUrl）不算
+  (function walk(v, k) { if (typeof v === 'string') { if (!['url', 'key'].includes(k) && v !== j.key && v.replace(/\/+$/, '') !== String(j.url).replace(/\/+$/, '') && v.length >= 8) secrets.push(v); } else if (v && typeof v === 'object') for (const [kk, vv] of Object.entries(v)) walk(vv, kk); })(j, '');
   if (typeof j.key === 'string') key = key || j.key;
 }
 
@@ -91,7 +92,7 @@ if (opt['sync-url']) {
   const clear = (tree.match(/usesCleartextTraffic\(0x[0-9a-f]+\)=\(type 0x12\)(0x[0-9a-f]+)/) || [])[1];
   const nscRef = /networkSecurityConfig\(0x[0-9a-f]+\)=@0x[0-9a-f]+/.test(tree);
   const nsc = entries.some(e => e.name === 'res/xml/network_security_config.xml') ? aapt(['dump', 'xmltree', base, 'res/xml/network_security_config.xml']) : '';
-  const permits = [...nsc.matchAll(/cleartextTrafficPermitted\(0x[0-9a-f]+\)=\(type 0x12\)(0x[0-9a-f]+)/g)].map(m => m[1]);
+  const permits = [...nsc.matchAll(/cleartextTrafficPermitted(?:\(0x[0-9a-f]+\))?=\(type 0x12\)(0x[0-9a-f]+)/g)].map(m => m[1]);
   check(nscRef && nsc.includes('base-config'), '清单引了 network security config');
   if (mode === 'release') {
     check(clear === '0x0', '正式版：清单里 usesCleartextTraffic 是 false');
