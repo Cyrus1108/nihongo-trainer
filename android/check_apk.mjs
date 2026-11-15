@@ -97,7 +97,7 @@ if (opt['sync-url']) {
     check(clear === '0x0', '正式版：清单里 usesCleartextTraffic 是 false');
     check(permits.length > 0 && permits.every(v => v === '0x0') && !nsc.includes('domain-config'), '正式版：network security config 里没有任何放行明文的地方');
   } else {
-    const domains = [...nsc.matchAll(/T: '([^']+)'/g)].map(m => m[1]).sort();
+    const domains = [...nsc.matchAll(/C: "([^"]+)"/g)].map(m => m[1]).sort();
     check(JSON.stringify(domains) === JSON.stringify(['10.0.2.2', '127.0.0.1', 'localhost']), `可调试的：明文只放行本机（${domains.join('、')}）`);
   }
 } else check(!/networkSecurityConfig/.test(tree), '没给同步设置：清单里没有 network security config');
