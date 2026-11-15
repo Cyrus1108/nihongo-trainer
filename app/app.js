@@ -26,6 +26,8 @@ const vDone = $('vDone'), barDone = $('barDone'), vCombo = $('vCombo'), vStreak 
       back = $('back'), backTxt = $('backTxt'), go = $('go'), goTxt = $('goTxt'), goFill = $('goFill'), foot = $('foot'), screenEl = $('screen'),
       sum3 = $('sum3'), sumMin = $('sumMin'), tCard = $('tCard'), entriesEl = $('entries'), eCustom = $('eCustom'), eMap = $('eMap'),
       ePlace = $('ePlace'), eDrill = $('eDrill'), hStreak = $('hStreak'), dStreak = $('dStreak'), vPlan = $('vPlan'),
+      syncBox = $('syncBox'), syncLine = $('syncLine'), syncForm = $('syncForm'), syncEmail = $('syncEmail'), syncPass = $('syncPass'),
+      syncGo = $('syncGo'), syncNow = $('syncNow'), syncMsg = $('syncMsg'),
       sNo = $('sNo'), sName = $('sName'), picks = $('picks'), lockin = $('lockin'), lkBg = $('lkBg'), lkTitle = $('lkTitle'), lkMin = $('lkMin'),
       launchEl = $('launch'), lVeil = $('lVeil'), lPlate = $('lPlate'), lFlash = $('lFlash'), lStripe = $('lStripe'), lTitle = $('lTitle'), lNums = $('lNums'), lChips = $('lChips');
 
@@ -1688,7 +1690,82 @@ function renderHome() {
   ePlace.classList.toggle('solo', !!left && !dr); eDrill.classList.toggle('solo', !!dr && !left);
   entriesEl.classList.toggle('more', !!(left || dr));
   chrome();
+  syncRefresh();
 }
+
+/* ---------- 同步那一行（docs/同步的约定.md） ----------
+   只在服务说有同步这回事（状态里 sync.on 是真）时出现。手机网页版、安卓 App 的接线不给这个字段，旧的服务也不给，所以在那里不露面。
+   同步由服务做，页面只显示它说的情况、把邮箱和口令交给它一次。口令交出去以后马上清掉，不存。 */
+let syncSt = null, syncAt = 0, syncT = 0;
+const syncOn = s => !!(s && typeof s === 'object' && s.on === true);
+function syncClock(ms) {   // 今天的只写几点几分，别的日子带上月日
+  const d = new Date(ms), p = n => String(n).padStart(2, '0'), hm = `${p(d.getHours())}:${p(d.getMinutes())}`;
+  return Core.localDay(d) === today ? hm : `${p(d.getMonth() + 1)}-${p(d.getDate())} ${hm}`;
+}
+function syncText(s) {   // [那一行的字, 是不是出了问题]
+  const err = typeof s.error === 'string' ? s.error : '';
+  if (s.kind === 'config') return [`同步设置读不了：${err}`, true];
+  if (s.needLogin) return [`同步 · ${err.startsWith('要重新登录') ? err : `要重新登录${err ? `（${err}）` : ''}`}`, true];
+  if (!s.login) return ['同步 · 没登录', false];
+  if (err) return [`同步不上：${err}${s.last ? ` · 上次同步 ${syncClock(s.last)}` : ''}`, true];
+  if (!s.last) return [s.busy ? '同步 · 正在同步' : '同步 · 还没同步过', false];
+  return [`同步 · 已同步到 ${syncClock(s.last)}${s.pushed ? ` · 推 ${s.pushed} 条` : ''}${s.pulled ? ` · 拉 ${s.pulled} 条` : ''}`, false];
+}
+function renderSync() {
+  syncBox.hidden = !syncOn(syncSt);
+  if (syncBox.hidden) return;
+  const [t, bad] = syncText(syncSt);
+  syncLine.textContent = t; syncLine.classList.toggle('bad', bad);
+  syncNow.hidden = !syncSt.login;
+  if (!syncEmail.value && typeof syncSt.email === 'string') syncEmail.value = syncSt.email;
+}
+// 回到主界面时问一次服务现在的情况（服务只报它记着的，不联网）。正在同步就过两秒再问
+function syncRefresh() {
+  renderSync();
+  if (!syncOn(syncSt) || Date.now() - syncAt < 1500) return;
+  syncAt = Date.now(); clearTimeout(syncT);
+  fetch('/api/sync').then(r => (r.ok ? r.json() : null)).then(j => {
+    if (!syncOn(j)) return;
+    syncSt = j; renderSync();
+    if (j.busy && view === 'home') syncT = setTimeout(() => { syncAt = 0; syncRefresh(); }, 2000);
+  }).catch(() => {});
+}
+function syncShowForm(open) {
+  syncForm.hidden = !open; syncLine.setAttribute('aria-expanded', String(open));
+  if (open && !syncSt.login) (syncEmail.value ? syncPass : syncEmail).focus();
+}
+function syncSay(t) { syncMsg.textContent = t || ''; syncMsg.hidden = !t; }
+// 登录或现在同步以后拉下来了别的设备的记录：刷新一下页面，算进来（今天的课表照晚到的规矩不变）。还有没存上的作答时不刷新
+function syncAfter(s) {
+  if (syncOn(s)) syncSt = s;
+  renderSync();
+  if (s && s.pulled > 0 && !pending.length && view === 'home') location.reload();
+}
+async function syncPost(path, body) {
+  const r = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  let j = null; try { j = await r.json(); } catch (e) {}
+  if (!r.ok) throw new Error((j && j.error) || `本地服务回了 ${r.status}`);
+  return j;
+}
+syncLine.addEventListener('click', () => { if (syncOn(syncSt)) { syncShowForm(syncForm.hidden); syncSay(''); } });
+syncForm.addEventListener('submit', async e => {
+  e.preventDefault();
+  const email = syncEmail.value.trim(), password = syncPass.value;
+  if (!email || !password) return syncSay('要填邮箱和口令。');
+  syncGo.disabled = syncNow.disabled = true; syncSay('正在登录');
+  try {
+    const j = await syncPost('/api/sync/login', {email, password});
+    if (!j.ok) { syncAfter(j.sync); return syncSay(j.error || '没登录上'); }
+    syncSay(''); syncShowForm(false); syncAfter(j.sync);
+  } catch (x) { syncSay(`没登录上：${x.message}`); }
+  finally { syncPass.value = ''; syncGo.disabled = syncNow.disabled = false; }
+});
+syncNow.addEventListener('click', async () => {
+  syncGo.disabled = syncNow.disabled = true; syncSay('正在同步');
+  try { const j = await syncPost('/api/sync/now', {}); syncSay(''); syncAfter(j.sync); }
+  catch (x) { syncSay(`没同步上：${x.message}`); }
+  finally { syncGo.disabled = syncNow.disabled = false; }
+});
 
 /* ---------- 自选练习的三步 ---------- */
 const STEPS = () => [
@@ -1912,6 +1989,7 @@ addEventListener('keydown', e => {
       e.preventDefault(); if (!nextBtn.hidden) advance(); else goHome();   // 结算时确认就是回主界面
     } else if ((e.key === 'r' || e.key === 'R') && cur && cur.item.skill === 'listening') speakQ(1);   // 再听一次
   } else if (view === 'home' || view === 'steps') {
+    if (typing) return;                                         // 在同步的登录框里打字：回车、空格不开始今天的课表
     if (view === 'steps' && /^[1-3]$/.test(e.key)) return pick(+e.key - 1);
     if ((e.key === 'Enter' || e.key === ' ') && !onBtn) { e.preventDefault(); primary(); }
   }
@@ -1943,6 +2021,7 @@ async function boot() {
   for (const f of data.flags || []) flagged.add(`${f.d}|${f.item}`);
   itemClips = data.clips && typeof data.clips === 'object' ? data.clips : {};
   accepts = new Set(Array.isArray(data.accepts) ? data.accepts : []);
+  syncSt = syncOn(data.sync) ? data.sync : null;   // 旧的服务、手机的接线都不给这个字段：那一行不出现
   try { const r = await fetch('audio/lines/index.json'); if (r.ok) { const j = await r.json(); if (j && typeof j === 'object') lineClips = j; } } catch (e) {}
   for (const ja of Object.keys(lineClips)) lineAudio(ja);   // 先读进来，换阶段时不用等
   try { const r = await fetch('audio/read/index.json'); if (r.ok) { const j = await r.json(); if (j && typeof j === 'object') readClips = j; } } catch (e) {}   // 读法和整句的录音；一千多个文件不预读，用到才读
@@ -2106,6 +2185,7 @@ async function selfTest() {
     const box = el => { const b = el.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom].map(Math.round).join(','); };
     const goBoxes = {}, backBoxes = {}, fails = [];
     const ck = (name, ok, got) => { if (!ok) { fails.push(got === undefined ? name : `${name}(${got})`); out.fails = fails; } };   // 中途抛错时也看得到前面哪几项没过
+    ck('sync-hidden', syncBox.hidden && !syncSt, `${syncBox.hidden} ${JSON.stringify(syncSt)}`);   // 测试进度里没有 sync.json：同步那一行不出现
     const curLi = () => phasesEl.querySelector('li.cur');
     const curText = () => (curLi() ? curLi().textContent : '');
     const barList = () => [...phasesEl.children].map(li => li.firstChild ? li.firstChild.textContent : '').join(',');

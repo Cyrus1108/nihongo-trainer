@@ -58,6 +58,16 @@
           <button class="entry in x" id="eDrill" type="button" hidden><span class="e-name">加练</span><span class="e-meta"><span class="read" id="eDrillA"></span><span class="read" id="eDrillB"></span></span></button>
         </div>
       </div>
+      <div class="sync" id="syncBox" hidden>
+        <button class="sync-line k" id="syncLine" type="button" aria-expanded="false" aria-controls="syncForm"></button>
+        <form class="sync-form" id="syncForm" hidden>
+          <input class="sync-in" id="syncEmail" type="email" autocomplete="username" placeholder="邮箱" aria-label="邮箱" spellcheck="false">
+          <input class="sync-in" id="syncPass" type="password" autocomplete="current-password" placeholder="口令" aria-label="口令">
+          <button class="btn" id="syncGo" type="submit">登录</button>
+          <button class="btn" id="syncNow" type="button" hidden>现在同步</button>
+          <p class="k" id="syncMsg" role="status" hidden></p>
+        </form>
+      </div>
     </section>
 
     <section class="view" id="vSteps" hidden>
