@@ -53,6 +53,13 @@ try {
   if (cmd === 'look') console.log(JSON.stringify(await ev(c, LOOK), null, 1));
   else if (cmd === 'reload') { await c.send('Page.enable'); await c.send('Page.reload', {ignoreCache: true}); await sleep(1500); console.log('回到主界面：' + await until(c, HOME, 30000)); console.log(JSON.stringify(await ev(c, LOOK), null, 1)); }
   else if (cmd === 'calls') console.log(await ev(c, `Native.syncHttpCalls()`));
+  else if (cmd === 'shot') {   // 整页截图（同步那一行在主界面最底下，出了问题时在最上面）
+    const {writeFileSync} = await import('node:fs');
+    const m = await c.send('Page.getLayoutMetrics');
+    const r = await c.send('Page.captureScreenshot', {format: 'png', captureBeyondViewport: true, clip: {x: 0, y: 0, width: m.cssContentSize.width, height: m.cssContentSize.height, scale: 1}});
+    writeFileSync(arg, Buffer.from(r.data, 'base64'));
+    console.log('写了 ' + arg);
+  }
   else if (cmd === 'login' || cmd === 'now') {
     if (!(await ev(c, `!!document.getElementById('syncForm').getClientRects().length`))) await ev(c, `document.getElementById('syncLine').click(), true`);
     if (cmd === 'login') {

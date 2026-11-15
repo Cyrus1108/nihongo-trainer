@@ -429,6 +429,8 @@ final class Sync {
             c.setReadTimeout(WAIT_MS);
             c.setRequestMethod(method);
             for (Map.Entry<String, String> e : headers.entrySet()) c.setRequestProperty(e.getKey(), e.getValue());
+            // 连接照安卓默认的留着复用。试过每个请求都带 Connection: close：模拟器里对着本机的假后端，六轮里有一轮
+            // 读回应时连接先断了（unexpected end of stream），复用的时候一次都没有，所以不带
             if (body != null) {
                 byte[] b = body.getBytes(StandardCharsets.UTF_8);
                 c.setDoOutput(true);

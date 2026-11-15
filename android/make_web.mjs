@@ -51,6 +51,9 @@ const inline = s => s.replace(/<\/script/gi, '<\\/script');
 const page = `<!doctype html>
 <html lang="zh-Hans"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="connect-src 'self'; form-action 'none'">
+<!-- 页面本身只向 app.local 要东西（壳的拦截器也只放行它）；WebSocket 不经过拦截器，装了联网权限以后靠这一句挡住往外连 -->
+
 <title>日语训练台</title>
 <style>
 [hidden]{display:none!important}
