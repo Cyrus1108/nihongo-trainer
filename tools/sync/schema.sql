@@ -1,5 +1,8 @@
 -- 日语训练台的同步：后端的两张表。约定全文在 docs/同步的约定.md，两头（电脑的 server.py、手机 App）都照它做。
 --
+-- 执行之前：控制台 Authentication 里关掉新用户注册，并确认匿名登录（anonymous sign-ins）是关着的（约定第 14 节）。
+-- 这两张表只许经数据接口插入，不许在 SQL 编辑器里直接补行：拉取的游标靠语句超时判断「比它小的序号都提交了」（约定第 6 节）。
+--
 -- 怎么用：在 Supabase 项目（编号 nsqsucdmgdabnlroidya）的 SQL 编辑器里整份执行一次，或当成一条迁移交给它。
 -- 整份在一个事务里，中途出错就什么都不留。表已经在的话会报「已经存在」并整份回滚，不要重复执行。
 --
@@ -71,6 +74,8 @@ revoke all on table public.sync_reviews from public, anon, authenticated;
 revoke all on table public.sync_flags from public, anon, authenticated;
 
 -- 3. 登录的人：能读（读到哪些行由下面的策略管）。
+--    这个读权限插入也要用：推的时候带冲突目标（on_conflict=user_id,key，也就是 ON CONFLICT (user_id, key) DO NOTHING），要读那两列。
+--    以后不能为了「只写不读」把它收回，收回以后推会全部失败。
 grant select on table public.sync_reviews to authenticated;
 grant select on table public.sync_flags to authenticated;
 
