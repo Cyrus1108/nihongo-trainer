@@ -736,6 +736,11 @@ class Sync:
         self.file_rt = None                   # 这一轮读进来时文件里的续期令牌
         self.save_err = None                  # 最近一次写 sync.json 失败的原因
         self.st = {"busy": False, "last": None, "pushed": 0, "pulled": 0, "badPush": 0, "badPull": 0, "error": None, "kind": None}
+        # 留痕（2026-11-15 真的服务上三个多小时一轮都没做、状态里什么都没留，看不出是没试、试了失败还是被跳过）：
+        #   tried：上一次试着同步 {"at": 毫秒, "what": 只推/推和拉, "result": running/ok/error/skipped, "why": 原因}；
+        #   checked：页面上一次要状态时怎么定的 {"at", "did"}；busy_since：这一轮从什么时候开始（单调时钟），跑太久状态里会说
+        self.tried, self.checked, self.busy_since = None, None, None
+        self.out = None                       # 往窗口里印字的队列：由一个单独的线程去印，窗口被选中文字卡住时不连累同步
 
     # ---- sync.json ----
     def read(self):
@@ -795,6 +800,34 @@ class Sync:
                 msg = msg.replace(s, "…")
         return msg
 
+    def say(self, msg):
+        """往服务的窗口里印一行（先遮掉令牌）。交给单独的线程去印：Windows 的窗口里选中文字时，往里写的线程会一直等着。"""
+        import queue
+        line = f"同步        {time.strftime('%H:%M:%S')} {self.scrub(msg)}"
+        with self.cond:
+            if self.out is None:
+                self.out = queue.Queue(maxsize=200)
+
+                def printer(q=self.out):
+                    while True:
+                        text = q.get()
+                        try:
+                            print(text, flush=True)
+                        except Exception:
+                            pass
+                threading.Thread(target=printer, name="sync-print", daemon=True).start()
+        try:
+            self.out.put_nowait(line)
+        except Exception:
+            pass
+
+    def oops(self, where, e):
+        """没料到的错：类型和原话（遮掉令牌）写进状态、印到窗口，不吞掉。"""
+        msg = self.scrub(f"{where}出了没料到的错：{type(e).__name__}" + (f"：{e}" if str(e) else ""))[:300]
+        self.st.update(error=msg, kind="bug")
+        self.tried = {"at": int(time.time() * 1000), "what": (self.tried or {}).get("what"), "result": "error", "why": msg}
+        self.say(msg)
+
     def blocked(self, cfg):
         """用 --data 起的测试服务只连本机的假后端：地址不是本机，返回不同步的原因。"""
         if self.test_mode and not _local_host(urlparse(cfg["url"]).hostname):
@@ -837,8 +870,13 @@ class Sync:
         out = {"on": True, "login": bool(cfg and (cfg.get("refresh") or self.live)), "needLogin": bool(cfg and not cfg.get("refresh") and cfg.get("relogin")),
                "email": cfg.get("email") if cfg and isinstance(cfg.get("email"), str) else None,
                "busy": st["busy"], "last": st["last"], "pushed": st["pushed"], "pulled": st["pulled"],
-               "badPush": st["badPush"], "badPull": st["badPull"], "error": st["error"], "kind": st["kind"], "warn": None}
-        if self.live:
+               "badPush": st["badPush"], "badPull": st["badPull"], "error": st["error"], "kind": st["kind"], "warn": None,
+               "tried": dict(self.tried) if self.tried else None, "checked": dict(self.checked) if self.checked else None,
+               "worker": "running" if self.thread is not None and self.thread.is_alive() else ("dead" if self.thread is not None else "none")}
+        since = self.busy_since
+        if st["busy"] and since is not None and time.monotonic() - since > 60:
+            out["warn"] = f"这一轮同步已经跑了 {int(time.monotonic() - since)} 秒还没完（多半卡在联网上）"
+        elif self.live:
             out["warn"] = f"续期换来的新令牌没存进 sync.json（{self.save_err or '写不进'}），先用着内存里的；存进去之前关掉服务就要重新登录"
         elif self.save_err:
             out["warn"] = f"{self.save_err}，同步到哪儿了没记下，下一轮会多推、多拉一遍"
@@ -856,7 +894,11 @@ class Sync:
         if not self.path.exists():
             return None
         with self.cond:
-            if self.thread is None:
+            if self.thread is None or not self.thread.is_alive():
+                if self.thread is not None:   # 不该发生（_loop 什么都接住）；真发生了照实说，再起一个
+                    msg = "同步的线程不在了（原因不知道），重新起了一个"
+                    self.st.update(error=msg, kind="bug")
+                    self.say(msg)
                 self.thread = threading.Thread(target=self._loop, name="sync", daemon=True)
                 self.thread.start()
             self.want = "full" if full or self.want == "full" else "push"
@@ -875,27 +917,43 @@ class Sync:
         """页面来要状态：有一轮推和拉排着或正在做（比如启动时那一轮），等它做完；不然离上一轮开始超过 SYNC_EVERY 秒，先同步一轮。都最多等 5 秒。"""
         if not self.path.exists():
             return
+        now_ms = int(time.time() * 1000)
         pend = self.full_done
         if pend is not None and not pend.is_set():
+            self.checked = {"at": now_ms, "did": "有一轮推和拉排着或正在做，等它（最多 5 秒）"}
+            if self.thread is not None and not self.thread.is_alive():
+                self.kick(True)   # 排着的那一轮没人做：线程不在了，kick 会重新起一个并留痕
+                pend = self.full_done
             pend.wait(SYNC_WAIT)
         elif self.last_full is None or time.monotonic() - self.last_full >= SYNC_EVERY:
+            self.checked = {"at": now_ms, "did": "离上一轮推和拉超过 60 秒，先同步一轮"}
             self.now()
+        else:
+            self.checked = {"at": now_ms, "did": f"离上一轮推和拉开始只有 {int(time.monotonic() - self.last_full)} 秒，这次不同步"}
 
     def _loop(self):
         while True:
-            with self.cond:
-                while self.want is None:
-                    self.cond.wait()
-                full, self.want = self.want == "full", None
-                done, self.next_done = self.next_done, threading.Event()
+            done = None
             try:
+                with self.cond:
+                    while self.want is None:
+                        self.cond.wait()
+                    full, self.want = self.want == "full", None
+                    done, self.next_done = self.next_done, threading.Event()
                 with self.lock:
                     self.run(full)
-            except Exception as e:   # 没料到的错也只写进状态
-                self.st.update(error=f"同步出了没料到的错：{type(e).__name__}", kind="net")
+            except BaseException as e:   # 没料到的错：写进状态、印到窗口，线程接着等下一轮，不悄悄死掉
+                try:
+                    self.oops("同步的时候", e)
+                except BaseException:
+                    pass
+                if done is None:
+                    time.sleep(1)
             finally:
                 self.st["busy"] = False
-                done.set()
+                self.busy_since = None
+                if done is not None:
+                    done.set()
 
     def prepare(self, cfg):
         """一轮或一次登录开始时、发任何请求之前：三道闸，再把内存里没存下的续期令牌补回去。返回不同步的原因（kind, 话），能同步返回 None。"""
@@ -924,21 +982,28 @@ class Sync:
 
     # ---- 一轮 ----
     def run(self, full: bool):
-        """调用时要拿着 self.lock。"""
+        """调用时要拿着 self.lock。每一个出口都在 tried 里留痕：做成了、出错了、还是跳过了（跳过写原因）。"""
         if full:
             self.last_full = time.monotonic()
+        t = self.tried = {"at": int(time.time() * 1000), "what": "推和拉" if full else "只推", "result": "running", "why": None}
         cfg, err = self.read()
         if cfg is None:
             if err:
                 self.st.update(error=err, kind="config")
+            t.update(result="skipped", why=err or "sync.json 不在了")
             return
         stop = self.prepare(cfg)
         if stop:
             self.st.update(error=stop[1], kind=stop[0])
+            t.update(result="skipped", why=stop[1])
+            if stop[0] != "test":
+                self.say(f"这一轮没同步：{stop[1]}")
             return
         if not cfg.get("refresh"):
+            t.update(result="skipped", why="没登录")
             return   # 没登录：什么都不做，状态里 login 是 false
         self.st["busy"] = True
+        self.busy_since = time.monotonic()
         n = {"pushed": 0, "pulled": 0, "badPush": 0, "badPull": 0}
         try:
             cur = self.cursor(cfg)
@@ -949,8 +1014,11 @@ class Sync:
                     self.pull(cfg, cur[name], table, fname, n)
         except SyncError as e:
             self.st.update(error=self.scrub(e.msg), kind=e.kind, **n)
+            t.update(result="error", why=self.scrub(e.msg))
+            self.say(f"同步不上：{self.scrub(e.msg)}")
             return
         self.st.update(last=int(time.time() * 1000), error=None, kind=None, **n)
+        t.update(result="ok", why=f"推 {n['pushed']} 条、拉 {n['pulled']} 条")
 
     def cursor(self, cfg) -> dict:
         """推和拉的游标，绑在「地址加登录的人」上：换了项目或帐号就归零（整份重推、重拉，去重会挡住重复）。"""
@@ -1383,6 +1451,20 @@ class Server(ThreadingHTTPServer):
         super().server_bind()
 
 
+def serving_same(port: int, progress: Path) -> bool:
+    """这个端口上是不是已经有本训练台的服务、读写的就是这个进度文件夹。问它的 /api/state（只读），10 秒没回答就当不是。"""
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(f"http://127.0.0.1:{port}/api/state", timeout=10) as r:
+            got = json.loads(r.read(64 * 1024 * 1024).decode("utf-8")).get("progressDir")
+    except Exception:
+        return False
+    try:
+        return isinstance(got, str) and os.path.normcase(str(Path(got).resolve())) == os.path.normcase(str(progress.resolve()))
+    except OSError:
+        return False
+
+
 def main():
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -1415,6 +1497,15 @@ def main():
             httpd = Server(("127.0.0.1", port), make_handler(progress, bool(data), backup, private, private_note, sync))
             break
         except OSError:
+            # 端口被占着：要是占着它的正是本训练台、读写同一个进度文件夹（比如又双击了一次「启动.bat」），就打开那一个，不再起第二个。
+            # 第二个服务会把浏览器开到下一个端口，他在那一页上答的题，同步要等另一个服务关掉才做（2026-11-15 真的遇到了）
+            if serving_same(port, progress):
+                url = f"http://127.0.0.1:{port}/"
+                print(f"训练台已经开着  {url}（进度记录在 {progress}），不再起第二个，直接打开它。这个窗口可以关掉。", flush=True)
+                if not args.no_open:
+                    open_page(url, cfg.get("browser"))
+                    time.sleep(1)
+                return 0
             continue
     if httpd is None:
         print(f"端口 {args.port} 到 {args.port + 9} 都被占用了。")

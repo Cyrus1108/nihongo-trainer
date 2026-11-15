@@ -7,6 +7,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -782,6 +783,11 @@ def sync_tests(check):
         st2 = keep(t2.now())
         check("同步（复核 3）：先起的那个被关掉以后，后起的接上：错误消失，它答的那一条推上去",
               st2["error"] is None and any(r["rec"]["item"] == "two-from-2" for r in fake.visible("sync_reviews", uid)))
+        tried2 = st2.get("tried") or {}
+        out2 = t2.stop()
+        shown.append(out2)
+        check("同步（第四轮）：被跳过的那一轮在窗口里印了一行原因；做成的那一轮状态里写着「上一次试：做成了」",
+              "这一轮没同步：另一个服务正在同步这个文件夹" in out2 and tried2.get("result") == "ok" and tried2.get("what") == "推和拉")
 
         # ---- 5. 续期换来的新令牌存不进 sync.json：先用内存里的，之后补存 ----
         import os
@@ -852,6 +858,78 @@ def sync_tests(check):
         svcs.append(tl)
         check("同步（复核 9）：进度文件夹里留着上次写到一半的 sync.json.tmp：服务启动、拿到锁以后删掉",
               wait_until(lambda: not (tdir / "sync.json.tmp").exists(), 8))
+
+        # ---- 第四轮（真的服务上三个多小时一轮都没做、状态里什么都没留）----
+        # 1. 又双击了一次「启动.bat」：同一个进度文件夹已经有服务开着，不再起第二个
+        one = svc("again")
+        keep(one.login(EMAIL, PASSWORD))
+        p2 = subprocess.Popen([sys.executable, str(ROOT / "server.py"), "--port", str(one.port), "--data", str(one.data), "--no-open"],
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env={**__import__("os").environ, "PYTHONIOENCODING": "utf-8"})
+        try:
+            p2.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            pass
+        nobody_next = True
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{one.port + 1}/api/sync", timeout=3)
+            nobody_next = False
+        except OSError:
+            pass
+        code_again = p2.poll()   # 30 秒还没退出（另起了一个服务）就是 None
+        if code_again is None:
+            p2.kill(); p2.wait()
+        out_again = p2.stdout.read().decode("utf-8", "replace")
+        shown.append(out_again)
+        r2 = type("R", (), {"returncode": code_again})
+        one.answer("again-1")
+        st_one = keep(one.now())
+        check("同步（第四轮）：同一个进度文件夹上又起一次服务：它认出已经有一个开着，说出地址就退出，不在下一个端口另起一个；原来那个照常同步",
+              r2.returncode == 0 and f"训练台已经开着  http://127.0.0.1:{one.port}/" in out_again and "训练台地址" not in out_again
+              and nobody_next and st_one["error"] is None and any(r["rec"]["item"] == "again-1" for r in fake.visible("sync_reviews", uid)))
+
+        # 2. 同步线程里没料到的错：写进状态（遮掉令牌）、线程接着等下一轮；线程真不在了，下一次 kick 重新起一个并留痕
+        with tempfile.TemporaryDirectory() as t6:
+            tp = Path(t6)
+            (tp / "sync.json").write_text(json.dumps({"url": fake.url, "key": fake.key}), encoding="utf-8")
+            sy = server.Sync(tp)
+            sy.say = lambda msg: None
+            sy.secrets.add("rt-secret-in-error-123")
+            ran = []
+
+            def boom(full):
+                raise RuntimeError("故意的 rt-secret-in-error-123")
+            sy.run = boom
+            ok1 = sy.kick(False).wait(5)
+            st_b1 = sy.status()
+
+            def die(full):
+                raise SystemExit(3)
+            sy.run = die
+            ok2 = sy.kick(False).wait(5)
+            time.sleep(0.2)
+            st_b2 = sy.status()
+            sy.run = lambda full: ran.append(full)
+            ok3 = sy.kick(True).wait(5)
+            check("同步（第四轮）：同步线程里抛了没料到的错（RuntimeError、连 SystemExit 也算）：状态写出错的类型和原话（令牌遮掉），线程还活着，下一轮照做",
+                  ok1 and ok2 and ok3 and st_b1["kind"] == "bug" and "RuntimeError" in st_b1["error"] and "故意的" in st_b1["error"]
+                  and "rt-secret-in-error-123" not in st_b1["error"] and st_b1["tried"]["result"] == "error"
+                  and "SystemExit" in st_b2["error"] and st_b2["worker"] == "running" and ran == [True])
+            dead = threading.Thread(target=lambda: None)
+            dead.start(); dead.join()
+            sy.thread = dead
+            ok4 = sy.kick(False).wait(5)
+            st_b3 = sy.status()
+            check("同步（第四轮）：同步线程不在了：下一次存作答（kick）重新起一个、这一轮照做，状态里写「线程不在了」",
+                  ok4 and ran == [True, False] and "线程不在了" in st_b3["error"] and st_b3["worker"] == "running")
+
+        # 3. 页面要状态时怎么定的、上一次试的结果：每一种都留痕
+        lt = svc("trace", env={"NIHONGO_SYNC_EVERY": "3600"})
+        st_t0 = keep(lt.state())["sync"]
+        keep(lt.login(EMAIL, PASSWORD))
+        st_t1 = keep(lt.state())["sync"]
+        check("同步（第四轮）：没登录时那一轮写「跳过：没登录」；登录以后再要状态，写着「离上一轮只有几秒，这次不同步」，上一次试是做成了",
+              (st_t0["tried"] or {}).get("result") == "skipped" and st_t0["tried"]["why"] == "没登录"
+              and "这次不同步" in (st_t1["checked"] or {}).get("did", "") and st_t1["tried"]["result"] == "ok")
 
         # ---- 第三轮：临时文件只在拿到锁以后删；状态函数读到一半文件没了不出错 ----
         with tempfile.TemporaryDirectory() as t3:
