@@ -43,8 +43,9 @@ import java.util.Map;
 /**
  * 安卓 App 的壳：一屏 WebView，只用安卓自带的类。
  * 页面文件在安装包的 assets/www/ 里，用一个固定的假网址 https://app.local/ 接过去，
- * 这样相对地址和 fetch 照常用，localStorage 的来源也固定。别的网址一律回 404（本来也没有联网权限）。
- * 页面向本机服务要的三样（状态、存作答、存标记）由 assets/www 里的接线（android/web/android.js）接到这里的 Bridge：
+ * 这样相对地址和 fetch 照常用，localStorage 的来源也固定。页面要别的网址一律回 404：页面本身不联网
+ * （构建时没给 --sync 就连联网权限都没有；给了的话只有 Sync.java 往打进包的那一个后端发请求，不经过 WebView）。
+ * 页面向本机服务要的几样（状态、存作答、存标记、同步）由 assets/www 里的接线（android/web/android.js）接到这里的 Bridge：
  * 作答记录和标记存在 App 自己的文件夹里（reviews.jsonl、flags.jsonl），只追加。
  * 返回键先交给页面（页面里 Esc 就是返回），页面已经在主界面（或还没准备好）时才退出。
  */
@@ -65,6 +66,8 @@ public class MainActivity extends Activity {
         getWindow().getDecorView().setBackgroundColor(BG);
         web = new WebView(this);
         web.setBackgroundColor(BG);
+        // 同步的登录表单里有口令：不让系统的自动填充记下它、弹「保存密码」
+        web.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -120,6 +123,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (web != null) web.onResume();
+        Sync.get(this).resumed();   // 打开 App、切回来：离上一轮超过 60 秒就在后台推和拉一轮（没开同步时什么都不做）
     }
 
     // 页面里 new Audio() 出来的声音不在 DOM 里，壳拿不到；android.js 在 window.__androidPause 里把放过的都记着、这里一起停
@@ -267,58 +271,116 @@ public class MainActivity extends Activity {
             try {
                 File f = file(dir, name);
                 if (f == null) return "不认识的文件名 " + name;
-                if (text == null || text.isEmpty()) return "";
-                synchronized (LOCK) {
-                    boolean needNl = false;
-                    if (f.exists() && f.length() > 0) {
-                        RandomAccessFile r = new RandomAccessFile(f, "r");
-                        try { r.seek(f.length() - 1); needNl = r.read() != '\n'; } finally { r.close(); }
-                    }
-                    FileOutputStream out = new FileOutputStream(f, true);
-                    try {
-                        if (needNl) out.write('\n');
-                        out.write(text.getBytes(StandardCharsets.UTF_8));
-                        out.flush();
-                        out.getFD().sync();
-                    } finally { out.close(); }
-                }
+                synchronized (LOCK) { appendTo(f, text); }
+                if ("reviews.jsonl".equals(name) || "flags.jsonl".equals(name)) Sync.get(a).kick(false);   // 存下以后在后台推，不等（没开同步时什么都不做）
                 return "";
             } catch (Exception e) {
-                Log.w(TAG, "append " + name + " " + e);
+                Log.w(TAG, "append " + name + " " + e.getClass().getSimpleName());
                 return why(e);
             }
         }
 
-        /** 把几行里文件中还没有的（按「时间|题目」）追加上去，读、比、写在同一把锁里，两个页面同时补也不会补出两份。
-         *  回 {ok, added} 或 {ok:false, error}。传进来的每行必须是一条 JSON 记录 */
+        /** 调用时拿着 LOCK。 */
+        static void appendTo(File f, String text) throws IOException {
+            if (text == null || text.isEmpty()) return;
+            boolean needNl = false;
+            if (f.exists() && f.length() > 0) {
+                RandomAccessFile r = new RandomAccessFile(f, "r");
+                try { r.seek(f.length() - 1); needNl = r.read() != '\n'; } finally { r.close(); }
+            }
+            FileOutputStream out = new FileOutputStream(f, true);
+            try {
+                if (needNl) out.write('\n');
+                out.write(text.getBytes(StandardCharsets.UTF_8));
+                out.flush();
+                out.getFD().sync();
+            } finally { out.close(); }
+        }
+
+        /** 把几行里文件中还没有的（按「时间|题目」，和 server.py 的 existing_keys 同一个算法）追加到末尾。读、比、写在同一把锁里，
+         *  两个页面同时补种子、同步同时拉下来，也不会补出两份。传进来的每行必须是一条记录（解不出 t 和 item 就整批不加）。
+         *  回 {加了几条, 追加前文件多长, 追加后多长}。同步拉下来的也走这里（Sync.pull）。 */
+        static long[] appendMissingLines(File f, String text) throws IOException {
+            synchronized (LOCK) {
+                java.util.HashSet<String> have = new java.util.HashSet<>();
+                byte[] cur = new byte[0];
+                if (f.exists()) {
+                    FileInputStream in = new FileInputStream(f);
+                    cur = Sync.readAll(in, Integer.MAX_VALUE - 16);
+                }
+                for (int s = 0, i = 0; i <= cur.length; i++) {
+                    if (i == cur.length || cur[i] == '\n') { String k = Sync.lineKey(cur, s, i - s); if (k != null) have.add(k); s = i + 1; }
+                }
+                StringBuilder add = new StringBuilder();
+                long added = 0;
+                for (String line : text.split("\n")) {
+                    if (line.trim().isEmpty()) continue;
+                    byte[] b = line.getBytes(StandardCharsets.UTF_8);
+                    String k = Sync.lineKey(b, 0, b.length);
+                    if (k == null) throw new IOException("要追加的行不是一条记录");
+                    if (have.add(k)) { add.append(line).append('\n'); added++; }
+                }
+                long before = f.exists() ? f.length() : 0;
+                if (added > 0) appendTo(f, add.toString());
+                return new long[]{added, before, f.exists() ? f.length() : 0};
+            }
+        }
+
+        /** 页面补种子用：回 {ok, added} 或 {ok:false, error}。 */
         @JavascriptInterface
         public String appendMissing(String name, String text) {
             JSONObject o = new JSONObject();
             try {
                 File f = file(dir, name);
                 if (f == null) throw new IOException("不认识的文件名 " + name);
-                int added = 0;
-                synchronized (LOCK) {
-                    java.util.HashSet<String> have = new java.util.HashSet<>();
-                    JSONObject cur = new JSONObject(read(name));
-                    if (!cur.optBoolean("ok")) throw new IOException(cur.optString("error"));
-                    for (String line : cur.optString("text").split("\n")) {
-                        try { JSONObject r = new JSONObject(line); have.add(r.get("t") + "|" + r.get("item")); } catch (Exception e) { }
-                    }
-                    StringBuilder add = new StringBuilder();
-                    for (String line : text.split("\n")) {
-                        if (line.trim().isEmpty()) continue;
-                        JSONObject r = new JSONObject(line);
-                        if (have.add(r.get("t") + "|" + r.get("item"))) { add.append(line).append('\n'); added++; }
-                    }
-                    if (added > 0) { String err = append(name, add.toString()); if (!err.isEmpty()) throw new IOException(err); }
-                }
+                long[] r = appendMissingLines(f, text == null ? "" : text);
                 o.put("ok", true);
-                o.put("added", added);
+                o.put("added", r[0]);
             } catch (Exception e) {
                 try { o.put("ok", false); o.put("error", why(e)); } catch (Exception x) { }
             }
             return o.toString();
+        }
+
+        /* ---- 同步（Sync.java）。都马上返回：接线拿到号以后自己隔一会儿问一次做完没有，最多等 5 秒 ---- */
+
+        /** 给页面的同步状态（docs/同步的约定.md 第 10 节），不联网。 */
+        @JavascriptInterface
+        public String syncStatus() { return Sync.get(a).status(); }
+
+        /** kind 是 before（页面要状态）、full（推和拉）、push（只推）。回要等的号，"0" 是不用等。 */
+        @JavascriptInterface
+        public String syncStart(String kind) {
+            Sync s = Sync.get(a);
+            long t = "before".equals(kind) ? s.before() : s.kick("full".equals(kind));
+            return String.valueOf(t);
+        }
+
+        @JavascriptInterface
+        public boolean syncDone(String ticket) {
+            try { return Sync.get(a).isDone(Long.parseLong(ticket)); } catch (Exception e) { return true; }
+        }
+
+        /** 登录：口令交给工作线程用一次，不存、不写日志。回号。 */
+        @JavascriptInterface
+        public String syncLogin(String email, String password) { return String.valueOf(Sync.get(a).login(email, password)); }
+
+        /** 那一次登录：还没结果回空字符串，不然回 {ok, error}。 */
+        @JavascriptInterface
+        public String syncLoginResult(String ticket) {
+            String[] r;
+            try { r = Sync.get(a).loginResult(Long.parseLong(ticket)); } catch (Exception e) { r = new String[]{"", "登录的号不对"}; }
+            if (r == null) return "";
+            JSONObject o = new JSONObject();
+            try { o.put("ok", "ok".equals(r[0])); o.put("error", r.length > 1 ? r[1] : JSONObject.NULL); } catch (Exception e) { }
+            return o.toString();
+        }
+
+        /** 给核对用：发过几个请求。只有可调试的安装包才回，正式版回 -1。 */
+        @JavascriptInterface
+        public long syncHttpCalls() {
+            Sync s = Sync.get(a);
+            return s.debuggable ? s.httpCalls.get() : -1;
         }
 
         @JavascriptInterface

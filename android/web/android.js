@@ -1,5 +1,7 @@
-// 安卓 App 的接线。只放进安装包里的那一份页面，电脑上的页面不引它（照 tools/phone/phone.js 的办法，但不连网）。
-// 页面原来向本机服务要三样：/api/state（题库、配置、进度）、/api/review（存一条作答）、/api/flag（存一条「这题有问题」）。
+// 安卓 App 的接线。只放进安装包里的那一份页面，电脑上的页面不引它（照 tools/phone/phone.js 的办法，但页面本身不连网）。
+// 页面原来向本机服务要三样：/api/state（题库、配置、进度）、/api/review（存一条作答）、/api/flag（存一条「这题有问题」），
+// 加上同步的三个：/api/sync、/api/sync/login、/api/sync/now。同步由壳里的 Sync.java 做（联网、令牌、游标都在那边），这里只发起和等结果，
+// 构建时没给 --sync 的安装包里状态是 {"on": false}，页面不出现那一行。
 // 这里把这三样接到 App 自己的文件上（壳里的 Native，见 MainActivity.java 的 Bridge）：
 //   题库和配置       读安装包里的 state.json
 //   进度             App 自己的 reviews.jsonl：追加式，一行一条，写法和电脑上的一样（json.dumps 的样子、字段先后照 server.py 的 clean_review）
@@ -104,6 +106,52 @@
     try { return await r.json(); } catch (e) { throw new Error(`安装包里的 ${name} 坏了（${e && e.message || e}）`); }
   };
 
+  /* ---------- 同步（壳里的 Sync.java 做，docs/同步的约定.md 12.1）：这里只发起、等结果、把状态交给页面 ---------- */
+  // 令牌和游标都在壳里，这里拿不到；口令只在登录那一下经过，交给壳以后就不留
+  const SYNC_WAIT = 5000;
+  const hasSync = !!(N && typeof N.syncStatus === 'function');
+  const sleep = ms => new Promise(res => setTimeout(res, ms));
+  function syncStatus() {
+    if (!hasSync) return {on: false};
+    try { const s = JSON.parse(N.syncStatus()); return s && typeof s === 'object' ? s : {on: false}; } catch (e) { return {on: false}; }
+  }
+  // 等壳里那一轮做完，最多 ms 毫秒；没做完也照常往下走（那一轮在壳里接着做，结果下次显示）
+  async function syncWait(ticket, ms) {
+    if (!ticket || ticket === '0') return true;
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      try { if (N.syncDone(ticket)) return true; } catch (e) { return true; }
+      await sleep(100);
+    }
+    return false;
+  }
+  function syncStart(kind) { if (!hasSync) return '0'; try { return String(N.syncStart(kind)); } catch (e) { return '0'; } }
+
+  async function syncLogin(body) {
+    // 和 server.py 一样先看一眼像不像
+    const email = body && body.email, password = body && body.password;
+    if (!(typeof email === 'string' && email.trim().length >= 3 && email.trim().length <= 254 && email.includes('@') && !/[\u0000-\u001f]/.test(email))) return bad('记录格式不对：邮箱不对');
+    if (!(typeof password === 'string' && password.length > 0 && password.length <= 1024)) return bad('记录格式不对：口令不对');
+    if (!syncStatus().on) return reply({error: '没开同步'}, 404);
+    let t;
+    try { t = String(N.syncLogin(email.trim(), password)); } catch (e) { return reply({ok: false, error: '登录交不给 App', sync: syncStatus()}); }
+    body.password = null;
+    // 登录那一个请求最多 5 秒，再留一点
+    const end = Date.now() + SYNC_WAIT + 2000;
+    let res = '';
+    while (Date.now() < end) { try { res = N.syncLoginResult(t); } catch (e) { res = ''; } if (res) break; await sleep(100); }
+    if (!res) return reply({ok: false, error: '登录接口一直没有回应，过一会儿再试', sync: syncStatus()});
+    let j; try { j = JSON.parse(res); } catch (e) { j = {ok: false, error: '登录的结果读不懂'}; }
+    if (!j.ok) return reply({ok: false, error: j.error || '没登录上', sync: syncStatus()});
+    await syncWait(t, SYNC_WAIT);   // 登录以后接着推、拉一轮，最多等 5 秒
+    return reply({ok: true, error: null, sync: syncStatus()});
+  }
+  async function syncNow() {
+    if (!syncStatus().on) return reply({error: '没开同步'}, 404);
+    await syncWait(syncStart('full'), SYNC_WAIT);
+    return reply({ok: true, error: null, sync: syncStatus()});
+  }
+
   async function state() {
     const [base, seed] = await Promise.all([getJson('state.json'), getJson('seed-log.json')]);
     // 安装包带来的电脑记录，文件里没有的按原来的先后补到末尾（壳里一步做完），再读文件
@@ -115,6 +163,8 @@
       const k = keyOf(c); if (have.has(k)) continue; have.add(k); add.push(c);
     }
     if (add.length) report.seeded += nativeAppendMissing('reviews.jsonl', add.map(pyLine).join(''));
+    // 出今天的课表之前先对一次：离上一轮超过 60 秒（或者打开 App 时那一轮还在做）就等它，最多 5 秒。拉下来的已经追加进文件
+    report.syncWaited = await syncWait(syncStart('before'), SYNC_WAIT);
     const log = parseLines(nativeRead('reviews.jsonl'), 'badLog');
     const flags = parseLines(nativeRead('flags.jsonl'), 'badFlags');
     const errs = [];
@@ -126,7 +176,7 @@
     if (report.tts === 'timeout') notes.push(SLOW_NOTE);
     else if (report.tts !== 'ok') notes.push(failNote());
     return Object.assign({}, base, {
-      log, flags, errors: [], progressDir: '这台手机的 App 里', testMode: !!base.testMode,
+      log, flags, errors: [], progressDir: '这台手机的 App 里', testMode: !!base.testMode, sync: syncStatus(),
       backup: {dir: null, last: null,
         error: errs.join(' ') || null,
         mirror: null, mirrorLast: null, mirrorError: notes.join(' ') || null},
@@ -154,6 +204,9 @@
       if (path === '/api/state') return state().then(s => reply(s), e => fail(String(e && e.message || e)));
       if (path === '/api/review') return Promise.resolve(review(body()));
       if (path === '/api/flag') return Promise.resolve(flag(body()));
+      if (path === '/api/sync') return Promise.resolve(reply(syncStatus()));
+      if (path === '/api/sync/login') { const b = body(); if (init) init.body = null; return syncLogin(b); }
+      if (path === '/api/sync/now') return syncNow();
     } catch (e) { return Promise.resolve(fail(String(e && e.message || e))); }
     return real(input, init);
   };
