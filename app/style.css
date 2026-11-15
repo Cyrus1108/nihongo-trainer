@@ -314,6 +314,12 @@ b.a{font-weight:700;color:var(--hot2)}
 .replay[aria-pressed=true] .w2{animation:wave 900ms var(--ease) 300ms infinite backwards}
 @keyframes wave{0%{opacity:.25;transform:none}22%{opacity:1;transform:translateX(1px)}60%{opacity:1;transform:translateX(1px)}85%,100%{opacity:.25;transform:none}}
 @media (prefers-reduced-motion:reduce){.replay[aria-pressed=true] .s{animation:none;opacity:1;stroke:var(--hot)}}   /* 减少动画：不循环，两道声波直接用强调色 */
+/* 名词修饰的成分（2026-11-15 他要的）：修饰名词的那一串是浅色的底，名词、动词各是一种字色；解释里的「修饰」「名词」「动词」用同样的样子，就是图例。
+   颜色都从现成的变量调出来：底是黄色和白色混，字色是紫色、粉色各掺一点深色，好在白底、浅紫底、浅黄底上都看得清。字号、字重不变 */
+.seg-m{background:color-mix(in srgb,var(--lv3) 35%,var(--panel));-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.seg-n{color:color-mix(in srgb,var(--hot2) 75%,var(--ink))}
+.seg-v{color:color-mix(in srgb,var(--hot) 70%,var(--ink))}
+.seg b.a{color:inherit}   /* 填回空里的答案算包着它的那一种成分 */
 .pin .said.no{color:var(--no)}
 .pin .said.ok{color:var(--ok-ink)}
 

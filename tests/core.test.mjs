@@ -1640,4 +1640,7 @@ test('显示字段：真实题库里文法题印在学习页上的日语，有�
     if (it.qShow || it.aShow) { n++; assert.ok(/学习页上的读音/.test(it.prov || ''), `${it.id} prov 里要写读音照什么`); }
   }
   assert.ok(n >= 140, `带读音的题只有 ${n} 道`);
+  const wm = g.filter(i => i.points.includes('wg-mod'));
+  assert.equal(wm.length, 3);
+  for (const it of wm) { assert.ok(/⟦m:/.test(it.qShow) && /⟦n:/.test(it.qShow) && /⟦m:/.test(it.whyShow) && /成分/.test(it.prov), it.id); }
 });

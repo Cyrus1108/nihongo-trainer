@@ -2334,6 +2334,37 @@ async function selfTest() {
       while (view === 'learn') { press('Escape'); await tick(OUT_MS + 60); }
       ck('replay-return', view === 'play' && !sumEl.hidden, view);
     }
+    if (itemById.has('wm-02') && itemById.get('wm-02').whyShow) {   // 名词修饰的成分（2026-11-15）：句子和解释上同一种样子；颜色在三种底上都看得清
+      const noRt = n => { const c = n.cloneNode(true); c.querySelectorAll('rt, button').forEach(x => x.remove()); return c.textContent; };
+      const it = itemById.get('wm-02');
+      openPage(pageOf(it), {id: it.id, ans: 'x', ok: false}); await tick(OUT_MS + 60);
+      const pin = $('lPin'), line = pin && pin.querySelector('.line'), why = pin && pin.querySelector('.why');
+      const m = line && line.querySelector('.seg-m'), v = m && m.querySelector('.seg-v'), n = line && line.querySelector('.seg-n');
+      ck('mark-pin', !!m && !!v && !!n && noRt(m) === 'おいしいコーヒーが飲める' && noRt(v) === '飲める' && !!v.querySelector('b.a') && noRt(n) === '店' && !n.closest('.seg-m'),
+        line && line.innerHTML.slice(0, 120));
+      const wm = why && why.querySelector('.seg-m'), wn = why && why.querySelector('.seg-n'), wv = why && why.querySelector('.seg-v');
+      ck('mark-why', !!wm && !!wn && !!wv && wm.textContent === '修饰名词的那一串' && wn.textContent === '名词' && wv.textContent === '动词' && noRt(why) === it.why, why && why.textContent);
+      // 同一种成分，句子里和解释里样子一样；字号、字重不因为标了成分而变
+      const cs = x => getComputedStyle(x);
+      ck('mark-legend', cs(m).backgroundColor === cs(wm).backgroundColor && cs(n).color === cs(wn).color && cs(v).color === cs(wv).color &&
+        [m, v, n].every(x => cs(x).fontSize === cs(x.parentElement).fontSize && cs(x).fontWeight === cs(x.parentElement).fontWeight), `${cs(m).backgroundColor} ${cs(n).color} ${cs(v).color}`);
+      // 对比度：名词、动词的字色在白底、题目列表的浅紫底、修饰那条浅色底上都到 4.5
+      const rgb = c => { const s = String(c), f = s.match(/[\d.]+/g).map(Number); return s.startsWith('color(') ? f.slice(0, 3) : f.slice(0, 3).map(x => x / 255); };
+      const lum = c => { const [r, g, b] = rgb(c).map(x => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+      const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+      const root = cs(document.documentElement), bgs = {white: root.getPropertyValue('--panel').trim(), panel2: root.getPropertyValue('--panel2').trim(), bar: cs(m).backgroundColor};
+      const toRgb = h => (h.startsWith('#') ? `rgb(${parseInt(h.slice(1, 3), 16)}, ${parseInt(h.slice(3, 5), 16)}, ${parseInt(h.slice(5, 7), 16)})` : h);
+      out.markContrast = {};
+      for (const [k, col] of [['n', cs(n).color], ['v', cs(v).color]]) for (const [b, bg] of Object.entries(bgs)) out.markContrast[`${k}/${b}`] = +ratio(col, toRgb(bg)).toFixed(2);
+      ck('mark-contrast', Object.values(out.markContrast).every(x => x >= 4.5), JSON.stringify(out.markContrast));
+      // 这个知识点那一页的题目列表：三道题都上色
+      openPage(pageOf(it)); await tick(OUT_MS + 60);
+      const rows = ['wm-01', 'wm-02', 'wm-03'].map(id => learnEl.querySelector(`.ex[data-item="${id}"]`));
+      ck('mark-list', rows.every(r => r && r.querySelector('.line .seg-m') && r.querySelector('.line .seg-n') && r.querySelector('.why .seg-m')) &&
+        rows.every((r, i) => { const t = itemById.get(['wm-01', 'wm-02', 'wm-03'][i]); return noRt(r.querySelector('.line > span')) === t.q.replace('（　）', t.answer); }), rows.map(r => !!r).join());
+      while (view === 'learn') { press('Escape'); await tick(OUT_MS + 60); }
+      ck('mark-return', view === 'play' && !sumEl.hidden, view);
+    }
     const doneDistinct = sess.distinct;
     press('Enter'); await tick(OUT_MS + 60);   // 结算时按确认就是回主界面
     ck('done-home', shown === 'home' && dayState() === 'done' && goTxt.textContent === (dayPlan.moreNew > 0 ? '再来一组' : '没有新题了') && go.disabled === !(dayPlan.moreNew > 0) && tCard.textContent.includes('做完了') &&
