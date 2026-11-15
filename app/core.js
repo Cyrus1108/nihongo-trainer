@@ -526,7 +526,7 @@
 
   /* ---------- 注音 ----------
      2026-11-15 他要的：读音直接标在汉字上方。这里只管怎么拆，画成 ruby 是页面的事。
-     解释里原有的「漢字（かな）」：题库里的字不动，显示时才拆。 */
+     两种写法：解释里原有的「漢字（かな）」（题库里的字不动，显示时才拆）；听力原文另写一份 furi，写成 {漢字|かな}。 */
   const RUBY_RE = /([㐀-鿿々〆ヶぁ-ゟァ-ヿー]*[㐀-鿿々〆ヶ][㐀-鿿々〆ヶぁ-ゟァ-ヿー]*)（([ぁ-ゟァ-ヿー]+)）/g;
   const RUBY_RUN = /[㐀-鿿々〆ヶ]+|[ぁ-ゟァ-ヿー]+/g;
   const isKanji = c => /[㐀-鿿々〆ヶ]/.test(c);
@@ -559,6 +559,22 @@
     if (last < s.length) out.push(s.slice(last));
     return out;
   }
+  // 听力原文的注音 furi：{漢字|かな}，读音写 # 的是故意不注的（人名这类定不下来的）。去掉读音就是原文
+  const FURI_RE = /\{([^{}|]+)\|([^{}|]+)\}/g;
+  const furiPlain = s => String(s).replace(FURI_RE, '$1');
+  function checkFuri(it) {
+    const errs = [], f = it.furi;
+    if (typeof f !== 'string' || !f.trim()) return ['furi 要是一句带注音的原文'];
+    if (it.skill !== 'listening') errs.push('furi 只用在听力题上');
+    if (furiPlain(f) !== it.script) errs.push('furi 去掉读音以后要和 script 一字不差');
+    if (/[{}|]/.test(furiPlain(f))) errs.push('furi 里有没配成对的 { | }');
+    for (const m of f.matchAll(FURI_RE)) {
+      if (m[2] === '#') continue;
+      if (!/^[ぁ-ゟァ-ヿー]+$/.test(m[2])) errs.push(`furi 里「${m[1]}」的读音要全是假名`);
+      if (!/[㐀-鿿々〆ヶ0-9０-９]/.test(m[1])) errs.push(`furi 里「${m[1]}」不是汉字或数字，不用注音`);
+    }
+    return errs;
+  }
 
   // 返回错误清单，空数组表示内容没问题。
   function validateContent(packs) {
@@ -587,7 +603,9 @@
       if (!MODES.includes(it.mode)) errs.push(`${w}：mode 只能是 ${MODES.join(' / ')}`);
       if (!TYPES.includes(it.type)) errs.push(`${w}：type 只能是 ${TYPES.join(' / ')}`);
       if (!str(it.q)) errs.push(`${w}：缺少题干 q`);
-      if (!str(it.why)) errs.push(`${w}：缺少解释 why`);
+      // 原文上标了读音的听力题，解释可以空着：逐词的中文解释去掉以后，有的题就没有别的话要说（2026-11-15）
+      if (!str(it.why) && !(it.skill === 'listening' && str(it.furi) && it.why === '')) errs.push(`${w}：缺少解释 why`);
+      if (it.furi !== undefined) for (const e of checkFuri(it)) errs.push(`${w}：${e}`);
       if (str(it.why)) {   // 解释里的「漢字（かな）」显示时读音会标到汉字上方：对不上的在这里拦下，免得页面上有的标、有的不标
         for (const m of it.why.matchAll(RUBY_RE)) if (!rubyParts(m[1], m[2])) errs.push(`${w}：解释里的「${m[0]}」读音和写法对不上（词前面是中文时要空一格）`);
       }
@@ -1091,7 +1109,7 @@
 
   const ENGINE = {HALF_LIFE, FRESH_WEIGHT, LAPSE_COST, SOFT_COST, PRIOR, MIN_ANSWERS, MIN_REPEAT, WEAK, WATCH, MS_AWAY, MS_CAP, MIN_SPEED};
 
-  return {LEARNED_AT, wordStats, wordKey, wordGroups, planValue, planDayFor, planStatus, planReport, rubyParts, rubySplit,
+  return {LEARNED_AT, wordStats, wordKey, wordGroups, planValue, planDayFor, planStatus, planReport, rubyParts, rubySplit, furiPlain,
           tidyLog, pickLog, INTERVALS, MATURE, LEVELS, localDay, addDays, dayDiff, nextInterval, replay, itemMastery, levelOf, levelProgress,
           pointStats, focusOrder, buildPlan, sessionState, streak, norm, checkAnswer, seededShuffle, mergePacks, validateContent, checkLearn, LEARN,
           ENGINE, isDrill, drillMode, weakness, activeLessons, buildDrill, drillState, leeches, retention, forecast, dailyStats,

@@ -1009,7 +1009,9 @@ function answer(given) {
   }
   if (ok) sfx.ok(sess.combo, jingle);
   if (it.skill === 'listening') {
-    qScript.innerHTML = `<b lang="ja"${bigAns(it.script) ? ' class="big"' : ''}>${esc(it.script)}</b><span>${esc(it.zh || '')}</span>`; qScript.hidden = false;
+    // 原文：句子的题带 furi（{漢字|かな}），读音标在汉字上方；没有 furi 的（单个词、成段的对话）照原样
+    const sH = it.furi ? furi(it.furi) : esc(it.script);
+    qScript.innerHTML = `<b lang="ja" class="${bigAns(it.script) ? 'big' : ''}${rbCls(sH)}">${sH}</b><span>${esc(it.zh || '')}</span>`; qScript.hidden = false;
   }
   fall();
   sayLead();   // 上面没有哪句台词把它带着念出来（答对又没有横幅）：单独念
@@ -1209,12 +1211,15 @@ const ansLang = it => (it.oz ? 'zh-Hans' : 'ja');
 // 讲解里日语写在「」里，换成日语字体。八个字以内的连同引号不从中间折行（不然会折成「な／い」）
 const jaMark = t => esc(t).replace(/「([^」]*)」/g, (m, s) => ([...s].length <= 8 ? `<span class="w">「<span lang="ja">${s}</span>」</span>` : `「<span lang="ja">${s}</span>」`));
 // 一道题写成一行：有空的把答案填回去；中文题干后面接答案；听力题写原文；变形、读法题写成「题干　考什么　答案」
-function lineHTML(it) {
+// rb：听力句子的原文带上注音（furi）。只在学习页的题目列表和「刚才那一题」用：逐词的读音从解释里挪到了原文上，
+// 学习页不画就一处都看不到读音了。字幕条的「上一题」是定高、不折行的一条，结算右边答错的题是一行一题，这两处不加
+function lineHTML(it, rb) {
   const a = `<b class="a" lang="${ansLang(it)}">${esc(it.answer)}</b>`;
   if (it.skill === 'listening') {
     // 成段的对话只印第一句（去掉「Ａ：」），不然六行的原文会把只有两行高的「上一题」和题目列表撑破
     const ja = it.clip ? String(it.script || '').split('\n')[0].replace(/^[Ａ-Ｚ]：/, '') + '…' : it.script || it.audio || '';
-    return `<span lang="ja">${esc(ja)}</span><span class="k">${esc(it.q)}</span>${a}`;
+    const jaH = rb && it.furi && !it.clip ? furi(it.furi) : esc(ja);
+    return `<span lang="ja"${rbCls(jaH) ? ' class="rb"' : ''}>${jaH}</span><span class="k">${esc(it.q)}</span>${a}`;
   }
   if (!it.qz && it.q.includes('（　）')) { const [x, y] = it.q.split('（　）'); return `<span lang="ja">${esc(x)}${a}${esc(y)}</span>`; }
   if (it.qz) return `<span lang="zh-Hans">${esc(it.q)}</span>${a}`;
@@ -1336,9 +1341,9 @@ function exHTML(it, m) {
   const last = m[m.length - 1];
   const rec = last ? `<p class="rec"><span class="miss">答错过 ${m.length} 次</span><span class="said">${esc(String(last.d).slice(5))} 你答了「<b lang="${ansLang(it)}">${esc(last.ans || '')}</b>」</span></p>` : '';
   const whyH = rubyHTML(it.why || '');   // 解释空着的（原文上标了读音的听力题）不留空行
-  return `<li class="ex${m.length ? ' missed' : ''}" data-item="${esc(it.id)}"><p class="line">${lineHTML(it)}</p>${whyH ? `<p class="why${rbCls(whyH)}">${whyH}</p>` : ''}${rec}</li>`;
+  return `<li class="ex${m.length ? ' missed' : ''}" data-item="${esc(it.id)}"><p class="line">${lineHTML(it, true)}</p>${whyH ? `<p class="why${rbCls(whyH)}">${whyH}</p>` : ''}${rec}</li>`;
 }
-const pinHTML = (pinIt, pin) => `<section class="pin in" id="lPin" data-item="${esc(pinIt.id)}"><span class="k">刚才那一题</span><p class="line">${lineHTML(pinIt)}</p>
+const pinHTML = (pinIt, pin) => `<section class="pin in" id="lPin" data-item="${esc(pinIt.id)}"><span class="k">刚才那一题</span><p class="line">${lineHTML(pinIt, true)}</p>
     <p class="said ${pin.ok ? 'ok' : 'no'}">${pin.ok ? '你答对了' : `你答了「<span lang="${ansLang(pinIt)}">${esc(pin.ans || '')}</span>」`}</p>${pinWhy(pinIt)}</section>`;
 const pinWhy = it => { const h = rubyHTML(it.why || ''); return h ? `<p class="why${rbCls(h)}">${h}</p>` : ''; };
 // 学习页上的题：这一页的所有题 id（「练这 N 题」从里面挑）
@@ -1906,7 +1911,7 @@ async function selfTest() {
   const settle = async () => { for (let i = 0; i < 100 && (pending.length || flushing); i++) await tick(50); };
   try {
     out.total = plan.total; out.cards = cardsEl.children.length;
-    const used = {click: 0, key: 0, form: 0, nextBtn: 0, enter: 0, listen: 0, slow: 0, down: 0, read: 0, readG: 0, readL: 0, clip: 0, whyRuby: 0};
+    const used = {click: 0, key: 0, form: 0, nextBtn: 0, enter: 0, listen: 0, slow: 0, down: 0, read: 0, readG: 0, readL: 0, clip: 0, furi: 0, whyRuby: 0};
     const readBad = [];
     const checkRead = it => {   // 每次作答之后调用：单词题念读法，文法题念整句或答案，听力题再放一遍
       const r = document.body.dataset.read || '';
@@ -1979,6 +1984,14 @@ async function selfTest() {
       if (log.length !== before + 1) throw new Error(`第 ${n + 1} 步没有记下作答`);
       checkRead(it);
       if (it.skill === 'listening' && qScript.hidden) throw new Error('听力题答完没有显示原文');
+      if (it.skill === 'listening') {   // 句子的题带 furi：原文上要有注音，去掉读音以后一个字不差；单个词的题不注（2026-11-15）
+        const b = qScript.querySelector('b'), c = b.cloneNode(true);
+        for (const r of c.querySelectorAll('rt')) r.remove();
+        if (c.textContent !== it.script) throw new Error(`听力题 ${it.id} 的原文显示得不对`);
+        const want = !!it.furi && /\|[^#]/.test(it.furi);
+        if (want !== !!b.querySelector('ruby') || want !== b.classList.contains('rb')) throw new Error(`听力题 ${it.id} 原文上的注音不对`);
+        if (want) used.furi++;
+      }
       if (n % 3 === 0) { click(nextBtn); used.nextBtn++; } else { press('Enter'); used.enter++; }
       n++;
     };
@@ -2432,10 +2445,21 @@ async function selfTest() {
       ck('read-clips', !stale.length && !bad.length, JSON.stringify(out.read));
     }
     out.clipHeard = used.clip;   // 这次自检里有几道听力题放的是录音（题库里有录音的才会大于 0）
-    // 注音（2026-11-15）：解释里的「漢字（かな）」拆得对不对；这次自检里答错时看到过几道带注音的解释
-    out.ruby = {why: used.whyRuby};
+    // 注音（2026-11-15）：解释里的「漢字（かな）」拆得对不对；题库里带 furi 的句子，这次自检里答到过几道
+    out.ruby = {furi: used.furi, why: used.whyRuby, withFuri: content.items.filter(i => i.furi).length};
     ck('ruby-html', rubyHTML('上课是 授業（じゅぎょう），迟到是 遅れる（おくれる）。') === '上课是 <ruby>授業<rt>じゅぎょう</rt></ruby>，迟到是 <ruby>遅<rt>おく</rt></ruby>れる。'
       && rubyHTML('お金持ち（おかねもち），有钱人。') === 'お<ruby>金持<rt>かねも</rt></ruby>ち，有钱人。' && rubyHTML('毕业是卒業（そつ）') === '毕业是卒業（そつ）' && rubyHTML('') === '');
+    {   // 题库里每一道带 furi 的题都画一遍（不靠今天的课表排到哪几道）：去掉读音就是原文，该有注音的有注音
+      const bad = [], tmp = document.createElement('b');
+      for (const i of content.items.filter(x => x.furi)) {
+        tmp.innerHTML = furi(i.furi);
+        const want = /\|[^#]/.test(i.furi), has = !!tmp.querySelector('ruby');
+        for (const r of tmp.querySelectorAll('rt')) r.remove();
+        if (tmp.textContent !== i.script || want !== has) bad.push(i.id);
+      }
+      out.ruby.bad = bad;
+      ck('furi-shown', !bad.length, JSON.stringify(out.ruby));
+    }
     out.readOk = used.read > 0 && used.readG > 0 && used.readL > 0 && !readBad.length; if (readBad.length) out.readBad = readBad.slice(0, 5);
     out.skipOk = out.skip.length > 0 && out.skip.every(x => x === true);
     out.phaseOk = phaseChecked;

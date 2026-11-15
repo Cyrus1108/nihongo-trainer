@@ -1574,3 +1574,23 @@ test('注音：真实题库里每条解释拆开再拼回去一个字不差，�
   }
   assert.ok(n > 2000, `拆出来的词只有 ${n} 个`);
 });
+
+test('注音：听力句子的 furi 去掉读音就是原文；单个词的题没有 furi；内容检查拦得住写坏的', () => {
+  const lis = realItems().filter(i => i.skill === 'listening' && !i.clip);
+  const sent = lis.filter(i => !/（/.test(i.script));
+  assert.ok(sent.length >= 41);
+  for (const it of sent) { assert.equal(typeof it.furi, 'string', it.id); assert.equal(Core.furiPlain(it.furi), it.script, it.id); }
+  for (const it of lis.filter(i => /（/.test(i.script))) assert.equal(it.furi, undefined, it.id);
+  const pts = [{id: 'p', name: 'p', group: 'g'}];
+  const base = {id: 'x1', points: ['p'], skill: 'listening', mode: 'recog', type: 'choice', q: '听', qz: true, audio: '象は鼻が長い。', script: '象は鼻が長い。',
+    zh: '大象鼻子长。', options: ['a', 'b'], answer: 'a', why: '', src: 's', furi: '{象|ぞう}は{鼻|はな}が{長|なが}い。'};
+  const errs = it => Core.validateContent([{pack: 't', points: pts, items: [it]}]);
+  assert.deepEqual(errs(base), []);                                                    // 原文上标了读音的听力题，解释可以空着
+  assert.ok(errs({...base, furi: undefined}).some(e => e.includes('缺少解释')));        // 没有 furi 就不行
+  assert.ok(errs({...base, skill: 'grammar', audio: undefined}).length > 0);           // 不是听力题也不行
+  assert.ok(errs({...base, furi: '{象|ぞう}は{鼻|はな}が長い'}).some(e => e.includes('一字不差')));
+  assert.ok(errs({...base, furi: '{象|zou}は{鼻|はな}が{長|なが}い。'}).some(e => e.includes('全是假名')));
+  assert.ok(errs({...base, furi: '{象|ぞう}{は|は}{鼻|はな}が{長|なが}い。'}).some(e => e.includes('不用注音')));
+  assert.deepEqual(errs({...base, script: '林さんは。', audio: '林さんは。', furi: '{林|#}さんは。', why: '有话。'}), []);   // # 是故意不注
+  assert.ok(errs({...base, why: '毕业是卒業（そつ）。'}).some(e => e.includes('对不上')));
+});
