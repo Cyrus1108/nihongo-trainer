@@ -298,6 +298,10 @@ b.a{font-weight:700;color:var(--hot2)}
 .pin>.k{color:var(--hot);font-weight:700}
 .pin .line{font:600 var(--fs-title)/1.4 var(--ja)}
 .pin .line [lang^=zh]{font-family:var(--zh)}
+/* 「刚才那一题」里日语是主角，用标题那一档；中文（中文的答案、中文的题干）降到正文，另起一行排在日语下面（2026-11-15 他嫌中文太大）。
+   中文的答案保留紫色加粗，中文的题干是普通的字 */
+.pin .line>[lang^=zh]{order:2;flex-basis:100%;font:400 var(--fs-body)/1.75 var(--zh)}
+.pin .line>b.a[lang^=zh]{font-weight:700}
 .pin .said.no{color:var(--no)}
 .pin .said.ok{color:var(--ok-ink)}
 
