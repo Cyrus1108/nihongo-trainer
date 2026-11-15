@@ -23,6 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qsl, urlparse
 
 TABLES = ("sync_reviews", "sync_flags")
+BUCKET, RELEASES = "content", "content_releases"   # 发布内容给安卓 App 用的桶和表
 COLUMNS = ("seq", "user_id", "key", "rec", "arrived")
 
 
@@ -51,6 +52,11 @@ class FakeSupabase:
         self.users = {}            # 邮箱 -> {"id", "password"}
         self.rows = {t: [] for t in TABLES}   # 每行 {"seq","user_id","key","rec","arrived","visible"}
         self.seq = {t: 0 for t in TABLES}
+        self.objects = {}          # 桶里的文件：路径 -> 内容
+        self.uploads = []          # 每一次成功放进桶的路径（测试拿来数传了几个）
+        self.releases = []         # 发布记录 {"seq","user_id","manifest","min_shell","published"}
+        self.release_seq = 0
+        self.storage_get_limit = None   # 不是 None 时：再成功给这么多个文件，之后的下载一律掐断
         self.access = {}           # 访问令牌 -> {"uid", "until"（单调时钟）}
         self.refresh = {}          # 续期令牌 -> {"uid", "session", "used": None 或用掉的时间, "child": 换出来的新令牌}
         self.sessions = {}         # 会话 -> 还有效吗
@@ -207,17 +213,118 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         if u.path == "/auth/v1/token":
             return self.token(dict(parse_qsl(u.query)).get("grant_type"))
+        if u.path == "/rest/v1/" + RELEASES:
+            return self.release_insert()
         if u.path.startswith("/rest/v1/"):
             return self.insert(u)
+        if u.path.startswith("/storage/v1/object/"):
+            return self.storage_put(u.path[len("/storage/v1/object/"):])
         self.reply(404, {"message": "not found"})
 
     def do_GET(self):
         if not self.gate():
             return
         u = urlparse(self.path)
+        if u.path == "/rest/v1/" + RELEASES:
+            return self.release_select(u)
         if u.path.startswith("/rest/v1/"):
             return self.select(u)
+        if u.path.startswith("/storage/v1/object/authenticated/"):
+            return self.storage_get(u.path[len("/storage/v1/object/authenticated/"):])
         self.reply(404, {"message": "not found"})
+
+    # ---- 发布内容用的存储桶和发布记录（docs/同步的约定.md 第 15 节，照 tools/sync/content.sql 的权限）----
+    # 桶：登录的人能读、能新放；同一个路径已经有了回 409 Duplicate（不带 x-upsert 时官方的样子）；改、删一律不行
+    def storage_put(self, path):
+        f = self.fake
+        n = int(self.headers.get("Content-Length") or 0)
+        data = self.rfile.read(n) if n else b""
+        uid = self.user()
+        if uid is None:
+            return
+        bucket, _, name = path.partition("/")
+        if bucket != BUCKET or not name.startswith("blobs/"):
+            return self.reply(403, {"statusCode": "403", "error": "Unauthorized", "message": "new row violates row-level security policy"})
+        if (self.headers.get("x-upsert") or "").lower() == "true":
+            return self.reply(403, {"statusCode": "403", "error": "Unauthorized", "message": "new row violates row-level security policy (upsert needs update)"})
+        with f.lock:
+            if name in f.objects:
+                return self.reply(409, {"statusCode": "409", "error": "Duplicate", "message": "The resource already exists"})
+            f.objects[name] = data
+            f.uploads.append(name)
+        self.reply(200, {"Key": f"{bucket}/{name}"})
+
+    def storage_get(self, path):
+        f = self.fake
+        uid = self.user()
+        if uid is None:
+            return
+        bucket, _, name = path.partition("/")
+        with f.lock:
+            data = f.objects.get(name) if bucket == BUCKET else None
+            if data is not None and f.storage_get_limit is not None:
+                if f.storage_get_limit <= 0:   # 下载到一半断网的样子：连接掐断
+                    self.close_connection = True
+                    try:
+                        self.connection.shutdown(2)
+                    except OSError:
+                        pass
+                    return
+                f.storage_get_limit -= 1
+        if data is None:
+            return self.reply(400, {"statusCode": "404", "error": "not_found", "message": "Object not found"})
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def release_insert(self):
+        f = self.fake
+        try:
+            body = self.body()
+        except ValueError:
+            return self.reply(400, {"code": "PGRST102", "message": "Empty or invalid json"})
+        uid = self.user()
+        if uid is None:
+            return
+        if not isinstance(body, dict):
+            return self.reply(400, {"code": "PGRST102", "message": "Empty or invalid json"})
+        for c in body:
+            if c not in ("manifest", "min_shell"):   # 只授了 insert (manifest, min_shell)
+                return self.reply(403, {"code": "42501", "message": f"permission denied for table {RELEASES}"})
+        m, ms = body.get("manifest"), body.get("min_shell", 1)
+        if not isinstance(m, dict) or len(json.dumps(m).encode()) > 262144 or not isinstance(ms, int) or not 1 <= ms <= 1000000:
+            return self.reply(400, {"code": "23514", "message": f'new row for relation "{RELEASES}" violates check constraint'})
+        with f.lock:
+            f.release_seq += 1
+            row = {"seq": f.release_seq, "user_id": uid, "manifest": m, "min_shell": ms, "published": f.now().isoformat()}
+            f.releases.append(row)
+        want = "return=representation" in (self.headers.get("Prefer") or "")
+        self.reply(201, [dict(row)] if want else None)
+
+    def release_select(self, u):
+        f = self.fake
+        uid = self.user()
+        if uid is None:
+            return
+        cols, after, limit, desc = None, 0, None, False
+        for k, v in parse_qsl(u.query, keep_blank_values=True):
+            if k == "select":
+                cols = v.split(",")
+            elif k == "seq" and v.startswith("gt.") and v[3:].isdigit():
+                after = int(v[3:])
+            elif k == "order":
+                desc = v == "seq.desc"
+            elif k == "limit" and v.isdigit():
+                limit = int(v)
+            else:
+                return self.reply(400, {"code": "PGRST100", "message": f"failed to parse filter ({k}={v})"})
+        with f.lock:
+            rows = [dict(r) for r in f.releases if r["user_id"] == uid and r["seq"] > after]
+        rows.sort(key=lambda r: r["seq"], reverse=desc)
+        rows = rows[:min(limit or f.max_rows, f.max_rows)]
+        self.reply(200, [{c: r[c] for c in (cols or r)} for r in rows])
 
     def do_PATCH(self):
         self.no_change()

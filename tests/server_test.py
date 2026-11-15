@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """本地服务测试：python tests/server_test.py
 进度一律写进临时文件夹，不会碰真正的进度记录。"""
+import hashlib
 import json
 import msvcrt
 import socket
@@ -1526,6 +1527,100 @@ def sync_r6_tests(check):
           PASSWORD not in everything and not any(x in everything for x in toks) and "selfcheckEvery" in everything)
 
 
+def publish_tests(check):
+    """发布内容给安卓 App（POST /api/publish，docs/同步的约定.md 第 15 节）：对着本机假后端，第一次传全部、没改动一个不传、改一个只传一个、不该有的拒发、后端拒收说真话。"""
+    import shutil
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from fake_supabase import FakeSupabase
+    EMAIL, PASSWORD = "publish.fake@example.com", "fake-PASS-publish-4471"
+    fake = FakeSupabase()
+    fake.add_user(EMAIL, PASSWORD)
+    tmp_root = tempfile.TemporaryDirectory()
+    root = Path(tmp_root.name)
+    svcs = []
+    try:
+        www = root / "www"
+        r = subprocess.run(["node", str(ROOT / "android" / "make_web.mjs"), "--out", str(www)], capture_output=True)
+        check("发布：make_web.mjs 做得出要发布的网页", r.returncode == 0 and (www / "index.html").is_file())
+        src = root / "src"
+        shutil.copytree(www, src)
+        d = root / "pub"
+        d.mkdir()
+        (d / "sync.json").write_text(json.dumps({"url": fake.url, "key": fake.key}), encoding="utf-8")
+        s = Svc(d, {"NIHONGO_PUBLISH_DIR": str(src)})
+        svcs.append(s)
+        pub = lambda body=None: s.req("POST", "/api/publish", body or {}, timeout=120)[1]
+        j0 = pub()
+        check("发布：没登录时不发，说「没登录」，后端一个请求都没收到", not j0["ok"] and "没登录" in j0["error"] and fake.count() == 0)
+        s.login(EMAIL, PASSWORD)
+        files = [p for p in src.rglob("*") if p.is_file() and p.name != ".android-web"]
+        uniq = len({hashlib.sha256(p.read_bytes()).hexdigest() for p in files})
+        j1 = pub()
+        check(f"发布：第一次把全部 {uniq} 个不同的文件传上去（{j1['files']} 个路径），插一行发布记录，清单里的每个文件桶里都有、内容一样",
+              j1["ok"] and j1["uploaded"] == uniq and len(fake.uploads) == uniq and len(fake.releases) == 1 and j1["release"]["seq"] == 1
+              and all(fake.objects.get("blobs/" + v["sha256"]) == (src / k).read_bytes() for k, v in fake.releases[0]["manifest"]["files"].items()))
+        check("发布：清单里没有不该发的（content-private、paudio、いろどり、_ab、作答记录、sync.json），带 seed-log.json 但它是空的",
+              not any(server.CONTENT_FORBID.search(k) for k in fake.releases[0]["manifest"]["files"])
+              and (src / "seed-log.json").read_bytes().strip() == b"[]")
+        n_up = len(fake.uploads)
+        j2 = pub()
+        check("发布：没改动再发一次，一个文件都不传，也不插新的发布记录", j2["ok"] and j2["unchanged"] and j2["uploaded"] == 0 and len(fake.uploads) == n_up and len(fake.releases) == 1)
+        st = src / "state.json"
+        st.write_bytes(st.read_bytes() + b" ")
+        j3 = pub()
+        check("发布：改了一个文件，只传那一个，插第 2 版", j3["ok"] and j3["uploaded"] == 1 and len(fake.uploads) == n_up + 1 and len(fake.releases) == 2 and j3["release"]["seq"] == 2)
+        j3b = pub({"minShell": 9})
+        check("发布：只改要求的壳的版本也算新的一版，一个文件都不传", j3b["ok"] and j3b["uploaded"] == 0 and fake.releases[-1]["min_shell"] == 9)
+        reqs = fake.count()
+        (src / "content-private").mkdir()
+        (src / "content-private" / "x.json").write_text("{}", encoding="utf-8")
+        j4 = pub()
+        shutil.rmtree(src / "content-private")
+        (src / "seed-log.json").write_text('[{"t": 1, "d": "2026-11-15", "item": "a", "ok": true}]', encoding="utf-8")
+        j5 = pub()
+        (src / "seed-log.json").write_text("[]", encoding="utf-8")
+        cfg = json.loads((d / "sync.json").read_text(encoding="utf-8"))
+        (src / "leak.txt").write_text("x" + cfg["refresh"] + "x", encoding="utf-8")
+        j6 = pub()
+        (src / "leak.txt").unlink()
+        check("发布：清单里有 content-private、seed-log.json 里有作答记录、文件里有续期令牌，都整次不发，后端一个请求都没收到，原因里不带令牌",
+              not j4["ok"] and "content-private" in j4["error"] and not j5["ok"] and "作答记录" in j5["error"]
+              and not j6["ok"] and "令牌" in j6["error"] and cfg["refresh"] not in json.dumps(j6) and fake.count() == reqs)
+        st.write_bytes(st.read_bytes() + b" ")
+        fake.mode = "500"
+        j7 = pub()
+        fake.mode = "ok"
+        check(f"发布：后端回 500 时照实说（{j7['error']}），不插发布记录", not j7["ok"] and "500" in j7["error"] and len(fake.releases) == 3)
+        code, _ = s.req("POST", "/api/publish", {"minShell": 0})
+        check("发布：minShell 不对回 400", code == 400)
+        bad = urllib.request.Request(s.base + "/api/publish", data=b"{}", method="POST", headers={"Content-Type": "application/json", "Host": "evil.example"})
+        try:
+            urllib.request.urlopen(bad, timeout=10)
+            hc = 200
+        except urllib.error.HTTPError as e:
+            hc = e.code
+        check("发布：主机名不对回 403（和别的写接口一样只认本机）", hc == 403)
+        j8 = pub()
+        check("发布：后端恢复以后再发，只传改了的那一个", j8["ok"] and j8["uploaded"] == 1 and len(fake.releases) == 4)
+        out = s.stop()
+        svcs.remove(s)
+        check("发布：窗口里的输出没有令牌", not any(t in out for t in fake.issued))
+        # 不给测试用的文件夹：服务自己跑 make_web.mjs 做出网页再发（和第一次发的那份一样，所以一个不传）
+        d2 = root / "pub2"
+        d2.mkdir()
+        (d2 / "sync.json").write_text(json.dumps({"url": fake.url, "key": fake.key}), encoding="utf-8")
+        s2 = Svc(d2)
+        svcs.append(s2)
+        s2.login(EMAIL, PASSWORD)
+        j9 = s2.req("POST", "/api/publish", {}, timeout=300)[1]
+        check(f"发布：服务自己跑 make_web.mjs 做出的网页和装进安装包的同一份：{j9['files']} 个文件，桶里都有了，一个不传", j9["ok"] and j9["uploaded"] == 0 and j9["files"] == len(files))
+    finally:
+        for x in svcs:
+            x.stop()
+        fake.stop()
+        tmp_root.cleanup()
+
+
 def plan_of(root, state, use_full=False):
     """用页面同一套核心函数算今天的课表：Core.tidyLog 整理记录，按「给今天挑题的那一份」（或全部）排 buildPlan。"""
     sf = root / f"state-{time.time_ns()}.json"
@@ -1873,6 +1968,7 @@ def main():
     sync_tests(check)
     sync_stuck_tests(check)
     sync_r6_tests(check)
+    publish_tests(check)
 
     bad = [n for n, ok in checks if not ok]
     print(f"\n{len(checks) - len(bad)}/{len(checks)} 通过")

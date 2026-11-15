@@ -18,6 +18,7 @@ import socket
 import ssl
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import traceback
@@ -84,6 +85,12 @@ SYNC_REPRINT = 300       # 同一次卡住，隔这么多秒才在窗口里再�
 SYNC_SELFCHECK_MAX = 1800   # 定时自查连着失败时间隔翻倍，最多隔这么多秒
 SERVER_VERSION = 6       # 本地服务的版本：/api/whoami 交出去，新起的服务认出开着的是旧版时照实说（每次改了 server.py 里同步的做法就加一）
 SYNC_TABLES = (("reviews", "sync_reviews", LOG_NAME), ("flags", "sync_flags", FLAG_NAME))
+# 发布内容给安卓 App（docs/同步的约定.md 第 15 节）：桶里按内容的 sha256 存文件，表里每发布一次插一行清单
+CONTENT_BUCKET = "content"
+CONTENT_TABLE = "content_releases"
+CONTENT_FILE_MAX = 10 * 1024 * 1024   # 一个文件最多这么大（和建桶时的 file_size_limit 一样）
+# 发布的清单里绝不许有的：只限私人使用的素材、作答记录、同步设置和令牌。查到就整次不发
+CONTENT_FORBID = re.compile(r"(^|/)(content-private|paudio|_ab)(/|$)|いろどり|irodori|(^|/)(sync\.json|sync\.json\.tmp|sync\.lock|sync-config\.json|reviews[^/]*\.jsonl|flags[^/]*\.jsonl)$", re.I)
 # 续期时后端回这些，说明续期令牌没了或作废，要重新登录（docs/同步的约定.md 第 4 节）。别的错都当暂时的
 SYNC_RELOGIN = {"refresh_token_not_found", "refresh_token_already_used", "session_expired", "session_not_found",
                 "user_not_found", "bad_jwt", "invalid_grant"}
@@ -1291,7 +1298,10 @@ class Sync:
         handlers = [_NoRedirect()]
         if _local_host(u.hostname):
             handlers.append(urllib.request.ProxyHandler({}))   # 本机的假后端不走代理
-        data = None if body is None else json.dumps(body, ensure_ascii=False).encode("utf-8")
+        if isinstance(body, (bytes, bytearray)):   # 发布内容时上传的文件原样送
+            data = bytes(body)
+        else:
+            data = None if body is None else json.dumps(body, ensure_ascii=False).encode("utf-8")
         req = urllib.request.Request(url, data=data, method=method, headers=headers)
         # urllib 的超时管连接、收发，管不到域名解析（2026-11-15 复核：电脑开着 VPN，解析可能卡很久，拿着锁的人就一直不放）。
         # 所以请求放到一条小线程里做，最多等 SYNC_HARD 秒；到点不等了，这一轮照常按连不上收尾、放开锁。
@@ -1428,12 +1438,12 @@ class Sync:
             raise SyncError("login", f"要重新登录（{why}）")
         raise SyncError("net", f"续期没成功：后端回了 {code}（{why}）")
 
-    def rest(self, cfg, method, path, body=None, prefer=None):
-        """数据接口。回 401 就续期一次再试一次。"""
+    def rest(self, cfg, method, path, body=None, prefer=None, ctype=None):
+        """数据接口（发布内容时也用它传文件，ctype 给文件的类型）。回 401 就续期一次再试一次。"""
         for attempt in (0, 1):
             headers = {"apikey": cfg["key"], "Authorization": f"Bearer {self.token(cfg, force=attempt == 1)}", "Accept": "application/json"}
             if body is not None:
-                headers["Content-Type"] = "application/json"
+                headers["Content-Type"] = ctype or "application/json"
             if prefer:
                 headers["Prefer"] = prefer
             code, raw, hdrs = self.http(method, cfg["url"] + path, headers, body)
@@ -1608,6 +1618,130 @@ class Sync:
             password = None
             self.drop()
 
+    # ---- 发布内容给安卓 App（docs/同步的约定.md 第 15 节） ----
+    def publish(self, folder: Path, min_shell: int) -> dict:
+        """把 folder（android/make_web.mjs 做出来的那份网页）发布出去：算清单、查一遍不该有的东西、只上传后端还没有的文件、最后插一行发布记录。
+        和登录一样拿同步的锁、走同一个 http（同一时间只一个请求在路上）、同一套闸（测试服务只连本机）。
+        返回 {ok, error, files, bytes, uploaded, had, unchanged, release}。"""
+        out = {"ok": False, "error": None, "files": 0, "bytes": 0, "uploaded": 0, "had": 0, "unchanged": False, "release": None}
+        try:
+            manifest, blobs = content_manifest(folder, list(self.secrets))
+        except ValueError as e:
+            out["error"] = f"不发：{e}"
+            return out
+        out["files"], out["bytes"] = len(manifest), sum(v["size"] for v in manifest.values())
+        if not self.grab("发布内容", 3 * SYNC_WAIT):
+            out["error"] = "正在同步，等一下再发布"
+            return out
+        try:
+            cfg, err = self.read()
+            if err or cfg is None:
+                out["error"] = err or "没开同步"
+                return out
+            stop = self.prepare(cfg)
+            if stop:
+                out["error"] = stop[1]
+                return out
+            if not cfg.get("refresh"):
+                out["error"] = "没登录：先在页面最底下登录同步"
+                return out
+            # 已经发布过的：所有发布记录里出现过的文件都在桶里了（发布记录是文件都传完才插的）
+            known, latest, after = set(), None, 0
+            for _ in range(SYNC_PAGES_MAX):
+                code, raw, _ = self.rest(cfg, "GET", f"/rest/v1/{CONTENT_TABLE}?select=seq,manifest,min_shell&seq=gt.{after}&order=seq.asc&limit={SYNC_PAGE}")
+                if not 200 <= code < 300:
+                    raise self.failed(code, raw, "读不到发布记录")
+                try:
+                    page = json.loads(raw.decode("utf-8"))
+                    if not isinstance(page, list):
+                        raise ValueError
+                except ValueError:
+                    raise SyncError("reject", "读不到发布记录：后端回的不是一列记录") from None
+                if not page:
+                    break
+                for r in page:
+                    files = ((r.get("manifest") or {}).get("files") or {}) if isinstance(r, dict) else {}
+                    known.update(v.get("sha256") for v in files.values() if isinstance(v, dict))
+                    after, latest = r["seq"], r
+            if latest and (latest.get("manifest") or {}).get("files") == manifest and latest.get("min_shell") == min_shell:
+                out.update(ok=True, unchanged=True, release={"seq": latest["seq"]})
+                return out
+            for sha in sorted(set(v["sha256"] for v in manifest.values())):
+                if sha in known:
+                    out["had"] += 1
+                    continue
+                code, raw, _ = self.rest(cfg, "POST", f"/storage/v1/object/{CONTENT_BUCKET}/blobs/{sha}", blobs[sha], ctype="application/octet-stream")
+                if 200 <= code < 300:
+                    out["uploaded"] += 1
+                elif code in (400, 409) and re.search(r"Duplicate|already exists", body_msg(raw) + raw[:300].decode("utf-8", "replace"), re.I):
+                    out["had"] += 1   # 上一次发布传了一半：桶里已经有了，按内容存的，一样
+                else:
+                    raise self.failed(code, raw, f"传不上去（{sha[:12]}）")
+            code, raw, _ = self.rest(cfg, "POST", f"/rest/v1/{CONTENT_TABLE}", {"manifest": {"files": manifest}, "min_shell": min_shell},
+                                     prefer="return=representation")
+            if not 200 <= code < 300:
+                raise self.failed(code, raw, "发布记录插不进去")
+            try:
+                row = json.loads(raw.decode("utf-8"))[0]
+                out["release"] = {"seq": row["seq"], "published": row.get("published"), "minShell": row.get("min_shell")}
+            except (ValueError, LookupError, TypeError, AttributeError):
+                out["release"] = None
+            out["ok"] = True
+            self.say(f"发布了内容：{out['files']} 个文件，传了 {out['uploaded']} 个" + (f"，第 {out['release']['seq']} 版" if out["release"] else ""))
+            return out
+        except SyncError as e:
+            out["error"] = self.scrub(e.msg)
+            return out
+        finally:
+            self.drop()
+
+
+def content_manifest(folder: Path, secrets=()):
+    """android/make_web.mjs 做出来的那份网页 → ({路径: {sha256, size}}, {sha256: 内容})。不该有的东西（content-private、作答记录、令牌）查到就抛 ValueError。"""
+    folder = Path(folder)
+    if not folder.is_dir() or not (folder / "index.html").is_file():
+        raise ValueError(f"{folder} 里没有 index.html，不是 make_web.mjs 做出来的网页")
+    manifest, blobs = {}, {}
+    for p in sorted(folder.rglob("*")):
+        if not p.is_file():
+            continue
+        rel = p.relative_to(folder).as_posix()
+        if rel == ".android-web":
+            continue
+        if CONTENT_FORBID.search(rel):
+            raise ValueError(f"清单里有不该发的东西：{rel}")
+        data = p.read_bytes()
+        if len(data) > CONTENT_FILE_MAX:
+            raise ValueError(f"{rel} 太大（{len(data)} 字节）")
+        if rel == "seed-log.json" and data.strip() != b"[]":
+            raise ValueError("seed-log.json 里有作答记录（发布的内容不带记录，记录走同步）")
+        for s in secrets:
+            if s and len(s) >= 8 and s.encode("utf-8") in data:
+                raise ValueError(f"{rel} 里有令牌或密钥")
+        sha = hashlib.sha256(data).hexdigest()
+        manifest[rel] = {"sha256": sha, "size": len(data)}
+        blobs[sha] = data
+    return manifest, blobs
+
+
+def build_content(out_dir: Path):
+    """照装进安装包的那一份做出网页：跑 android/make_web.mjs（不带 --log、不带 --test）。做不出来抛 ValueError。"""
+    node = shutil.which("node")
+    if not node:
+        raise ValueError("找不到 node，做不出要发布的网页")
+    r = subprocess.run([node, str(ROOT / "android" / "make_web.mjs"), "--out", str(out_dir)], cwd=str(ROOT),
+                       capture_output=True, timeout=300)
+    if r.returncode != 0:
+        raise ValueError("make_web.mjs 没做成：" + (r.stderr or r.stdout).decode("utf-8", "replace").strip()[-300:])
+
+
+def shell_version() -> int:
+    """现在这份代码配的安卓壳的版本（android/shell_version.txt）。发布时默认要求壳至少是这一版。"""
+    try:
+        return max(1, int((ROOT / "android" / "shell_version.txt").read_text(encoding="utf-8").strip()))
+    except (OSError, ValueError):
+        return 1
+
 
 def make_handler(progress: Path, test_mode: bool = False, backup=None, private=None, private_note=None, sync=None):
     class Handler(BaseHTTPRequestHandler):
@@ -1692,7 +1826,7 @@ def make_handler(progress: Path, test_mode: bool = False, backup=None, private=N
 
         def post(self):
             what = {"/api/review": "review", "/api/flag": "flag", "/api/merge": "merge",
-                    "/api/sync/login": "login", "/api/sync/now": "now"}.get(urlparse(self.path).path)
+                    "/api/sync/login": "login", "/api/sync/now": "now", "/api/publish": "publish"}.get(urlparse(self.path).path)
             if not what:
                 return self.send_json(404, {"error": "没有这个接口"})
             origin = self.headers.get("Origin")
@@ -1717,9 +1851,13 @@ def make_handler(progress: Path, test_mode: bool = False, backup=None, private=N
                     recs = body.get("recs") if isinstance(body, dict) else None
                     if not isinstance(recs, list) or len(recs) > MERGE_RECS:
                         raise ValueError(f"要有 recs，是一列记录，最多 {MERGE_RECS} 条")
-                elif what in ("login", "now"):
+                elif what in ("login", "now", "publish"):
                     if not isinstance(body, dict):
                         raise ValueError("要是一个对象")
+                    if what == "publish":
+                        min_shell = body.get("minShell", shell_version())
+                        if not (isinstance(min_shell, int) and not isinstance(min_shell, bool) and 1 <= min_shell <= 1000000):
+                            raise ValueError("minShell 要是 1 以上的整数")
                     if what == "login":
                         email, password = body.get("email"), body.get("password")
                         if not (isinstance(email, str) and 3 <= len(email.strip()) <= 254 and "@" in email and not any(ord(c) < 32 for c in email)):
@@ -1730,6 +1868,21 @@ def make_handler(progress: Path, test_mode: bool = False, backup=None, private=N
                     rec = clean_review(body) if what == "review" else clean_flag(body)
             except (ValueError, RecursionError) as e:
                 return self.send_json(400, {"error": f"记录格式不对：{e}"})
+            if what == "publish":   # 发布内容给安卓 App：只认本机（上面的主机名、来源核对），走同步的锁和令牌
+                if not (sync and sync.path.exists()):
+                    return self.send_json(404, {"error": "没开同步"})
+                src = os.environ.get("NIHONGO_PUBLISH_DIR") if test_mode else None   # 只给测试用：直接拿一个做好的文件夹
+                if src:
+                    return self.send_json(200, sync.publish(Path(src), min_shell))
+                tmp = Path(tempfile.mkdtemp(prefix="nihongo-publish-"))
+                try:
+                    try:
+                        build_content(tmp / "www")
+                    except (ValueError, OSError, subprocess.TimeoutExpired) as e:
+                        return self.send_json(200, {"ok": False, "error": f"做不出要发布的网页：{e}"})
+                    return self.send_json(200, sync.publish(tmp / "www", min_shell))
+                finally:
+                    shutil.rmtree(tmp, ignore_errors=True)
             if what in ("login", "now"):
                 if not (sync and sync.path.exists()):
                     return self.send_json(404, {"error": "没开同步"})
