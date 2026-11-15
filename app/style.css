@@ -196,6 +196,7 @@ button{font:inherit;color:inherit}
 .rb rt{font:400 var(--fs-read)/1.1 var(--ja)}
 .rb ruby{ruby-align:center}   /* 读音比汉字宽时两边留空，不把「会社」撑成「会 社」；读音比汉字窄时也不把假名一个个拉开 */
 .rb{line-height:2.2}
+.q-why .why.rb{display:block;padding-top:12px}   /* 解释的第一行有读音时，读音会伸进上面正确答案的字框：往下让一点 */
 .q-script b.rb{line-height:2.2}
 .q-script b.big.rb,.pin .line .rb{line-height:1.6}   /* 标题那一档的字：读音只占字高的三分之一，行距不用拉到 2.2 */
 .q-foot{display:flex;justify-content:flex-end;gap:10px;min-height:40px;flex-wrap:wrap}
