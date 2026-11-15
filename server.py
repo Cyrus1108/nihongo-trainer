@@ -8,6 +8,7 @@
 """
 import argparse
 import hashlib
+import http.client
 import json
 import math
 import os
@@ -18,8 +19,11 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
+import urllib.request
 import webbrowser
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
@@ -58,6 +62,21 @@ BACKUP_FOLDER = "日语训练台备份"
 KEEP_BACKUPS = 14
 MIRROR_RETRY = 60            # 网盘那份没放成时，至少隔这么多秒再试
 COUNTS = ("plays", "slow", "drill", "place")   # 听力题：答题前播放了几次、其中慢速几次；drill 是 1 表示这条是加练，place 是 1 表示这条是摸底，都不是正式课表里的
+
+# 同步（docs/同步的约定.md）。进度文件夹里没有 sync.json 时，这一整套都不起作用
+SYNC_NAME = "sync.json"
+SYNC_WAIT = 5            # 页面最多等几秒；每个请求也最多等这么久
+SYNC_EVERY = float(os.environ.get("NIHONGO_SYNC_EVERY") or 60)   # 页面来要状态时，离上一轮开始超过这么多秒才先同步（环境变量只给测试用）
+SYNC_SETTLE = 120        # 拉取的游标只挪到「到达时间比服务器现在早这么多秒」的行
+SYNC_PAGE = 1000         # 拉取一页要多少行（Supabase 默认最多给 1000）
+SYNC_BATCH = 500         # 推的时候一批最多几行
+SYNC_PAGES_MAX = 2000    # 一轮最多翻几页，防止后端出毛病时一直翻下去
+SYNC_EARLY = 60          # 访问令牌离过期不到这么多秒就先续期
+SYNC_READ_MAX = 32 * 1024 * 1024   # 后端一个回应最多读这么多字节
+SYNC_TABLES = (("reviews", "sync_reviews", LOG_NAME), ("flags", "sync_flags", FLAG_NAME))
+# 续期时后端回这些，说明续期令牌没了或作废，要重新登录（docs/同步的约定.md 第 4 节）。别的错都当暂时的
+SYNC_RELOGIN = {"refresh_token_not_found", "refresh_token_already_used", "session_expired", "session_not_found",
+                "user_not_found", "bad_jwt", "invalid_grant"}
 
 
 def main_checkout(root: Path) -> Path:
@@ -382,7 +401,7 @@ class Backup:
         return None
 
 
-def load_state(progress: Path, test_mode: bool = False, backup=None, private=None, private_note=None) -> dict:
+def load_state(progress: Path, test_mode: bool = False, backup=None, private=None, private_note=None, sync=None) -> dict:
     errors = []
     config = read_config(errors)
     packs = []
@@ -414,7 +433,8 @@ def load_state(progress: Path, test_mode: bool = False, backup=None, private=Non
     # testMode：进度文件夹是手动指定的（测试用），页面的自动自检只在这种时候才允许运行
     return {"config": config, "packs": packs, "log": log, "errors": errors, "progressDir": str(progress), "testMode": test_mode,
             "backup": dict(backup.status) if backup else None, "flags": flags, "clips": clips,
-            "accepts": list(COUNTS)}   # 这个服务认得哪些可选字段：页面靠它知道服务是不是新的，旧服务会把不认得的字段丢掉
+            "accepts": list(COUNTS),   # 这个服务认得哪些可选字段：页面靠它知道服务是不是新的，旧服务会把不认得的字段丢掉
+            "sync": sync.status() if sync else {"on": False}}   # 同步的情况。没有 sync.json 时只有 {"on": false}，页面就不显示那一行
 
 
 def clean_review(body) -> dict:
@@ -578,14 +598,20 @@ def merge_reviews(progress: Path, recs, backup=None) -> dict:
     追加进去的可以比文件里最后一条早，页面按时间重排。
     去重以后、追加之前，这一批按（日期，时间）稳定排好：文件里的先后就是到达的先后，页面把「排在今天第一条记录后面、日期更早的」当成今天晚到的、
     今天不进课表。一批里今天的排在昨天前面的话，昨天那些在电脑上就成了晚到的，而手机上排课表时明明有它们。文件里已有的内容不动。"""
+    return merge_records(progress, LOG_NAME, clean_review, recs, backup)[0]
+
+
+def merge_records(progress: Path, name: str, clean, recs, backup=None):
+    """merge_reviews 的做法，作答和标记都用（同步拉下来的也走这里）：过 clean、按「时间|题目」去重、按（日期，时间）稳定排好、在锁里一次追加。
+    返回 ({added, dup, bad}, 追加前文件多长, 追加后多长)。后两个给同步用：推的游标原来在末尾，就跟着挪到新的末尾。"""
     good, bad = [], 0
     for raw in recs:
         try:
-            good.append(clean_review(raw))
+            good.append(clean(raw))
         except ValueError:
             bad += 1
     progress.mkdir(parents=True, exist_ok=True)
-    path = progress / LOG_NAME
+    path = progress / name
     with LOCK:
         if backup:
             backup.ensure()
@@ -599,12 +625,483 @@ def merge_reviews(progress: Path, recs, backup=None) -> dict:
             have.add(k)
             add.append(rec)
         add.sort(key=lambda r: (r["d"], r["t"]))   # 稳定排序：同一刻的保持这一批里原来的先后
+        before = path.stat().st_size if path.exists() else 0
         if add:
             append_bytes(path, b"".join(encode_line(r) for r in add))
-    return {"added": len(add), "dup": dup, "bad": bad}
+        after = path.stat().st_size if path.exists() else 0
+    return {"added": len(add), "dup": dup, "bad": bad}, before, after
 
 
-def make_handler(progress: Path, test_mode: bool = False, backup=None, private=None, private_note=None):
+# ---------- 同步（docs/同步的约定.md） ----------
+
+class SyncError(Exception):
+    """一轮同步停下的原因。kind：net 连不上或暂时的、login 要重新登录、reject 后端拒收、config sync.json 不对。"""
+
+    def __init__(self, kind, msg):
+        super().__init__(msg)
+        self.kind, self.msg = kind, msg
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """不跟着跳转走：跳到别的地方会把令牌一起带过去。3xx 当成后端回了一个错。"""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def _local_host(host) -> bool:
+    return (host or "").lower() in ("127.0.0.1", "localhost")
+
+
+def sync_url_ok(url) -> bool:
+    """只认 https://；http:// 只认本机（测试用的假后端）。不许带用户名口令、路径、查询。"""
+    if not isinstance(url, str) or not url or any(c.isspace() for c in url):
+        return False
+    u = urlparse(url)
+    if u.username or u.password or u.query or u.fragment or u.path not in ("", "/") or not u.hostname:
+        return False
+    return u.scheme == "https" or (u.scheme == "http" and _local_host(u.hostname))
+
+
+def net_reason(e) -> str:
+    """连不上时系统给的原因，原样说。"""
+    r = getattr(e, "reason", None) or e
+    if isinstance(r, (socket.timeout, TimeoutError)):
+        return f"等了 {SYNC_WAIT} 秒没有回应"
+    return f"{type(r).__name__}：{r}" if str(r) else type(r).__name__
+
+
+def body_msg(raw: bytes) -> str:
+    """后端出错时回的那句话：数据接口是 message，登录接口新版是 msg、旧版是 error_description 或 error。"""
+    try:
+        j = json.loads(raw.decode("utf-8"))
+    except Exception:
+        return raw[:200].decode("utf-8", "replace").strip()
+    if not isinstance(j, dict):
+        return ""
+    for k in ("msg", "message", "error_description", "error"):
+        if isinstance(j.get(k), str) and j[k].strip():
+            return j[k].strip()[:300]
+    return ""
+
+
+def body_code(raw: bytes) -> str:
+    """登录接口出错时的代码：新版是 error_code，旧版是 error。"""
+    try:
+        j = json.loads(raw.decode("utf-8"))
+    except Exception:
+        return ""
+    if not isinstance(j, dict):
+        return ""
+    return str(j.get("error_code") or j.get("error") or "")
+
+
+def parse_time(s):
+    """后端给的时间（arrived，或回应的 Date 头）。读不了返回 None。"""
+    if not isinstance(s, str) or not s:
+        return None
+    try:
+        t = datetime.fromisoformat(s.replace("Z", "+00:00"))
+    except ValueError:
+        try:
+            t = parsedate_to_datetime(s)
+        except (TypeError, ValueError):
+            return None
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+
+class Sync:
+    """电脑这一头的同步。进度文件夹里没有 sync.json 就什么都不做，状态只报 {"on": false}。
+    一轮同步：先推（本机文件里游标后面的行），再拉（后端序号大于游标的行，收齐再一次追加，和 /api/merge 同一把锁、同一套校验和去重）。
+    联网的那一段不拿记录文件的锁；同一时间只有一轮（self.lock），续期也只在这一轮里做。出错只写进状态，不影响做题和存记录。"""
+
+    def __init__(self, progress: Path, backup=None):
+        self.progress, self.backup = progress, backup
+        self.path = progress / SYNC_NAME
+        self.lock = threading.Lock()          # 一轮同步、一次登录：同一时间只有一个
+        self.cond = threading.Condition()
+        self.want = None                      # 排着的下一轮：None、"push"（只推）、"full"（推和拉）
+        self.next_done = threading.Event()    # 排着的下一轮做完时设上
+        self.thread = None
+        self.access, self.access_until = None, 0.0   # 访问令牌只放内存，过期时间按单调时钟算
+        self.last_full = None                 # 上一轮推和拉开始的时间（单调时钟）
+        self.secrets = set()                  # 出错的原话放进状态之前要遮掉的：口令、令牌、公开密钥
+        self.st = {"busy": False, "last": None, "pushed": 0, "pulled": 0, "error": None, "kind": None}
+
+    # ---- sync.json ----
+    def read(self):
+        """返回 (设置, 出错说明)。文件不在返回 (None, None)。"""
+        try:
+            raw = self.path.read_bytes()
+        except FileNotFoundError:
+            return None, None
+        except OSError:
+            return None, "sync.json 现在读不了，可能正被别的程序占着"
+        try:
+            cfg = json.loads(raw.decode("utf-8-sig"))
+        except (UnicodeDecodeError, ValueError) as e:
+            return None, f"sync.json 写法不对（{e}）"
+        if not isinstance(cfg, dict):
+            return None, "sync.json 里不是一组设置"
+        if not sync_url_ok(cfg.get("url")):
+            return None, "sync.json 里的 url 不对：要 https:// 开头，只写到域名"
+        key = cfg.get("key")
+        if not isinstance(key, str) or not key or len(key) > 4096 or any(c.isspace() or ord(c) < 32 for c in key):
+            return None, "sync.json 里没有公开密钥（key）"
+        if cfg.get("refresh") is not None and not isinstance(cfg.get("refresh"), str):
+            cfg.pop("refresh")
+        cfg["url"] = cfg["url"].rstrip("/")
+        self.secrets.add(key)
+        if cfg.get("refresh"):
+            self.secrets.add(cfg["refresh"])
+        return cfg, None
+
+    def save(self, cfg):
+        """先写临时文件再改名，写到一半断电也不会留下半个文件。Windows 上目标正被别人读时改名会失败，稍等再试几次。"""
+        tmp = self.path.with_name(SYNC_NAME + ".tmp")
+        tmp.write_bytes(json.dumps(cfg, ensure_ascii=False, indent=1).encode("utf-8"))
+        for i in range(20):
+            try:
+                os.replace(tmp, self.path)
+                return
+            except PermissionError:
+                if i == 19:
+                    raise
+                time.sleep(0.05)
+
+    def scrub(self, msg) -> str:
+        msg = str(msg)
+        for s in sorted(self.secrets, key=len, reverse=True):
+            if s and len(s) >= 6:
+                msg = msg.replace(s, "…")
+        return msg
+
+    def status(self) -> dict:
+        """给页面的样子。没有口令、令牌、公开密钥。"""
+        if not self.path.exists():
+            return {"on": False}
+        cfg, err = self.read()
+        st = dict(self.st)
+        out = {"on": True, "login": bool(cfg and cfg.get("refresh")), "needLogin": bool(cfg and not cfg.get("refresh") and cfg.get("relogin")),
+               "email": cfg.get("email") if cfg and isinstance(cfg.get("email"), str) else None,
+               "busy": st["busy"], "last": st["last"], "pushed": st["pushed"], "pulled": st["pulled"],
+               "error": st["error"], "kind": st["kind"]}
+        if err:
+            out.update(error=err, kind="config", login=False)
+        elif out["needLogin"] and not out["error"]:
+            out.update(error=self.scrub(cfg.get("relogin")), kind="login")
+        return out
+
+    # ---- 什么时候做 ----
+    def kick(self, full: bool):
+        """排一轮（full 是推和拉，不然只推），返回那一轮做完时会设上的 Event。没有 sync.json 返回 None。不等。"""
+        if not self.path.exists():
+            return None
+        with self.cond:
+            if self.thread is None:
+                self.thread = threading.Thread(target=self._loop, name="sync", daemon=True)
+                self.thread.start()
+            self.want = "full" if full or self.want == "full" else "push"
+            self.cond.notify()
+            return self.next_done
+
+    def now(self, wait=SYNC_WAIT):
+        """推和拉一轮，最多等 wait 秒。"""
+        ev = self.kick(True)
+        if ev:
+            ev.wait(wait)
+
+    def before_state(self):
+        """页面来要状态：离上一轮推和拉开始超过 SYNC_EVERY 秒，先同步一轮（最多等 5 秒）再回答。"""
+        if self.path.exists() and (self.last_full is None or time.monotonic() - self.last_full >= SYNC_EVERY):
+            self.now()
+
+    def _loop(self):
+        while True:
+            with self.cond:
+                while self.want is None:
+                    self.cond.wait()
+                full, self.want = self.want == "full", None
+                done, self.next_done = self.next_done, threading.Event()
+            try:
+                with self.lock:
+                    self.run(full)
+            except Exception as e:   # 没料到的错也只写进状态
+                self.st.update(error=f"同步出了没料到的错：{type(e).__name__}", kind="net")
+            finally:
+                self.st["busy"] = False
+                done.set()
+
+    # ---- 一轮 ----
+    def run(self, full: bool):
+        """调用时要拿着 self.lock。"""
+        if full:
+            self.last_full = time.monotonic()
+        cfg, err = self.read()
+        if cfg is None:
+            if err:
+                self.st.update(error=err, kind="config")
+            return
+        if not cfg.get("refresh"):
+            return   # 没登录：什么都不做，状态里 login 是 false
+        self.st["busy"] = True
+        pushed = pulled = 0
+        try:
+            cur = self.cursor(cfg)
+            for name, table, fname in SYNC_TABLES:
+                pushed += self.push(cfg, cur[name], table, fname)
+            if full:
+                for name, table, fname in SYNC_TABLES:
+                    pulled += self.pull(cfg, cur[name], table, fname)
+        except SyncError as e:
+            self.st.update(error=self.scrub(e.msg), kind=e.kind, pushed=pushed, pulled=pulled)
+            return
+        self.st.update(last=int(time.time() * 1000), pushed=pushed, pulled=pulled, error=None, kind=None)
+
+    def cursor(self, cfg) -> dict:
+        """推和拉的游标，绑在「地址加登录的人」上：换了项目或帐号就归零（整份重推、重拉，去重会挡住重复）。"""
+        bound = f"{cfg['url']}|{cfg.get('user') or ''}"
+        cur = cfg.get("cursor")
+        if not isinstance(cur, dict) or cur.get("bound") != bound:
+            cur = cfg["cursor"] = {"bound": bound}
+        for name, _, _ in SYNC_TABLES:
+            c = cur.get(name)
+            ok = isinstance(c, dict) and all(isinstance(c.get(k), int) and not isinstance(c.get(k), bool) and c[k] >= 0 for k in ("push", "pull")) \
+                and isinstance(c.get("tail"), str) and re.fullmatch(r"(?:[0-9a-f]{2}){0,32}", c["tail"])
+            if not ok:
+                cur[name] = {"push": 0, "tail": "", "pull": 0}
+        return cur
+
+    # ---- 联网 ----
+    def http(self, method, url, headers, body=None):
+        """发一个请求，最多等 SYNC_WAIT 秒。返回 (状态码, 正文, 回应头)。连不上、超时抛 SyncError('net')。"""
+        handlers = [_NoRedirect()]
+        if _local_host(urlparse(url).hostname):
+            handlers.append(urllib.request.ProxyHandler({}))   # 本机的假后端不走代理
+        opener = urllib.request.build_opener(*handlers)
+        data = None if body is None else json.dumps(body, ensure_ascii=False).encode("utf-8")
+        req = urllib.request.Request(url, data=data, method=method, headers=headers)
+        try:
+            try:
+                with opener.open(req, timeout=SYNC_WAIT) as r:
+                    return r.status, r.read(SYNC_READ_MAX), r.headers
+            except urllib.error.HTTPError as e:
+                try:
+                    raw = e.read(SYNC_READ_MAX)
+                except Exception:
+                    raw = b""
+                return e.code, raw, e.headers
+        except (OSError, http.client.HTTPException) as e:
+            raise SyncError("net", f"连不上 {urlparse(url).netloc}（{net_reason(e)}）") from None
+
+    def auth(self, cfg, grant, body):
+        return self.http("POST", f"{cfg['url']}/auth/v1/token?grant_type={grant}",
+                         {"apikey": cfg["key"], "Content-Type": "application/json"}, body)
+
+    def take_session(self, cfg, raw) -> dict:
+        """登录、续期成功的回应：新的续期令牌先写回 sync.json，访问令牌只放内存。"""
+        try:
+            j = json.loads(raw.decode("utf-8"))
+            at, rt, exp = j["access_token"], j["refresh_token"], j.get("expires_in", 3600)
+            if not (isinstance(at, str) and at and isinstance(rt, str) and rt):
+                raise ValueError
+            exp = float(exp) if is_num(exp) and 0 < exp < 10 ** 7 else 3600.0
+        except Exception:
+            raise SyncError("net", "登录接口回的内容读不懂") from None
+        self.secrets.update((at, rt))
+        user = (j.get("user") or {}).get("id") if isinstance(j.get("user"), dict) else None
+        if isinstance(user, str) and user:
+            cfg["user"] = user
+        cfg["refresh"] = rt
+        cfg.pop("relogin", None)
+        self.save(cfg)   # 续期令牌只能用一次：先存下新的，再用新的访问令牌
+        self.access, self.access_until = at, time.monotonic() + exp
+        return j
+
+    def token(self, cfg, force=False) -> str:
+        """访问令牌。没有、快过期、或者 force（数据接口回了 401）就续期。"""
+        if self.access and not force and time.monotonic() < self.access_until - SYNC_EARLY:
+            return self.access
+        self.access = None
+        code, raw, _ = self.auth(cfg, "refresh_token", {"refresh_token": cfg["refresh"]})
+        if 200 <= code < 300:
+            self.take_session(cfg, raw)
+            return self.access
+        why = body_msg(raw) or str(code)
+        if code in (400, 401, 403) and body_code(raw) in SYNC_RELOGIN:
+            cfg.pop("refresh", None)
+            cfg["relogin"] = why
+            self.save(cfg)
+            raise SyncError("login", f"要重新登录（{why}）")
+        raise SyncError("net", f"续期没成功：后端回了 {code}（{why}）")
+
+    def rest(self, cfg, method, path, body=None, prefer=None):
+        """数据接口。回 401 就续期一次再试一次。"""
+        for attempt in (0, 1):
+            headers = {"apikey": cfg["key"], "Authorization": f"Bearer {self.token(cfg, force=attempt == 1)}", "Accept": "application/json"}
+            if body is not None:
+                headers["Content-Type"] = "application/json"
+            if prefer:
+                headers["Prefer"] = prefer
+            code, raw, hdrs = self.http(method, cfg["url"] + path, headers, body)
+            if code == 401 and attempt == 0:
+                continue
+            return code, raw, hdrs
+        return code, raw, hdrs
+
+    @staticmethod
+    def failed(code, raw, what):
+        why = body_msg(raw)
+        msg = f"{what}：后端回了 {code}" + (f"（{why}）" if why else "")
+        kind = "net" if code >= 500 or code in (401, 408, 429) or code < 200 else "reject"
+        if kind == "reject":
+            msg = f"{what}：后端拒收（{code}" + (f"，{why}" if why else "") + "）"
+        return SyncError(kind, msg)
+
+    # ---- 推 ----
+    def push(self, cfg, c, table, fname) -> int:
+        """把本机文件里游标后面的行推上去，500 行一批，每批成功才挪游标。返回推了几行。"""
+        path = self.progress / fname
+        clean = clean_review if fname == LOG_NAME else clean_flag
+        try:
+            size = path.stat().st_size
+        except FileNotFoundError:
+            size = 0
+        off = c["push"]
+        if off > size or (off and not self.tail_ok(path, off, c["tail"])):   # 文件被换过、变短了：整份重推，重复的会被后端忽略
+            off = c["push"] = 0
+            c["tail"] = ""
+        if off >= size:
+            return 0
+        with path.open("rb") as fh:
+            fh.seek(off)
+            data = fh.read(size - off)
+        end = data.rfind(b"\n") + 1   # 只推到最后一个换行：写到一半的行下次再说
+        if not end:
+            return 0
+        rows, ends, pos = [], [], 0
+        for line in data[:end].split(b"\n")[:-1]:
+            pos += len(line) + 1
+            if not line.strip():
+                continue
+            try:
+                rec = clean(parse_body(line.strip()))
+            except Exception:   # 坏行不推，游标照样往后走
+                continue
+            rows.append({"key": rec_key(rec), "rec": rec})
+            ends.append(pos)
+        sent = 0
+        for i in range(0, len(rows), SYNC_BATCH):
+            batch = rows[i:i + SYNC_BATCH]
+            code, raw, _ = self.rest(cfg, "POST", f"/rest/v1/{table}?on_conflict=user_id,key", batch,
+                                     prefer="resolution=ignore-duplicates,return=minimal")
+            if not 200 <= code < 300:
+                raise self.failed(code, raw, "推不上去")
+            self.move_push(c, path, off + ends[i + len(batch) - 1])
+            self.save(cfg)
+            sent += len(batch)
+        if c["push"] != off + end:   # 最后几行是坏行或空行：游标也越过它们
+            self.move_push(c, path, off + end)
+            self.save(cfg)
+        return sent
+
+    @staticmethod
+    def move_push(c, path, off):
+        """推的游标挪到 off，记下它前面最多 32 个字节，下次核对文件有没有被换过。"""
+        n = min(32, off)
+        with path.open("rb") as fh:
+            fh.seek(off - n)
+            c["tail"] = fh.read(n).hex()
+        c["push"] = off
+
+    @staticmethod
+    def tail_ok(path, off, tail) -> bool:
+        want = bytes.fromhex(tail)
+        if len(want) != min(32, off):
+            return False
+        with path.open("rb") as fh:
+            fh.seek(off - len(want))
+            return fh.read(len(want)) == want
+
+    # ---- 拉 ----
+    def pull(self, cfg, c, table, fname) -> int:
+        """拉后端序号大于游标的行：一直翻到空页，收齐再一次追加。返回真的加进本机的条数。"""
+        after, rows, server_now = c["pull"], [], None
+        for _ in range(SYNC_PAGES_MAX):
+            code, raw, hdrs = self.rest(cfg, "GET", f"/rest/v1/{table}?select=seq,rec,arrived&seq=gt.{after}&order=seq.asc&limit={SYNC_PAGE}")
+            if not 200 <= code < 300:
+                raise self.failed(code, raw, "拉不下来")
+            try:
+                page = json.loads(raw.decode("utf-8"))
+                if not isinstance(page, list):
+                    raise ValueError
+            except ValueError:
+                raise SyncError("reject", "拉不下来：后端回的不是一列记录") from None
+            server_now = parse_time(hdrs.get("Date")) or server_now
+            if not page:
+                break
+            for r in page:
+                seq = r.get("seq") if isinstance(r, dict) else None
+                if not isinstance(seq, int) or isinstance(seq, bool) or seq <= after:
+                    raise SyncError("reject", "拉不下来：后端给的序号不是从小到大")
+                after = seq
+                rows.append(r)
+        else:
+            raise SyncError("net", f"拉不下来：翻了 {SYNC_PAGES_MAX} 页还没完")
+        if not rows:
+            return 0
+        recs = [r.get("rec") for r in rows]
+        if fname == LOG_NAME:
+            res, before, after_size = merge_records(self.progress, LOG_NAME, clean_review, recs, self.backup)
+        else:
+            res, before, after_size = merge_records(self.progress, FLAG_NAME, clean_flag, recs)
+        path = self.progress / fname
+        if res["added"] and c["push"] == before:   # 推的游标原来在末尾：跟着挪，免得把刚拉下来的再推回去
+            self.move_push(c, path, after_size)
+        # 游标只挪到「到达时间比服务器现在早 SYNC_SETTLE 秒」的行里最大的序号：更晚到的，比它序号小的行可能还没提交，下一轮再拉一遍（本机去重）
+        limit = (server_now or datetime.now(timezone.utc)) - timedelta(seconds=SYNC_SETTLE)
+        settled = [r["seq"] for r in rows if (parse_time(r.get("arrived")) or limit + timedelta(days=1)) <= limit]
+        if settled:
+            c["pull"] = max(c["pull"], max(settled))
+        self.save(cfg)
+        return res["added"]
+
+    # ---- 登录 ----
+    def login(self, email, password):
+        """他在页面上输一次。成功返回 None，不然返回给他看的一句话。口令只在这个函数里用一下，不存、不写日志。"""
+        cfg, err = self.read()
+        if err or cfg is None:
+            return err or "没开同步"
+        if not self.lock.acquire(timeout=3 * SYNC_WAIT):
+            return "正在同步，等一下再登录"
+        self.secrets.add(password)
+        try:
+            try:
+                code, raw, _ = self.auth(cfg, "password", {"email": email, "password": password})
+            except SyncError as e:
+                return self.scrub(e.msg)
+            if 200 <= code < 300:
+                try:
+                    self.take_session(cfg, raw)
+                except SyncError as e:
+                    return self.scrub(e.msg)
+                cfg["email"] = email
+                self.save(cfg)
+                self.st.update(error=None, kind=None)
+                return None
+            ec = body_code(raw)
+            if ec in ("invalid_credentials", "invalid_grant"):
+                return "邮箱或口令不对"
+            if ec == "email_not_confirmed":
+                return "这个邮箱还没确认"
+            return self.scrub(f"登录不上：后端回了 {code}" + (f"（{body_msg(raw)}）" if body_msg(raw) else ""))
+        finally:
+            self.secrets.discard(password)
+            password = None
+            self.lock.release()
+
+
+def make_handler(progress: Path, test_mode: bool = False, backup=None, private=None, private_note=None, sync=None):
     class Handler(BaseHTTPRequestHandler):
         server_version = "Nihongo/1"
         timeout = 30   # 正文迟迟不来的连接不一直占着线程
@@ -655,11 +1152,15 @@ def make_handler(progress: Path, test_mode: bool = False, backup=None, private=N
                 if backup:
                     with LOCK:
                         backup.ensure()   # 打开页面时顺便看一眼：过了一天要备份，网盘那份没放成要再试
+                if sync:
+                    sync.before_state()   # 出今天的课表之前先对一次：离上一轮超过 60 秒就同步（最多等 5 秒），拉下来的也在这次的记录里
                 try:
-                    state = load_state(progress, test_mode, backup, private, private_note)
+                    state = load_state(progress, test_mode, backup, private, private_note, sync)
                 except Unreadable as e:
                     return self.send_json(503, {"error": str(e)})
                 return self.send_json(200, state)
+            if path == "/api/sync":              # 同步的情况，不联网
+                return self.send_json(200, sync.status() if sync else {"on": False})
             if path.startswith("/paudio/"):      # 私人素材的录音：只按题目 id 给，路径由服务自己从题库里查，不接受外面传进来的路径
                 clip = read_private(private)[1].get(path[len("/paudio/"):]) if private else None
                 if not clip:
@@ -680,7 +1181,8 @@ def make_handler(progress: Path, test_mode: bool = False, backup=None, private=N
             self.send(200, target.read_bytes(), MIME[target.suffix])
 
         def post(self):
-            what = {"/api/review": "review", "/api/flag": "flag", "/api/merge": "merge"}.get(urlparse(self.path).path)
+            what = {"/api/review": "review", "/api/flag": "flag", "/api/merge": "merge",
+                    "/api/sync/login": "login", "/api/sync/now": "now"}.get(urlparse(self.path).path)
             if not what:
                 return self.send_json(404, {"error": "没有这个接口"})
             origin = self.headers.get("Origin")
@@ -705,19 +1207,43 @@ def make_handler(progress: Path, test_mode: bool = False, backup=None, private=N
                     recs = body.get("recs") if isinstance(body, dict) else None
                     if not isinstance(recs, list) or len(recs) > MERGE_RECS:
                         raise ValueError(f"要有 recs，是一列记录，最多 {MERGE_RECS} 条")
+                elif what in ("login", "now"):
+                    if not isinstance(body, dict):
+                        raise ValueError("要是一个对象")
+                    if what == "login":
+                        email, password = body.get("email"), body.get("password")
+                        if not (isinstance(email, str) and 3 <= len(email.strip()) <= 254 and "@" in email and not any(ord(c) < 32 for c in email)):
+                            raise ValueError("邮箱不对")
+                        if not (isinstance(password, str) and 0 < len(password) <= 1024):
+                            raise ValueError("口令不对")
                 else:
                     rec = clean_review(body) if what == "review" else clean_flag(body)
             except (ValueError, RecursionError) as e:
                 return self.send_json(400, {"error": f"记录格式不对：{e}"})
+            if what in ("login", "now"):
+                if not (sync and sync.path.exists()):
+                    return self.send_json(404, {"error": "没开同步"})
+                if what == "login":
+                    err = sync.login(email.strip(), password)
+                    password = body = None
+                    if err:
+                        return self.send_json(200, {"ok": False, "error": err, "sync": sync.status()})
+                sync.now()   # 推和拉一轮，最多等 5 秒；没做完照常回答，状态里 busy 是真
+                return self.send_json(200, {"ok": True, "error": None, "sync": sync.status()})
             try:
                 if what == "merge":
-                    return self.send_json(200, merge_reviews(progress, recs, backup))
+                    res = merge_reviews(progress, recs, backup)
+                    if sync and res["added"]:
+                        sync.kick(False)
+                    return self.send_json(200, res)
                 if what == "review":
                     append_review(progress, rec, backup)
                 else:
                     append_flag(progress, rec)
             except OSError as e:
                 return self.send_json(500, {"error": f"写不进文件：{e.strerror or e}"})
+            if sync:
+                sync.kick(False)   # 存下以后在后台推，不等
             self.send_json(200, {"ok": True})
 
     return Handler
@@ -760,11 +1286,12 @@ def main():
     private, private_note = private_dir_for(data, args.private, cfg)
     with LOCK:
         backup.ensure()
+    sync = Sync(progress, backup)
 
     httpd = None
     for port in range(args.port, args.port + 10):
         try:
-            httpd = Server(("127.0.0.1", port), make_handler(progress, bool(data), backup, private, private_note))
+            httpd = Server(("127.0.0.1", port), make_handler(progress, bool(data), backup, private, private_note, sync))
             break
         except OSError:
             continue
@@ -790,6 +1317,13 @@ def main():
         print(f"私人录音    {private_note}", flush=True)
     elif private:
         print(f"私人录音在  {private}（{len(read_private(private)[1])} 道题有录音）", flush=True)
+    if sync.path.exists():
+        sst = sync.status()
+        if sst.get("kind") == "config":
+            print(f"同步有问题  {sst['error']}", flush=True)
+        else:
+            print("同步        " + (f"已登录 {sst['email'] or ''}，在后台同步" if sst["login"] else "没登录，在页面最底下登录"), flush=True)
+            sync.kick(True)   # 启动时推、拉一轮，在后台做
     print("关掉这个窗口就会停止。", flush=True)
     if not args.no_open:
         if browser_command(cfg.get("browser")):

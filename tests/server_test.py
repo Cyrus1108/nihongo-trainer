@@ -379,6 +379,371 @@ def phone_merge(check):
               and log.read_bytes().startswith(orig) and len([x for x in log.read_bytes().split(b"\n") if x]) == 6)
 
 
+class Svc:
+    """一个测试服务（自己的端口、自己的 --data），可以带环境变量。输出整份留着，最后查有没有漏出口令和令牌。"""
+
+    def __init__(self, data_dir, env=None):
+        import os
+        self.data, self.port = Path(data_dir), free_port()
+        self.base = f"http://127.0.0.1:{self.port}"
+        self.p = subprocess.Popen([sys.executable, str(ROOT / "server.py"), "--port", str(self.port), "--data", str(data_dir), "--no-open"],
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                  env={**os.environ, "PYTHONIOENCODING": "utf-8", "NIHONGO_SYNC_EVERY": "3600", **(env or {})})
+        for _ in range(100):
+            try:
+                urllib.request.urlopen(self.base + "/api/sync", timeout=5).read()
+                return
+            except OSError:
+                time.sleep(0.1)
+        self.p.kill()
+        raise RuntimeError("服务没起来")
+
+    def req(self, method, path, obj=None, timeout=20):
+        data = None if obj is None else json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        r = urllib.request.Request(self.base + path, data=data, method=method, headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(r, timeout=timeout) as resp:
+                return resp.status, json.loads(resp.read() or b"null")
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read() or b"null")
+
+    def state(self):
+        return self.req("GET", "/api/state")[1]
+
+    def now(self):
+        return self.req("POST", "/api/sync/now", {})[1]["sync"]
+
+    def login(self, email, password):
+        return self.req("POST", "/api/sync/login", {"email": email, "password": password})[1]
+
+    def answer(self, item, d=None, t=None, ok=True):
+        rec = {"t": t or now_ms(), "d": d or time.strftime("%Y-%m-%d"), "item": item, "ok": ok, "ans": "x", "ms": 1500}
+        assert self.req("POST", "/api/review", rec)[0] == 200
+        return rec
+
+    def lines(self, name="reviews.jsonl"):
+        p = self.data / name
+        return [x for x in p.read_bytes().split(b"\n") if x.strip()] if p.exists() else []
+
+    def stop(self):
+        self.p.kill()
+        out = self.p.stdout.read().decode("utf-8", "replace")
+        self.p.wait()
+        return out
+
+
+def wait_until(fn, timeout=8.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        if fn():
+            return True
+        time.sleep(0.1)
+    return bool(fn())
+
+
+def sync_tests(check):
+    """同步（docs/同步的约定.md）：一律对着 tests/fake_supabase.py 的本机假后端，不碰真的 Supabase。邮箱、口令都是编的。"""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from fake_supabase import FakeSupabase, key_of
+    EMAIL, PASSWORD = "cyrus.fake@example.com", "fake-PASS-word-73519"
+    today = time.strftime("%Y-%m-%d")
+    yesterday = time.strftime("%Y-%m-%d", time.localtime(time.time() - 86400))
+    fake = FakeSupabase()
+    uid = fake.add_user(EMAIL, PASSWORD)
+    other = fake.add_user("someone.else@example.com", "other-fake-pass-1")
+    shown = []   # 服务给出去的东西（状态、回应、输出），最后查有没有口令和令牌
+    tmp_root = tempfile.TemporaryDirectory()
+    root = Path(tmp_root.name)
+    svcs = []
+
+    def svc(name, env=None, cfg=True, url=None):
+        d = root / name
+        d.mkdir(exist_ok=True)
+        if cfg:
+            (d / "sync.json").write_text(json.dumps({"url": url or fake.url, "key": fake.key}), encoding="utf-8")
+        s = Svc(d, env)
+        svcs.append(s)
+        return s
+
+    def keep(x):
+        shown.append(json.dumps(x, ensure_ascii=False))
+        return x
+
+    def rec(item, d=None, t=None, ok=True):
+        return {"t": t or now_ms(), "d": d or today, "item": item, "ok": ok, "ans": "phone", "ms": 800}
+
+    try:
+        # ---- 没有 sync.json：一切照旧 ----
+        a = svc("off", cfg=False)
+        st = keep(a.state())
+        check("同步：没有 sync.json，状态里只多一个 sync: {on: false}，/api/sync 一样，现在同步回 404，存题照常",
+              st["sync"] == {"on": False} and a.req("GET", "/api/sync") == (200, {"on": False})
+              and a.req("POST", "/api/sync/now", {})[0] == 404 and a.req("POST", "/api/sync/login", {"email": EMAIL, "password": PASSWORD})[0] == 404
+              and a.answer("te-01") and len(a.lines()) == 1 and fake.count() == 0)
+        shown.append(a.stop())
+
+        # ---- 有 sync.json、没登录 ----
+        a = svc("a")
+        st = keep(a.state())["sync"]
+        check("同步：有 sync.json、没登录：on 是真、login 是假，一个请求都不发", st["on"] and not st["login"] and not st["needLogin"] and fake.count() == 0)
+        bad = keep(a.login(EMAIL, "wrong-fake-pass"))
+        cfg = json.loads((a.data / "sync.json").read_text(encoding="utf-8"))
+        check("同步：口令错：说「邮箱或口令不对」，sync.json 里没有令牌，状态还是没登录",
+              bad["ok"] is False and bad["error"] == "邮箱或口令不对" and "refresh" not in cfg and not bad["sync"]["login"])
+        good = keep(a.login(EMAIL, PASSWORD))
+        cfg = json.loads((a.data / "sync.json").read_text(encoding="utf-8"))
+        check("同步：登录成功：sync.json 存着续期令牌、user、邮箱，不存口令和访问令牌；状态说已登录",
+              good["ok"] is True and good["sync"]["login"] and good["sync"]["email"] == EMAIL and cfg.get("user") == uid
+              and cfg.get("refresh", "").startswith("rt-") and PASSWORD not in json.dumps(cfg) and "at-" not in json.dumps(cfg))
+
+        # ---- 推 ----
+        r1 = a.answer("te-01")
+        pushed = wait_until(lambda: len(fake.visible("sync_reviews", uid)) == 1)
+        row = fake.visible("sync_reviews", uid)[0] if pushed else {}
+        check("同步：存一条作答以后，后端有了这一条（键是 int(t)|item，rec 和文件里的一模一样）",
+              pushed and row["key"] == f"{r1['t']}|te-01" and server.encode_line(row["rec"]).strip() == a.lines()[-1])
+        flag = {"t": now_ms(), "d": today, "item": "te-01", "kind": "audio", "ans": "x"}
+        a.req("POST", "/api/flag", flag)
+        check("同步：标记一样推上去（sync_flags）", wait_until(lambda: [r["rec"] for r in fake.visible("sync_flags", uid)] == [flag]))
+
+        # ---- 拉：后端多了三条（一条不合格），本机文件末尾多了合格的那三条，经过校验 ----
+        n0 = a.lines()
+        phone = [rec("ph-1", t=now_ms() - 3000), rec("ph-2", t=now_ms() - 2000), rec("ph-3", t=now_ms() - 1000)]
+        fake.insert("sync_reviews", uid, phone + [{"t": now_ms(), "d": "2026-02-30", "item": "ph-bad", "ok": True}])
+        fake.insert("sync_reviews", other, [rec("not-mine")])
+        st = keep(a.now())
+        got = a.lines()
+        tail = [json.loads(x) for x in got[len(n0):]]
+        check("同步：拉下来三条，追加在文件末尾、原来的一个字节不动；不合格的（2 月 30 日）和别人的不收",
+              got[:len(n0)] == n0 and [r["item"] for r in tail] == ["ph-1", "ph-2", "ph-3"] and st["pulled"] == 3 and st["error"] is None
+              and all(server.encode_line(server.clean_review(r)).strip() == x for r, x in zip(tail, got[len(n0):])))
+        rows0 = len(fake.visible("sync_reviews", uid))
+        st1, st2 = keep(a.now()), keep(a.now())
+        check("同步：再同步两次：本机一条不多，后端一行不多（推回去的重复键被忽略）",
+              a.lines() == got and len(fake.visible("sync_reviews", uid)) == rows0 and st1["error"] is None and st2["pulled"] == 0)
+        cfg = json.loads((a.data / "sync.json").read_text(encoding="utf-8"))
+        cfg.pop("cursor")
+        (a.data / "sync.json").write_text(json.dumps(cfg), encoding="utf-8")
+        st = keep(a.now())
+        check("同步：游标丢了（整份重推、重拉）：照样不重复", st["error"] is None and a.lines() == got and len(fake.visible("sync_reviews", uid)) == rows0)
+
+        # ---- 断网时答的题，联网以后补上 ----
+        fake.stop()
+        off = [a.answer("off-1"), a.answer("off-2")]
+        st = keep(a.now())
+        check("同步：后端连不上：存题照常，状态里写连不上和系统给的原因（kind net）",
+              len(a.lines()) == len(got) + 2 and st["kind"] == "net" and "连不上" in st["error"] and st["last"] is not None)
+        fake.start()
+        st = keep(a.now())
+        check("同步：联网以后断网时答的两条补上去，错误消失",
+              st["error"] is None and {f"{r['t']}|{r['item']}" for r in off} <= {r["key"] for r in fake.visible("sync_reviews", uid)})
+
+        # ---- 很慢、回 500、掐断：做题和存记录照常，状态里有原因；页面最多等 5 秒 ----
+        b = svc("b", env={"NIHONGO_SYNC_EVERY": "0"})
+        keep(b.login(EMAIL, PASSWORD))
+        for mode, word in (("slow", "没有回应"), ("500", "500"), ("drop", "连不上")):
+            fake.mode = mode
+            t0 = time.time()
+            code = b.req("POST", "/api/review", rec(f"m-{mode}"))[0]
+            t_save = time.time() - t0
+            t0 = time.time()
+            st = keep(b.state())["sync"]
+            t_state = time.time() - t0
+            if mode == "slow":   # 那一轮还在后台等；等它停下再看原因
+                wait_until(lambda: not b.req("GET", "/api/sync")[1]["busy"], 15)
+                st = keep(b.req("GET", "/api/sync")[1])
+            fake.mode = "ok"
+            check(f"同步：后端{ {'slow': '很慢（8 秒）', '500': '回 500', 'drop': '掐断连接'}[mode] }：存题马上回 200（{t_save:.2f} 秒），"
+                  f"页面要状态最多等 5 秒多一点（{t_state:.1f} 秒），状态里有原因",
+                  code == 200 and t_save < 1.5 and t_state < 6.5 and st["error"] and word in st["error"])
+            time.sleep(0.2)
+        wait_until(lambda: not b.req("GET", "/api/sync")[1]["busy"], 15)
+        st = keep(b.now())
+        check("同步：后端好了以后照常", st["error"] is None and f"m-slow" in {r["rec"]["item"] for r in fake.visible("sync_reviews", uid)})
+        n_req = fake.count("GET", "/rest/v1/sync_reviews")
+        keep(b.state())
+        check("同步：页面要状态时离上一轮超过设定的秒数（平时 60 秒，这里设成 0）就先同步一轮", fake.count("GET", "/rest/v1/sync_reviews") > n_req)
+        n_req = fake.count()
+        keep(a.state())   # a 设的是 3600 秒
+        check("同步：离上一轮不到设定的秒数：要状态不联网", fake.count() == n_req)
+
+        # ---- 两台电脑各答三题 ----
+        c1, c2 = svc("c1"), svc("c2")
+        keep(c1.login(EMAIL, PASSWORD)); keep(c2.login(EMAIL, PASSWORD))
+        for i in range(3):
+            c1.answer(f"pc1-{i}", t=now_ms() - 10000 + i)
+            c2.answer(f"pc2-{i}", t=now_ms() - 5000 + i)
+        for s in (c1, c2, c1):
+            keep(s.now())
+        mine = lambda s: sorted(x for x in s.lines() if json.loads(x)["item"].startswith(("pc1-", "pc2-")))
+        check("同步：两台电脑（两个服务、两份 --data）各答三题，同步以后两边都有这六条、内容一字不差",
+              len(mine(c1)) == 6 and mine(c1) == mine(c2) and sorted(c1.lines()) == sorted(c2.lines()))
+
+        # ---- 令牌过期自己续上；续期令牌一换就存下 ----
+        old_rt = json.loads((c1.data / "sync.json").read_text(encoding="utf-8"))["refresh"]
+        fake.reuse = 0   # 用过的续期令牌马上作废，才看得出服务有没有存下新的
+        fake.expire_access()
+        c1.answer("exp-1")
+        st = keep(c1.now())
+        new_rt = json.loads((c1.data / "sync.json").read_text(encoding="utf-8"))["refresh"]
+        check("同步：访问令牌过期：数据接口回 401，服务续期一次再试，推上去了；新的续期令牌存进 sync.json",
+              st["error"] is None and st["login"] and new_rt != old_rt and any(r["rec"]["item"] == "exp-1" for r in fake.visible("sync_reviews", uid)))
+        shown.append(c1.stop())
+        c1 = Svc(c1.data)   # 重启：只靠 sync.json 里存的那一个续期令牌
+        svcs.append(c1)
+        c1.answer("exp-2")
+        st = keep(c1.now())
+        check("同步：重启服务以后用存下的新续期令牌照常同步（旧的那个已经作废）",
+              st["error"] is None and any(r["rec"]["item"] == "exp-2" for r in fake.visible("sync_reviews", uid)))
+        fake.revoke_sessions()
+        fake.expire_access()
+        code = c1.req("POST", "/api/review", rec("after-revoke"))[0]
+        st = keep(c1.now())
+        cfg = json.loads((c1.data / "sync.json").read_text(encoding="utf-8"))
+        st2 = keep(c1.state())["sync"]
+        check("同步：续不了（会话被踢掉）：状态写「要重新登录」和后端的原话，sync.json 里的续期令牌清掉，存题照常",
+              code == 200 and st["needLogin"] and st["kind"] == "login" and "要重新登录" in st["error"] and "refresh" not in cfg
+              and st2["needLogin"] and not st2["login"] and json.loads(c1.lines()[-1])["item"] == "after-revoke")
+        good = keep(c1.login(EMAIL, PASSWORD))
+        check("同步：重新登录以后照常，没推上去的那一条补上",
+              good["ok"] and not good["sync"]["needLogin"] and wait_until(lambda: any(r["rec"]["item"] == "after-revoke" for r in fake.visible("sync_reviews", uid))))
+        fake.reuse = 10.0
+
+        # ---- 超过 1000 行：翻页拉全；后端一页给得比要的少也拉全 ----
+        big_uid = fake.add_user("big.fake@example.com", PASSWORD)
+        base_t = now_ms() - 3600000
+        fake.insert("sync_reviews", big_uid, [rec(f"pg-{i}", t=base_t + i) for i in range(2500)])
+        d1 = svc("d1")
+        keep(d1.login("big.fake@example.com", PASSWORD))
+        wait_until(lambda: not d1.req("GET", "/api/sync")[1]["busy"], 15)
+        g0 = fake.count("GET", "/rest/v1/sync_reviews")
+        st = keep(d1.now())
+        lines = d1.lines()
+        check(f"同步：后端 2500 行（一页最多 1000）：翻页拉全，一行不少、一行不多（{len(lines)} 行）",
+              st["error"] is None and len(lines) == 2500 and len({json.loads(x)["item"] for x in lines}) == 2500)
+        fake.max_rows = 300
+        d2 = svc("d2")
+        keep(d2.login("big.fake@example.com", PASSWORD))
+        wait_until(lambda: not d2.req("GET", "/api/sync")[1]["busy"], 15)
+        check(f"同步：后端一页只给 300 行（比要的 1000 少）：照样翻到空页、拉全（{len(d2.lines())} 行）", len(d2.lines()) == 2500)
+        fake.max_rows = 1000
+
+        # ---- 序号小的晚提交：游标不越过它 ----
+        e = svc("e")
+        keep(e.login(EMAIL, PASSWORD))
+        pull_cur = lambda: json.loads((e.data / "sync.json").read_text(encoding="utf-8"))["cursor"]["reviews"]["pull"]
+        top = lambda: max(r["seq"] for r in fake.visible("sync_reviews", uid))
+        fake.clock = 300   # 服务器的钟先拨快五分钟：已有的行都到达两分钟以上了，游标走到最大的序号
+        keep(e.now())
+        cur0, top0 = pull_cur(), top()
+        fake.clock = 0
+        fake.insert("sync_reviews", uid, [rec("late-commit", t=now_ms() - 500)], visible=False)   # 占了序号、还没提交
+        fake.insert("sync_reviews", uid, [rec("early-commit")])                                   # 序号更大，先提交
+        time.sleep(1.2)   # 回应的 Date 头只精确到秒：隔开一秒多，「刚到」就不会因为取整碰巧算成「已经到达」
+        keep(e.now())
+        saw_early, cur1 = any(json.loads(x)["item"] == "early-commit" for x in e.lines()), pull_cur()
+        fake.reveal("sync_reviews")
+        keep(e.now())
+        check(f"同步：两台设备同时写，序号小的那一批晚提交：这一轮先拉到序号大的，游标停在 {cur1}（没越过还没提交的那一行），下一轮照样拉到它",
+              cur0 == top0 and saw_early and cur1 == cur0 and any(json.loads(x)["item"] == "late-commit" for x in e.lines()))
+        fake.clock = 300
+        keep(e.now())
+        cur2 = pull_cur()
+        fake.clock = 0
+        check(f"同步：拉的游标只挪到到达两分钟以上的行：刚到的时候停在 {cur1}，五分钟后挪到最大的序号 {cur2}", cur1 < top() and cur2 == top())
+
+        # ---- 拉下来的更早日期的记录不换掉今天的课表（晚到的规矩） ----
+        f = svc("f")
+        fuid = fake.add_user("late.fake@example.com", PASSWORD)
+        keep(f.login("late.fake@example.com", PASSWORD))
+        s0 = f.state()
+        plan0 = plan_of(root, s0)
+        for i, it in enumerate(plan0["new"][3:6]):
+            f.answer(it, t=now_ms() - 60000 + i)          # 今天先答三题
+        s1 = f.state()
+        before = plan_of(root, s1)
+        early = plan0["new"][:3]                           # 今天课表里排在最前的三道新题：手机昨天答过它们
+        fake.insert("sync_reviews", fuid, [rec(it, d=yesterday, t=now_ms() - 86400000 + i) for i, it in enumerate(early)])
+        keep(f.now())
+        s2 = f.state()
+        after = plan_of(root, s2)
+        full = plan_of(root, s2, use_full=True)
+        last3 = [json.loads(x) for x in f.lines()[-3:]]
+        check("同步：今天做到一半时拉下来三条昨天的记录：追加在今天的记录后面，整理时认成今天晚到的（late 3），今天的课表一题不变",
+              [r["item"] for r in last3] == early and all(r["d"] == yesterday for r in last3)
+              and after["late"] == 3 and after["ids"] == before["ids"] and before["late"] == 0)
+        check("同步：（对照）不按晚到的规矩、用全部记录排，课表会变：上面那条守住的是真的会变的情况", full["ids"] != before["ids"])
+
+        # ---- 假后端本身照文档的样子（不是给 server.py 看的，是给手机那一头下一次照着写的） ----
+        def raw(method, path, headers, body=None):
+            r = urllib.request.Request(fake.url + path, data=None if body is None else json.dumps(body).encode(), method=method, headers=headers)
+            try:
+                with urllib.request.urlopen(r, timeout=10) as resp:
+                    return resp.status, resp.read()
+            except urllib.error.HTTPError as e:
+                return e.code, e.read()
+        tok = json.loads(raw("POST", "/auth/v1/token?grant_type=password", {"apikey": fake.key, "Content-Type": "application/json"},
+                             {"email": EMAIL, "password": PASSWORD})[1])["access_token"]
+        H = {"apikey": fake.key, "Authorization": f"Bearer {tok}", "Content-Type": "application/json"}
+        r0 = rec("raw-1")
+        check("假后端：没带 apikey 回 401；只带公开密钥（没登录）读写都回 401；口令错回 400",
+              raw("GET", "/rest/v1/sync_reviews?select=seq", {})[0] == 401
+              and raw("GET", "/rest/v1/sync_reviews?select=seq", {"apikey": fake.key})[0] == 401
+              and raw("POST", "/rest/v1/sync_reviews", {"apikey": fake.key, "Authorization": f"Bearer {fake.key}", "Content-Type": "application/json"}, [{"key": key_of(r0), "rec": r0}])[0] == 401
+              and raw("POST", "/auth/v1/token?grant_type=password", {"apikey": fake.key, "Content-Type": "application/json"}, {"email": EMAIL, "password": "x"})[0] == 400)
+        check("假后端：重复的键不带 Prefer 回 409，带上就忽略；填 user_id（往别人名下）回 403；改、删回 403；别人的行读不到",
+              raw("POST", "/rest/v1/sync_reviews?on_conflict=user_id,key", {**H, "Prefer": "resolution=ignore-duplicates"}, [{"key": key_of(r0), "rec": r0}])[0] == 201
+              and raw("POST", "/rest/v1/sync_reviews", H, [{"key": key_of(r0), "rec": r0}])[0] == 409
+              and raw("POST", "/rest/v1/sync_reviews?on_conflict=user_id,key", {**H, "Prefer": "resolution=ignore-duplicates"}, [{"key": key_of(r0), "rec": r0}])[0] == 201
+              and raw("POST", "/rest/v1/sync_reviews", H, [{"key": "1|x", "rec": rec("x", t=1), "user_id": other}])[0] == 403
+              and raw("PATCH", "/rest/v1/sync_reviews?seq=gt.0", H, {"rec": {}})[0] == 403 and raw("DELETE", "/rest/v1/sync_reviews?seq=gt.0", H)[0] == 403
+              and not any(r["rec"].get("item") == "not-mine" for r in json.loads(raw("GET", "/rest/v1/sync_reviews?select=rec&seq=gt.0&order=seq.asc&limit=100000", H)[1])))
+        check("假后端：键对不上内容、内容太大，整批拒收（400，23514）",
+              json.loads(raw("POST", "/rest/v1/sync_reviews?on_conflict=user_id,key", {**H, "Prefer": "resolution=ignore-duplicates"},
+                             [{"key": "1|wrong", "rec": rec("ok-1")}])[1])["code"] == "23514"
+              and raw("POST", "/rest/v1/sync_reviews?on_conflict=user_id,key", {**H, "Prefer": "resolution=ignore-duplicates"},
+                      [{"key": key_of(rec("big", t=5)), "rec": {**rec("big", t=5), "ans": "あ" * 2000}}])[0] == 400)
+    finally:
+        fake.mode = "ok"
+        for s in svcs:
+            if s.p.poll() is None:
+                shown.append(s.stop())
+        fake.stop()
+
+    # ---- 口令和令牌：服务的输出、给页面的状态里都没有；sync.json 里只有续期令牌 ----
+    everything = "\n".join(shown)
+    access = [x for x in fake.issued if x.startswith("at-")]
+    refresh = [x for x in fake.issued if x.startswith("rt-")]
+    files = "\n".join(p.read_text(encoding="utf-8") for p in root.glob("*/sync.json"))
+    check(f"同步：服务的输出和给页面的状态（{len(shown)} 份）里找不到口令、{len(access)} 个访问令牌、{len(refresh)} 个续期令牌、公开密钥",
+          PASSWORD not in everything and "other-fake-pass" not in everything and not any(x in everything for x in access + refresh) and fake.key not in everything)
+    check("同步：sync.json 里没有口令和访问令牌", PASSWORD not in files and not any(x in files for x in access))
+    tmp_root.cleanup()
+
+
+def plan_of(root, state, use_full=False):
+    """用页面同一套核心函数算今天的课表：Core.tidyLog 整理记录，按「给今天挑题的那一份」（或全部）排 buildPlan。"""
+    sf = root / f"state-{time.time_ns()}.json"
+    sf.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+    script = root / "plan_of.cjs"
+    script.write_text("""
+const Core = require(process.argv[2]);
+const s = JSON.parse(require('fs').readFileSync(process.argv[3], 'utf8'));
+const today = Core.localDay(new Date());
+const tidy = Core.tidyLog(s.log, {today});
+const items = Core.mergePacks(s.packs).items;
+const log = process.argv[4] === 'full' ? tidy.log : Core.pickLog(tidy, today);
+const plan = Core.buildPlan(items, log, today, s.config, 0);
+const ids = plan.phases.map(p => p.key + ':' + p.items.map(i => i.id).join(','));
+const fresh = plan.phases.filter(p => p.key !== 'review').flatMap(p => p.items.map(i => i.id)).filter(id => !s.log.some(r => r.item === id));
+console.log(JSON.stringify({ids, late: tidy.late, new: fresh}));
+""", encoding="utf-8")
+    out = subprocess.run(["node", str(script), str(ROOT / "app" / "core.js"), str(sf), "full" if use_full else "pick"], capture_output=True)
+    if out.returncode:
+        raise RuntimeError(out.stderr.decode("utf-8", "replace"))
+    return json.loads(out.stdout)
+
+
 def main():
     checks = []
 
@@ -700,6 +1065,7 @@ def main():
 
     hardening(check)
     phone_merge(check)
+    sync_tests(check)
 
     bad = [n for n, ok in checks if not ok]
     print(f"\n{len(checks) - len(bad)}/{len(checks)} 通过")
