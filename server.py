@@ -736,11 +736,6 @@ class Sync:
         self.file_rt = None                   # 这一轮读进来时文件里的续期令牌
         self.save_err = None                  # 最近一次写 sync.json 失败的原因
         self.st = {"busy": False, "last": None, "pushed": 0, "pulled": 0, "badPush": 0, "badPull": 0, "error": None, "kind": None}
-        tmp = self.path.with_name(SYNC_NAME + ".tmp")   # 上次写到一半被杀留下的临时文件，里面可能有令牌
-        try:
-            tmp.unlink()
-        except OSError:
-            pass
 
     # ---- sync.json ----
     def read(self):
@@ -826,6 +821,11 @@ class Sync:
             os.close(fd)
             return False
         self.lockfh = fd
+        # 上次写到一半被杀留下的临时文件，里面可能有令牌：拿到锁以后才删。拿锁之前删的话，同一个文件夹上后起的服务会删掉先起的那个刚写好、还没改名的
+        try:
+            self.path.with_name(SYNC_NAME + ".tmp").unlink()
+        except OSError:
+            pass
         return True
 
     def status(self) -> dict:
@@ -844,7 +844,7 @@ class Sync:
             out["warn"] = f"{self.save_err}，同步到哪儿了没记下，下一轮会多推、多拉一遍"
         if err:
             out.update(error=err, kind="config", login=False)
-        elif self.blocked(cfg):
+        elif cfg and self.blocked(cfg):   # 刚才看文件还在、读的时候没了：cfg 是 None，不能再往下查
             out.update(error=self.blocked(cfg), kind="test")
         elif out["needLogin"] and not out["error"]:
             out.update(error=self.scrub(cfg.get("relogin")), kind="login")

@@ -850,7 +850,45 @@ def sync_tests(check):
         (tdir / "sync.json.tmp").write_text('{"refresh": "rt-left-behind"}', encoding="utf-8")
         tl = Svc(tdir)
         svcs.append(tl)
-        check("同步（复核 9）：进度文件夹里留着上次写到一半的 sync.json.tmp：服务启动时删掉", not (tdir / "sync.json.tmp").exists())
+        check("同步（复核 9）：进度文件夹里留着上次写到一半的 sync.json.tmp：服务启动、拿到锁以后删掉",
+              wait_until(lambda: not (tdir / "sync.json.tmp").exists(), 8))
+
+        # ---- 第三轮：临时文件只在拿到锁以后删；状态函数读到一半文件没了不出错 ----
+        with tempfile.TemporaryDirectory() as t3:
+            tp = Path(t3)
+            (tp / "sync.json").write_text(json.dumps({"url": fake.url, "key": fake.key}), encoding="utf-8")
+            first = server.Sync(tp)
+            got_first = first.own()
+            (tp / "sync.json.tmp").write_text('{"refresh": "rt-being-written"}', encoding="utf-8")   # 先起的那个刚写好、还没改名
+            second = server.Sync(tp)
+            second.run(True)
+            kept = (tp / "sync.json.tmp").exists()
+            st_second = second.status()
+            import os as _os
+            _os.close(first.lockfh)
+            if second.lockfh is not None:
+                _os.close(second.lockfh)
+        check("同步（第三轮 3）：同一个文件夹上后起的服务拿不到锁：不删先起的那个刚写好、还没改名的 sync.json.tmp",
+              got_first and kept and second.lockfh is None and st_second["kind"] == "other")
+        with tempfile.TemporaryDirectory() as t4:
+            tp = Path(t4)
+            (tp / "sync.json").write_text(json.dumps({"url": "https://sync-guard.invalid", "key": fake.key, "refresh": "rt-x", "authUrl": "https://sync-guard.invalid"}), encoding="utf-8")
+            (tp / "sync.json.tmp").write_text('{"refresh": "rt-left"}', encoding="utf-8")
+            sy = server.Sync(tp, test_mode=True)
+            sy.run(True)
+            check("同步（第三轮 3）：带 --data 被闸拦下时不删 sync.json.tmp，也不建锁文件",
+                  (tp / "sync.json.tmp").exists() and not (tp / "sync.lock").exists() and sy.lockfh is None)
+        with tempfile.TemporaryDirectory() as t5:
+            tp = Path(t5)
+            (tp / "sync.json").write_text(json.dumps({"url": fake.url, "key": fake.key}), encoding="utf-8")
+            sy = server.Sync(tp, test_mode=True)
+            sy.read = lambda: (None, None)   # exists() 刚说文件在，读的时候没了
+            try:
+                st_gone, crashed = sy.status(), None
+            except Exception as e:
+                st_gone, crashed = None, type(e).__name__
+        check(f"同步（第三轮 4）：状态函数刚看到文件在、读的时候文件没了：不出错（{crashed or '没出错'}），照常回一个状态",
+              crashed is None and st_gone["on"] is True and st_gone["login"] is False)
 
         # ---- 假后端本身照文档的样子（不是给 server.py 看的，是给手机那一头下一次照着写的） ----
         def raw(method, path, headers, body=None):

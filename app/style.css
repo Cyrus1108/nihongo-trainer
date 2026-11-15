@@ -442,7 +442,13 @@ b.a{font-weight:700;color:var(--hot2)}
 .sync-in{flex:1 1 180px;min-width:0;background:var(--panel2);border:2px solid var(--line);color:var(--ink);padding:6px 12px;font:var(--fs-body)/1.5 var(--zh)}
 .sync-in:focus{outline:none;border-color:var(--ink)}
 .sync-msg{flex-basis:100%;overflow-wrap:anywhere}
+/* 手机宽度：出了问题的那一行（原话可能好几行）挪到主界面最上面，不用滚动就整句看得见；登录的小表单跟着往下开 */
+@media (max-width:759px){
+  .sync.bad{order:-1;margin:0 0 14px}
+  .sync.bad .sync-form{top:calc(100% + 8px);bottom:auto}
+}
 @media (min-width:760px){
+  .sync-form{width:calc((100% - 16px) / 2.8)}   /* 只在左边那一栏里（和自选练习、知识点地图同宽），不伸进今天的课表 */
   .home{grid-template-columns:minmax(0,1fr) minmax(0,1.8fr);height:clamp(360px,58vh,500px)}
   .today{grid-column:2;grid-row:1}
   .entries{grid-column:1;grid-row:1;grid-auto-rows:minmax(0,1fr)}

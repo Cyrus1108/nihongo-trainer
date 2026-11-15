@@ -1719,6 +1719,7 @@ function renderSync() {
   if (syncBox.hidden) return;
   const [t, bad] = syncText(syncSt);
   syncLine.textContent = t; syncLine.classList.toggle('bad', bad);
+  syncBox.classList.toggle('bad', bad);   // 手机宽度下出了问题的那一行挪到主界面最上面：放在底下，长的原话会被右下角的确认键挡住
   syncNow.hidden = !syncSt.login;
   if (!syncEmail.value && typeof syncSt.email === 'string') syncEmail.value = syncSt.email;
 }
