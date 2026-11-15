@@ -1015,6 +1015,256 @@ def sync_tests(check):
     tmp_root.cleanup()
 
 
+def sync_stuck_tests(check):
+    """卡住了看得出、自己恢复（2026-11-15：真的服务上一个进程开着三个多小时一轮都没做、状态里什么都没留）。
+    复核做出来的三种卡法（卡在锁上、卡在开始联网之前、线程被 SystemExit 结束），加上联网卡在域名解析上、没人叫同步。
+    在这个进程里直接用 server.Sync，把「卡住」的门槛调短；一律对着本机假后端。"""
+    import queue
+    import socket as _socket
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from fake_supabase import FakeSupabase
+    EMAIL, PASSWORD = "stuck.fake@example.com", "fake-PASS-stuck-90211"
+    fake = FakeSupabase()
+    uid = fake.add_user(EMAIL, PASSWORD)
+    keep_consts = {k: getattr(server, k) for k in ("SYNC_STUCK", "SYNC_TICK", "SYNC_SELFCHECK", "SYNC_HARD")}
+    server.SYNC_STUCK, server.SYNC_TICK, server.SYNC_SELFCHECK, server.SYNC_HARD = 1.0, 0.2, 0.6, 2.0
+    tmp = tempfile.TemporaryDirectory()
+    root = Path(tmp.name)
+    seen = []          # 状态、窗口里印的字，最后查有没有口令和令牌
+    syncs = []
+
+    def fresh(name, login=True):
+        d = root / name
+        d.mkdir()
+        (d / "sync.json").write_text(json.dumps({"url": fake.url, "key": fake.key}), encoding="utf-8")
+        sy = server.Sync(d, test_mode=True)
+        sy.out = queue.Queue()   # 窗口里要印的字收进这个队列（不起印字的线程），测试来读
+        syncs.append(sy)
+        if login:
+            assert sy.login(EMAIL, PASSWORD) is None
+            sy.now()
+        return d, sy
+
+    def printed(sy):
+        got = []
+        while True:
+            try:
+                got.append(sy.out.get_nowait())
+            except queue.Empty:
+                break
+        seen.extend(got)
+        return "\n".join(got)
+
+    def status(sy):
+        st = sy.status()
+        seen.append(json.dumps(st, ensure_ascii=False))
+        return st
+
+    def rec(i, tag):
+        return {"t": now_ms() - 5000 + i, "d": time.strftime("%Y-%m-%d"), "item": f"{tag}-{i}", "ok": True, "ans": "x", "ms": 700}
+
+    def on_backend(tag, n):
+        return sum(r["rec"]["item"].startswith(tag + "-") for r in fake.visible("sync_reviews", uid)) == n
+
+    try:
+        # ---- ① 锁被别人一直拿着：同步的一轮等锁带超时，状态里写等了多久、谁拿着、从几点拿到现在；放开以后自己补上 ----
+        d, sy = fresh("lock")
+        assert sy.grab("测试里拿着", 1)
+        for i in range(3):
+            server.append_review(d, rec(i, "lk"))
+            sy.kick(False)
+        time.sleep(1.8)
+        st = status(sy)
+        out = printed(sy)
+        w = st.get("waiting") or {}
+        stacks = (st.get("stuck") or {}).get("stacks") or {}
+        sy.drop()
+        ok_after = wait_until(lambda: on_backend("lk", 3), 8) and wait_until(lambda: sy.holder is None and sy.want is None, 8)
+        st2 = status(sy)
+        check(f"同步（第五轮 ①）：锁被别人拿着：状态写「等锁等了 {w.get('seconds')} 秒，锁在『测试里拿着』手里，从几点拿到现在」，"
+              "调用栈记下同步线程停在等锁、拿着锁的线程停在哪；窗口里印了；放开以后三条自己推上去",
+              w.get("holder", {}).get("who") == "测试里拿着" and w.get("seconds", 0) >= 1 and "等锁等了" in (st.get("warn") or "")
+              and any("grab" in f for f in stacks.get("同步线程", [])) and any(k.startswith("拿着锁的线程") for k in stacks)
+              and "卡住了" in out and "等锁" in out and ok_after and st2["waiting"] is None and st2["holder"] is None and not st2["warn"])
+
+        # ---- ② 卡在开始联网之前（读 sync.json 卡住）：看得出是哪一步；另一轮排着没人接手也写出来；放开以后自己补上 ----
+        d, sy = fresh("before-busy")
+        gate = threading.Event()
+        real_read = sy.read
+
+        def slow_read():
+            if threading.current_thread().name == "sync":
+                gate.wait(30)
+            return real_read()
+        sy.read = slow_read
+        server.append_review(d, rec(0, "bb"))
+        sy.kick(False)
+        time.sleep(0.3)
+        server.append_review(d, rec(1, "bb"))
+        sy.kick(False)            # 第一轮卡着，这一轮排着没人接手
+        time.sleep(1.8)
+        st = status(sy)
+        out = printed(sy)
+        stacks = (st.get("stuck") or {}).get("stacks") or {}
+        gate.set()
+        ok_after = wait_until(lambda: on_backend("bb", 2), 8)
+        check("同步（第五轮 ②）：卡在开始联网之前：状态写「『同步的一轮』拿着锁几秒了还没放（还没开始联网）」，busy 是假、上一次试是 running，"
+              "调用栈停在 slow_read（读 sync.json 那一步）；后面排着的一轮写「还没有被接手」；放开以后两条都推上去",
+              st["busy"] is False and (st.get("tried") or {}).get("result") == "running" and "还没开始联网" in (st.get("warn") or "")
+              and "还没有被接手" in (st.get("warn") or "") and (st.get("queued") or {}).get("at", 0) > (st.get("picked") or {}).get("at", 0)
+              and any("slow_read" in f for f in stacks.get("同步线程", [])) and "slow_read" in out and ok_after)
+
+        # ---- ③ 线程被 SystemExit 结束：状态里写 kind bug 和 SystemExit；下一次存题自己补上 ----
+        d, sy = fresh("sysexit")
+        real_push, boom = sy.push, [True]
+
+        def bad_push(*a):
+            if boom[0]:
+                boom[0] = False
+                raise SystemExit("测试里的 SystemExit")
+            return real_push(*a)
+        sy.push = bad_push
+        server.append_review(d, rec(0, "se"))
+        sy.kick(False).wait(5)
+        st = status(sy)
+        out = printed(sy)
+        server.append_review(d, rec(1, "se"))
+        sy.kick(False).wait(8)
+        check("同步（第五轮 ③）：同步线程里抛 SystemExit：状态写 kind bug、SystemExit 和原话，窗口里印了，线程还在；下一次存题两条都推上去",
+              st["kind"] == "bug" and "SystemExit" in st["error"] and st["worker"] == "running" and "SystemExit" in out and on_backend("se", 2))
+
+        # ---- ④ 联网卡在域名解析上：登录、同步的一轮拿着锁都有上限；状态写原因；被放弃的请求醒过来什么都不发；之后照常 ----
+        d, sy = fresh("dns")
+        hang = threading.Event()
+        real_gai = _socket.getaddrinfo
+
+        def stuck_gai(*a, **k):
+            if threading.current_thread().name == "sync-net":
+                hang.wait(60)
+            return real_gai(*a, **k)
+        _socket.getaddrinfo = stuck_gai
+        server.SYNC_SELFCHECK = 999   # 这一段不让定时自查排一轮，才看得出被放弃的请求醒过来有没有发东西
+        try:
+            t0 = time.time()
+            said = sy.login(EMAIL, PASSWORD)
+            t_login = time.time() - t0
+            free_after_login = sy.holder is None and sy.lock.acquire(timeout=0.1)
+            if free_after_login:
+                sy.lock.release()
+            server.append_review(d, rec(0, "dn"))
+            t1 = time.time()
+            sy.kick(False).wait(15)
+            t_round = time.time() - t1
+            st = status(sy)
+            n_req = fake.count()
+        finally:
+            _socket.getaddrinfo = real_gai
+            hang.set()
+        time.sleep(1.0)   # 被放弃的那几个请求这时醒过来
+        quiet = fake.count() == n_req
+        server.SYNC_SELFCHECK = 0.6
+        sy.kick(False).wait(8)
+        st2 = status(sy)
+        check(f"同步（第五轮 ④）：域名解析一直不回来：登录 {t_login:.1f} 秒就放开锁、说没有回应；同步的一轮 {t_round:.1f} 秒收尾、状态写原因、锁放开；"
+              "被放弃的请求醒过来一个都没发；解析好了以后那一条推上去",
+              said and "没有回应" in said and t_login < 5 and free_after_login and t_round < 10 and st["kind"] == "net" and "没有回应" in st["error"]
+              and st["holder"] is None and quiet and st2["error"] is None and on_backend("dn", 1))
+
+        # ---- ⑤ 定时自查：别的工具直接往记录末尾追加、没人叫同步，也会推上去；线程不在了自己重起 ----
+        d, sy = fresh("selfcheck")
+        with (d / "reviews.jsonl").open("ab") as fh:
+            fh.write(server.encode_line(rec(0, "sc")))
+        ok_sc = wait_until(lambda: on_backend("sc", 1), 6)
+        st = status(sy)
+        dead = threading.Thread(target=lambda: None)
+        dead.start(); dead.join()
+        sy.thread = dead
+        with (d / "reviews.jsonl").open("ab") as fh:
+            fh.write(server.encode_line(rec(1, "sc")))
+        ok_restart = wait_until(lambda: on_backend("sc", 2), 6)
+        st2 = status(sy)
+        check("同步（第五轮 ⑤）：没人叫同步、记录文件末尾多了一行：定时自查排一轮只推的，推上去；同步线程不在了，定时自查重起它，照样推上去",
+              ok_sc and (st.get("tried") or {}).get("what") == "只推" and ok_restart and st2["worker"] == "running")
+        quiet_dirs = []
+        d2, sy2 = fresh("no-login", login=False)
+        sy2.kick(False).wait(5)
+        d3 = root / "blocked"
+        d3.mkdir()
+        (d3 / "sync.json").write_text(json.dumps({"url": "https://sync-guard.invalid", "key": "k123456", "refresh": "rt-x", "authUrl": "https://sync-guard.invalid"}), encoding="utf-8")
+        sy3 = server.Sync(d3, test_mode=True)
+        sy3.out = queue.Queue()
+        sy3.kick(False).wait(5)
+        d4 = root / "no-file"
+        d4.mkdir()
+        sy4 = server.Sync(d4, test_mode=True)
+        sy4.kick(False)
+        time.sleep(0.5)
+        check("同步（第五轮 ⑤）：没登录、测试进度被闸拦下、没有 sync.json：定时自查的线程都不起",
+              sy2.ticker is None and sy3.ticker is None and sy4.ticker is None)
+
+        # ---- ⑥ 起服务时认人用只读的 /api/whoami：对方不会因此同步、备份；对方是旧版（没有这个接口）退回问 /api/state ----
+        with tempfile.TemporaryDirectory() as t7:
+            dd = Path(t7)
+            (dd / "sync.json").write_text(json.dumps({"url": fake.url, "key": fake.key}), encoding="utf-8")
+            a = Svc(dd, env={"NIHONGO_SYNC_EVERY": "0"})
+            try:
+                a.login(EMAIL, PASSWORD)
+                time.sleep(0.5)
+                c0 = fake.count()
+                same = server.serving_same(a.port, dd)
+                c1 = fake.count()
+                other = server.serving_same(a.port, root)
+                whoami = a.req("GET", "/api/whoami")
+            finally:
+                shown_a = a.stop()
+            seen.append(shown_a)
+        from http.server import BaseHTTPRequestHandler as _B, ThreadingHTTPServer as _T
+        hits = []
+
+        class Old(_B):
+            def log_message(self, *x):
+                pass
+
+            def do_GET(self):
+                hits.append(self.path)
+                if self.path == "/api/state":
+                    body = json.dumps({"progressDir": str(root)}).encode()
+                    self.send_response(200)
+                else:
+                    body = b'{"error": "nope"}'
+                    self.send_response(404)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+        old = _T(("127.0.0.1", 0), Old)
+        threading.Thread(target=old.serve_forever, daemon=True).start()
+        try:
+            old_same = server.serving_same(old.server_address[1], root)
+        finally:
+            old.shutdown(); old.server_close()
+        check("同步（第五轮 ⑥）：认人用 /api/whoami（只回进度文件夹）：认得出同一个文件夹、认得出不是；问的时候对方没有同步（后端请求数不变）；"
+              "对方是旧版、没有 /api/whoami：退回问 /api/state",
+              same and not other and c0 == c1 and whoami == (200, {"app": "nihongo", "progressDir": str(dd)})
+              and old_same and hits == ["/api/whoami", "/api/state"])
+    finally:
+        for k, v in keep_consts.items():
+            setattr(server, k, v)
+        for sy in syncs:
+            if sy.lockfh is not None:
+                try:
+                    import os as _os
+                    _os.close(sy.lockfh)
+                except OSError:
+                    pass
+        fake.stop()
+        tmp.cleanup()
+
+    everything = "\n".join(seen)
+    toks = [x for x in fake.issued]
+    check(f"同步（第五轮）：新加的字段（queued、picked、holder、waiting、stuck）、窗口里印的字、调用栈（{len(seen)} 份）里找不到口令和 {len(toks)} 个令牌",
+          PASSWORD not in everything and not any(x in everything for x in toks) and "stacks" in everything)
+
+
 def plan_of(root, state, use_full=False):
     """用页面同一套核心函数算今天的课表：Core.tidyLog 整理记录，按「给今天挑题的那一份」（或全部）排 buildPlan。"""
     sf = root / f"state-{time.time_ns()}.json"
@@ -1360,6 +1610,7 @@ def main():
     hardening(check)
     phone_merge(check)
     sync_tests(check)
+    sync_stuck_tests(check)
 
     bad = [n for n, ok in checks if not ok]
     print(f"\n{len(checks) - len(bad)}/{len(checks)} 通过")

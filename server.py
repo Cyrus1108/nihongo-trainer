@@ -19,6 +19,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 import urllib.error
 import urllib.request
 import webbrowser
@@ -73,6 +74,12 @@ SYNC_BATCH = 500         # 推的时候一批最多几行
 SYNC_PAGES_MAX = 2000    # 一轮最多翻几页，防止后端出毛病时一直翻下去
 SYNC_EARLY = 60          # 访问令牌离过期不到这么多秒就先续期
 SYNC_READ_MAX = 32 * 1024 * 1024   # 后端一个回应最多读这么多字节
+SYNC_HARD = SYNC_WAIT + 1   # 一个请求连同域名解析最多占多久（秒）。urllib 的超时管不到域名解析，到点就不等它了
+# 卡住了怎么看出来（2026-11-15 真的服务上一个进程开着三个多小时一轮都没做、状态里什么都没留）。环境变量只给测试用
+SYNC_STUCK = float(os.environ.get("NIHONGO_SYNC_STUCK") or 60)          # 一轮开始、一轮排着、等锁、拿着锁超过这么多秒算卡住
+SYNC_TICK = float(os.environ.get("NIHONGO_SYNC_TICK") or 15)            # 定时自查多久看一眼卡没卡住
+SYNC_SELFCHECK = float(os.environ.get("NIHONGO_SYNC_SELFCHECK") or 60)  # 定时自查多久看一眼记录文件里有没有没推的
+SYNC_REPRINT = 300       # 同一次卡住，隔这么多秒才在窗口里再印一次
 SYNC_TABLES = (("reviews", "sync_reviews", LOG_NAME), ("flags", "sync_flags", FLAG_NAME))
 # 续期时后端回这些，说明续期令牌没了或作废，要重新登录（docs/同步的约定.md 第 4 节）。别的错都当暂时的
 SYNC_RELOGIN = {"refresh_token_not_found", "refresh_token_already_used", "session_expired", "session_not_found",
@@ -741,6 +748,15 @@ class Sync:
         #   checked：页面上一次要状态时怎么定的 {"at", "did"}；busy_since：这一轮从什么时候开始（单调时钟），跑太久状态里会说
         self.tried, self.checked, self.busy_since = None, None, None
         self.out = None                       # 往窗口里印字的队列：由一个单独的线程去印，窗口被选中文字卡住时不连累同步
+        # 卡在哪儿（2026-11-15 复核做出来的三种卡法：卡在锁上、卡在开始联网之前、线程被 SystemExit 结束）：
+        #   holder：self.lock 现在是谁拿着 {"who", "since", "mono", "tid"}；waiting：同步的一轮从什么时候起在等锁；
+        #   queued、picked：最近一次排一轮、线程接手的时间；pending_since：排着的那一轮从什么时候起没人接手；
+        #   stuck：最近一次看到卡住时的原因和调用栈（只有文件名、行号、函数名）
+        self.holder, self.waiting, self.queued, self.picked, self.pending_since, self.stuck = None, None, None, None, None, None
+        self.stuck_said = (None, 0.0)         # 上一次在窗口里印卡住是哪一种、什么时候：同一次卡住隔一段再印
+        self.said = {}                        # 窗口里印过的话 -> 时间：同一句话隔一段再印
+        self.ticker = None                    # 定时自查的线程：登录着、没被闸拦下时才起
+        self.last_selfcheck = 0.0
 
     # ---- sync.json ----
     def read(self):
@@ -803,7 +819,14 @@ class Sync:
     def say(self, msg):
         """往服务的窗口里印一行（先遮掉令牌）。交给单独的线程去印：Windows 的窗口里选中文字时，往里写的线程会一直等着。"""
         import queue
-        line = f"同步        {time.strftime('%H:%M:%S')} {self.scrub(msg)}"
+        msg = self.scrub(msg)
+        now = time.monotonic()
+        if now - self.said.get(msg, -1e9) < SYNC_REPRINT:
+            return
+        self.said[msg] = now
+        if len(self.said) > 200:
+            self.said = {msg: now}
+        line = f"同步        {time.strftime('%H:%M:%S')} {msg}"
         with self.cond:
             if self.out is None:
                 self.out = queue.Queue(maxsize=200)
@@ -827,6 +850,136 @@ class Sync:
         self.st.update(error=msg, kind="bug")
         self.tried = {"at": int(time.time() * 1000), "what": (self.tried or {}).get("what"), "result": "error", "why": msg}
         self.say(msg)
+
+    def grab(self, who, timeout) -> bool:
+        """拿 self.lock，拿到就记下是谁、从几点起。timeout 秒拿不到返回 False。"""
+        if not self.lock.acquire(timeout=timeout):
+            return False
+        self.holder = {"who": who, "since": int(time.time() * 1000), "mono": time.monotonic(), "tid": threading.get_ident()}
+        return True
+
+    def drop(self):
+        self.holder = None
+        self.lock.release()
+
+    @staticmethod
+    def stack_of(frame):
+        """一条线程停在哪儿：只留文件名、行号、函数名，不带任何变量的值（令牌就在变量里）。"""
+        out = []
+        while frame is not None and len(out) < 30:
+            code = frame.f_code
+            out.append(f"{os.path.basename(code.co_filename)}:{frame.f_lineno} {code.co_name}")
+            frame = frame.f_back
+        return out[::-1]
+
+    def stuck_cases(self, now=None):
+        """现在卡住的有哪几种：[(哪一种, 给人看的一句)]。"""
+        now = time.monotonic() if now is None else now
+        out = []
+        h, w, ps = self.holder, self.waiting, self.pending_since
+        if ps is not None and now - ps > SYNC_STUCK:
+            out.append(("pending", f"排着的一轮 {int(now - ps)} 秒了还没有被接手"))
+        if w is not None and now - w["mono"] > SYNC_STUCK:
+            who = f"锁在「{h['who']}」手里，从 {time.strftime('%H:%M:%S', time.localtime(h['since'] / 1000))} 拿到现在" if h else "不知道锁在谁手里"
+            out.append(("lock", f"同步的一轮等锁等了 {int(now - w['mono'])} 秒，{who}"))
+        elif h is not None and now - h["mono"] > SYNC_STUCK:
+            out.append(("held", f"「{h['who']}」拿着锁 {int(now - h['mono'])} 秒了还没放"
+                                + ("（还没开始联网）" if h["who"] == "同步的一轮" and not self.st["busy"] else "")))
+        return out
+
+    def check_stuck(self):
+        """定时自查：卡住了就把同步线程（和拿着锁的那条线程）停在哪一行记下来、印到窗口；同一次卡住隔一段再印。"""
+        cases = self.stuck_cases()
+        if not cases:
+            self.stuck_said = (None, 0.0)
+            return
+        frames = sys._current_frames()
+        stacks = {}
+        th = self.thread
+        if th is not None and th.ident in frames:
+            stacks["同步线程"] = self.stack_of(frames[th.ident])
+        h = self.holder
+        if h and (th is None or h["tid"] != th.ident) and h["tid"] in frames:
+            stacks[f"拿着锁的线程（{h['who']}）"] = self.stack_of(frames[h["tid"]])
+        why = "；".join(c[1] for c in cases)
+        self.stuck = {"at": int(time.time() * 1000), "why": why, "stacks": stacks}
+        key, when = self.stuck_said
+        kinds = tuple(c[0] for c in cases)
+        if key != kinds or time.monotonic() - when >= SYNC_REPRINT:
+            self.stuck_said = (kinds, time.monotonic())
+            lines = [f"卡住了：{why}"] + [f"  {name}停在：" + " > ".join(st[-8:]) for name, st in stacks.items()]
+            for ln in lines:
+                self.said.pop(ln, None)
+                self.say(ln)
+
+    # ---- 定时自查 ----
+    def ticker_ok(self, cfg=None):
+        """登录着、没被测试进度的闸拦下，才起定时自查、才让它排一轮。"""
+        if cfg is None:
+            cfg, err = self.read()
+        return bool(cfg and cfg.get("refresh") and not self.blocked(cfg))
+
+    def start_ticker(self, cfg=None):
+        if self.ticker is not None and self.ticker.is_alive():
+            return
+        if not self.ticker_ok(cfg):
+            return
+        self.ticker = threading.Thread(target=self._tick, name="sync-tick", daemon=True)
+        self.ticker.start()
+
+    def _tick(self):
+        while True:
+            time.sleep(SYNC_TICK)
+            try:
+                self.selfcheck()
+            except BaseException as e:
+                try:
+                    self.oops("定时自查的时候", e)
+                except BaseException:
+                    pass
+
+    def selfcheck(self):
+        """每 SYNC_TICK 秒看一眼卡没卡住；每 SYNC_SELFCHECK 秒看一眼：同步线程不在了就重起，记录文件里有没推的又没人在做，就排一轮只推的。
+        自己不联网，只排一轮；没 sync.json、没登录、被闸拦下时什么都不做。"""
+        self.check_stuck()
+        now = time.monotonic()
+        if now - self.last_selfcheck < SYNC_SELFCHECK:
+            return
+        self.last_selfcheck = now
+        cfg, err = self.read()
+        if err or not self.ticker_ok(cfg):
+            return
+        if self.thread is not None and not self.thread.is_alive():
+            self.kick(False)
+            return
+        if self.want is not None or self.st["busy"] or self.holder is not None:
+            return
+        if self.unpushed(cfg):
+            self.kick(False)
+
+    def unpushed(self, cfg) -> bool:
+        """记录文件里推的游标后面还有完整的行（或者文件比游标短：被换过）。只看文件大小和游标后面一小段。"""
+        bound = f"{cfg['url']}|{cfg.get('user') or ''}"
+        cur = cfg.get("cursor") if isinstance(cfg.get("cursor"), dict) and cfg["cursor"].get("bound") == bound else {}
+        for name, _, fname in SYNC_TABLES:
+            path = self.progress / fname
+            try:
+                size = path.stat().st_size
+            except OSError:
+                continue
+            c = cur.get(name) if isinstance(cur.get(name), dict) else {}
+            off = c.get("push") if isinstance(c.get("push"), int) and not isinstance(c.get("push"), bool) else 0
+            if size < off:
+                return True
+            if size > off:
+                try:
+                    with path.open("rb") as fh:
+                        fh.seek(off)
+                        if b"\n" in fh.read(1 << 16):
+                            return True
+                except OSError:
+                    continue
+        return False
 
     def blocked(self, cfg):
         """用 --data 起的测试服务只连本机的假后端：地址不是本机，返回不同步的原因。"""
@@ -872,10 +1025,23 @@ class Sync:
                "busy": st["busy"], "last": st["last"], "pushed": st["pushed"], "pulled": st["pulled"],
                "badPush": st["badPush"], "badPull": st["badPull"], "error": st["error"], "kind": st["kind"], "warn": None,
                "tried": dict(self.tried) if self.tried else None, "checked": dict(self.checked) if self.checked else None,
-               "worker": "running" if self.thread is not None and self.thread.is_alive() else ("dead" if self.thread is not None else "none")}
+               "worker": "running" if self.thread is not None and self.thread.is_alive() else ("dead" if self.thread is not None else "none"),
+               "queued": dict(self.queued) if self.queued else None, "picked": dict(self.picked) if self.picked else None,
+               "holder": None, "waiting": None, "stuck": None}
+        now = time.monotonic()
+        h, w = self.holder, self.waiting
+        if h:
+            out["holder"] = {"who": h["who"], "since": h["since"], "seconds": int(now - h["mono"])}
+        if w:
+            out["waiting"] = {"since": w["since"], "seconds": int(now - w["mono"]), "holder": out["holder"]}
+        if self.stuck:
+            out["stuck"] = {"at": self.stuck["at"], "why": self.stuck["why"], "stacks": {k: list(v) for k, v in self.stuck["stacks"].items()}}
+        cases = self.stuck_cases(now)
         since = self.busy_since
-        if st["busy"] and since is not None and time.monotonic() - since > 60:
-            out["warn"] = f"这一轮同步已经跑了 {int(time.monotonic() - since)} 秒还没完（多半卡在联网上）"
+        if cases:
+            out["warn"] = "；".join(c[1] for c in cases)
+        elif st["busy"] and since is not None and now - since > SYNC_STUCK:
+            out["warn"] = f"这一轮同步已经跑了 {int(now - since)} 秒还没完（多半卡在联网上）"
         elif self.live:
             out["warn"] = f"续期换来的新令牌没存进 sync.json（{self.save_err or '写不进'}），先用着内存里的；存进去之前关掉服务就要重新登录"
         elif self.save_err:
@@ -901,11 +1067,16 @@ class Sync:
                     self.say(msg)
                 self.thread = threading.Thread(target=self._loop, name="sync", daemon=True)
                 self.thread.start()
+            if self.want is None:
+                self.pending_since = time.monotonic()
             self.want = "full" if full or self.want == "full" else "push"
+            self.queued = {"at": int(time.time() * 1000), "what": "推和拉" if self.want == "full" else "只推"}
             if full:
                 self.full_done = self.next_done
             self.cond.notify()
-            return self.next_done
+            ev = self.next_done
+        self.start_ticker()
+        return ev
 
     def now(self, wait=SYNC_WAIT):
         """推和拉一轮，最多等 wait 秒。"""
@@ -933,15 +1104,21 @@ class Sync:
 
     def _loop(self):
         while True:
-            done = None
+            done, held = None, False
             try:
                 with self.cond:
                     while self.want is None:
                         self.cond.wait()
                     full, self.want = self.want == "full", None
                     done, self.next_done = self.next_done, threading.Event()
-                with self.lock:
-                    self.run(full)
+                    self.pending_since = None
+                    self.picked = {"at": int(time.time() * 1000), "what": "推和拉" if full else "只推"}
+                if not self.grab("同步的一轮", 0):   # 锁在别人手里：留痕（从什么时候起等、谁拿着），带超时地接着等，不放弃这一轮
+                    self.waiting = {"since": int(time.time() * 1000), "mono": time.monotonic()}
+                    while not self.grab("同步的一轮", 5):
+                        pass
+                self.waiting, held = None, True
+                self.run(full)
             except BaseException as e:   # 没料到的错：写进状态、印到窗口，线程接着等下一轮，不悄悄死掉
                 try:
                     self.oops("同步的时候", e)
@@ -950,6 +1127,9 @@ class Sync:
                 if done is None:
                     time.sleep(1)
             finally:
+                self.waiting = None
+                if held:
+                    self.drop()
                 self.st["busy"] = False
                 self.busy_since = None
                 if done is not None:
@@ -1002,6 +1182,7 @@ class Sync:
         if not cfg.get("refresh"):
             t.update(result="skipped", why="没登录")
             return   # 没登录：什么都不做，状态里 login 是 false
+        self.start_ticker(cfg)
         self.st["busy"] = True
         self.busy_since = time.monotonic()
         n = {"pushed": 0, "pulled": 0, "badPush": 0, "badPull": 0}
@@ -1037,24 +1218,53 @@ class Sync:
     # ---- 联网 ----
     def http(self, method, url, headers, body=None):
         """发一个请求，最多等 SYNC_WAIT 秒。返回 (状态码, 正文, 回应头)。连不上、超时抛 SyncError('net')。"""
+        u = urlparse(url)
         handlers = [_NoRedirect()]
-        if _local_host(urlparse(url).hostname):
+        if _local_host(u.hostname):
             handlers.append(urllib.request.ProxyHandler({}))   # 本机的假后端不走代理
-        opener = urllib.request.build_opener(*handlers)
         data = None if body is None else json.dumps(body, ensure_ascii=False).encode("utf-8")
         req = urllib.request.Request(url, data=data, method=method, headers=headers)
-        try:
+        # urllib 的超时管连接、收发，管不到域名解析（2026-11-15 复核：电脑开着 VPN，解析可能卡很久，拿着锁的人就一直不放）。
+        # 所以请求放到一条小线程里做，最多等 SYNC_HARD 秒；到点不等了，这一轮照常按连不上收尾、放开锁。
+        # 那条小线程先单独解析域名，解析回来时这边已经不等了，就什么都不发（不然一个迟到的续期请求会把令牌换掉）；它只往自己的盒子里写结果，不碰状态、游标和 sync.json
+        box, gone = {}, threading.Event()
+
+        def go():
             try:
-                with opener.open(req, timeout=SYNC_WAIT) as r:
-                    return r.status, r.read(SYNC_READ_MAX), r.headers
-            except urllib.error.HTTPError as e:
+                socket.getaddrinfo(u.hostname, u.port or (443 if u.scheme == "https" else 80), 0, socket.SOCK_STREAM)
+                if gone.is_set():
+                    return
+                # 做 opener 也放在这条小线程里：它每次都要读 Windows 的证书库（复核的调用栈里抓到过同步线程停在 _load_windows_store_certs），
+                # 放在外面就不受 SYNC_HARD 管
+                opener = urllib.request.build_opener(*handlers)
                 try:
-                    raw = e.read(SYNC_READ_MAX)
-                except Exception:
-                    raw = b""
-                return e.code, raw, e.headers
-        except (OSError, http.client.HTTPException) as e:
-            raise SyncError("net", f"连不上 {urlparse(url).netloc}（{net_reason(e)}）") from None
+                    with self.open_url(opener, req) as r:
+                        box["r"] = (r.status, r.read(SYNC_READ_MAX), r.headers)
+                except urllib.error.HTTPError as e:
+                    try:
+                        raw = e.read(SYNC_READ_MAX)
+                    except Exception:
+                        raw = b""
+                    box["r"] = (e.code, raw, e.headers)
+            except BaseException as e:
+                box["e"] = e
+        t = threading.Thread(target=go, name="sync-net", daemon=True)
+        t.start()
+        t.join(SYNC_HARD)
+        if t.is_alive():
+            gone.set()
+            raise SyncError("net", f"连不上 {u.netloc}（等了 {SYNC_HARD:g} 秒还没有回应，可能卡在域名解析上；这个请求不等了）")
+        e = box.get("e")
+        if isinstance(e, (OSError, http.client.HTTPException)):
+            raise SyncError("net", f"连不上 {u.netloc}（{net_reason(e)}）") from None
+        if e is not None:
+            raise e
+        return box["r"]
+
+    @staticmethod
+    def open_url(opener, req):
+        """真的发请求（测试换成卡住的假函数）。"""
+        return opener.open(req, timeout=SYNC_WAIT)
 
     def auth(self, cfg, grant, body):
         return self.http("POST", f"{cfg['url']}/auth/v1/token?grant_type={grant}",
@@ -1253,7 +1463,7 @@ class Sync:
     # ---- 登录 ----
     def login(self, email, password):
         """他在页面上输一次。成功返回 None，不然返回给他看的一句话。口令只在这个函数里用一下，不存、不写日志。"""
-        if not self.lock.acquire(timeout=3 * SYNC_WAIT):
+        if not self.grab("登录", 3 * SYNC_WAIT):
             return "正在同步，等一下再登录"
         self.secrets.add(password)
         try:
@@ -1277,6 +1487,7 @@ class Sync:
                 except SyncError as e:
                     return self.scrub(e.msg)
                 self.st.update(error=None, kind=None)
+                self.start_ticker(cfg)
                 return None
             ec = body_code(raw)
             if ec in ("invalid_credentials", "invalid_grant"):
@@ -1287,7 +1498,7 @@ class Sync:
         finally:
             self.secrets.discard(password)
             password = None
-            self.lock.release()
+            self.drop()
 
 
 def make_handler(progress: Path, test_mode: bool = False, backup=None, private=None, private_note=None, sync=None):
@@ -1348,6 +1559,8 @@ def make_handler(progress: Path, test_mode: bool = False, backup=None, private=N
                 except Unreadable as e:
                     return self.send_json(503, {"error": str(e)})
                 return self.send_json(200, state)
+            if path == "/api/whoami":            # 只回读写哪个进度文件夹（又双击了一次启动.bat 时，新起的那个拿它认人；不同步、不备份、不读记录）
+                return self.send_json(200, {"app": "nihongo", "progressDir": str(progress)})
             if path == "/api/sync":              # 同步的情况，不联网
                 return self.send_json(200, sync.status() if sync else {"on": False})
             if path.startswith("/paudio/"):      # 私人素材的录音：只按题目 id 给，路径由服务自己从题库里查，不接受外面传进来的路径
@@ -1452,13 +1665,21 @@ class Server(ThreadingHTTPServer):
 
 
 def serving_same(port: int, progress: Path) -> bool:
-    """这个端口上是不是已经有本训练台的服务、读写的就是这个进度文件夹。问它的 /api/state（只读），10 秒没回答就当不是。"""
-    try:
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        with opener.open(f"http://127.0.0.1:{port}/api/state", timeout=10) as r:
-            got = json.loads(r.read(64 * 1024 * 1024).decode("utf-8")).get("progressDir")
-    except Exception:
-        return False
+    """这个端口上是不是已经有本训练台的服务、读写的就是这个进度文件夹。先问只回文件夹位置的 /api/whoami；
+    对方是旧版、没有这个接口（404）才退回问 /api/state（它会顺手同步一轮、备份一次、交回整份记录）。10 秒没回答就当不是。"""
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    got = None
+    for path in ("/api/whoami", "/api/state"):
+        try:
+            with opener.open(f"http://127.0.0.1:{port}{path}", timeout=10) as r:
+                got = json.loads(r.read(64 * 1024 * 1024).decode("utf-8")).get("progressDir")
+            break
+        except urllib.error.HTTPError as e:
+            if e.code == 404 and path == "/api/whoami":
+                continue
+            return False
+        except Exception:
+            return False
     try:
         return isinstance(got, str) and os.path.normcase(str(Path(got).resolve())) == os.path.normcase(str(progress.resolve()))
     except OSError:
