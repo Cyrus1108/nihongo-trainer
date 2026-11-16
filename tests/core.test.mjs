@@ -1627,7 +1627,7 @@ test('显示字段：内容检查拦得住写坏的', () => {
 
 test('显示字段：真实题库里文法题印在学习页上的日语，有汉字的都写了读音（# 和中文的除外）', () => {
   const g = realItems().filter(i => i.skill === 'grammar');
-  assert.equal(g.length, 215);   // class-grammar 168 道，加 try-n3-07 的 47 道
+  assert.equal(g.length, 225);   // class-grammar 168 道，加 try-n3-07 的 47 道、handout-27 的 10 道
   const kanji = /[㐀-鿿々〆ヶ]/;
   // 答案是中文、或者是「て形」这类讲文法用的说法的，不标读音（只是排在日语那一格里）
   const ZH_ANS = new Set(['pot-09', 'js-02', 'pk-04', 'md-04', 'no-02']);
