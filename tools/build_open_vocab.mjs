@@ -5,7 +5,9 @@
 //
 // 读：<src>/OpenJLPT/vocab/<level>.json、<src>/OpenJLPT/vocab/n*.json（取汉字的别的读法）、
 //     <src>/JMdict/jmdict-eng-3.6.2.json、tools/data/open-<level>-zh.json（中文释义表）、content/ 里别的题库（去重）。
-// 写：content/open-<level>.json。同样的输入写出一模一样的文件。--check 只比对不写，不一样就退出码 1。
+//     释义表每一行可选的 ex：Tatoeba 编号（用来源里这个词的那一句例句）或 false（不要例句）；不写用第一句。--zh <文件> 换一份释义表。
+//     tools/data/open-<level>-ex-zh.json（例句的中文，{Tatoeba 编号: 中文}；没有这个文件就不写中文，--ex-zh <文件> 换一份）。
+// 写：content/open-<level>.json（--out <文件> 写到别处）。同样的输入写出一模一样的文件。--check 只和 content/ 那一份比对、不写，不一样就退出码 1。
 // 任何一道题过不了「只有一个正确答案」的检查，就报错退出，不写文件。
 import { readFileSync, writeFileSync, readdirSync, existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -27,7 +29,14 @@ if (!/^n[1-5]$/.test(LEVEL) || !SRC) {
 const LV = LEVEL.toUpperCase();
 const PACK = `open-${LEVEL}`;
 const OUT = path.join(root, 'content', `${PACK}.json`);
-const ZH = path.join(root, 'tools', 'data', `${PACK}-zh.json`);
+// --zh <文件>：换一份释义表（试跑用，比如试每个词的 ex）；默认 tools/data/open-<级别>-zh.json
+const ZH = arg('zh') ? path.resolve(arg('zh')) : path.join(root, 'tools', 'data', `${PACK}-zh.json`);
+// 例句的中文：默认 tools/data/open-<级别>-ex-zh.json（没有这个文件就当没有中文），--ex-zh 可以换一份（试跑用）
+const EX_ZH_ARG = arg('ex-zh');
+const EX_ZH = EX_ZH_ARG ? path.resolve(EX_ZH_ARG) : path.join(root, 'tools', 'data', `${PACK}-ex-zh.json`);
+// --out：写到别处（试跑用）。added 仍从 content/ 里那一份取，--check 也仍和 content/ 里那一份比
+const EX_ZH_LABEL = EX_ZH_ARG ? EX_ZH : path.relative(root, EX_ZH);
+const WRITE_TO = arg('out') ? path.resolve(arg('out')) : null;
 // 输出里不放当天日期，重跑才会一个字节不变：沿用已有文件里的 added，第一次生成时用 --added 给
 const ADDED = arg('added') || (existsSync(OUT) ? JSON.parse(readFileSync(OUT, 'utf8')).added : null);
 if (!ADDED && !argv.includes('--skeleton')) { console.error('第一次生成要加 --added <日期>，例如 --added 2026-11-13'); process.exit(2); }
@@ -88,6 +97,15 @@ const zhByOid = new Map(zhTable.map(z => [z.oid, z]));
 { const zs = new Set(zhTable.filter(z => !z.skip).map(z => z.zh));
   const stale = zhTable.flatMap(z => (z.avoid || []).filter(a => !zs.has(a) && !/^[ぁ-ゖァ-ヺー]+$/.test(a)).map(a => `${z.word} 的 avoid「${a}」`));
   if (stale.length) { console.error('释义表里 avoid 写的中文意思表里没有（多半是改过措辞）：\n' + stale.join('\n')); process.exit(2); } }
+// 例句的中文：{Tatoeba 编号（字符串）: 中文}。文件不存在（或是 {}）时和没有这一步一模一样；--ex-zh 指定的文件必须存在
+let exZh = {};
+if (EX_ZH_ARG && !existsSync(EX_ZH)) { console.error(`没有例句中文文件 ${EX_ZH}`); process.exit(2); }
+if (existsSync(EX_ZH)) {
+  exZh = readJSON(EX_ZH);
+  if (!exZh || typeof exZh !== 'object' || Array.isArray(exZh)) { console.error(`${EX_ZH_LABEL} 要是一个对象：{Tatoeba 编号: 中文}`); process.exit(2); }
+  const bad = Object.keys(exZh).filter(k => typeof exZh[k] !== 'string' || !exZh[k].trim());
+  if (bad.length) { console.error(`${EX_ZH_LABEL} 里这些编号的中文不是非空的字符串：${bad.join('、')}`); process.exit(2); }
+}
 
 const byId = new Map();
 const legalByKanji = new Map();
@@ -148,6 +166,19 @@ const POS_WIDE = {pn: 'f', adjpn: 'f', adv: 'f', conj: 'f', prt: 'f', exp: 'f'};
 const report = {skipped: [], kanaDiff: [], kana: [], meaning: [], dupIds: [], catFallback: []};
 const idCount = new Map(); for (const x of list) idCount.set(x.jmdict_id, (idCount.get(x.jmdict_id) || 0) + 1);
 const words = [];
+/* 例句：释义表一行上的 ex 可选。不写用来源的第一句；写 Tatoeba 编号（数字）用来源里这个词编号是它的那一句；写 false 不要例句。
+   来源里这个词没有这个编号、或者写了别的东西：停下报错。exPicks 记下另挑了的词，给 --report */
+const exPicks = [];
+function pickEx(x, z, label) {
+  const first = (x.examples || [])[0] || null;
+  if (!Object.prototype.hasOwnProperty.call(z, 'ex')) return first;
+  if (z.ex === false) { exPicks.push({label, oid: x.id, from: first, to: null}); return null; }
+  if (typeof z.ex !== 'number' || !Number.isInteger(z.ex)) { console.error(`释义表里 ${label}（${x.id}）的 ex 写的是 ${JSON.stringify(z.ex)}：只能写 Tatoeba 编号（数字）或 false`); process.exit(2); }
+  const e = (x.examples || []).find(e => e.tatoeba_id === z.ex);
+  if (!e) { console.error(`释义表里 ${label}（${x.id}）的 ex 是 ${z.ex}，来源里这个词的例句没有这个编号（有的是 ${(x.examples || []).map(e => e.tatoeba_id).join('、') || '无'}）`); process.exit(2); }
+  exPicks.push({label, oid: x.id, from: first, to: e});
+  return e;
+}
 for (const x of list) {
   const z = zhByOid.get(x.id);
   const label = `${x.word}（${x.reading}）`;
@@ -186,10 +217,14 @@ for (const x of list) {
   if (!String(z.zh || '').trim()) { console.error(`释义表里 ${x.word}（${x.id}）还没有中文意思`); process.exit(2); }
   const common = (kEntry ? kEntry.common : false) || w.kana.find(k => k.text === x.reading).common;
   words.push({x, z, w, q, kanji: !!kanjiForm, common,
-    pos: posClass(x.pos), en: x.meanings.join('; '), enUse: z.enFix || x.meanings.join('; '), ex: (x.examples || [])[0] || null,
+    pos: posClass(x.pos), en: x.meanings.join('; '), enUse: z.enFix || x.meanings.join('; '), ex: pickEx(x, z, label),
     idBase: idCount.get(x.jmdict_id) > 1 ? `${LEVEL}-${x.jmdict_id}-${x.id.slice(0, 4)}` : `${LEVEL}-${x.jmdict_id}`});
   if (idCount.get(x.jmdict_id) > 1) report.dupIds.push(`${label} → ${words[words.length - 1].idBase}`);
 }
+
+// 写了 ex、但这个词没有出题的（跳过了）：只提醒
+{ const used = new Set(words.map(w => w.x.id)), idle = zhTable.filter(z => Object.prototype.hasOwnProperty.call(z, 'ex') && !used.has(z.oid));
+  if (idle.length) console.log(`提醒：释义表里写了 ex、但没有出题的词 ${idle.length} 个：${idle.map(z => z.word + '（' + z.oid + '）').join('、')}`); }
 
 /* ---------- 第二步：排先后、分知识点 ---------- */
 // 这份 JMdict（jmdict-simplified）没有 nf01–nf48 频率标记，只有「常用」与否。
@@ -212,8 +247,11 @@ const zhNote0 = wd => wd.z.enFix ? `来源的英文释义有误（「${wd.en}」
   : `中文意思是照英文释义「${wd.en}」译的，不是来源里原有的。`;
 // 题目卡上显示的出处要短；编号是给核对的人看的，放 prov（页面不显示）
 const src = () => `OpenJLPT ${LV}`;
-const zhNote = wd => zhNote0(wd) + `JMdict ${wd.x.jmdict_id}` + (wd.ex ? `，例句 Tatoeba ${wd.ex.tatoeba_id}` : '') + '。';
-const exField = wd => wd.ex ? {ex: {ja: wd.ex.ja, furigana: wd.ex.furigana, tatoeba: wd.ex.tatoeba_id}} : {};
+// 例句的中文（tools/data/open-<级别>-ex-zh.json，按 Tatoeba 编号）：有就写进 ex.zh，并在 prov 里写明是本项目译的
+const exZhOf = wd => (wd.ex && Object.prototype.hasOwnProperty.call(exZh, String(wd.ex.tatoeba_id)) ? exZh[String(wd.ex.tatoeba_id)] : null);
+const EX_ZH_NOTE = '例句的中文是本项目照日语译的，不是来源里原有的。';
+const zhNote = wd => zhNote0(wd) + `JMdict ${wd.x.jmdict_id}` + (wd.ex ? `，例句 Tatoeba ${wd.ex.tatoeba_id}` : '') + '。' + (exZhOf(wd) ? EX_ZH_NOTE : '');
+const exField = wd => wd.ex ? {ex: {ja: wd.ex.ja, furigana: wd.ex.furigana, tatoeba: wd.ex.tatoeba_id, ...(exZhOf(wd) ? {zh: exZhOf(wd)} : {})}} : {};
 
 // 写法拆成汉字段和假名段，假名段照抄，只改汉字段的读音。
 function align(form, reading) {
@@ -441,11 +479,14 @@ for (const it of items) {
 // 中文写日语：给了结尾还有对手，提示就锁不住
 for (const it of jItems) { const me = words.find(w => w.q === it.word);
   for (const o of rivals(me, true)) errs.push(`${it.id}：提示锁不住，${o.q}（${o.z.zh}）也符合`); }
+// 例句的中文用上了哪些编号（按最后出了题的词算）；文件里有、这一级没有词用到的只提醒，不算错
+const exZhUsed = new Set(words.filter(wd => exZhOf(wd)).map(wd => String(wd.ex.tatoeba_id)));
+const exZhUnused = Object.keys(exZh).filter(k => !exZhUsed.has(k)).sort((a, b) => Number(a) - Number(b) || byStr(a, b));
 // order：题库之间的先后（app/core.js 的 mergePacks 用）。容易的级别在前：N5 10、N4 20、N3 30、N2 40、N1 50
 const pack = {pack: PACK, order: (6 - Number(String(LV).replace(/\D/g, ''))) * 10, title: `${LV} 单词（OpenJLPT 词表）`,
-  source: `OpenJLPT ${LV} 词表（Jonathan Waller 的 JLPT 词表，经 JMdict 校对），读音按 JMdict 3.6.2 复核，例句出自 Tatoeba。来源只有英文释义，中文意思是照英文译的，每道题的解释里写明了。由 tools/build_open_vocab.mjs 生成，不要手改。`,
+  source: `OpenJLPT ${LV} 词表（Jonathan Waller 的 JLPT 词表，经 JMdict 校对），读音按 JMdict 3.6.2 复核，例句出自 Tatoeba。来源只有英文释义，中文意思是照英文译的，每道题的解释里写明了。${exZhUsed.size ? '例句的中文是本项目照日语译的，不是来源里原有的。' : ''}由 tools/build_open_vocab.mjs 生成，不要手改。`,
   added: ADDED, license: 'CC BY-SA 4.0（https://creativecommons.org/licenses/by-sa/4.0/）',
-  attribution: 'Contains data from OpenJLPT (https://github.com/evanclan/OpenJLPT, CC BY-SA 4.0), which uses JMdict and KANJIDIC2 (EDRDG, https://www.edrdg.org/edrdg/licence.html), Jonathan Waller\'s JLPT lists (https://www.tanos.co.uk/jlpt/, CC BY), and Tatoeba (https://tatoeba.org, CC BY 2.0 FR). 中文释义为本项目照英文译出，同样按 CC BY-SA 4.0 提供。',
+  attribution: 'Contains data from OpenJLPT (https://github.com/evanclan/OpenJLPT, CC BY-SA 4.0), which uses JMdict and KANJIDIC2 (EDRDG, https://www.edrdg.org/edrdg/licence.html), Jonathan Waller\'s JLPT lists (https://www.tanos.co.uk/jlpt/, CC BY), and Tatoeba (https://tatoeba.org, CC BY 2.0 FR). 中文释义为本项目照英文译出，同样按 CC BY-SA 4.0 提供。' + (exZhUsed.size ? ' The Chinese translations of the example sentences were made by this project from the Japanese and are likewise provided under CC BY-SA 4.0.' : ''),
   points, items};
 errs.push(...Core.validateContent([pack]));
 
@@ -460,6 +501,18 @@ const count = t => items.filter(i => i.id.endsWith('-' + t)).length;
 const sum = [`${LV}：词表 ${list.length} 条，出题 ${words.length} 个词，${items.length} 道题（读音选择 ${count('r')}、读音输入 ${count('w')}、意思选择 ${count('m')}、中文写日语 ${count('j')}），知识点 ${points.length} 个`,
   `跳过 ${report.skipped.length} 个词；写假名的词 ${report.kana.length} 个；写汉字又加了意思题的 ${report.meaning.length} 个`];
 console.log(sum.join('\n'));
+if (Object.keys(exZh).length) console.log(`例句的中文：用上 ${exZhUsed.size} 句（${items.filter(i => i.ex && i.ex.zh).length} 道题）`);
+if (exZhUnused.length) console.log(`提醒：例句中文文件里有、这一级没有词用到的编号 ${exZhUnused.length} 个：${exZhUnused.join('、')}`);
+// 一个词另挑（或不要）例句以后，「看中文写日语」那道题的 hint 原来是什么、现在是什么
+function exPickLine(c) {
+  const wd = words.find(w => w.x.id === c.oid), id = wd && `${wd.idBase}-j`, it = id && items.find(i => i.id === id);
+  const head = `- ${c.label} · ${c.oid}：${c.from ? 'Tatoeba ' + c.from.tatoeba_id : '无例句'} → ${c.to ? 'Tatoeba ' + c.to.tatoeba_id + '「' + c.to.ja + '」' : '不要例句'}`;
+  if (!wd) return head + '（这个词没有出题）';
+  if (!it) return head + '；hint 没有带动（这个词没有「看中文写日语」的题）';
+  // 临时换回原来的例句算一遍（不能用副本：rivals 拿 o !== wd 认自己，副本会把自己当成对手）
+  const keep = wd.ex; wd.ex = c.from; const was = kanaHint(wd); wd.ex = keep;
+  return was === it.hint ? head + `；${id} 的 hint 没变` : head + `；${id} 的 hint 原来「${was}」，现在「${it.hint}」`;
+}
 const rep = arg('report');
 if (rep) {
   const md = ['# 生成报告：' + PACK, '', ...sum.map(s => '- ' + s), '',
@@ -471,7 +524,10 @@ if (rep) {
     `## 来源英文释义有误、改按 JMdict 译的（${words.filter(w => w.z.enFix).length}）`, ...words.filter(w => w.z.enFix).map(w => `- ${w.q}：来源「${w.en}」，按 JMdict「${w.z.enFix}」`), '',
     `## 同一个 JMdict 编号出现两次的（${report.dupIds.length}）`, ...report.dupIds.map(s => '- ' + s), '',
     `## 判成写假名的词（${report.kana.length}）`, report.kana.join('；'), '',
-    `## 写汉字、另加意思题的词（${report.meaning.length}）`, report.meaning.join('；'), ''];
+    `## 写汉字、另加意思题的词（${report.meaning.length}）`, report.meaning.join('；'), '',
+    `## 另挑了例句的词（${exPicks.filter(c => c.to).length}）`, ...exPicks.filter(c => c.to).map(exPickLine), '',
+    `## 不要例句的词（${exPicks.filter(c => !c.to).length}）`, ...exPicks.filter(c => !c.to).map(exPickLine), '',
+    `## 例句的中文（${exZhUsed.size} 句用上了；中文文件里有、这一级没有词用到的 ${exZhUnused.length} 个编号）`, ...exZhUnused.map(id => '- 没用到：Tatoeba ' + id), ''];
   writeFileSync(rep, md.join('\n'));
 }
 if (errs.length) { console.error(`\n有 ${errs.length} 个问题，没有写文件：\n` + errs.map(e => ' - ' + e).join('\n')); process.exit(1); }
@@ -481,5 +537,5 @@ if (argv.includes('--check')) {
   console.log(same ? `${path.relative(root, OUT)} 和重新生成的一字不差` : `${path.relative(root, OUT)} 和重新生成的不一样`);
   process.exit(same ? 0 : 1);
 }
-writeFileSync(OUT, text);
-console.log(`写出 ${path.relative(root, OUT)}`);
+writeFileSync(WRITE_TO || OUT, text);
+console.log(`写出 ${WRITE_TO || path.relative(root, OUT)}`);
