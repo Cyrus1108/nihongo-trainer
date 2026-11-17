@@ -39,6 +39,9 @@
   // 开着时只改一件事：一道题的第一条记录（之前没有状态、这条不是加练）答对了、摸底的规则又没给它天数时，间隔记成这个数，
   // 到期日是那一天加这么多天；之后答对照旧从这个间隔升一级（3 之后是 7）。第一次答错、加练、摸底给的天数都不变。
   const firstGapOf = eng => (eng && Number.isInteger(eng.firstGap) && eng.firstGap >= 1 ? eng.firstGap : 0);
+  // 同一个词一天只出一道题（cfg.engine.oneWord，2026-11-17 加的）：写 true 才算开。只管今天的课表（buildPlan），
+  // 加练、自选练习、学习页的「练这 N 题」、摸底一律不变。「同一个词」只看单词题，按 wordKey 认。
+  const oneWordOn = eng => !!(eng && eng.oneWord === true);
 
   /* ---------- 整理作答记录 ----------
      所有读记录的地方都先过它（页面开机、教练周报、模拟）。排程只看记录的先后，不读 t，所以先后要在这里定好。
@@ -179,16 +182,16 @@
   /* ---------- 记住算过的（一天只算一次「今天开始时」，回主界面的几遍加练共用一份底子） ----------
      键里是结果真正依赖的所有东西：题库（逐道比对象，长度也要一样：页面的 pool() 每次是新过滤的数组，日语语音后到时听力题会多出来或少掉）、
      用到的那一段记录（逐条比对象，长度也要一样：同样条数、中间换了一条也认得出来）、今天、加练记不记进排程、摸底开没开、
-     第一次答对隔几天（firstGap，规整以后的数）。
+     第一次答对隔几天（firstGap，规整以后的数）、一个词一天一道开没开（oneWord；它不改重算，放进来只是为了换开关时一定重算）。
      比一遍是几千、几万次引用比较，比重算便宜得多。只记最近的一份。
      记住的结果只读：拿到的人只查不改（step 会原地改状态，所以「现在的状态」照旧每次整份重放，不从这里接着放）。 */
-  function memoKey(items, recs, today, eng) { return {items: items.slice(), recs, today, sched: drillMode(eng), pon: placeOn(eng), fg: firstGapOf(eng)}; }
+  function memoKey(items, recs, today, eng) { return {items: items.slice(), recs, today, sched: drillMode(eng), pon: placeOn(eng), fg: firstGapOf(eng), ow: oneWordOn(eng)}; }
   function sameArr(a, b) {
     if (a.length !== b.length) return false;
     for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
     return true;
   }
-  const sameKey = (a, b) => a.today === b.today && a.sched === b.sched && a.pon === b.pon && a.fg === b.fg && sameArr(a.items, b.items) && sameArr(a.recs, b.recs);
+  const sameKey = (a, b) => a.today === b.today && a.sched === b.sched && a.pon === b.pon && a.fg === b.fg && a.ow === b.ow && sameArr(a.items, b.items) && sameArr(a.recs, b.recs);
   // 今天开始时：今天以前的记录（按原来的先后）和重放出来的状态。buildPlan 和弱项分（weakBefore）用。
   // 弱项分用到时才算，记在同一份上（weak）。
   let startMemo = null;
@@ -358,8 +361,18 @@
       const eff = new Map(due.map(i => [i.id, addDays(before.get(i.id).due, -pri.shift(i))]));
       due.sort((a, b) => cmpStr(eff.get(a.id), eff.get(b.id)) || cmpStr(before.get(a.id).due, before.get(b.id).due));
     } else due.sort((a, b) => (before.get(a.id).due < before.get(b.id).due ? -1 : before.get(a.id).due > before.get(b.id).due ? 1 : 0));
-    const review = due.slice(0, cfg.reviewCap);
-    for (const i of due.slice(cfg.reviewCap)) if (tried.has(i.id)) review.push(i);
+    // 同一个词一天只出一道题（engine.oneWord，见 oneWordOn）：今天已经正式答过的单词题先把它们的词占了，而且一律留在原位；
+    // 别的单词题从前往后走，一个词只留排最前的那一道。
+    const ow = oneWordOn(eng), isV = i => i.skill === 'vocab';
+    const triedWords = ow ? new Set(items.filter(i => isV(i) && tried.has(i.id)).map(wordKey)) : null;
+    const oneEach = (list, taken) => list.filter(i => {
+      if (!isV(i) || tried.has(i.id)) return true;
+      const w = wordKey(i); if (taken.has(w)) return false;
+      taken.add(w); return true;
+    });
+    const dueList = ow ? oneEach(due, new Set(triedWords)) : due;   // 跳过的仍然到期，之后的日子再出
+    const review = dueList.slice(0, cfg.reviewCap);
+    for (const i of dueList.slice(cfg.reviewCap)) if (tried.has(i.id)) review.push(i);
 
     const unseen = items.filter(i => !before.has(i.id) && (!pl || placeOpen(pl, i, today)));
     const target = Math.max(0, cfg.newPerDay + (extra || 0));
@@ -371,6 +384,9 @@
       const head = pools.vocab.filter(i => fr(i) !== undefined).sort((a, b) => fr(a) - fr(b));
       if (head.length) pools.vocab = head.concat(pools.vocab.filter(i => fr(i) === undefined));
     }
+    // oneWord：单词那一池排好先后以后，去掉「它的词今天的复习里已经有了」和「它的词在这一池里前面已经出现过」的题，再算名额。
+    // 今天已经答过的题照样留在原位（它们的词先算占了），不然名额往后挪，课表做到一半会多出一题。被去掉的仍是没学过的题，之后的日子会出。
+    if (ow) pools.vocab = oneEach(pools.vocab, new Set([...triedWords, ...review.filter(isV).map(wordKey)]));
     const share = Object.assign({vocab: 0.3, listening: 0.25}, cfg.share || {});
     const want = {vocab: Math.round(target * share.vocab), listening: Math.round(target * share.listening)};
     want.grammar = Math.max(0, target - want.vocab - want.listening);
@@ -388,7 +404,9 @@
       {key: 'listening', name: '听力', items: fresh.listening},
     ].filter(p => p.items.length);
     const picked = fresh.vocab.length + fresh.grammar.length + fresh.listening.length;
-    return {phases, total: phases.reduce((n, p) => n + p.items.length, 0), moreNew: unseen.length - picked};
+    // moreNew：「再来一组」还能加进几道新题。oneWord 开着时，可能还有没学过的题，但它们的词今天已经有题了，加不进来，这些不算。
+    const moreNew = ow ? SKILLS.reduce((n, k) => n + pools[k].filter(i => !have.has(i.id) && !tried.has(i.id)).length, 0) : unseen.length - picked;
+    return {phases, total: phases.reduce((n, p) => n + p.items.length, 0), moreNew};
   }
 
   // 课表加上今天的作答记录，得到现在做到哪里。答错的题排到本阶段最后，答对一次才算过。
@@ -764,7 +782,8 @@
        engine.lessons    本周课堂：[{points: [知识点 id], from: 'YYYY-MM-DD', until: 'YYYY-MM-DD'}]，期内这些知识点优先
        engine.drill      加练记录怎么算：'stats'（默认，只计入统计）或 'schedule'（当成正式复习），见 drillMode
        engine.drillSize  加练一组几题，默认 10
-       engine.firstGap   1 以上的整数：第一次见就答对的题隔这么多天再来（不写是明天），见 firstGapOf */
+       engine.firstGap   1 以上的整数：第一次见就答对的题隔这么多天再来（不写是明天），见 firstGapOf
+       engine.oneWord    true：今天的课表里同一个词只出一道单词题，见 oneWordOn 和 buildPlan */
   const HALF_LIFE = 14;               // 14 天前的作答，分量减半
   const FRESH_WEIGHT = 0.5;           // 第一次见就答错，多半是还没学，分量减半
   const LAPSE_COST = 1.3;             // 答对过又答错，比一般的错更说明没记牢
