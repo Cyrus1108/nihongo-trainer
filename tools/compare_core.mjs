@@ -1,6 +1,7 @@
 // 比新旧两版核心：同一份记录，分别用旧的和新的 app/core.js 算，逐项比。只读，不写任何东西。
-// 用法：node tools/compare_core.mjs --old <旧的 core.js 文件> --log <一份 jsonl 记录> [--today YYYY-MM-DD] [--raw-order] [--late-check]
+// 用法：node tools/compare_core.mjs --old <旧的 core.js 文件> --log <一份 jsonl 记录> [--today YYYY-MM-DD] [--raw-order] [--late-check] [--engine '<JSON>']
 //   --today      今天是哪天（默认是记录里最晚的日期）。
+//   --engine     一段 JSON 对象，盖到 config.json 的 engine 上，两边都用它算（比如 '{"firstGap":3}'）。不给时照 config.json。
 //   --raw-order  不过整理（tidyLog），记录按文件里的先后原样交给两边（旧版没有 tidyLog 时也是这样）。
 //   --late-check 把 --log 当成「今天晚到的记录已经追加在后面」的文件，检查：
 //                (a) 新版今天的课表、加练、自选、摸底 == 旧版在「去掉晚到记录」的那份上算出来的（去掉哪些，这里照规则原文另算，不用新版的结果）；
@@ -165,6 +166,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   const today = opt.today || raw.reduce((m, r) => (r && typeof r.d === 'string' && r.d > m ? r.d : m), '0000-00-00');
   if (!DAY.test(today)) { console.error(`--today 要写成 YYYY-MM-DD：${today}`); process.exit(2); }
   const {items, points, cfg} = repoContent(New);
+  if (opt.engine !== undefined) {   // 两边都用这份开关算（旧版不认的开关等于没开）
+    let over; try { over = JSON.parse(opt.engine); } catch (e) { console.error(`--engine 不是合法的 JSON（${e.message}）：${opt.engine}`); process.exit(2); }
+    if (!over || typeof over !== 'object' || Array.isArray(over)) { console.error(`--engine 要是一个 JSON 对象：${opt.engine}`); process.exit(2); }
+    cfg.engine = Object.assign({}, cfg.engine || {}, over);
+    console.log(`config.engine 盖了 ${Object.keys(over).join('、')}：${JSON.stringify(cfg.engine)}`);
+  }
   const t0 = Date.now();
   const r = compareCores({Old, New, items, points, cfg, raw, today, rawOrder: !!opt['raw-order'], lateCheck: !!opt['late-check']});
   console.log(`记录 ${raw.length} 条${unreadable ? `（另有 ${unreadable} 行读不懂，跳过）` : ''}，今天 ${today}，题库 ${items.length} 道${opt['raw-order'] ? '，不过整理' : ''}${opt['late-check'] ? '，晚到的两种比法' : ''}。`);

@@ -3,6 +3,7 @@
 // 用法：node tools/sim_load.mjs <记录的副本> [--days 56] [--new 每天新题] [--cap 复习上限] [--prev 复习答对的比例 0.85]
 //        [--pnew 新题第一次答对的比例 0.78] [--groups 每天摸几组底 2] [--known 摸底认得的比例 0.52] [--seed 1] [--start 起始日期]
 // 没给 --new、--cap 就用 config.json 里的。答对的比例是假设的，结果只能看趋势。
+// --engine '<JSON>'：一段 JSON 对象，盖到 config.json 的 engine 上再算（比如 '{"firstGap":3,"oneWord":true}'）。不给时照 config.json。
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -24,6 +25,12 @@ if (existsSync(privDir) && (opt.private || (typeof cfg.privateAudio === 'string'
 const items = Core.mergePacks(packs).items;
 if (opt.new !== null) cfg.newPerDay = opt.new;
 if (opt.cap !== null) cfg.reviewCap = opt.cap;
+if (opt.engine !== undefined) {
+  let over; try { over = JSON.parse(String(opt.engine)); } catch (e) { console.error(`--engine 不是合法的 JSON（${e.message}）：${opt.engine}`); process.exit(2); }
+  if (!over || typeof over !== 'object' || Array.isArray(over)) { console.error(`--engine 要是一个 JSON 对象：${opt.engine}`); process.exit(2); }
+  cfg.engine = Object.assign({}, cfg.engine || {}, over);
+  console.log(`config.engine 盖了 ${Object.keys(over).join('、')}：${JSON.stringify(cfg.engine)}`);
+}
 // 和页面一样先过 Core.tidyLog（丢掉坏的、去掉重复的、按 (d, t) 排好，日期比今天还晚的不算）；读不懂的行跳过
 const raw = []; let unreadable = 0;
 for (const l of readFileSync(logFile, 'utf8').split(/\r?\n/)) { if (!l.trim()) continue; try { raw.push(JSON.parse(l)); } catch { unreadable++; } }

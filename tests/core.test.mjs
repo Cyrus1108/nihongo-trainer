@@ -1644,3 +1644,112 @@ test('显示字段：真实题库里文法题印在学习页上的日语，有�
   assert.equal(wm.length, 3);
   for (const it of wm) { assert.ok(/⟦m:/.test(it.qShow) && /⟦n:/.test(it.qShow) && /⟦m:/.test(it.whyShow) && /成分/.test(it.prov), it.id); }
 });
+
+/* ==================== 复习减负（2026-11-17）：第一次见就答对的题隔几天再来（engine.firstGap） ==================== */
+const START_SRC = srcAt('0104da3d18a964685cc613f75c2a57b5f4374743');   // 开工时 main 上的 core.js（还没有 firstGap、oneWord）
+const FG = more => ({newPerDay: 6, reviewCap: 40, engine: Object.assign({firstGap: 3}, more || {})});
+
+test('第一次答对隔几天：第一次答对到期是那天加 3；第一次答错是明天；第二次答对升到 7；不写开关是明天', () => {
+  const D4 = Core.addDays(D1, 3), eng = {firstGap: 3};
+  let s = Core.replay([rec(D1, 'g1', true)], undefined, eng).get('g1');
+  assert.equal(s.interval, 3); assert.equal(s.due, D4);
+  s = Core.replay([rec(D1, 'g1', true), rec(D4, 'g1', true)], undefined, eng).get('g1');
+  assert.equal(s.interval, 7); assert.equal(s.due, Core.addDays(D4, 7));
+  s = Core.replay([rec(D1, 'g1', false)], undefined, eng).get('g1');
+  assert.equal(s.interval, 0); assert.equal(s.due, D2);
+  s = Core.replay([rec(D1, 'g1', false), rec(D2, 'g1', true)], undefined, eng).get('g1');   // 第一条答错以后再答对：照旧从 0 升到 1
+  assert.equal(s.interval, 1); assert.equal(s.due, D3);
+  // 没到期就提前答对：照旧从现在的间隔升一级，不看到没到期
+  s = Core.replay([rec(D1, 'g1', true), rec(D2, 'g1', true)], undefined, eng).get('g1');
+  assert.equal(s.interval, 7);
+  // 同一天第一条答对、之后重做答错：只有第一条改排程
+  s = Core.replay([rec(D1, 'g1', true), rec(D1, 'g1', false)], undefined, eng).get('g1');
+  assert.equal(s.interval, 3); assert.equal(s.tries, 2);
+  // 不写开关，或者写的不是 1 以上的整数：明天
+  for (const e of [undefined, null, {}, {firstGap: 0}, {firstGap: -3}, {firstGap: 2.5}, {firstGap: '3'}, {firstGap: true}, {firstGap: NaN}]) {
+    s = Core.replay([rec(D1, 'g1', true)], undefined, e).get('g1');
+    assert.equal(s.interval, 1, JSON.stringify(e)); assert.equal(s.due, D2, JSON.stringify(e));
+  }
+  s = Core.replay([rec(D1, 'g1', true)], undefined, {firstGap: 5}).get('g1');
+  assert.equal(s.due, Core.addDays(D1, 5));
+  assert.equal(Core.replay([rec(D1, 'g1', true), rec(Core.addDays(D1, 5), 'g1', true)], undefined, {firstGap: 5}).get('g1').interval, 7);
+});
+
+test('第一次答对隔几天：摸底给的天数不受影响（摸底题答对、认得的词其余的题答对）；摸底不认得的词其余的题照这个开关走', () => {
+  const pool = [...word3('猫', 'pW'), ...word3('犬', 'pW'), wq('v-x', 'x', 'pX')];
+  const on = Object.assign({}, ON, {firstGap: 3});
+  const later = Core.addDays(D1, 40);
+  const log = [place(D1, '猫-p', true), place(D1, '犬-p', false), rec(later, '猫-m', true), rec(D2, '犬-m', true), rec(D2, 'v-x', true)];
+  const st = Core.replay(log, undefined, on, pool), off = Core.replay(log, undefined, ON, pool);
+  assert.equal(st.get('猫-p').interval, Core.placeGap('猫-p'));        // 摸底题答对：16 到 30 天，和不开一样
+  assert.deepEqual(st.get('猫-p'), off.get('猫-p'));
+  assert.equal(st.get('猫-m').interval, Core.placeGap('猫-m'));        // 认得的词其余的题第一次答对：同上
+  assert.deepEqual(st.get('猫-m'), off.get('猫-m'));
+  assert.equal(st.get('犬-p').interval, 0); assert.equal(st.get('犬-p').due, D2);   // 摸底答错：明天
+  assert.equal(st.get('犬-m').interval, 3); assert.equal(off.get('犬-m').interval, 1);   // 不认得的词其余的题：普通的第一次答对
+  assert.equal(st.get('v-x').interval, 3);                              // 没有摸底题的词
+  // 摸底关着时，带 place 的记录当普通记录算，第一次答对就是 3
+  assert.equal(Core.replay([place(D1, '猫-p', true)], undefined, {firstGap: 3}, pool).get('猫-p').interval, 3);
+});
+
+test('第一次答对隔几天：加练不受影响（第一条是加练的不建状态；学过以后的加练照加练的规矩，和不开时一样）', () => {
+  const dr = (d, item, ok) => rx(d, item, ok, {drill: 1});
+  for (const drill of ['stats', 'schedule']) {
+    const on = {firstGap: 3, drill}, off = {drill};
+    // 第一条是加练：不算，之后第一条正式的答对才是「第一次」
+    const a = Core.replay([dr(D1, 'g1', true), rec(D2, 'g1', true)], undefined, on).get('g1');
+    assert.equal(a.interval, 3); assert.equal(a.due, Core.addDays(D2, 3));
+    // 学过以后的加练：开不开 firstGap 都一样（第一条答错，所以两边的起点一样）
+    const log = [rec(D1, 'g1', false), dr(D2, 'g1', true), dr(D3, 'g1', false), rec(Core.addDays(D1, 5), 'g1', true), dr(Core.addDays(D1, 6), 'g1', true)];
+    assert.deepEqual(Core.replay(log, undefined, on).get('g1'), Core.replay(log, undefined, off).get('g1'), drill);
+  }
+});
+
+test('第一次答对隔几天：所有从记录重算的地方同一个口径（课表、未来到期、留存；弱项和难题开不开一样）', () => {
+  const pool = [mk('g1', 'pA'), mk('g2', 'pA'), mk('g3', 'pB')];
+  const log = [rec(D1, 'g1', true), rec(D1, 'g2', false), rec(D1, 'g3', true), rec(D2, 'g2', true)];
+  const D4 = Core.addDays(D1, 3), on = FG(), off = {newPerDay: 6, reviewCap: 40};
+  // D2 的课表：不开时三道都到期；开着时只有答错的 g2
+  assert.deepEqual(ids(Core.buildPlan(pool, log.slice(0, 3), D2, off, 0).phases[0].items).sort(), ['g1', 'g2', 'g3']);
+  assert.deepEqual(ids(Core.buildPlan(pool, log.slice(0, 3), D2, on, 0).phases[0].items), ['g2']);
+  // D4：开着时 g1、g3 到期，g2（D2 答对，1 天，D3 到期）也还在
+  assert.deepEqual(ids(Core.buildPlan(pool, log, D4, on, 0).phases[0].items).sort(), ['g1', 'g2', 'g3']);
+  const f = Core.forecast(pool, log, D2, 5, on.engine);
+  assert.equal(f.today, 0); assert.deepEqual(f.days.map(x => x.n), [1, 2, 0, 0, 0]);   // D3 g2；D4 g1、g3
+  // 留存：D2 答 g1 时，不开是到期复习（算），开着是没到期（不算）
+  const l2 = [rec(D1, 'g1', true), rec(D2, 'g1', true)];
+  assert.equal(Core.retention(pool, l2, D2, {}).all.d7.n, 1);
+  assert.equal(Core.retention(pool, l2, D2, {firstGap: 3}).all.d7.n, 0);
+  assert.deepEqual(Core.weakness(pool, log, D4, {firstGap: 3}), Core.weakness(pool, log, D4, {}));
+  assert.deepEqual(Core.leeches(pool, log, D4, {all: true}, {firstGap: 3}), Core.leeches(pool, log, D4, {all: true}, {}));
+});
+
+test('第一次答对隔几天：不写开关、写错的值时和开工时（0104da3）逐项一样（编出来的记录、三种配置，同一套比法）', () => {
+  let n = 0, total = 0;
+  const bad = [undefined, 0, '3', 2.5];
+  for (let k = 0; k < 24; k++) {
+    const base = SYN_CFGS[k % 3], days = 4 + (k * 5) % 18, today = Core.addDays(D1, days - 1);
+    const fgv = bad[k % 4], cf = fgv === undefined ? base : Object.assign({}, base, {engine: Object.assign({}, base.engine || {}, {firstGap: fgv})});
+    const raw = genLog({items: SYN, cfg: base, seed: 1700 + k, days, start: D1, todayN: 2 + k % 7, places: k % 2 ? 3 : 0, drills: 0.15});
+    const r = compareCores({Old: coreFrom(START_SRC), New: Core, items: SYN, points: SYN_PTS, cfg: cf, raw, today});
+    assert.deepEqual(r.diffs, [], `第 ${k} 份（firstGap ${JSON.stringify(fgv)}）`);
+    total += r.total; n++;
+  }
+  console.log(`firstGap 没开：和 0104da3 比了 ${n} 份记录、${total} 项`);
+});
+
+test('记住的跟着开关走：同一份记录同一天，打开 firstGap 课表和加练跟着变，关掉又变回来，每一次都和什么都没记住时一样', () => {
+  const cf = SYN_CFGS[1], today = Core.addDays(D1, 9);
+  const log = genLog({items: SYN, cfg: cf, seed: 77, days: 10, start: D1, todayN: 3, drills: 0.1});
+  const withFg = v => Object.assign({}, cf, {engine: Object.assign({}, cf.engine, {firstGap: v})});
+  const out = (C, c) => ({plan: C.buildPlan(SYN, log, today, c, 0), drill: [0, 1].map(round => C.buildDrill(SYN, log, today, c, {round})),
+    custom: C.buildDrill(SYN, log, today, c, {scope: 'all', size: Infinity})});
+  const a = out(Core, cf), b = out(Core, withFg(3)), c = out(Core, cf), d = out(Core, withFg(5)), e = out(Core, withFg(3));
+  assert.notDeepEqual(b.plan, a.plan, '打开以后今天的课表要变');
+  assert.notDeepEqual(b.custom, a.custom, '打开以后自选（加练的底子）要变');
+  assert.deepEqual(c, a, '关掉以后变回来');
+  assert.notDeepEqual(d.plan, b.plan, '换成 5 天又不一样');
+  assert.deepEqual(e, b, '换回 3 天变回来');
+  for (const [x, cc] of [[a, cf], [b, withFg(3)], [d, withFg(5)]]) assert.deepEqual(x, out(blankCore(), cc));
+  assert.deepEqual(out(Core, withFg('3')), a, '写错的值和不写是同一份');
+});
