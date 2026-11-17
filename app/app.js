@@ -1270,7 +1270,8 @@ function wordFacts(w) {
     const re = new RegExp(`^${reEsc(w)}(?:（[^）]*）)?，([^。]+)。`);
     for (const i of list) { const m = re.exec(i.why || ''); if (m) { mean = m[1]; break; } }
   }
-  const ex = (list.find(i => i.ex && typeof i.ex.furigana === 'string') || {}).ex || null;
+  // 例句：ex 里有 ja 就算有（来源那句没注音时没有 furigana，2026-11-17 起照样出，只是不带读音）
+  const ex = (list.find(i => i.ex && (typeof i.ex.furigana === 'string' || (typeof i.ex.ja === 'string' && i.ex.ja))) || {}).ex || null;
   return {list, read, mean, ex};
 }
 // 读法题（题干就是那个词，答案是读音：看汉字选读音、看汉字打读音）的中文意思，和词页上「意思」那一行同一个来源。别的题、查不到意思的词是空的
@@ -1431,6 +1432,8 @@ const seeHTML = (ids, label = true) => (ids.length ? `<p class="see">${label ? '
 // 知识点页把讲解里列的词（learn.words）的题也算进来
 const pageIds = t => [...new Set((t.kind === 'w' ? (wordsOf().get(t.id) || [])
   : pointItems(t.id).concat(...learnWords(pointById.get(t.id)).map(w => wordsOf().get(w)))).map(i => i.id))];
+// 例句的日语：有 furigana 照旧画注音；没有就原样显示 ja（只转义，不当标记解析，句子里碰巧有 { | } 也不会变成注音）
+const exJaHTML = ex => (typeof ex.furigana === 'string' ? furi(ex.furigana) : esc(ex.ja));
 // 例句的中文：题库里 ex.zh 是非空的字符串才算有（旧题库没有这一项）
 const exZh = ex => (ex && typeof ex.zh === 'string' && ex.zh.trim() ? ex.zh : '');
 // 点「看意思」：键换成那句中文，另起一行排在日语下面。点开以后不收回去；不加动效
@@ -1459,7 +1462,7 @@ function renderLearn() {
       <p class="k">题库 ${f.list.length} 道 · 答错过 ${missN} 道</p>${seeHTML(pointsOfWord(t.id).map(x => x.id))}</section>`);
     if (pin) out.push(pin);
     // 例句的中文（2026-11-17 他要的）：先只给日语，点「看意思」才出中文。每次进这一页都整份重画，所以总是收起的；点之前中文不进页面
-    if (f.ex) out.push(`<section class="lsec in" data-sec="ex"><h2>例句</h2><p class="ex-ja" lang="ja">${furi(f.ex.furigana)}</p>${exZh(f.ex) ? '<button class="btn ex-zh-btn" type="button" data-exzh>看意思</button>' : ''}</section>`);
+    if (f.ex) out.push(`<section class="lsec in" data-sec="ex"><h2>例句</h2><p class="ex-ja" lang="ja">${exJaHTML(f.ex)}</p>${exZh(f.ex) ? '<button class="btn ex-zh-btn" type="button" data-exzh>看意思</button>' : ''}</section>`);
     out.push(itemsSec(f.list));
   } else {
     const p = pointById.get(t.id), s = stats.get(t.id) || {level: 1};
@@ -2717,7 +2720,24 @@ async function selfTest() {
           if (learnEl.querySelector('button[data-exzh]') || learnEl.querySelector('.ex-zh') || (hasEx(wn) && !learnEl.querySelector('[data-sec="ex"] .ex-ja'))) fail.push('没中文的词出了键');
           while (view === 'learn') { press('Escape'); await tick(OUT_MS + 60); }
         }
-        out.exZh = {with: wz || '', without: wn || '', withoutHasEx: !!wn && hasEx(wn), note: wz ? '' : '题库里没有带 ex.zh 的词：进页收起、点开、再进收起这一半没测到'};
+        // 例句没有 furigana 的词（2026-11-17）：照样出「例句」那一节，日语是 ja 原样；有中文的出「看意思」，点开和题库一字不差
+        const wf = ws.find(w => { const e = wordFacts(w).ex; return e && typeof e.furigana !== 'string' && exZh(e); });
+        if (wf) {
+          const e = wordFacts(wf).ex;
+          openPage({kind: 'w', id: wf}); await tick(OUT_MS + 60);
+          const j = learnEl.querySelector('[data-sec="ex"] .ex-ja'), b = learnEl.querySelector('button[data-exzh]');
+          if (!j || j.textContent !== e.ja || j.querySelector('ruby') || !b || learnEl.textContent.includes(e.zh)) fail.push('没注音的例句没出或不对');
+          if (b) { click(b); await tick(20); }
+          const p = learnEl.querySelector('[data-sec="ex"] .ex-zh');
+          if (!p || p.textContent !== e.zh) fail.push('没注音的例句点了没出中文');
+          while (view === 'learn') { press('Escape'); await tick(OUT_MS + 60); }
+        }
+        // 数：题库里带 ex 的词，页面（wordFacts）认得出例句的有几个；按题目 id 的级别前缀分
+        const cnt = {};
+        for (const w of ws) { const l = wordsOf().get(w), lv = (/^(n\d)-/.exec((l.find(i => i.ex) || {}).id || '') || [])[1]; if (!lv) continue;
+          const c = cnt[lv] || (cnt[lv] = [0, 0]); c[0]++; if (hasEx(w)) c[1]++; }
+        if (Object.values(cnt).some(([a, b]) => a !== b)) fail.push('带 ex 的词有认不出例句的 ' + JSON.stringify(cnt));
+        out.exZh = {with: wz || '', without: wn || '', withoutHasEx: !!wn && hasEx(wn), noFuri: wf || '', count: cnt, note: wz ? '' : '题库里没有带 ex.zh 的词：进页收起、点开、再进收起这一半没测到'};
         ck('ex-zh', !fail.length, `${fail.join('；')} ${JSON.stringify(out.exZh)}`);
       }
       {   // 不出题的知识页「日期的念法」（2026-11-15）：从「二十日」的页点进去；页上一个词一行；点一个词再返回回到这一页；
