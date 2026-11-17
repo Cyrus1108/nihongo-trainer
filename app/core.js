@@ -35,6 +35,13 @@
   //   'schedule'：当成正式复习。答错照常归零；到期了答对照常升级；没到期就答对不升级，
   //               免得提前做一次就把间隔从 16 天推到 35 天。
   const drillMode = eng => (eng && eng.drill === 'schedule' ? 'schedule' : 'stats');
+  // 第一次见就答对的题隔几天再来（cfg.engine.firstGap，2026-11-17 加的）。1 以上的整数才算数，别的（没写、0、小数、字符串）当没开，返回 0。
+  // 开着时只改一件事：一道题的第一条记录（之前没有状态、这条不是加练）答对了、摸底的规则又没给它天数时，间隔记成这个数，
+  // 到期日是那一天加这么多天；之后答对照旧从这个间隔升一级（3 之后是 7）。第一次答错、加练、摸底给的天数都不变。
+  const firstGapOf = eng => (eng && Number.isInteger(eng.firstGap) && eng.firstGap >= 1 ? eng.firstGap : 0);
+  // 同一个词一天只出一道题（cfg.engine.oneWord，2026-11-17 加的）：写 true 才算开。只管今天的课表（buildPlan），
+  // 加练、自选练习、学习页的「练这 N 题」、摸底一律不变。「同一个词」只看单词题，按 wordKey 认。
+  const oneWordOn = eng => !!(eng && eng.oneWord === true);
 
   /* ---------- 整理作答记录 ----------
      所有读记录的地方都先过它（页面开机、教练周报、模拟）。排程只看记录的先后，不读 t，所以先后要在这里定好。
@@ -136,7 +143,8 @@
 
   // 一条记录对排程的作用。改了排程返回 true。
   // pr 是摸底的重算状态（placeRun），只在 engine.placement 开着、又给了题库时才有；没有时和加摸底之前一模一样。
-  function step(st, r, sched, pr) {
+  // fg 是 firstGapOf(engine)：0 时和加这个开关之前一模一样。
+  function step(st, r, sched, pr, fg) {
     let s = st.get(r.item);
     const isNew = !s && !isDrill(r);
     if (pr) placeNote(pr, r, isNew);
@@ -150,7 +158,7 @@
       if (s.lastDay === r.d) return false;
     }
     s.lastDay = r.d;
-    const gap = pr && isNew && r.ok ? placeSkip(pr, r) : 0;
+    const gap = (pr && isNew && r.ok ? placeSkip(pr, r) : 0) || (fg && isNew && r.ok ? fg : 0);
     if (r.ok) { s.interval = gap || nextInterval(s.interval); s.reps++; }
     else { s.interval = 0; s.lapses++; }
     s.due = addDays(r.d, Math.max(1, s.interval));
@@ -162,10 +170,10 @@
   // eng 是 cfg.engine，决定加练记录怎么算；items 是题库，只有 eng.placement 开着时才用到（摸底的规则要知道哪些题是同一个词）。
   // 摸底开着时，返回的 Map 上另挂一个 place（见 placeFinish），其余和以前一样。
   function replay(log, beforeDay, eng, items) {
-    const st = new Map(), sched = drillMode(eng) === 'schedule', pr = placeRun(items, eng);
+    const st = new Map(), sched = drillMode(eng) === 'schedule', pr = placeRun(items, eng), fg = firstGapOf(eng);
     for (const r of log) {
       if (beforeDay && r.d >= beforeDay) continue;
-      step(st, r, sched, pr);
+      step(st, r, sched, pr, fg);
     }
     if (pr) st.place = placeFinish(pr);
     return st;
@@ -173,16 +181,17 @@
 
   /* ---------- 记住算过的（一天只算一次「今天开始时」，回主界面的几遍加练共用一份底子） ----------
      键里是结果真正依赖的所有东西：题库（逐道比对象，长度也要一样：页面的 pool() 每次是新过滤的数组，日语语音后到时听力题会多出来或少掉）、
-     用到的那一段记录（逐条比对象，长度也要一样：同样条数、中间换了一条也认得出来）、今天、加练记不记进排程、摸底开没开。
+     用到的那一段记录（逐条比对象，长度也要一样：同样条数、中间换了一条也认得出来）、今天、加练记不记进排程、摸底开没开、
+     第一次答对隔几天（firstGap，规整以后的数）、一个词一天一道开没开（oneWord；它不改重算，放进来只是为了换开关时一定重算）。
      比一遍是几千、几万次引用比较，比重算便宜得多。只记最近的一份。
      记住的结果只读：拿到的人只查不改（step 会原地改状态，所以「现在的状态」照旧每次整份重放，不从这里接着放）。 */
-  function memoKey(items, recs, today, eng) { return {items: items.slice(), recs, today, sched: drillMode(eng), pon: placeOn(eng)}; }
+  function memoKey(items, recs, today, eng) { return {items: items.slice(), recs, today, sched: drillMode(eng), pon: placeOn(eng), fg: firstGapOf(eng), ow: oneWordOn(eng)}; }
   function sameArr(a, b) {
     if (a.length !== b.length) return false;
     for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
     return true;
   }
-  const sameKey = (a, b) => a.today === b.today && a.sched === b.sched && a.pon === b.pon && sameArr(a.items, b.items) && sameArr(a.recs, b.recs);
+  const sameKey = (a, b) => a.today === b.today && a.sched === b.sched && a.pon === b.pon && a.fg === b.fg && a.ow === b.ow && sameArr(a.items, b.items) && sameArr(a.recs, b.recs);
   // 今天开始时：今天以前的记录（按原来的先后）和重放出来的状态。buildPlan 和弱项分（weakBefore）用。
   // 弱项分用到时才算，记在同一份上（weak）。
   let startMemo = null;
@@ -352,8 +361,18 @@
       const eff = new Map(due.map(i => [i.id, addDays(before.get(i.id).due, -pri.shift(i))]));
       due.sort((a, b) => cmpStr(eff.get(a.id), eff.get(b.id)) || cmpStr(before.get(a.id).due, before.get(b.id).due));
     } else due.sort((a, b) => (before.get(a.id).due < before.get(b.id).due ? -1 : before.get(a.id).due > before.get(b.id).due ? 1 : 0));
-    const review = due.slice(0, cfg.reviewCap);
-    for (const i of due.slice(cfg.reviewCap)) if (tried.has(i.id)) review.push(i);
+    // 同一个词一天只出一道题（engine.oneWord，见 oneWordOn）：今天已经正式答过的单词题先把它们的词占了，而且一律留在原位；
+    // 别的单词题从前往后走，一个词只留排最前的那一道。
+    const ow = oneWordOn(eng), isV = i => i.skill === 'vocab';
+    const triedWords = ow ? new Set(items.filter(i => isV(i) && tried.has(i.id)).map(wordKey)) : null;
+    const oneEach = (list, taken) => list.filter(i => {
+      if (!isV(i) || tried.has(i.id)) return true;
+      const w = wordKey(i); if (taken.has(w)) return false;
+      taken.add(w); return true;
+    });
+    const dueList = ow ? oneEach(due, new Set(triedWords)) : due;   // 跳过的仍然到期，之后的日子再出
+    const review = dueList.slice(0, cfg.reviewCap);
+    for (const i of dueList.slice(cfg.reviewCap)) if (tried.has(i.id)) review.push(i);
 
     const unseen = items.filter(i => !before.has(i.id) && (!pl || placeOpen(pl, i, today)));
     const target = Math.max(0, cfg.newPerDay + (extra || 0));
@@ -365,6 +384,9 @@
       const head = pools.vocab.filter(i => fr(i) !== undefined).sort((a, b) => fr(a) - fr(b));
       if (head.length) pools.vocab = head.concat(pools.vocab.filter(i => fr(i) === undefined));
     }
+    // oneWord：单词那一池排好先后以后，去掉「它的词今天的复习里已经有了」和「它的词在这一池里前面已经出现过」的题，再算名额。
+    // 今天已经答过的题照样留在原位（它们的词先算占了），不然名额往后挪，课表做到一半会多出一题。被去掉的仍是没学过的题，之后的日子会出。
+    if (ow) pools.vocab = oneEach(pools.vocab, new Set([...triedWords, ...review.filter(isV).map(wordKey)]));
     const share = Object.assign({vocab: 0.3, listening: 0.25}, cfg.share || {});
     const want = {vocab: Math.round(target * share.vocab), listening: Math.round(target * share.listening)};
     want.grammar = Math.max(0, target - want.vocab - want.listening);
@@ -382,7 +404,9 @@
       {key: 'listening', name: '听力', items: fresh.listening},
     ].filter(p => p.items.length);
     const picked = fresh.vocab.length + fresh.grammar.length + fresh.listening.length;
-    return {phases, total: phases.reduce((n, p) => n + p.items.length, 0), moreNew: unseen.length - picked};
+    // moreNew：「再来一组」还能加进几道新题。oneWord 开着时，可能还有没学过的题，但它们的词今天已经有题了，加不进来，这些不算。
+    const moreNew = ow ? SKILLS.reduce((n, k) => n + pools[k].filter(i => !have.has(i.id) && !tried.has(i.id)).length, 0) : unseen.length - picked;
+    return {phases, total: phases.reduce((n, p) => n + p.items.length, 0), moreNew};
   }
 
   // 课表加上今天的作答记录，得到现在做到哪里。答错的题排到本阶段最后，答对一次才算过。
@@ -757,7 +781,9 @@
        engine.weak       true：按弱项排先后（复习超过上限时先保弱项；文法和听力的新题先开弱的知识点）
        engine.lessons    本周课堂：[{points: [知识点 id], from: 'YYYY-MM-DD', until: 'YYYY-MM-DD'}]，期内这些知识点优先
        engine.drill      加练记录怎么算：'stats'（默认，只计入统计）或 'schedule'（当成正式复习），见 drillMode
-       engine.drillSize  加练一组几题，默认 10 */
+       engine.drillSize  加练一组几题，默认 10
+       engine.firstGap   1 以上的整数：第一次见就答对的题隔这么多天再来（不写是明天），见 firstGapOf
+       engine.oneWord    true：今天的课表里同一个词只出一道单词题，见 oneWordOn 和 buildPlan */
   const HALF_LIFE = 14;               // 14 天前的作答，分量减半
   const FRESH_WEIGHT = 0.5;           // 第一次见就答错，多半是还没学，分量减半
   const LAPSE_COST = 1.3;             // 答对过又答错，比一般的错更说明没记牢
@@ -775,12 +801,14 @@
   // 当天的重做不算事件（刚看过答案）；加练也不算（是练习不是测验，不该把分数洗好）。
   // lastDay 给了的话，这一天之后的记录不看。
   // items 和 peng 给了、而且 peng.placement 开着时，按摸底的规则重算；摸底的记录不算事件，但记作这题见过（之后的复习不当第一次见）。
+  // 第一次答对隔几天（firstGap）跟着 peng 走：weakness、leeches、加练的底子给 eng 传的是 null（只为了加练记录不进排程），
+  // peng 才是真的开关。这样 wasDue（留存用）和 replay 是同一个口径。
   function scan(log, eng, lastDay, items, peng) {
-    const sched = drillMode(eng) === 'schedule', st = new Map(), last = new Map(), events = [], pr = placeRun(items, peng);
+    const sched = drillMode(eng) === 'schedule', st = new Map(), last = new Map(), events = [], pr = placeRun(items, peng), fg = firstGapOf(peng);
     for (const r of log) {
       if (lastDay && r.d > lastDay) continue;
       const s0 = st.get(r.item), wasDue = !!(s0 && s0.due && s0.due <= r.d);
-      step(st, r, sched, pr);
+      step(st, r, sched, pr, fg);
       if (isDrill(r)) continue;
       const h = last.get(r.item);
       if (h && h.d === r.d) continue;

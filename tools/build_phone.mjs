@@ -1,5 +1,7 @@
 // 做出手机版要发布的那一份：同一份页面、题库和录音，加上 tools/phone/ 里的接线，进度改存到 claude.ai 给这个网页的数据库。
-// 用法：node tools/build_phone.mjs --out <输出文件夹> --log <作答记录的副本>
+// 用法：node tools/build_phone.mjs --out <输出文件夹> --log <作答记录的副本> [--engine '<JSON>']
+//   --engine  一段 JSON 对象，各项盖到打出来的 state.json 的 config.engine 上（只盖给的那几项，别的照 config.json）。
+//             仓库里的 config.json 不动。不给时打出来的和不认这个参数时逐字节一样。
 // 只读项目里的文件，只写输出文件夹。不带 content-private/（只限私人使用的素材不能传到网上）。
 // 输出：index.html（要发布的页面）、local.html（本机核对用，外面套了发布时会套的壳）、state.json、seed-log.json、audio/、
 //       files-1.json 和 files-2.json（两次发布各带哪些文件；读法的录音连同它的登记表放第二次）。
@@ -15,6 +17,13 @@ const out = path.resolve(opt.out);
 if (out === root || root.startsWith(out + path.sep) || out.startsWith(path.join(root, 'app')) || out.startsWith(path.join(root, 'content'))) { console.error('输出文件夹不能是项目本身或它的 app、content'); process.exit(2); }
 const read = f => readFileSync(path.join(root, f), 'utf8').replace(/\r\n/g, '\n');
 const fail = m => { console.error(m); process.exit(1); };
+// --engine：先读懂再往下做，写坏了在写任何文件之前停下
+let engineOver = null;
+if ('engine' in opt) {
+  if (typeof opt.engine !== 'string' || !opt.engine.trim()) fail('--engine 后面要跟一段 JSON，比如 --engine \'{"firstGap":3}\'');
+  try { engineOver = JSON.parse(opt.engine); } catch (e) { fail(`--engine 不是合法的 JSON（${e.message}）：${opt.engine}`); }
+  if (!engineOver || typeof engineOver !== 'object' || Array.isArray(engineOver)) fail(`--engine 要是一个 JSON 对象（{…}），收到的是：${opt.engine}`);
+}
 
 /* ---------- 页面 ---------- */
 const html = read('app/index.html');
@@ -56,6 +65,7 @@ const packs = readdirSync(path.join(root, 'content')).filter(f => f.endsWith('.j
 });
 const config = JSON.parse(read('config.json'));
 for (const k of ['backupMirror', 'backupDir', 'privateAudio', 'browser']) delete config[k];   // 本机的路径和设置不带出去
+if (engineOver) config.engine = Object.assign({}, config.engine && typeof config.engine === 'object' ? config.engine : {}, engineOver);
 const clips = {};
 const clipIndex = JSON.parse(read('app/audio/items/index.json'));
 for (const [id, v] of Object.entries(clipIndex)) {
@@ -104,3 +114,4 @@ writeFileSync(path.join(out, 'files-2.json'), JSON.stringify(second));
 const kb = f => Math.round(readFileSync(path.join(out, f)).length / 1024);
 console.log(`页面 ${kb('index.html')} KB，题库和配置 ${kb('state.json')} KB（${packs.length} 个题库，${packs.reduce((n, p) => n + (p.items || []).length, 0)} 道题），电脑上的记录 ${seed.length} 条${bad ? `（另有 ${bad} 行读不了，没带）` : ''}`);
 console.log(`第一次发布带 ${first.length} 个文件，第二次带 ${second.length} 个（读法的录音）。输出在 ${out}`);
+if (engineOver) console.log(`config.engine 盖了 ${Object.keys(engineOver).join('、') || '（空的，什么都没盖）'}：${JSON.stringify(config.engine)}`);
