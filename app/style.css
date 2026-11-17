@@ -274,7 +274,7 @@ button{font:inherit;color:inherit}
 .rule .u .j span+span{margin-left:.9em}
 /* 带中文意思的例子：一组占一行，日语在前，中文意思用灰色跟在后面（做题页的中文意思也是灰色、正文大小） */
 .rule .u.pair{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 14px;margin-right:0}
-.rule .u .z{color:var(--dim)}
+.rule .u .z,.lsec .ex-zh{color:var(--dim)}   /* 单词页例句的中文（点「看意思」才出）和这里同一个样子 */
 /* 多条并列的东西一条一行：一行里最要紧的那一个（助词本身）用标题那一档的大字，结论和例句跟在右边 */
 .rule.keyed td{padding-top:12px;padding-bottom:12px}
 .rule td.big{font:700 var(--fs-title)/1.2 var(--ja);white-space:nowrap;padding-right:22px;vertical-align:middle}
@@ -344,6 +344,7 @@ b.a{font-weight:700;color:var(--hot2)}
 .facts dd[lang=ja]{font-family:var(--ja)}
 .ex-ja{line-height:2.1}
 .ex-ja rt{font:400 var(--fs-read)/1 var(--ja)}
+.lsec .ex-zh-btn{justify-self:start}   /* 「看意思」：现成的 .btn，不拉满整行 */
 .card.tap{cursor:pointer;transition:transform .12s var(--ease)}
 .card.tap:hover{transform:translateY(-2px)}
 .card.tap:active{transform:scale(.97)}

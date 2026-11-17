@@ -1431,6 +1431,17 @@ const seeHTML = (ids, label = true) => (ids.length ? `<p class="see">${label ? '
 // 知识点页把讲解里列的词（learn.words）的题也算进来
 const pageIds = t => [...new Set((t.kind === 'w' ? (wordsOf().get(t.id) || [])
   : pointItems(t.id).concat(...learnWords(pointById.get(t.id)).map(w => wordsOf().get(w)))).map(i => i.id))];
+// 例句的中文：题库里 ex.zh 是非空的字符串才算有（旧题库没有这一项）
+const exZh = ex => (ex && typeof ex.zh === 'string' && ex.zh.trim() ? ex.zh : '');
+// 点「看意思」：键换成那句中文，另起一行排在日语下面。点开以后不收回去；不加动效
+function showExZh(btn) {
+  const t = learnTop(), z = t && t.kind === 'w' ? exZh(wordFacts(t.id).ex) : '';
+  if (!z) return;
+  sfx.tick();
+  const p = document.createElement('p');
+  p.className = 'ex-zh'; p.lang = 'zh-Hans'; p.textContent = z;
+  btn.replaceWith(p);
+}
 function renderLearn() {
   if (replayOn) hush();   // 换到别的学习页：正在重听的那一句停下
   const t = learnTop(); if (!t) return;
@@ -1447,7 +1458,8 @@ function renderLearn() {
       ${facts.length ? `<dl class="facts">${facts.map(([k, v, l]) => `<dt>${k}</dt><dd${l ? ` lang="${l}"` : ''}>${esc(v)}</dd>`).join('')}</dl>` : ''}
       <p class="k">题库 ${f.list.length} 道 · 答错过 ${missN} 道</p>${seeHTML(pointsOfWord(t.id).map(x => x.id))}</section>`);
     if (pin) out.push(pin);
-    if (f.ex) out.push(`<section class="lsec in" data-sec="ex"><h2>例句</h2><p class="ex-ja" lang="ja">${furi(f.ex.furigana)}</p></section>`);
+    // 例句的中文（2026-11-17 他要的）：先只给日语，点「看意思」才出中文。每次进这一页都整份重画，所以总是收起的；点之前中文不进页面
+    if (f.ex) out.push(`<section class="lsec in" data-sec="ex"><h2>例句</h2><p class="ex-ja" lang="ja">${furi(f.ex.furigana)}</p>${exZh(f.ex) ? '<button class="btn ex-zh-btn" type="button" data-exzh>看意思</button>' : ''}</section>`);
     out.push(itemsSec(f.list));
   } else {
     const p = pointById.get(t.id), s = stats.get(t.id) || {level: 1};
@@ -1538,6 +1550,7 @@ wList.addEventListener('click', e => { const b = e.target.closest('.wrow'); if (
 vPrev.addEventListener('click', () => { const r = prevRec, it = r && itemById.get(r.id); if (it) openPage(pageOf(it), r); });
 learnEl.addEventListener('click', e => {
   const rp = e.target.closest('button[data-replay]'); if (rp) return replayPlay(rp);
+  const xz = e.target.closest('button[data-exzh]'); if (xz) return showExZh(xz);
   const s = e.target.closest('[data-see]'); if (s) return openLearn(s.dataset.see);
   const w = e.target.closest('[data-w]'); if (w) openPage({kind: 'w', id: w.dataset.w});
 });
@@ -2677,6 +2690,35 @@ async function selfTest() {
         out.words = pickW.length;
         ck('learn-words', !bad.length, bad.join(' '));
         while (view === 'learn') { press('Escape'); await tick(OUT_MS + 60); }
+      }
+      {   // 例句的中文（2026-11-17）：进页时页面上没有这句中文，点「看意思」才出、和题库一字不差，换到别的页再回来、关掉再开都又收起；没有中文的词不出键
+        const ws = [...wordsOf().keys()], hasEx = w => !!wordFacts(w).ex;
+        // 没中文的词：先挑有例句的；例句都译完了就退到没有例句的词（那样只测没有键）
+        const wz = ws.find(w => exZh(wordFacts(w).ex)), wn = ws.find(w => hasEx(w) && !exZh(wordFacts(w).ex)) || ws.find(w => !exZh(wordFacts(w).ex));
+        const fail = [];
+        const shut = zh => !learnEl.textContent.includes(zh) && !learnEl.innerHTML.includes(esc(zh)) && !learnEl.querySelector('.ex-zh');
+        if (wz) {
+          const zh = wordFacts(wz).ex.zh, other = ws.find(w => w !== wz);
+          openPage({kind: 'w', id: wz}); await tick(OUT_MS + 60);
+          const b = learnEl.querySelector('button[data-exzh]');
+          if (!shut(zh) || !b || b.textContent !== '看意思' || b.closest('.lsec').dataset.sec !== 'ex') fail.push('进页没收起或没有键');
+          if (b) { click(b); await tick(20); }
+          const p = learnEl.querySelector('[data-sec="ex"] .ex-zh');
+          if (!p || p.textContent !== zh || learnEl.querySelector('button[data-exzh]') || p.previousElementSibling !== learnEl.querySelector('[data-sec="ex"] .ex-ja')) fail.push('点了没出中文');
+          openPage({kind: 'w', id: other}); await tick(60); press('Escape'); await tick(60);   // 换到别的词再返回
+          if (learnEl.querySelector('h1').textContent !== wz || !shut(zh) || !learnEl.querySelector('button[data-exzh]')) fail.push('返回以后没收起');
+          while (view === 'learn') { press('Escape'); await tick(OUT_MS + 60); }
+          openPage({kind: 'w', id: wz}); await tick(OUT_MS + 60);   // 关掉再打开
+          if (!shut(zh) || !learnEl.querySelector('button[data-exzh]')) fail.push('再打开没收起');
+          while (view === 'learn') { press('Escape'); await tick(OUT_MS + 60); }
+        }
+        if (wn) {
+          openPage({kind: 'w', id: wn}); await tick(OUT_MS + 60);
+          if (learnEl.querySelector('button[data-exzh]') || learnEl.querySelector('.ex-zh') || (hasEx(wn) && !learnEl.querySelector('[data-sec="ex"] .ex-ja'))) fail.push('没中文的词出了键');
+          while (view === 'learn') { press('Escape'); await tick(OUT_MS + 60); }
+        }
+        out.exZh = {with: wz || '', without: wn || '', withoutHasEx: !!wn && hasEx(wn), note: wz ? '' : '题库里没有带 ex.zh 的词：进页收起、点开、再进收起这一半没测到'};
+        ck('ex-zh', !fail.length, `${fail.join('；')} ${JSON.stringify(out.exZh)}`);
       }
       {   // 不出题的知识页「日期的念法」（2026-11-15）：从「二十日」的页点进去；页上一个词一行；点一个词再返回回到这一页；
           // 「练这 N 题」的 N 照 focus 的口径（这些词里他做过、今天没到期、今天没练过的题）；地图上的卡片不画等级
