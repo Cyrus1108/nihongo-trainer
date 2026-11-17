@@ -1311,6 +1311,8 @@ const SYN_CFGS = [
   {newPerDay: 6, reviewCap: 40, engine: {weak: true, drill: 'stats', placement: true, placeSize: 6, lessons: [{points: ['pA', 'pW1'], from: D1}]}},
 ];
 const realCfg = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'config.json'), 'utf8'));
+// 和旧版核心比的测试用：仓库里的配置去掉旧版不认的开关（2026-11-17 起 config.json 打开了 firstGap、oneWord，旧版当没开，比出来就不一样了）
+const realCfgOld = () => { const c = realCfg(); if (c.engine) { c.engine = Object.assign({}, c.engine); for (const k of ['firstGap', 'oneWord', 'cover']) delete c.engine[k]; } return c; };
 
 test('晚到：认出来的就是「今天第一条后面、日期更早的」；不分正式、加练、摸底；坏的、重复的、日期比今天晚的不算', () => {
   const T = D3, Y = D2;
@@ -1431,7 +1433,7 @@ test('没有晚到时和以前一模一样：编出来的记录（按时到达�
     }
   }
   // 真实题库也比两份
-  const items = realItems(), cfgR = realCfg(), pts = [...new Set(items.flatMap(i => i.points))].map(id => ({id, name: id, group: 'G'}));
+  const items = realItems(), cfgR = realCfgOld(), pts = [...new Set(items.flatMap(i => i.points))].map(id => ({id, name: id, group: 'G'}));
   for (const k of [0, 1]) {
     const days = 4 + k * 3, today = Core.addDays(D1, days - 1);
     const base = genLog({items, cfg: cfgR, seed: 900 + k, days, start: D1, todayN: 15, places: 20});
@@ -1536,7 +1538,7 @@ test('随机对照：几百份编出来的记录（按时到达、乱序、晚�
       total += r.total; n++;
     }
   }
-  const items = realItems(), cfgR = realCfg(), pts = [...new Set(items.flatMap(i => i.points))].map(id => ({id, name: id, group: 'G'}));
+  const items = realItems(), cfgR = realCfgOld(), pts = [...new Set(items.flatMap(i => i.points))].map(id => ({id, name: id, group: 'G'}));
   for (const k of [0, 1, 2]) {
     const days = 3 + k * 2, today = Core.addDays(D1, days - 1);
     const base = genLog({items, cfg: cfgR, seed: 950 + k, days, start: D1, todayN: 12, places: 20});
@@ -1919,7 +1921,7 @@ test('只开规则一（或者 oneWord 不是 true）时，结果和代码里没
     assert.deepEqual(r.diffs, [], `第 ${k} 份（oneWord ${JSON.stringify(ov)}）`);
     total += r.total; n++;
   }
-  const items = realItems(), cfgR = realCfg(), pts = [...new Set(items.flatMap(i => i.points))].map(id => ({id, name: id, group: 'G'}));
+  const items = realItems(), cfgR = realCfgOld(), pts = [...new Set(items.flatMap(i => i.points))].map(id => ({id, name: id, group: 'G'}));
   const cfR = Object.assign({}, cfgR, {engine: Object.assign({}, cfgR.engine, {firstGap: 3})});
   const raw = genLog({items, cfg: cfR, seed: 2799, days: 5, start: D1, todayN: 15, places: 20});
   const r = compareCores({Old: coreFrom(RULE1_SRC), New: Core, items, points: pts, cfg: cfR, raw, today: Core.addDays(D1, 4)});
@@ -1929,7 +1931,7 @@ test('只开规则一（或者 oneWord 不是 true）时，结果和代码里没
 });
 
 test('一个词一天一道：真实题库连着排 8 天（两个开关都开），每天早上的课表里同一个词只有一道，单词名额是满的', () => {
-  const items = realItems(), cfgR = realCfg(), cf = owCfg(cfgR, {firstGap: 3});
+  const items = realItems(), cfgR = realCfgOld(), cf = owCfg(cfgR, {firstGap: 3});
   const R = rng(5), log = [];
   let t = 1e12, sawDupOff = false;
   for (let i = 0; i < 8; i++) {
