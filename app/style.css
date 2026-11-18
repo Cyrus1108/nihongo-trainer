@@ -483,6 +483,22 @@ b.a{font-weight:700;color:var(--hot2)}
 .entry:disabled{cursor:default;transform:none;border-color:var(--line);border-top-color:var(--line);color:var(--dim)}
 .e-name{font:700 var(--fs-title)/1.25 var(--zh)}
 .e-meta{display:grid;gap:2px}
+/* 做到一半时：复习、新题各还剩几题（后面小字是做了几题），底下一条整份的进度 */
+.t-num .sub{white-space:nowrap}
+.t-prog{display:flex;align-items:center;gap:10px;flex-basis:100%}
+.t-prog i{flex:1;max-width:16em;height:6px;background:rgba(20,16,42,.18);position:relative;overflow:hidden}
+.t-prog i::after{content:"";position:absolute;inset:0;background:var(--on-fill);transform-origin:left;transform:scaleX(var(--p,0))}
+.t-prog .k,.t-prog .read{color:inherit}
+/* 最该回头看的：主界面那一块底下一行，最多三个文法知识点，点一行进那一页学习页 */
+.hweak{display:grid;gap:8px;margin-top:16px;min-width:0}
+.hw-t{font:700 var(--fs-body)/1.5 var(--zh)}
+.hw-list{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
+.hw{display:grid;gap:2px;min-width:0;padding:12px 16px;background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--ink);text-align:left;cursor:pointer;transition:transform .12s var(--ease)}
+.hw:hover{transform:translateY(-2px);border-color:var(--ink)}
+.hw:active{transform:scale(.97)}
+.hw-n{font:700 var(--fs-body)/1.5 var(--zh);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* 只做 15 分钟：确认键左边，小一号、同样高 */
+.quick{flex:none;height:var(--go-h);padding:0 18px;background:var(--panel);font-weight:700;white-space:nowrap}
 
 /* 自选练习：一步一屏，三张大卡片 */
 #vSteps{display:grid;align-items:center}
@@ -532,7 +548,7 @@ b.a{font-weight:700;color:var(--hot2)}
 .l-chips .chip{opacity:0;transform-origin:left}
 
 @media (max-width:820px){.band{height:124px}}
-@media (max-width:520px){:root{--go-w:184px;--go-h:56px}.opts{grid-template-columns:1fr}.inform{flex-direction:column}.hdr,.hd{column-gap:24px}.t-nums{column-gap:28px}
+@media (max-width:520px){:root{--go-w:184px;--go-h:56px}.quick{padding:0 12px}.opts{grid-template-columns:1fr}.inform{flex-direction:column}.hdr,.hd{column-gap:24px}.t-nums{column-gap:28px}
   /* 手机宽度：第一行是返回和两个开关，读数带另起一行（最多折成两行） */
   .hd.rd{order:2;flex-basis:100%;column-gap:56px}
   .hd-r[data-v=play]{flex:1 1 0;min-width:0;justify-content:flex-end}

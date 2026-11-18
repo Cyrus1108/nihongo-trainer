@@ -28,6 +28,7 @@ const vDone = $('vDone'), barDone = $('barDone'), vCombo = $('vCombo'), vStreak 
       ePlace = $('ePlace'), eDrill = $('eDrill'), hStreak = $('hStreak'), dStreak = $('dStreak'), vPlan = $('vPlan'),
       syncBox = $('syncBox'), syncLine = $('syncLine'), syncForm = $('syncForm'), syncEmail = $('syncEmail'), syncPass = $('syncPass'),
       syncGo = $('syncGo'), syncNow = $('syncNow'), syncMsg = $('syncMsg'),
+      hWeak = $('hWeak'), hWeakList = $('hWeakList'), quickBtn = $('quick'),
       sNo = $('sNo'), sName = $('sName'), picks = $('picks'), lockin = $('lockin'), lkBg = $('lkBg'), lkTitle = $('lkTitle'), lkMin = $('lkMin'),
       launchEl = $('launch'), lVeil = $('lVeil'), lPlate = $('lPlate'), lFlash = $('lFlash'), lStripe = $('lStripe'), lTitle = $('lTitle'), lNums = $('lNums'), lChips = $('lChips');
 
@@ -517,6 +518,10 @@ let itemById = new Map();
 let cur = null, locked = false, advT = 0, lastPhase = null, summaryFired = false, view = 'home', wrongN = 0, ready = false;
 const pending = []; let flushing = false;
 let dayOver = false;   // 过了半夜答了一题、等着重载（answerAfterMidnight）
+// 只做 15 分钟：quickEnd 是到点的时刻（真实时间，Date.now()），0 是没在计时；quickFrom 是这一次开始的时刻（数这一次做了几题）。
+// 只在内存里：刷新页面、回主界面、真的做完今天的课表，都算这一次结束。离开页面、切到学习页，钟照走
+const QUICK_MS = 15 * 60000;
+let quickEnd = 0, quickFrom = 0;
 
 function usable(it, ids) {
   return it && typeof it.id === 'string' && Array.isArray(it.points) && it.points.length && it.points.every(p => ids.has(p)) &&
@@ -604,10 +609,12 @@ const midnight = () => {
   return false;
 };
 const queueOf = s => s.phases.flatMap(p => p.queue);
-function startDay() {
+function startDay(quick = false) {
   if (!ready || midnight() || !content.items.length) return;
   let title = '今天的课表';
-  if (daySess.done || !dayPlan.total) {   // 做完以后：再来一组新题，算在今日进度里
+  quickEnd = 0;   // 从主界面重新开始：上一次的 15 分钟不算了（只做 15 分钟那一下在下面另设）
+  if (daySess.done || !dayPlan.total) {
+    if (quick) return;   // 做完了没有「只做 15 分钟」   // 做完以后：再来一组新题，算在今日进度里
     if (dayPlan.moreNew <= 0) return;
     extra += cfg.newPerDay; summaryFired = false; title = '再来一组';
     try { sessionStorage.setItem('extra', JSON.stringify({d: today, n: extra})); } catch (e) {}
@@ -619,6 +626,7 @@ function startDay() {
   const nums = sess.answered === 0 ? [[fresh, '新题'], [rev, '复习']] : [[q.length, '题还没做']];
   nums.push([Core.minutesFor(q), '分钟左右']);
   const l = sess.answered === 0 && title === '今天的课表' ? pickLine('start', LINES.start) : null;
+  if (quick) { quickFrom = Date.now(); quickEnd = quickFrom + QUICK_MS; title = '只做 15 分钟'; nums.unshift([QUICK_MS / 60000, '分钟']); nums.pop(); }
   startPlay({title, nums, chips: sess.phases.filter(p => p.queue.length).map(p => ({key: p.key, name: p.name, n: p.queue.length})),
              banner: l && {t: l.t, ja: l.ja, zh: l.zh, acc: 'hot', tag: today}});
 }
@@ -656,6 +664,7 @@ function startGroup(kind) {
 // 做到一半回主界面：作答都已经存了，进度不丢；再进来时今天的课表接着做，摸底、加练接着那一组，自选练习挑没做过的
 function goHome() {
   clearTimeout(advT); hush(); stopAnnounce(); skipBanner(); stopCount();
+  quickEnd = 0;
   if (mode !== 'day') { mode = 'day'; group = null; recompute(); }
   cur = null; locked = false; lastPhase = null;
   nav('home', {dir: -1});
@@ -903,6 +912,7 @@ function showCurrent() {
   renderPhases(); renderCards();
   if (!content.items.length) return message('题库是空的', 'content 文件夹里还没有题目。');
   if (sess.cur === -1) return mode === 'day' ? showSummary() : showGroupSummary();
+  if (quickEnd && mode === 'day' && Date.now() >= quickEnd) return showQuickEnd();   // 只做 15 分钟：到点以后，做完的那一题就是最后一题
   const ph = sess.phases[sess.cur], it = ph.queue[0];
   if (lastPhase !== null && lastPhase !== ph.key && LINES.phase[ph.key]) {
     const l = pickLine(`phase.${ph.key}`, LINES.phase[ph.key]);
@@ -1089,7 +1099,7 @@ function weakRows() {
   return order.map((pid, k) => [pointById.get(pid), n.get(pid), k]).sort((a, b) => b[1] - a[1] || a[2] - b[2]).map(([p, c]) => [p, c]);
 }
 function showSummary() {
-  cur = null; clearPanel();
+  cur = null; clearPanel(); quickEnd = 0;
   qText.lang = 'zh-Hans';
   if (!plan.total) { qText.textContent = '今天没有要做的题'; qHint.textContent = '没有到期的复习，也没有新题了。'; toHomeBtn.hidden = false; return; }
   qNo.innerHTML = `<span class="read">${today}</span>`;
@@ -1122,6 +1132,21 @@ function showSummary() {
     const l = sess.wrongItems.length === 0 ? pickLine('perfect', LINES.perfect) : pickLine('done', LINES.done);
     fire({t: l.t, ja: l.ja, zh: l.zh, acc: l.acc, seal: l.seal, clip: l.clip, roll: ['', sess.cleared - 1, sess.cleared, `/${sess.total}`]});
   }
+}
+// 只做 15 分钟，时间到了：这一次做了几题、今天的课表还剩几题。今天的课表仍是做到一半，不放「今天完成」的横幅，
+// 不出「再来一组」；知识点卡片和答错的题照常出。之后从主界面按「继续」照常接着做
+function showQuickEnd() {
+  const n = log.filter(r => r.t >= quickFrom && r.d === today && !Core.isDrill(r) && !r.place).length, left = queueOf(sess).length;
+  cur = null; clearPanel(); quickEnd = 0;
+  qText.lang = 'zh-Hans';
+  qNo.innerHTML = `<span class="read">${today}</span>`;
+  qText.textContent = `做了 ${QUICK_MS / 60000} 分钟`;
+  const rows = [[n, '道题做了', ''], [left, '道题还没做 · 留到下次', '']];
+  sumEl.innerHTML = rows.map(([v, t, c]) => `<li><span class="n ${c}">${v}</span><span>${t}</span></li>`).join('');
+  sumEl.hidden = false;
+  moreBtn.hidden = true; toHomeBtn.hidden = false;
+  if (!RM) { enter([qText]); countRows(rows); } else enter([qText, sumEl]);
+  showCards(false, []);
 }
 // 摸底或加练的一组做完：摸底写认得几个、不认得几个、还剩几个；加练写做了几题、第一次就答对多少
 function showGroupSummary() {
@@ -1627,6 +1652,7 @@ function chrome() {
     goWhy.textContent = p.n ? '' : p.why;   // 灰着时左下角写一句为什么
   } else { goTxt.textContent = step < 2 ? '下一步' : '开始'; go.disabled = false; }
   goWhy.hidden = view !== 'learn' || !goWhy.textContent;
+  { const d = dayState(); quickBtn.hidden = !(view === 'home' && ready && content.items.length && (d === 'fresh' || d === 'half')); }   // 只做 15 分钟：只在主界面、今天的课表还没做完时出
   sum3.hidden = sumMin.hidden = view !== 'steps';
   if (view === 'steps') renderSum();
 }
@@ -1642,7 +1668,7 @@ function dayMinutes() {   // 今天的课表实际用了几分钟：今天计进
 }
 const hueOf = k => (HUE[k] ? HUE[k][0] : 'var(--hot)');
 const chipHTML = c => `<span class="chip" style="--dc:${c.key ? hueOf(c.key) : 'var(--line)'}">${esc(c.name)}${c.n != null ? `<span class="read">${esc(c.n)}</span>` : ''}</span>`;
-const numHTML = (n, k) => `<span class="t-num"><b class="n">${esc(n)}</b><span class="k">${esc(k)}</span></span>`;
+const numHTML = (n, k, sub) => `<span class="t-num"><b class="n">${esc(n)}</b><span class="k">${esc(k)}${sub ? `<span class="sub"> · ${esc(sub)}</span>` : ''}</span></span>`;
 let homeStreak = null;
 function renderHome() {
   $('today').textContent = today;
@@ -1679,9 +1705,15 @@ function renderHome() {
       tag = '<span class="t-state">做完了</span>';
     } else {
       const q = queueOf(s), fresh = s.phases.filter(p => p.key !== 'review').reduce((n, p) => n + p.queue.length, 0);
-      nums = d === 'fresh' ? numHTML(fresh, '新题') + numHTML(q.length - fresh, '复习') : numHTML(s.cleared, '题做完') + numHTML(q.length, '题还没做');
-      nums += numHTML(Core.minutesFor(q), '分钟左右');
-      if (d === 'half') tag = '<span class="t-state">做到一半</span>';
+      if (d === 'fresh') nums = numHTML(fresh, '新题') + numHTML(q.length - fresh, '复习') + numHTML(Core.minutesFor(q), '分钟左右');
+      else {   // 做到一半：复习和新题分开写，各还剩几题、做了几题，底下一条整份的进度
+        const rv = s.phases.filter(p => p.key === 'review'), nw = s.phases.filter(p => p.key !== 'review');
+        const done = ps => ps.reduce((n, p) => n + p.cleared, 0), all = ps => ps.reduce((n, p) => n + p.total, 0);
+        const part = (ps, k) => (all(ps) ? numHTML(all(ps) - done(ps), k, `做了 ${done(ps)}`) : '');
+        nums = part(rv, '复习还剩') + part(nw, '新题还剩') + numHTML(Core.minutesFor(q), '分钟左右')
+          + `<span class="t-prog"><i style="--p:${(s.cleared / Math.max(1, s.total)).toFixed(3)}"></i><span class="k">做完 <span class="read">${s.cleared}/${s.total}</span></span></span>`;
+        tag = '<span class="t-state">做到一半</span>';
+      }
     }
     tCard.innerHTML = `<span class="t-head"><span class="t-name">今天的课表</span>${tag}</span><span class="t-nums">${nums}</span><span class="t-chips">${chips}</span>`;
   }
@@ -1705,8 +1737,27 @@ function renderHome() {
   if (dr) { const q = queueOf(Core.drillState(dr.plan, log, today)); $('eDrillA').textContent = `${dr.left} 题`; $('eDrillB').textContent = `约 ${Core.minutesFor(q)} 分钟`; }
   ePlace.classList.toggle('solo', !!left && !dr); eDrill.classList.toggle('solo', !!dr && !left);
   entriesEl.classList.toggle('more', !!(left || dr));
+  paintWeak(weakList(log));
   chrome();
   syncRefresh();
+}
+/* 主界面「最该回头看的」：弱项评分里够格的（弱项或要留意、答错过）文法知识点，最多三个，分数高的在前。
+   只看文法：单词的知识点是按笔记出处分的，听力的知识点也不是一个可以回头学的规则。理由只写评分理由的第一句（近几天几次里错几次）。
+   没有够格的就不出这一块。按内容判断，不按位置藏东西。记录条数和日子没变就用上一次的结果 */
+let weakMemo = {key: '', list: []};
+function weakList(lg) {
+  const key = `${today}|${lg.length}|${content.items.length}`;
+  if (lg === log && weakMemo.key === key) return weakMemo.list;
+  const gram = new Set(content.items.filter(i => i.skill === 'grammar').flatMap(i => i.points));
+  const list = Core.weakness(content.items, lg, today, cfg.engine)
+    .filter(w => (w.status === 'weak' || w.status === 'watch') && w.wrong > 0 && gram.has(w.id) && pointById.has(w.id) && !pageOnly(w.id))
+    .slice(0, 3).map(w => ({id: w.id, name: pointById.get(w.id).name, why: (w.parts && w.parts[0]) || `错 ${w.wrong} 次`}));
+  if (lg === log) weakMemo = {key, list};
+  return list;
+}
+function paintWeak(list) {
+  hWeak.hidden = !list.length;
+  hWeakList.innerHTML = list.map(w => `<button class="hw" type="button" data-p="${esc(w.id)}"><span class="hw-n">${esc(w.name)}</span><span class="k">${esc(w.why)}</span></button>`).join('');
 }
 
 /* ---------- 同步那一行（docs/同步的约定.md） ----------
@@ -1954,6 +2005,8 @@ back.addEventListener('click', backAct);
 tCard.addEventListener('click', () => { if (view === 'home') startDay(); });
 eCustom.addEventListener('click', () => { if (view === 'home') openCustom(); });
 eMap.addEventListener('click', () => { if (view === 'home') { sfx.tick(); nav('map'); } });
+hWeakList.addEventListener('click', e => { const b = e.target.closest('.hw'); if (b && view === 'home') openPage({kind: 'p', id: b.dataset.p}); });
+quickBtn.addEventListener('click', () => { if (launching) return endLaunch(); if (view === 'home') startDay(true); });
 ePlace.addEventListener('click', () => { if (view === 'home') startGroup('place'); });
 eDrill.addEventListener('click', () => { if (view === 'home') startGroup('drill'); });
 picks.addEventListener('click', e => { const b = e.target.closest('.pick'); if (b) pick(+b.dataset.i); });
@@ -2239,6 +2292,34 @@ async function selfTest() {
       ck('home-nums', tNums().join() === [fresh, q.length - fresh, Core.minutesFor(q)].join(), tNums().join());
       ck('home-chips', tCard.querySelectorAll('.chip').length === dayPlan.phases.length);
       ck('home-custom-off', eCustom.disabled, $('eCustomA').textContent);   // 测试进度是空的：还没有学过的题
+      ck('home-no-split', !tCard.querySelector('.t-prog') && !tCard.textContent.includes('还剩'));   // 没做时的数照旧
+    }
+    // 只做 15 分钟：确认键左边，同样高，不叠在确认键上
+    {
+      const qb = quickBtn.getBoundingClientRect(), gb = go.getBoundingClientRect();
+      ck('home-quick', !quickBtn.hidden && qb.width > 0 && Math.abs(qb.height - gb.height) < 1 && qb.right <= gb.left && qb.top >= 0 && qb.left >= 0 &&
+        document.documentElement.scrollWidth <= innerWidth + 1, `${quickBtn.hidden} ${Math.round(qb.height)}/${Math.round(gb.height)} ${Math.round(qb.right)}/${Math.round(gb.left)}`);
+    }
+    // 最该回头看的：测试进度上没有够格的知识点，这一块不出现。再拿一份造出来的记录（四个文法知识点、一个单词知识点，六天里每次都错）
+    // 看它挑出来的：只有文法、最多三个、理由只有第一句；画出来三行，点一行进那一页学习页，返回回到主界面
+    ck('home-weak-none', hWeak.hidden && !weakList(log).length, `${hWeak.hidden} ${weakList(log).length}`);
+    {
+      const first = pid => content.items.filter(i => i.points[0] === pid);
+      const gp = [...new Set(content.items.filter(i => i.skill === 'grammar').map(i => i.points[0]))].filter(pid => first(pid).length >= 2).slice(0, 4);
+      const vp = content.items.find(i => i.skill === 'vocab').points[0];
+      const fake = []; let t = Date.now() - 8 * 864e5;
+      for (const pid of gp.concat([vp])) for (let k = 6; k >= 1; k--) for (const it of first(pid).slice(0, 2)) fake.push({t: t++, d: Core.addDays(today, -k), item: it.id, ok: false, ans: 'x', ms: 3000});
+      const wl = weakList(fake);
+      out.weakHome = wl.map(w => `${w.id}:${w.why}`);
+      ck('weak-list', gp.length === 4 && wl.length === 3 && wl.every(w => gp.includes(w.id) && w.name === pointById.get(w.id).name) && wl.every(w => !/错的多在|，/.test(w.why) && /错/.test(w.why)), JSON.stringify(out.weakHome));
+      paintWeak(wl);
+      const rows = $$('.hw', hWeakList);
+      ck('weak-shown', !hWeak.hidden && hWeak.getClientRects().length > 0 && rows.length === 3 && rows.every((b, k) => b.textContent.includes(wl[k].name) && b.textContent.includes(wl[k].why)) &&
+        document.documentElement.scrollWidth <= innerWidth + 1, rows.length);
+      click(rows[0]); await tick(OUT_MS + 60);
+      ck('weak-learn', view === 'learn' && !!learnTop() && learnTop().kind === 'p' && learnTop().id === wl[0].id, `${view} ${learnTop() && learnTop().id}`);
+      click(back); await tick(OUT_MS + 120);
+      ck('weak-back', view === 'home' && shown === 'home' && hWeak.hidden && !quickBtn.hidden, `${view} ${hWeak.hidden}`);
     }
     goBoxes.home = box(go);
     // 先做一组摸底（摸底开着时）：只出摸底题、不重问、记录带 place，今天课表的进度不动
@@ -2283,8 +2364,40 @@ async function selfTest() {
       await toHome(back);
       await checkStreak();
       ck('half-home', dayState() === 'half' && goTxt.textContent === '继续' && tCard.textContent.includes('做到一半') && eDrill.hidden && eCustom.disabled && dayNow() === before, goTxt.textContent);
+      {   // 做到一半时的数：复习和新题分开写（没有题的那一类不写），各还剩几题；底下一条整份的进度
+        const rv = daySess.phases.filter(p => p.key === 'review'), nw = daySess.phases.filter(p => p.key !== 'review');
+        const sum = (ps, f) => ps.reduce((k, p) => k + p[f], 0), q = queueOf(daySess);
+        const want = [].concat(sum(rv, 'total') ? [String(sum(rv, 'total') - sum(rv, 'cleared'))] : [], sum(nw, 'total') ? [String(sum(nw, 'total') - sum(nw, 'cleared'))] : [], [String(Core.minutesFor(q))]);
+        const bar = tCard.querySelector('.t-prog');
+        ck('half-split', tNums().join() === want.join() && tCard.textContent.includes('新题还剩') && tCard.textContent.includes(`做了 ${sum(nw, 'cleared')}`) && !!bar &&
+          bar.querySelector('.read').textContent === `${daySess.cleared}/${daySess.total}` && bar.querySelector('i').style.getPropertyValue('--p') === (daySess.cleared / daySess.total).toFixed(3) &&
+          document.documentElement.scrollWidth <= innerWidth + 1, `${tNums().join()} / ${want.join()}`);
+        ck('half-quick', !quickBtn.hidden);
+      }
       await startVia(go, '今天的课表');
       ck('half-back', mode === 'day' && !!cur && dayNow() === before);
+      // 只做 15 分钟：开始的就是今天的课表；到点以后做完手上这一题就结算，今天的课表仍是做到一半，作答是普通的课表作答。
+      // 测试的捷径：开始以后把到点的时刻改成已经过了，不用真等 15 分钟
+      await toHome(back);
+      const n0 = log.length;
+      await startVia(quickBtn, '只做 15 分钟');
+      ck('quick-start', mode === 'day' && !!cur && !locked && quickEnd - quickFrom === QUICK_MS && lNums.textContent.includes('15'), `${mode} ${quickEnd - quickFrom} ${lNums.textContent}`);
+      quickEnd = Date.now() - 1;
+      const it = cur.item;
+      if (it.skill === 'listening') click(playBtn);
+      if (it.type === 'choice') click($$('.opt').find(b => b.dataset.v === it.answer)); else { inBox.value = it.accept[0]; inForm.requestSubmit(); }
+      await tick(30);
+      ck('quick-last', locked && !!cur, `${locked}`);   // 到点时手上这一题照常答完、照常出反馈
+      advance(); await tick(1300);   // 等结算的数一行一行数完
+      const recs = log.slice(n0), left = queueOf(daySess).length;
+      out.quick = {recs: recs.length, left, rows: $$('li', sumEl).map(li => li.textContent)};
+      ck('quick-end', view === 'play' && !cur && qText.textContent === '做了 15 分钟' && !sumEl.hidden && moreBtn.hidden && !toHomeBtn.hidden && quickEnd === 0 && dayState() === 'half' &&
+        recs.length === 1 && recs.every(r => r.ok === true && r.drill === undefined && r.place === undefined && r.d === today) && sumEl.children.length === 2 &&
+        sumEl.children[1].textContent.includes(String(left)) && !summaryFired, JSON.stringify(out.quick));
+      press('Enter'); await tick(OUT_MS + 60);   // 结算时按确认就是回主界面
+      ck('quick-home', shown === 'home' && view === 'home' && mode === 'day' && dayState() === 'half' && goTxt.textContent === '继续' && !quickBtn.hidden && quickEnd === 0, `${shown} ${goTxt.textContent}`);
+      await startVia(go, '今天的课表');
+      ck('quick-after', mode === 'day' && !!cur && quickEnd === 0, mode);
     };
     // 换阶段的三个时刻：先只有名字，再伸长写「共 N 题」，再缩回成进度
     const checkPhase = async () => {
@@ -2512,6 +2625,7 @@ async function selfTest() {
     press('Enter'); await tick(OUT_MS + 60);   // 结算时按确认就是回主界面
     ck('done-home', shown === 'home' && dayState() === 'done' && goTxt.textContent === (dayPlan.moreNew > 0 ? '再来一组' : '没有新题了') && go.disabled === !(dayPlan.moreNew > 0) && tCard.textContent.includes('做完了') &&
       tNums()[0] === String(doneDistinct), tNums().join());
+    ck('done-quick', quickBtn.hidden && !tCard.querySelector('.t-prog'), `${quickBtn.hidden}`);   // 做完了：没有「只做 15 分钟」，数照旧
     await checkStreak();
     // 做完以后做一组加练：记录带 drill，今天课表的进度不动
     {
