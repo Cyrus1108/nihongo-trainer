@@ -521,7 +521,7 @@ let dayOver = false;   // 过了半夜答了一题、等着重载（answerAfterM
 // 只做 15 分钟：quickEnd 是到点的时刻（真实时间，Date.now()），0 是没在计时；quickFrom 是这一次开始的时刻（数这一次做了几题）。
 // 只在内存里：刷新页面、回主界面、真的做完今天的课表，都算这一次结束。离开页面、切到学习页，钟照走
 const QUICK_MS = 15 * 60000;
-let quickEnd = 0, quickFrom = 0;
+let quickEnd = 0, quickFrom = 0, quickCleared = 0;   // quickCleared：开始时今天的课表做完了几题
 
 function usable(it, ids) {
   return it && typeof it.id === 'string' && Array.isArray(it.points) && it.points.length && it.points.every(p => ids.has(p)) &&
@@ -626,7 +626,7 @@ function startDay(quick = false) {
   const nums = sess.answered === 0 ? [[fresh, '新题'], [rev, '复习']] : [[q.length, '题还没做']];
   nums.push([Core.minutesFor(q), '分钟左右']);
   const l = sess.answered === 0 && title === '今天的课表' ? pickLine('start', LINES.start) : null;
-  if (quick) { quickFrom = Date.now(); quickEnd = quickFrom + QUICK_MS; title = '只做 15 分钟'; nums.unshift([QUICK_MS / 60000, '分钟']); nums.pop(); }
+  if (quick) { quickFrom = Date.now(); quickEnd = quickFrom + QUICK_MS; quickCleared = sess.cleared; title = '只做 15 分钟'; nums.splice(0, nums.length, [QUICK_MS / 60000, '分钟'], [q.length, '题还没做']); }
   startPlay({title, nums, chips: sess.phases.filter(p => p.queue.length).map(p => ({key: p.key, name: p.name, n: p.queue.length})),
              banner: l && {t: l.t, ja: l.ja, zh: l.zh, acc: 'hot', tag: today}});
 }
@@ -1133,15 +1133,16 @@ function showSummary() {
     fire({t: l.t, ja: l.ja, zh: l.zh, acc: l.acc, seal: l.seal, clip: l.clip, roll: ['', sess.cleared - 1, sess.cleared, `/${sess.total}`]});
   }
 }
-// 只做 15 分钟，时间到了：这一次做了几题、今天的课表还剩几题。今天的课表仍是做到一半，不放「今天完成」的横幅，
-// 不出「再来一组」；知识点卡片和答错的题照常出。之后从主界面按「继续」照常接着做
+// 只做 15 分钟，时间到了：这一次做完几题、今天的课表还剩几题。今天的课表仍是做到一半，不放「今天完成」的横幅，
+// 不出「再来一组」；知识点卡片和答错的题照常出（答错的题是今天课表里的，和正常结算一样）。阶段条停在做到的那一段：课表本来就没做完。
+// 之后从主界面按「继续」照常接着做
 function showQuickEnd() {
-  const n = log.filter(r => r.t >= quickFrom && r.d === today && !Core.isDrill(r) && !r.place).length, left = queueOf(sess).length;
+  const n = Math.max(0, sess.cleared - quickCleared), left = queueOf(sess).length;   // 按题数：答错重问的同一题不算两次
   cur = null; clearPanel(); quickEnd = 0;
   qText.lang = 'zh-Hans';
   qNo.innerHTML = `<span class="read">${today}</span>`;
-  qText.textContent = `做了 ${QUICK_MS / 60000} 分钟`;
-  const rows = [[n, '道题做了', ''], [left, '道题还没做 · 留到下次', '']];
+  qText.textContent = `${QUICK_MS / 60000} 分钟到了`;
+  const rows = [[n, '道题做完', ''], [left, '道题还没做 · 留到下次', '']];
   sumEl.innerHTML = rows.map(([v, t, c]) => `<li><span class="n ${c}">${v}</span><span>${t}</span></li>`).join('');
   sumEl.hidden = false;
   moreBtn.hidden = true; toHomeBtn.hidden = false;
@@ -1709,7 +1710,7 @@ function renderHome() {
       else {   // 做到一半：复习和新题分开写，各还剩几题、做了几题，底下一条整份的进度
         const rv = s.phases.filter(p => p.key === 'review'), nw = s.phases.filter(p => p.key !== 'review');
         const done = ps => ps.reduce((n, p) => n + p.cleared, 0), all = ps => ps.reduce((n, p) => n + p.total, 0);
-        const part = (ps, k) => (all(ps) ? numHTML(all(ps) - done(ps), k, `做了 ${done(ps)}`) : '');
+        const part = (ps, k) => (all(ps) ? numHTML(all(ps) - done(ps), k, `做完 ${done(ps)}`) : '');
         nums = part(rv, '复习还剩') + part(nw, '新题还剩') + numHTML(Core.minutesFor(q), '分钟左右')
           + `<span class="t-prog"><i style="--p:${(s.cleared / Math.max(1, s.total)).toFixed(3)}"></i><span class="k">做完 <span class="read">${s.cleared}/${s.total}</span></span></span>`;
         tag = '<span class="t-state">做到一半</span>';
@@ -1741,7 +1742,7 @@ function renderHome() {
   chrome();
   syncRefresh();
 }
-/* 主界面「最该回头看的」：弱项评分里够格的（弱项或要留意、答错过）文法知识点，最多三个，分数高的在前。
+/* 主界面「最该回头看的」：弱项评分里够格的（弱项或要留意，而且理由的第一句说的那段时间里答错过）文法知识点，最多三个，分数高的在前。
    只看文法：单词的知识点是按笔记出处分的，听力的知识点也不是一个可以回头学的规则。理由只写评分理由的第一句（近几天几次里错几次）。
    没有够格的就不出这一块。按内容判断，不按位置藏东西。记录条数和日子没变就用上一次的结果 */
 let weakMemo = {key: '', list: []};
@@ -1750,8 +1751,8 @@ function weakList(lg) {
   if (lg === log && weakMemo.key === key) return weakMemo.list;
   const gram = new Set(content.items.filter(i => i.skill === 'grammar').flatMap(i => i.points));
   const list = Core.weakness(content.items, lg, today, cfg.engine)
-    .filter(w => (w.status === 'weak' || w.status === 'watch') && w.wrong > 0 && gram.has(w.id) && pointById.has(w.id) && !pageOnly(w.id))
-    .slice(0, 3).map(w => ({id: w.id, name: pointById.get(w.id).name, why: (w.parts && w.parts[0]) || `错 ${w.wrong} 次`}));
+    .filter(w => (w.status === 'weak' || w.status === 'watch') && w.parts && /里错/.test(w.parts[0]) && gram.has(w.id) && pointById.has(w.id) && !pageOnly(w.id))
+    .slice(0, 3).map(w => ({id: w.id, name: pointById.get(w.id).name, why: w.parts[0]}));
   if (lg === log) weakMemo = {key, list};
   return list;
 }
@@ -2307,11 +2308,17 @@ async function selfTest() {
       const first = pid => content.items.filter(i => i.points[0] === pid);
       const gp = [...new Set(content.items.filter(i => i.skill === 'grammar').map(i => i.points[0]))].filter(pid => first(pid).length >= 2).slice(0, 4);
       const vp = content.items.find(i => i.skill === 'vocab').points[0];
-      const fake = []; let t = Date.now() - 8 * 864e5;
-      for (const pid of gp.concat([vp])) for (let k = 6; k >= 1; k--) for (const it of first(pid).slice(0, 2)) fake.push({t: t++, d: Core.addDays(today, -k), item: it.id, ok: false, ans: 'x', ms: 3000});
-      const wl = weakList(fake);
+      const old = [...new Set(content.items.filter(i => i.skill === 'grammar').map(i => i.points[0]))].filter(pid => first(pid).length >= 2 && !gp.includes(pid))[0];
+      const fake = []; let t = Date.now() - 40 * 864e5;
+      const put = (pid, k, ok) => { for (const it of first(pid).slice(0, 2)) fake.push({t: t++, d: Core.addDays(today, -k), item: it.id, ok, ans: ok ? it.answer : 'x', ms: 3000}); };
+      for (let k = 30; k >= 25; k--) put(old, k, false);   // 早先全错
+      for (let k = 6; k >= 1; k--) put(old, k, true);      // 近 7 天全对：理由第一句是「全对」，不该列出来
+      for (const pid of gp.concat([vp])) for (let k = 6; k >= 1; k--) put(pid, k, k === 6 || k === 3);   // 对、错、错、对、错、错：答对过又错，理由有两句
+      const wl = weakList(fake), all = Core.weakness(content.items, fake, today, cfg.engine), wOf = id => all.find(w => w.id === id);
       out.weakHome = wl.map(w => `${w.id}:${w.why}`);
-      ck('weak-list', gp.length === 4 && wl.length === 3 && wl.every(w => gp.includes(w.id) && w.name === pointById.get(w.id).name) && wl.every(w => !/错的多在|，/.test(w.why) && /错/.test(w.why)), JSON.stringify(out.weakHome));
+      out.weakOld = old && wOf(old) ? `${wOf(old).status} ${wOf(old).parts[0]}` : '';
+      ck('weak-list', gp.length === 4 && !!old && wl.length === 3 && wl.every(w => gp.includes(w.id) && w.name === pointById.get(w.id).name) &&
+        wl.every(w => w.why === wOf(w.id).parts[0] && wOf(w.id).parts.length > 1 && /里错/.test(w.why) && !/，/.test(w.why)) && !wl.some(w => w.id === old || w.id === vp), JSON.stringify(out.weakHome) + ' ' + out.weakOld);
       paintWeak(wl);
       const rows = $$('.hw', hWeakList);
       ck('weak-shown', !hWeak.hidden && hWeak.getClientRects().length > 0 && rows.length === 3 && rows.every((b, k) => b.textContent.includes(wl[k].name) && b.textContent.includes(wl[k].why)) &&
@@ -2369,7 +2376,7 @@ async function selfTest() {
         const sum = (ps, f) => ps.reduce((k, p) => k + p[f], 0), q = queueOf(daySess);
         const want = [].concat(sum(rv, 'total') ? [String(sum(rv, 'total') - sum(rv, 'cleared'))] : [], sum(nw, 'total') ? [String(sum(nw, 'total') - sum(nw, 'cleared'))] : [], [String(Core.minutesFor(q))]);
         const bar = tCard.querySelector('.t-prog');
-        ck('half-split', tNums().join() === want.join() && tCard.textContent.includes('新题还剩') && tCard.textContent.includes(`做了 ${sum(nw, 'cleared')}`) && !!bar &&
+        ck('half-split', tNums().join() === want.join() && tCard.textContent.includes('新题还剩') && tCard.textContent.includes(`做完 ${sum(nw, 'cleared')}`) && !!bar &&
           bar.querySelector('.read').textContent === `${daySess.cleared}/${daySess.total}` && bar.querySelector('i').style.getPropertyValue('--p') === (daySess.cleared / daySess.total).toFixed(3) &&
           document.documentElement.scrollWidth <= innerWidth + 1, `${tNums().join()} / ${want.join()}`);
         ck('half-quick', !quickBtn.hidden);
@@ -2381,7 +2388,9 @@ async function selfTest() {
       await toHome(back);
       const n0 = log.length;
       await startVia(quickBtn, '只做 15 分钟');
-      ck('quick-start', mode === 'day' && !!cur && !locked && quickEnd - quickFrom === QUICK_MS && lNums.textContent.includes('15'), `${mode} ${quickEnd - quickFrom} ${lNums.textContent}`);
+      const ln = lNums.querySelector('.l-num');
+      ck('quick-start', mode === 'day' && !!cur && !locked && quickEnd - quickFrom === QUICK_MS && quickCleared === daySess.cleared && !!ln && ln.querySelector('b').textContent === '15' && ln.querySelector('span').textContent === '分钟',
+        `${mode} ${quickEnd - quickFrom} ${lNums.textContent}`);
       quickEnd = Date.now() - 1;
       const it = cur.item;
       if (it.skill === 'listening') click(playBtn);
@@ -2391,7 +2400,7 @@ async function selfTest() {
       advance(); await tick(1300);   // 等结算的数一行一行数完
       const recs = log.slice(n0), left = queueOf(daySess).length;
       out.quick = {recs: recs.length, left, rows: $$('li', sumEl).map(li => li.textContent)};
-      ck('quick-end', view === 'play' && !cur && qText.textContent === '做了 15 分钟' && !sumEl.hidden && moreBtn.hidden && !toHomeBtn.hidden && quickEnd === 0 && dayState() === 'half' &&
+      ck('quick-end', view === 'play' && !cur && qText.textContent === '15 分钟到了' && !sumEl.hidden && sumEl.children[0].firstChild.textContent === '1' && moreBtn.hidden && !toHomeBtn.hidden && quickEnd === 0 && dayState() === 'half' &&
         recs.length === 1 && recs.every(r => r.ok === true && r.drill === undefined && r.place === undefined && r.d === today) && sumEl.children.length === 2 &&
         sumEl.children[1].textContent.includes(String(left)) && !summaryFired, JSON.stringify(out.quick));
       press('Enter'); await tick(OUT_MS + 60);   // 结算时按确认就是回主界面
