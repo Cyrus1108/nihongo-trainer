@@ -182,7 +182,7 @@
       if (beforeDay && r.d >= beforeDay) continue;
       step(st, r, sched, pr, fg);
     }
-    if (pr) st.place = placeFinish(pr);
+    if (pr) st.place = placeFinish(pr, st);
     return st;
   }
 
@@ -227,7 +227,8 @@
        这个词（wordKey）别的题有一条正式的、不带 place 的记录（不管对错）的那一天是 X，从 X 的第二天起它到期，到期日记作 X + 1；
          X 比摸底那天还早或同一天时，取摸底题自己的到期日（最后一条记录的第二天），两个里取晚的。
        它自己有了一条不带 place 的正式记录、或者答对过，就是普通的题，之后和没开时一样。
-       这个词只有摸底题一道时照旧，不等。只改重算，不写任何记录。 */
+       这个词只有摸底题一道时照旧，不等。只改重算，不写任何记录。
+       等着的摸底题（包括别的题已经学过、定了回来日子、还没正式答过的）不进任何加练：普通加练、自选练习、学习页的「练这 N 题」（见 buildDrill）。 */
   const PLACE_MIN = 16, PLACE_SPAN = 15;   // 16 到 30 天
   const isPlace = r => !!(r && r.place);
   const placeOn = eng => !!(eng && eng.placement);
@@ -309,10 +310,16 @@
     return wsKnown(pr.words.get(w)) ? placeGap(r.item) : 0;
   }
   // 重算完的摸底情况：每个词 {first, failed}；hidden 是一直不出的题（认得的词里带 covered 的）
-  function placeFinish(pr) {
+  // probeWait 开着时另有 wait：还在等的摸底题（正式记录全部带 place、全部答错；包括别的题已经学过、定了回来日子的），它们不进任何加练。
+  function placeFinish(pr, st) {
     const {pc, words} = pr, hidden = new Set();
     for (const id of pc.covered) if (wsKnown(words.get(pc.word.get(id)))) hidden.add(id);
-    return {pc, words, hidden, known: w => wsKnown(words.get(w))};
+    const out = {pc, words, hidden, known: w => wsKnown(words.get(w))};
+    if (pr.wait) {
+      out.wait = new Set();
+      for (const [w, pid] of pc.probe) if (pc.multi.has(w) && st.has(pid) && !pr.wait.free.has(pid)) out.wait.add(pid);
+    }
+    return out;
   }
   // 一道题能不能当新题出（摸底开着时）。pl 是 replay 挂上的 place。
   function placeOpen(pl, it, today) {
@@ -1042,12 +1049,13 @@
     const custom = o.scope !== undefined || o.skill !== undefined || !!ids, scope = ids ? 'all' : o.scope || 'weak';
     const size = Math.max(1, o.size || (eng && eng.drillSize) || 10), round = Math.max(0, o.round || 0);
     const {st, weak, hard, wrongToday, drilled} = drillBase(items, log, today, eng), drilledToday = new Set();
+    const held = st.place && st.place.wait;   // probeWait 开着时还在等的摸底题：哪一种加练都不出（加练、自选、练这 N 题）
     if (custom) for (const r of log) if (r.d === today && isDrill(r)) drilledToday.add(r.item);
     const lesson = custom && scope === 'week' ? activeLessons(eng, today) : null;
     const cand = [];
     for (const it of items) {
       if (custom && ((ids && !ids.has(it.id)) || (o.skill && it.skill !== o.skill) || drilledToday.has(it.id) || (lesson && !it.points.some(p => lesson.has(p))))) continue;
-      const s = st.get(it.id); if (!s || s.due <= today) continue;
+      const s = st.get(it.id); if (!s || s.due <= today || (held && held.has(it.id))) continue;
       const pw = Math.max(-1, ...it.points.map(p => (weak.has(p) ? weak.get(p) : -1)));
       const dr = drilled.get(it.id), recent = dr && dayDiff(dr.d, today) <= 3;
       const pri = (hard.has(it.id) ? 3 : 0) + (wrongToday.has(it.id) ? 2 : 0) + (pw >= 0 ? 1 + pw : 0);

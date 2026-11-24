@@ -2073,7 +2073,7 @@ test('别的题在摸底那天或之前就学过：到期日取摸底题自己�
   assert.equal(stOf(same, eng).get('猫-p').due, D2);
 });
 
-test('等着的时候做加练：答对不升级、答错照加练的规矩记，都不结束等待；这个词学过以后照常回来', () => {
+test('等着的时候做加练：答对不升级、答错照加练的规矩记，都不结束等待；这个词学过以后照常回来；等着的题哪一种加练都不出', () => {
   for (const drill of ['schedule', 'stats']) {
     const eng = PW({drill}).engine;
     let log = [place(D1, '猫-p', false), rx(D2, '猫-p', true, {drill: 1})];
@@ -2086,11 +2086,27 @@ test('等着的时候做加练：答对不升级、答错照加练的规矩记�
     log = log.concat([rx(D4, '猫-c', true)]);
     assert.equal(stOf(log, eng).get('猫-p').due, Core.addDays(D4, 1), drill);
   }
-  // 加练挑题「今天到期的留给课表」用的是同一个到期：等着的不到期，所以自选「全部」里有它（开关关着时它到期，不出）
-  const log = [place(D1, '猫-p', false), rx(D2, '猫-c', true)];
-  const pick = c => ids(Core.buildDrill(PW_POOL, log, D2, c, {scope: 'all', size: Infinity}).phases.flatMap(p => p.items));
-  assert.ok(pick(PW()).includes('猫-p')); assert.ok(!pick(cfgOn()).includes('猫-p'));
-  assert.ok(!ids(Core.buildDrill(PW_POOL, log, D3, PW(), {scope: 'all', size: Infinity}).phases.flatMap(p => p.items)).includes('猫-p'), 'D3 它到期了，留给课表');
+  // 等着的摸底题不进任何加练（普通加练、自选、练这 N 题）。魚 和 猫 在同一个知识点，魚 天天答错，这个知识点成了弱项；
+  // D6 当天摸底答错 猫：关着时 猫-p 明天才到期，今天三种加练都挑得到它；开着时一种都不出。别的题照常挑
+  const pool = PW_POOL.concat([wq('魚-0', '魚', 'pW1'), wq('魚-1', '魚', 'pW1')]), D6 = Core.addDays(D1, 5);
+  const wl = [];
+  for (let i = 0; i < 6; i++) for (const id of ['魚-0', '魚-1']) wl.push(rx(Core.addDays(D1, i), id, false, {t: i * 10 + wl.length}));
+  wl.push(place(D6, '猫-p', false));
+  const got = (c, o) => ids(Core.buildDrill(pool, wl, D6, c, Object.assign({size: 50}, o)).phases.flatMap(p => p.items));
+  for (const o of [{}, {scope: 'all', size: Infinity}, {scope: 'weak', skill: 'vocab'}, {ids: ['猫-p', '魚-0']}]) {
+    assert.ok(got(cfgOn(), o).includes('猫-p'), `关着：${JSON.stringify(o)} 挑得到`);
+    assert.ok(!got(PW(), o).includes('猫-p'), `开着：${JSON.stringify(o)} 挑不到`);
+    assert.ok(got(PW(), o).includes('魚-0'), `开着：${JSON.stringify(o)} 别的题照常`);
+  }
+  // 别的题学过、已经定了回来的日子（明天才到期）：还没正式答过，仍然算等着，不进加练；回来以后正式答过，就是普通的题
+  const lg = [place(D1, '猫-p', false), rx(D2, '猫-c', true, {t: 1})];
+  const all = (c, d, l) => ids(Core.buildDrill(PW_POOL, l, d, c, {scope: 'all', size: Infinity}).phases.flatMap(p => p.items));
+  assert.ok(!all(PW(), D2, lg).includes('猫-p')); assert.ok(all(PW(), D2, lg).includes('猫-c'));
+  assert.ok(!all(PW(), D3, lg).includes('猫-p'), 'D3 它到期了，留给课表');
+  assert.ok(all(PW(), D3, lg.concat([rx(D3, '猫-p', true, {t: 2})])).includes('猫-p'), '正式答过以后照常');
+  // 万一记录里有它的加练记录：照现在的处理（不建状态的不建、按加练的规矩记），也不因此进加练
+  const wd = [place(D1, '猫-p', false), rx(D2, '猫-p', false, {t: 1, drill: 1})];
+  assert.ok(!all(PW({drill: 'schedule'}), D2, wd).includes('猫-p') && !all(PW({drill: 'schedule'}), D3, wd).includes('猫-p'));
 });
 
 test('probeWait 不开（不写、写 false、写的不是 true、摸底关着）时，和开工时（9f81bee）逐项一样（编出来的记录、真实题库，同一套比法）', () => {
@@ -2147,7 +2163,7 @@ test('连着排 14 天（每天摸一组底、一半答错，课表一题一题�
   }
 });
 
-test('记住的跟着 probeWait 走：同一份记录同一天，打开课表、加练跟着变，关掉又变回来，每一次都和什么都没记住时一样', () => {
+test('记住的跟着 probeWait 走：同一份记录同一天，打开课表、到期、加练跟着变，关掉又变回来，每一次都和什么都没记住时一样', () => {
   const cf = SYN_CFGS[2], today = Core.addDays(D1, 7);
   // 前 7 天照课表做（不摸底），昨天摸了 4 个词的底、3 个答错；今天开始时这 3 道在等
   const log = genLog({items: SYN, cfg: cf, seed: 91, days: 7, start: D1, drills: 0.1})
@@ -2157,8 +2173,16 @@ test('记住的跟着 probeWait 走：同一份记录同一天，打开课表、
     drill: [0, 1].map(round => C.buildDrill(SYN, log, today, c, {round})), fc: C.forecast(SYN, log, today, 7, c.engine)});
   const a = out(Core, cf), b = out(Core, withPw(true)), c = out(Core, cf), d = out(Core, withPw(true)), e = out(Core, withPw('true'));
   assert.notDeepEqual(b.plan, a.plan, '打开以后今天的课表要变');
-  assert.notDeepEqual(b.custom, a.custom, '打开以后自选（加练的底子）要变');
+  assert.notDeepEqual(b.fc, a.fc, '打开以后 forecast 要变');
+  // 加练：昨天摸底答错的题，关着时今天到期、开着时在等，两边都不进加练，所以这里一样（底子里的状态不一样，记住的键照样分开）
+  assert.deepEqual(b.custom, a.custom);
   assert.deepEqual(c, a, '关掉以后变回来'); assert.deepEqual(d, b, '再打开又一样');
   assert.deepEqual(e, a, '写的不是 true 和不写是同一份');
   for (const [x, cc] of [[a, cf], [b, withPw(true)]]) assert.deepEqual(x, out(blankCore(), cc));
+  // 今天当场摸底答错：关着时这道题明天才到期，自选「全部」里有它；开着时在等，没有它。来回换开关，加练的底子跟着换
+  const lt = log.concat([rx(today, 'w4-p', false, {t: 3e12, place: 1})]);
+  const cus = c => ids(Core.buildDrill(SYN, lt, today, c, {scope: 'all', size: Infinity}).phases.flatMap(p => p.items));
+  const x1 = cus(cf), y1 = cus(withPw(true)), x2 = cus(cf), y2 = cus(withPw(true));
+  assert.ok(x1.includes('w4-p') && !y1.includes('w4-p'), `${x1.includes('w4-p')} ${y1.includes('w4-p')}`);
+  assert.deepEqual(x2, x1); assert.deepEqual(y2, y1);
 });
