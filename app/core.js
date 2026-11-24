@@ -144,14 +144,21 @@
   // 一条记录对排程的作用。改了排程返回 true。
   // pr 是摸底的重算状态（placeRun），只在 engine.placement 开着、又给了题库时才有；没有时和加摸底之前一模一样。
   // fg 是 firstGapOf(engine)：0 时和加这个开关之前一模一样。
+  // pr.wait（engine.probeWait 开着才有）：这条记录排完以后，再按「摸底答错的等这个词学过再回来」改摸底题的到期日（见 waitNote）。
   function step(st, r, sched, pr, fg) {
+    const ch = stepOne(st, r, sched, pr, fg);
+    if (pr && pr.wait) waitNote(pr, st, r);
+    return ch;
+  }
+  function stepOne(st, r, sched, pr, fg) {
     let s = st.get(r.item);
     const isNew = !s && !isDrill(r);
     if (pr) placeNote(pr, r, isNew);
     if (isDrill(r)) {
       if (!s) return false;   // 没正式学过的题不该出现在加练里，出现了也不算
       s.tries++;
-      if (!sched || s.lastDay === r.d || (r.ok && s.due > r.d)) return false;
+      // due 是 null 只有一种情况：probeWait 开着时等着的摸底题（不到期），答对不升级
+      if (!sched || s.lastDay === r.d || (r.ok && (s.due === null || s.due > r.d))) return false;
     } else {
       if (!s) st.set(r.item, s = {interval: 0, due: null, reps: 0, lapses: 0, lastDay: null, tries: 0});
       s.tries++;
@@ -185,13 +192,14 @@
      第一次答对隔几天（firstGap，规整以后的数）、一个词一天一道开没开（oneWord；它不改重算，放进来只是为了换开关时一定重算）。
      比一遍是几千、几万次引用比较，比重算便宜得多。只记最近的一份。
      记住的结果只读：拿到的人只查不改（step 会原地改状态，所以「现在的状态」照旧每次整份重放，不从这里接着放）。 */
-  function memoKey(items, recs, today, eng) { return {items: items.slice(), recs, today, sched: drillMode(eng), pon: placeOn(eng), fg: firstGapOf(eng), ow: oneWordOn(eng)}; }
+  // 摸底答错的等这个词学过再回来（probeWait，只在摸底开着时算数，规整成 true/false）也在键里。
+  function memoKey(items, recs, today, eng) { return {items: items.slice(), recs, today, sched: drillMode(eng), pon: placeOn(eng), fg: firstGapOf(eng), ow: oneWordOn(eng), pw: probeWaitOn(eng)}; }
   function sameArr(a, b) {
     if (a.length !== b.length) return false;
     for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
     return true;
   }
-  const sameKey = (a, b) => a.today === b.today && a.sched === b.sched && a.pon === b.pon && a.fg === b.fg && a.ow === b.ow && sameArr(a.items, b.items) && sameArr(a.recs, b.recs);
+  const sameKey = (a, b) => a.today === b.today && a.sched === b.sched && a.pon === b.pon && a.fg === b.fg && a.ow === b.ow && a.pw === b.pw && sameArr(a.items, b.items) && sameArr(a.recs, b.recs);
   // 今天开始时：今天以前的记录（按原来的先后）和重放出来的状态。buildPlan 和弱项分（weakBefore）用。
   // 弱项分用到时才算，记在同一份上（weak）。
   let startMemo = null;
@@ -212,10 +220,18 @@
           带 covered 的题一直不出；其余的题从「摸底那天 + 摸底题的天数」起才当新题出，第一次就答对的同样放到 16 到 30 天后。
        3. 摸底答错：照常明天复习，这个词其余的题排到新单词的最前面（按摸底的先后）。
        4. 还没摸过底的词：它的题都不当新题出（摸底题只在摸底里出）。
-     开关关着时 place 记录当普通记录算。 */
+     开关关着时 place 记录当普通记录算。
+     cfg.engine.probeWait（2026-11-24 加的，写 true 才算开，只在摸底开着时起作用）改规则 3 的「照常明天复习」：
+       等着的摸底题：到某一天为止，它的正式记录（加练不算）全部带 place、而且全部答错。它不到期（due 记成 null）：
+         不进今天课表的复习、不进 forecast 的到期数、pointStats 里不算到期；别的统计照算（见过的题，熟练度照间隔 0）。
+       这个词（wordKey）别的题有一条正式的、不带 place 的记录（不管对错）的那一天是 X，从 X 的第二天起它到期，到期日记作 X + 1；
+         X 比摸底那天还早或同一天时，取摸底题自己的到期日（最后一条记录的第二天），两个里取晚的。
+       它自己有了一条不带 place 的正式记录、或者答对过，就是普通的题，之后和没开时一样。
+       这个词只有摸底题一道时照旧，不等。只改重算，不写任何记录。 */
   const PLACE_MIN = 16, PLACE_SPAN = 15;   // 16 到 30 天
   const isPlace = r => !!(r && r.place);
   const placeOn = eng => !!(eng && eng.placement);
+  const probeWaitOn = eng => placeOn(eng) && eng.probeWait === true;
   // 同一个 id 永远同一个数，几百道题分散到 15 天里到期
   function placeGap(id) {
     let h = 2166136261; for (const c of String(id)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); }
@@ -236,17 +252,46 @@
     let pc = ctxMemo.get(items); if (pc) return pc;
     const probe = new Map();
     for (const it of items) if (it.probe && it.skill === 'vocab' && !probe.has(wordKey(it))) probe.set(wordKey(it), it.id);
-    const word = new Map(), covered = new Set(), probeIds = new Set(probe.values());
+    const word = new Map(), covered = new Set(), probeIds = new Set(probe.values()), multi = new Set();
     for (const it of items) {
       if (it.skill !== 'vocab' || !probe.has(wordKey(it))) continue;
       word.set(it.id, wordKey(it));
       if (it.covered && !probeIds.has(it.id)) covered.add(it.id);
+      if (!probeIds.has(it.id)) multi.add(wordKey(it));   // 除了摸底题还有别的题的词（probeWait 只等这些词）
     }
-    pc = {word, probe, probeIds, covered};
+    pc = {word, probe, probeIds, covered, multi};
     ctxMemo.set(items, pc);
     return pc;
   }
-  function placeRun(items, eng) { const pc = placeCtx(items, eng); return pc ? {pc, words: new Map(), n: 0} : null; }
+  // wait 只在 probeWait 开着时有：free 是已经不等的摸底题，learned 是 {词: 别的题第一条正式、不带 place 的记录的日子}
+  function placeRun(items, eng) {
+    const pc = placeCtx(items, eng);
+    return pc ? {pc, words: new Map(), n: 0, wait: probeWaitOn(eng) ? {free: new Set(), learned: new Map()} : null} : null;
+  }
+  // probeWait：一条记录排完以后，改这个词的摸底题的到期日。摸底题之外的题一律不动。
+  function waitNote(pr, st, r) {
+    const {pc, wait} = pr, w = pc.word.get(r.item);
+    if (w === undefined || !pc.multi.has(w)) return;   // 没有摸底题的词，或者只有摸底题一道的词：不等
+    const pid = pc.probe.get(w), s = st.get(pid);
+    if (!isDrill(r)) {
+      if (r.item === pid) {
+        if ((!isPlace(r) || r.ok) && !wait.free.has(pid)) {
+          // 从这一条起不再等：到期日回到照常排的那一天（这一条没改排程时，step 没动过 due，要在这里放回去）
+          wait.free.add(pid);
+          if (s && s.lastDay) s.due = addDays(s.lastDay, Math.max(1, s.interval));
+          return;
+        }
+      } else if (!isPlace(r)) {
+        const x = wait.learned.get(w);
+        if (x === undefined || r.d < x) wait.learned.set(w, r.d);
+      }
+    }
+    if (!s || wait.free.has(pid)) return;   // 摸底题还没有正式记录，或者已经不等了
+    const x = wait.learned.get(w);
+    if (x === undefined) { s.due = null; return; }
+    const back = addDays(x, 1), own = addDays(s.lastDay, Math.max(1, s.interval));
+    s.due = back > own ? back : own;
+  }
   // 记下摸底题的结果：第一条记录（d、ok、是不是摸底、第几条）和之后有没有答错过
   function placeNote(pr, r, isNew) {
     pr.n++;
