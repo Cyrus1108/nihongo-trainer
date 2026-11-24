@@ -2186,3 +2186,111 @@ test('记住的跟着 probeWait 走：同一份记录同一天，打开课表、
   assert.ok(x1.includes('w4-p') && !y1.includes('w4-p'), `${x1.includes('w4-p')} ${y1.includes('w4-p')}`);
   assert.deepEqual(x2, x1); assert.deepEqual(y2, y1);
 });
+
+/* ==================== 今天能做多少分钟（buildPlan 的 minutes，2026-11-24） ==================== */
+// 一份到期复习多、新题也够的记录：前 15 天照全部的课表做（答对八成），今天还没做
+const TB_POOL = [...many('a', 'pA', 80), ...many('b', 'pB', 80), ...many('c', 'pC', 80), ...Array.from({length: 120}, (_, i) => lis(`l${i}`, `pL${i % 3}`)),
+  ...Array.from({length: 150}, (_, i) => wN(`語${i}`, `pV${i % 5}`, 2)).flat()];
+const TB_CFG = {newPerDay: 30, reviewCap: 120, share: {vocab: 0.5, listening: 0.2}};
+const tbLog = (cfg, days, seed) => genLog({items: TB_POOL, cfg, seed, days, start: D1, pOk: 0.8, drills: 0});
+const tbSec = list => list.reduce((s, it) => s + Core.SEC[it.skill], 0);
+const nwOk = p => p.phases.filter(x => x.key !== 'review').reduce((n, x) => n + x.items.length, 0) === TB_CFG.newPerDay;
+const tbParts = p => {
+  const rv = p.phases.filter(x => x.key === 'review').flatMap(x => x.items), nw = p.phases.filter(x => x.key !== 'review').flatMap(x => x.items);
+  return {rv, nw, rvS: tbSec(rv), nwS: tbSec(nw)};
+};
+
+test('今天能做多少分钟：15、30、45、60 分钟，新题不超过三成时间、复习不超过剩下的；新题是目标和放得下的小的那个，技能照 share；复习照排好的先后从前往后取', () => {
+  for (const [name, cfg] of [['普通', TB_CFG], ['开着弱项、oneWord、firstGap', Object.assign({}, TB_CFG, {engine: {weak: true, oneWord: true, firstGap: 3}})]]) {
+    const log = tbLog(cfg, 15, 41), today = Core.addDays(D1, 15), full = Core.buildPlan(TB_POOL, log, today, cfg, 0), fullP = tbParts(full);
+    assert.ok(fullP.rv.length >= 90 && nwOk(full), `${name}：全部的课表复习要够多、新题要满（复习 ${fullP.rv.length}）`);
+    for (const m of [15, 30, 45, 60]) {
+      const p = Core.buildPlan(TB_POOL, log, today, cfg, 0, m), {rv, nw, rvS, nwS} = tbParts(p), B = m * 60;
+      assert.ok(nwS <= B * 0.3, `${name} ${m}：新题 ${nwS} 秒`); assert.ok(rvS <= B - nwS, `${name} ${m}：复习 ${rvS} 秒`); assert.ok(rvS + nwS <= B);
+      // 新题数：目标和「三成时间放得下几道」里小的那个（再多一道就超）
+      const nNew = nw.length;
+      assert.ok(nNew <= cfg.newPerDay);
+      if (nNew < cfg.newPerDay) assert.ok(tbSec(Core.buildPlan(TB_POOL, log, today, Object.assign({}, cfg, {newPerDay: nNew + 1}), 0).phases.filter(x => x.key !== 'review').flatMap(x => x.items)) > B * 0.3, `${name} ${m}：再多一道新题还放得下`);
+      // 新题约三成：目标没卡住时，新题占的时间在 25% 到 30%
+      if (nNew < cfg.newPerDay) assert.ok(nwS >= B * 0.25, `${name} ${m}：新题只占 ${nwS / B}`);
+      // 技能分配和「全部」的课表里同样 nNew 道新题时一样
+      const same = Core.buildPlan(TB_POOL, log, today, Object.assign({}, cfg, {newPerDay: nNew}), 0);
+      for (const k of ['vocab', 'grammar', 'listening']) assert.equal(p.phases.filter(x => x.key === k).flatMap(x => x.items).length, same.phases.filter(x => x.key === k).flatMap(x => x.items).length, `${name} ${m} ${k}`);
+      // 复习是全部的课表复习的前几道，下一道放不下
+      assert.deepEqual(ids(rv), ids(fullP.rv.slice(0, rv.length)), `${name} ${m}：复习不是从前往后取的`);
+      if (rv.length < fullP.rv.length) assert.ok(rvS + Core.SEC[fullP.rv[rv.length].skill] > B - nwS, `${name} ${m}：下一道复习还放得下`);
+    }
+    // 15 分钟约复习 50 道、新题 20 道（这份题库里单词、文法、听力都有，大致对得上就行）
+    const q = tbParts(Core.buildPlan(TB_POOL, log, today, cfg, 0, 15));
+    assert.ok(q.nw.length >= 18 && q.nw.length <= 22 && q.rv.length >= 40 && q.rv.length <= 55, `${name} 15 分钟：新题 ${q.nw.length}、复习 ${q.rv.length}`);
+    // 越长越多，最多到全部
+    const n = [15, 30, 45, 60].map(m => Core.buildPlan(TB_POOL, log, today, cfg, 0, m).total);
+    assert.ok(n.every((x, i) => i === 0 || x >= n[i - 1]) && n[3] <= full.total, `${name}：${n.join()} / ${full.total}`);
+  }
+});
+
+test('今天能做多少分钟：「全部」（不给、0、负数、不是数）和不给参数逐项一样；不给时和开工时（9f81bee）逐项一样（同一套比法）', () => {
+  const log = tbLog(TB_CFG, 12, 7), today = Core.addDays(D1, 12);
+  const ref = JSON.stringify(Core.buildPlan(TB_POOL, log, today, TB_CFG, 0));
+  for (const m of [undefined, null, 0, -15, NaN, Infinity, '15', true]) assert.equal(JSON.stringify(Core.buildPlan(TB_POOL, log, today, TB_CFG, 0, m)), ref, String(m));
+  assert.equal(JSON.stringify(coreFrom(PW_SRC).buildPlan(TB_POOL, log, today, TB_CFG, 0)), ref);
+  let total = 0;
+  for (let k = 0; k < 6; k++) {
+    const base = SYN_CFGS[k % 3], days = 5 + k * 3, td = Core.addDays(D1, days - 1);
+    const raw = genLog({items: SYN, cfg: base, seed: 4100 + k, days, start: D1, todayN: 3 + k, places: k % 2 ? 3 : 0, drills: 0.1});
+    const r = compareCores({Old: coreFrom(PW_SRC), New: Core, items: SYN, points: SYN_PTS, cfg: base, raw, today: td});
+    assert.deepEqual(r.diffs, [], `第 ${k} 份`); total += r.total;
+  }
+  console.log(`minutes 不给：和 9f81bee 比了 6 份记录、${total} 项`);
+});
+
+test('今天能做多少分钟：今天已经答过的题一律留着；中途改长，课表变大、答过的在；改短，答过的照样在；同一天同一个选择怎么重排都是同一份', () => {
+  const cfg = Object.assign({}, TB_CFG, {engine: {oneWord: true}}), log = tbLog(cfg, 15, 43), today = Core.addDays(D1, 15);
+  // 选 15 分钟，一题一题答完（答错的重做），每答一题重排都和早上一样
+  const p15 = Core.buildPlan(TB_POOL, log, today, cfg, 0, 15), day = log.slice();
+  let t = 5e12;
+  for (let g = 0; g < 400; g++) {
+    const s = Core.sessionState(p15, day, today);
+    if (s.cur < 0) break;
+    const it = s.phases[s.cur].queue[0];
+    day.push(rx(today, it.id, g % 5 !== 2, {t: t++}));
+    assert.deepEqual(planIds(Core.buildPlan(TB_POOL, day, today, cfg, 0, 15)), planIds(p15), `答了 ${it.id} 以后 15 分钟的课表变了`);
+  }
+  assert.ok(Core.sessionState(p15, day, today).done, '15 分钟的那一份做完了');
+  const done = new Set(day.filter(r => r.d === today).map(r => r.item));
+  const all = p => new Set(p.phases.flatMap(x => x.items.map(i => i.id)));
+  // 改长：30 分钟的课表比 15 分钟的大，答过的都在；做到一半
+  const p30 = Core.buildPlan(TB_POOL, day, today, cfg, 0, 30);
+  assert.ok(p30.total > p15.total && [...done].every(id => all(p30).has(id)) && !Core.sessionState(p30, day, today).done);
+  // 改成全部：和不给参数一样，答过的都在
+  assert.deepEqual(planIds(Core.buildPlan(TB_POOL, day, today, cfg, 0, 0)), planIds(Core.buildPlan(TB_POOL, day, today, cfg, 0)));
+  // 在 30 分钟里再多答几题，再改回 15：答过的一道不少，还是做完的
+  const s30 = Core.sessionState(p30, day, today), more = day.slice();
+  for (const it of s30.phases.flatMap(x => x.queue).slice(0, 12)) more.push(rx(today, it.id, true, {t: t++}));
+  const back = Core.buildPlan(TB_POOL, more, today, cfg, 0, 15), did = new Set(more.filter(r => r.d === today).map(r => r.item));
+  assert.ok([...did].every(id => all(back).has(id)), '改短以后答过的题不见了');
+  assert.ok(Core.sessionState(back, more, today).done, '改短以后答过的都在，所以还是做完的');
+  assert.ok(back.total > p15.total);
+  // 同一天、同一个选择，重排还是同一份（换个新实例也一样）
+  for (const m of [15, 30, 45, 60]) assert.deepEqual(planIds(Core.buildPlan(TB_POOL, more, today, cfg, 0, m)), planIds(blankCore().buildPlan(TB_POOL, more, today, cfg, 0, m)), String(m));
+});
+
+test('今天能做多少分钟：「再来一组」的 extra 算进新题目标；时间里放不下新题时 moreNew 是 0，放得下时是还能加几道', () => {
+  const log = tbLog(TB_CFG, 15, 45), today = Core.addDays(D1, 15);
+  const p15 = Core.buildPlan(TB_POOL, log, today, TB_CFG, 0, 15), p15x = Core.buildPlan(TB_POOL, log, today, TB_CFG, TB_CFG.newPerDay, 15);
+  assert.equal(p15.moreNew, 0); assert.deepEqual(planIds(p15x), planIds(p15), '15 分钟里新题放不下，再来一组也加不进');
+  // 时间很长、复习不多时：新题目标卡住，再来一组还能加
+  const few = tbLog(TB_CFG, 3, 46), d3 = Core.addDays(D1, 3), p60 = Core.buildPlan(TB_POOL, few, d3, TB_CFG, 0, 60);
+  assert.ok(p60.moreNew > 0, `${p60.moreNew}`);
+  const p60x = Core.buildPlan(TB_POOL, few, d3, TB_CFG, TB_CFG.newPerDay, 60), nw = p => tbParts(p).nw.length;
+  assert.ok(nw(p60x) > nw(p60) && nw(p60x) - nw(p60) <= p60.moreNew && tbParts(p60x).nwS <= 60 * 60 * 0.3, `${nw(p60)} → ${nw(p60x)}（${p60.moreNew}）`);
+});
+
+test('今天能做多少分钟：开着摸底、probeWait 时也一样守时间（真实题库编的记录）', () => {
+  const items = realItems(), cfgR = realCfgOld(), cf = Object.assign({}, cfgR, {engine: Object.assign({}, cfgR.engine, {probeWait: true, firstGap: 3, oneWord: true})});
+  const raw = genLog({items, cfg: cf, seed: 4999, days: 6, start: D1, places: 40, drills: 0.05}), today = Core.addDays(D1, 6);
+  for (const m of [15, 30, 45, 60]) {
+    const p = Core.buildPlan(items, raw, today, cf, 0, m), {rvS, nwS} = tbParts(p);
+    assert.ok(nwS <= m * 18 && rvS + nwS <= m * 60, `${m}：新题 ${nwS}、复习 ${rvS}`);
+  }
+});

@@ -497,8 +497,11 @@ b.a{font-weight:700;color:var(--hot2)}
 .hw:hover{transform:translateY(-2px);border-color:var(--ink)}
 .hw:active{transform:scale(.97)}
 .hw-n{font:700 var(--fs-body)/1.5 var(--zh);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-/* 只做 15 分钟：确认键左边，小一号、同样高 */
-.quick{flex:none;height:var(--go-h);padding:0 18px;background:var(--panel);font-weight:700;white-space:nowrap}
+/* 今天能做多少分钟：主界面那一块底下一行，五个一样宽的按钮（现成的 .btn，选中的是实心）；数字用读数的等宽字，「全部」用中文 */
+.htime{display:grid;gap:8px;margin-top:16px;min-width:0}
+.ht-list{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;max-width:520px}
+.ht-list .btn{padding:7px 0;font:700 var(--fs-body)/1.5 var(--mono);font-variant-numeric:tabular-nums}
+.ht-list .btn.all{font-family:var(--zh)}
 
 /* 自选练习：一步一屏，三张大卡片 */
 #vSteps{display:grid;align-items:center}
@@ -548,7 +551,7 @@ b.a{font-weight:700;color:var(--hot2)}
 .l-chips .chip{opacity:0;transform-origin:left}
 
 @media (max-width:820px){.band{height:124px}}
-@media (max-width:520px){:root{--go-w:184px;--go-h:56px}.quick{padding:0 12px}.opts{grid-template-columns:1fr}.inform{flex-direction:column}.hdr,.hd{column-gap:24px}.t-nums{column-gap:28px}
+@media (max-width:520px){:root{--go-w:184px;--go-h:56px}.opts{grid-template-columns:1fr}.inform{flex-direction:column}.hdr,.hd{column-gap:24px}.t-nums{column-gap:28px}
   /* 手机宽度：第一行是返回和两个开关，读数带另起一行（最多折成两行） */
   .hd.rd{order:2;flex-basis:100%;column-gap:56px}
   .hd-r[data-v=play]{flex:1 1 0;min-width:0;justify-content:flex-end}

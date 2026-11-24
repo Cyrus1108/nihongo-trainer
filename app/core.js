@@ -400,7 +400,13 @@
   // 今天的课表只看“今天开始时”的状态，所以同一天里怎么刷新都是同一份。
   // extra 是「再来一组」多加的新题数。
   // cfg.engine 是学习引擎的开关（见下面「学习引擎」一节），不给就和加引擎之前一模一样。
-  function buildPlan(items, log, today, cfg, extra) {
+  // minutes（2026-11-24 加的）：今天能做几分钟。大于 0 的有限数才算数；不给、0、别的值时和加它之前一模一样（就是主界面的「全部」）。
+  //   每题的秒数照 SEC。约三成时间（NEW_SHARE）给新题：新题数是「新题目标（含 extra）」和「三成时间放得下几道」里小的那个，
+  //   技能分配照 share（放得下几道就是按 share 分好以后、秒数加起来不超过三成的最大题数）。
+  //   其余时间给复习：照排好的先后（拖得最久的、弱项提前的在前）从前往后取，取到放不下为止，最多 reviewCap 道。
+  //   今天已经正式答过的题一律留在课表里（和 oneWord 同一条规矩），不占也不受这个时间的限制，所以中途改短，答过的照样在。
+  //   没轮到的复习照样到期，明天再出。moreNew 是「再来一组」在同样的时间里还能加进几道（新题放不下了就是 0）。
+  function buildPlan(items, log, today, cfg, extra, minutes) {
     const eng = cfg.engine || null;
     const before = startOf(items, log, today, eng).state, pl = before.place || null;   // 今天开始时的状态（记住的，只读不改）；pl：摸底开着时的摸底情况
     const tried = new Set(); for (const r of log) if (r.d === today && !isDrill(r) && !(pl && isPlace(r))) tried.add(r.item);
@@ -423,30 +429,53 @@
       taken.add(w); return true;
     });
     const dueList = ow ? oneEach(due, new Set(triedWords)) : due;   // 跳过的仍然到期，之后的日子再出
-    const review = dueList.slice(0, cfg.reviewCap);
-    for (const i of dueList.slice(cfg.reviewCap)) if (tried.has(i.id)) review.push(i);
+    // 复习取前 n 道；今天已经答过的、排在 n 之后的照样留着
+    const cutReview = n => { const r = dueList.slice(0, n); for (const i of dueList.slice(n)) if (tried.has(i.id)) r.push(i); return r; };
+    let review = cutReview(cfg.reviewCap);
 
     const unseen = items.filter(i => !before.has(i.id) && (!pl || placeOpen(pl, i, today)));
     const target = Math.max(0, cfg.newPerDay + (extra || 0));
     const width = cfg.focus || 3;
     // 新题按技能分配：单词约三成、听力约四分之一，其余给文法；哪一类不够，名额让给别的类。
-    const pools = {}; for (const k of SKILLS) pools[k] = focusOrder(unseen.filter(i => i.skill === k), width, pri ? pri.rank(k) : undefined);
+    const pools0 = {}; for (const k of SKILLS) pools0[k] = focusOrder(unseen.filter(i => i.skill === k), width, pri ? pri.rank(k) : undefined);
     if (pl) {   // 摸底答错的词，其余的题排到新单词最前面
       const front = placeFront(pl), fr = it => front.get(pl.pc.word.get(it.id));
-      const head = pools.vocab.filter(i => fr(i) !== undefined).sort((a, b) => fr(a) - fr(b));
-      if (head.length) pools.vocab = head.concat(pools.vocab.filter(i => fr(i) === undefined));
+      const head = pools0.vocab.filter(i => fr(i) !== undefined).sort((a, b) => fr(a) - fr(b));
+      if (head.length) pools0.vocab = head.concat(pools0.vocab.filter(i => fr(i) === undefined));
     }
-    // oneWord：单词那一池排好先后以后，去掉「它的词今天的复习里已经有了」和「它的词在这一池里前面已经出现过」的题，再算名额。
-    // 今天已经答过的题照样留在原位（它们的词先算占了），不然名额往后挪，课表做到一半会多出一题。被去掉的仍是没学过的题，之后的日子会出。
-    if (ow) pools.vocab = oneEach(pools.vocab, new Set([...triedWords, ...review.filter(isV).map(wordKey)]));
     const share = Object.assign({vocab: 0.3, listening: 0.25}, cfg.share || {});
-    const want = {vocab: Math.round(target * share.vocab), listening: Math.round(target * share.listening)};
-    want.grammar = Math.max(0, target - want.vocab - want.listening);
-    const take = {}; let left = 0;
-    for (const k of SKILLS) { take[k] = Math.min(pools[k].length, want[k]); left += want[k] - take[k]; }
-    for (const k of ['grammar', 'vocab', 'listening']) { const add = Math.max(0, Math.min(left, pools[k].length - take[k])); take[k] += add; left -= add; }
-    const fresh = {}, have = new Set();
-    for (const k of SKILLS) { fresh[k] = pools[k].slice(0, take[k]); for (const i of fresh[k]) have.add(i.id); }
+    // 给 n 个新题名额、复习是 rev 时的新题。sec 是按名额取的新题一共几秒（今天答过、排在名额外的不算）
+    const pickNew = (n, rev) => {
+      const pools = Object.assign({}, pools0);
+      // oneWord：单词那一池排好先后以后，去掉「它的词今天的复习里已经有了」和「它的词在这一池里前面已经出现过」的题，再算名额。
+      // 今天已经答过的题照样留在原位（它们的词先算占了），不然名额往后挪，课表做到一半会多出一题。被去掉的仍是没学过的题，之后的日子会出。
+      if (ow) pools.vocab = oneEach(pools.vocab, new Set([...triedWords, ...rev.filter(isV).map(wordKey)]));
+      const want = {vocab: Math.round(n * share.vocab), listening: Math.round(n * share.listening)};
+      want.grammar = Math.max(0, n - want.vocab - want.listening);
+      const take = {}; let left = 0;
+      for (const k of SKILLS) { take[k] = Math.min(pools[k].length, want[k]); left += want[k] - take[k]; }
+      for (const k of ['grammar', 'vocab', 'listening']) { const add = Math.max(0, Math.min(left, pools[k].length - take[k])); take[k] += add; left -= add; }
+      const fresh = {}, have = new Set();
+      for (const k of SKILLS) { fresh[k] = pools[k].slice(0, take[k]); for (const i of fresh[k]) have.add(i.id); }
+      return {pools, fresh, have, n, sec: SKILLS.reduce((s, k) => s + take[k] * secOf(k), 0)};
+    };
+    const budget = typeof minutes === 'number' && Number.isFinite(minutes) && minutes > 0 ? minutes * 60 : 0;
+    let res, fitMore = 0;
+    if (!budget) res = pickNew(target, review);
+    else {
+      const newMax = budget * NEW_SHARE, top = Math.floor(newMax / Math.min(...SKILLS.map(secOf)));   // 三成时间最多放得下几道（全是最快的那种）
+      // 名额从 cap 往下减，减到新题的秒数放得进三成时间
+      const fit = (rev, cap) => { let r = pickNew(cap, rev); while (r.n > 0 && r.sec > newMax) r = pickNew(r.n - 1, rev); return r; };
+      const first = fit(review, Math.min(target, top));
+      // 复习：剩下的时间从前往后取，取到放不下为止
+      const revAt = (room) => { let c = 0, s = 0; while (c < Math.min(cfg.reviewCap, dueList.length) && s + secOf(dueList[c].skill) <= room) s += secOf(dueList[c++].skill); return {c, s}; };
+      let {c, s} = revAt(budget - first.sec);
+      review = cutReview(c);
+      res = fit(review, first.n);   // 复习变短以后，oneWord 去掉的单词可能变少，按新的复习再分一次（名额不变或更少）
+      while (c > 0 && res.sec + s > budget) { s -= secOf(dueList[--c].skill); review = cutReview(c); }   // 万一新题多了几秒，复习让出来
+      fitMore = Math.max(0, fit(review, top).n - res.n);   // 同样的时间里，新题名额放宽以后还放得下几道
+    }
+    const {pools, fresh, have} = res;
     for (const i of unseen) if (tried.has(i.id) && !have.has(i.id) && fresh[i.skill]) fresh[i.skill].push(i);
 
     const phases = [
@@ -457,9 +486,11 @@
     ].filter(p => p.items.length);
     const picked = fresh.vocab.length + fresh.grammar.length + fresh.listening.length;
     // moreNew：「再来一组」还能加进几道新题。oneWord 开着时，可能还有没学过的题，但它们的词今天已经有题了，加不进来，这些不算。
-    const moreNew = ow ? SKILLS.reduce((n, k) => n + pools[k].filter(i => !have.has(i.id) && !tried.has(i.id)).length, 0) : unseen.length - picked;
+    let moreNew = ow ? SKILLS.reduce((n, k) => n + pools[k].filter(i => !have.has(i.id) && !tried.has(i.id)).length, 0) : unseen.length - picked;
+    if (budget) moreNew = Math.max(0, Math.min(moreNew, fitMore));
     return {phases, total: phases.reduce((n, p) => n + p.items.length, 0), moreNew};
   }
+  const NEW_SHARE = 0.3;   // 给了 minutes 时，新题占的时间
 
   // 课表加上今天的作答记录，得到现在做到哪里。答错的题排到本阶段最后，答对一次才算过。
   // 加练的记录不算进正式课表的进度；加练自己的进度用 drillState。
