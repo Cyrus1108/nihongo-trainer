@@ -404,6 +404,7 @@
   //   每题的秒数照 SEC。约三成时间（NEW_SHARE）给新题：新题数是「新题目标（含 extra）」和「三成时间放得下几道」里小的那个，
   //   技能分配照 share（放得下几道就是按 share 分好以后、秒数加起来不超过三成的最大题数）。
   //   其余时间给复习：照排好的先后（拖得最久的、弱项提前的在前）从前往后取，取到放不下为止，最多 reviewCap 道。
+  //   复习不够填满（到期的取完了或到了 reviewCap，时间还有剩）时，剩下的秒数再给新题：新题数仍不超过目标，技能照 share。
   //   今天已经正式答过的题一律留在课表里（和 oneWord 同一条规矩），不占也不受这个时间的限制，所以中途改短，答过的照样在。
   //   没轮到的复习照样到期，明天再出。moreNew 是「再来一组」在同样的时间里还能加进几道（新题放不下了就是 0）。
   function buildPlan(items, log, today, cfg, extra, minutes) {
@@ -457,7 +458,7 @@
       for (const k of ['grammar', 'vocab', 'listening']) { const add = Math.max(0, Math.min(left, pools[k].length - take[k])); take[k] += add; left -= add; }
       const fresh = {}, have = new Set();
       for (const k of SKILLS) { fresh[k] = pools[k].slice(0, take[k]); for (const i of fresh[k]) have.add(i.id); }
-      return {pools, fresh, have, n, sec: SKILLS.reduce((s, k) => s + take[k] * secOf(k), 0)};
+      return {pools, fresh, have, n, got: SKILLS.reduce((s, k) => s + take[k], 0), sec: SKILLS.reduce((s, k) => s + take[k] * secOf(k), 0)};
     };
     const budget = typeof minutes === 'number' && Number.isFinite(minutes) && minutes > 0 ? minutes * 60 : 0;
     let res, fitMore = 0;
@@ -470,10 +471,17 @@
       // 复习：剩下的时间从前往后取，取到放不下为止
       const revAt = (room) => { let c = 0, s = 0; while (c < Math.min(cfg.reviewCap, dueList.length) && s + secOf(dueList[c].skill) <= room) s += secOf(dueList[c++].skill); return {c, s}; };
       let {c, s} = revAt(budget - first.sec);
+      // 复习是被时间截住的（下一道放不下）；不是的话是复习不够（到期的取完了，或者到了 reviewCap）
+      let byTime = c < Math.min(cfg.reviewCap, dueList.length);
       review = cutReview(c);
       res = fit(review, first.n);   // 复习变短以后，oneWord 去掉的单词可能变少，按新的复习再分一次（名额不变或更少）
-      while (c > 0 && res.sec + s > budget) { s -= secOf(dueList[--c].skill); review = cutReview(c); }   // 万一新题多了几秒，复习让出来
-      fitMore = Math.max(0, fit(review, top).n - res.n);   // 同样的时间里，新题名额放宽以后还放得下几道
+      while (c > 0 && res.sec + s > budget) { s -= secOf(dueList[--c].skill); review = cutReview(c); byTime = true; }   // 万一新题多了几秒，复习让出来
+      // 名额从 r 往上加，一道一道试，加到放不下、题没了或者到 cap 为止
+      const grow = (rev, r, cap, max) => { while (r.n < cap) { const u = pickNew(r.n + 1, rev); if (u.sec > max || u.got === r.got) break; r = u; } return r; };
+      // 复习不够、时间没用完：剩下的秒数也给新题，新题数仍不超过目标（含 extra），技能照 share
+      const room = byTime ? newMax : budget - s;
+      if (!byTime) res = grow(review, res, target, room);
+      fitMore = Math.max(0, grow(review, res, res.n + cfg.newPerDay, room).got - res.got);   // 同样的时间里「再来一组」还放得下几道
     }
     const {pools, fresh, have} = res;
     for (const i of unseen) if (tried.has(i.id) && !have.has(i.id) && fresh[i.skill]) fresh[i.skill].push(i);

@@ -2200,7 +2200,7 @@ const tbParts = p => {
   return {rv, nw, rvS: tbSec(rv), nwS: tbSec(nw)};
 };
 
-test('今天能做多少分钟：15、30、45、60 分钟，新题不超过三成时间、复习不超过剩下的；新题是目标和放得下的小的那个，技能照 share；复习照排好的先后从前往后取', () => {
+test('今天能做多少分钟：复习够多时，15、30、45、60 分钟，新题不超过三成时间、复习不超过剩下的；新题是目标和放得下的小的那个，技能照 share；复习照排好的先后从前往后取', () => {
   for (const [name, cfg] of [['普通', TB_CFG], ['开着弱项、oneWord、firstGap', Object.assign({}, TB_CFG, {engine: {weak: true, oneWord: true, firstGap: 3}})]]) {
     const log = tbLog(cfg, 15, 41), today = Core.addDays(D1, 15), full = Core.buildPlan(TB_POOL, log, today, cfg, 0), fullP = tbParts(full);
     assert.ok(fullP.rv.length >= 90 && nwOk(full), `${name}：全部的课表复习要够多、新题要满（复习 ${fullP.rv.length}）`);
@@ -2292,5 +2292,40 @@ test('今天能做多少分钟：开着摸底、probeWait 时也一样守时间�
   for (const m of [15, 30, 45, 60]) {
     const p = Core.buildPlan(items, raw, today, cf, 0, m), {rvS, nwS} = tbParts(p);
     assert.ok(nwS <= m * 18 && rvS + nwS <= m * 60, `${m}：新题 ${nwS}、复习 ${rvS}`);
+  }
+});
+
+test('今天能做多少分钟：复习不够填满时，剩下的秒数也给新题（新题仍不超过目标，技能照 share）；复习够多时新题照旧只占三成', () => {
+  const nwOf = p => p.phases.filter(x => x.key !== 'review').flatMap(x => x.items);
+  const skillN = (p, k) => p.phases.filter(x => x.key === k).flatMap(x => x.items).length;
+  for (const [name, log, today, cfg] of [
+    ['没有记录、新题目标 90', [], D1, Object.assign({}, TB_CFG, {newPerDay: 90})],
+    ['学了两天、复习很少', tbLog(TB_CFG, 2, 51), Core.addDays(D1, 2), Object.assign({}, TB_CFG, {newPerDay: 90})],
+    ['学了两天、开着 oneWord', tbLog(TB_CFG, 2, 52), Core.addDays(D1, 2), Object.assign({}, TB_CFG, {newPerDay: 90, engine: {oneWord: true}})],
+  ]) {
+    const full = Core.buildPlan(TB_POOL, log, today, cfg, 0), fullRv = tbParts(full).rv;
+    for (const m of [15, 30, 45, 60]) {
+      const p = Core.buildPlan(TB_POOL, log, today, cfg, 0, m), {rv, nw, rvS, nwS} = tbParts(p), B = m * 60;
+      assert.deepEqual(ids(rv), ids(fullRv), `${name} ${m}：复习不够，应当全部取完`);
+      assert.ok(rvS + nwS <= B && nw.length <= cfg.newPerDay, `${name} ${m}：${rvS}+${nwS} / ${B}，新题 ${nw.length}`);
+      // 新题是放得下的最大题数：没到目标时，再多一道就超出总时间
+      if (nw.length < cfg.newPerDay) {
+        const one = Core.buildPlan(TB_POOL, log, today, Object.assign({}, cfg, {newPerDay: nw.length + 1}), 0);
+        assert.ok(rvS + tbSec(nwOf(one)) > B, `${name} ${m}：再多一道新题还放得下`);
+      }
+      const same = Core.buildPlan(TB_POOL, log, today, Object.assign({}, cfg, {newPerDay: nw.length}), 0);
+      for (const k of ['vocab', 'grammar', 'listening']) assert.equal(skillN(p, k), skillN(same, k), `${name} ${m} ${k}`);
+    }
+    // 15 分钟接近 15 分钟（差不到一道题的时间）；60 分钟：新题到了目标，填不满
+    const p15 = tbParts(Core.buildPlan(TB_POOL, log, today, cfg, 0, 15));
+    assert.ok(p15.rvS + p15.nwS > 900 - 18 && p15.nw.length < cfg.newPerDay, `${name} 15 分钟：${p15.rvS + p15.nwS} 秒、新题 ${p15.nw.length}`);
+    const p60 = tbParts(Core.buildPlan(TB_POOL, log, today, cfg, 0, 60));
+    assert.ok(p60.nw.length === cfg.newPerDay && p60.rvS + p60.nwS < 3600, `${name} 60 分钟：新题 ${p60.nw.length}`);
+  }
+  // 复习够多（被时间截住）时：新题只占三成，和复习不够时的规矩无关
+  const log = tbLog(TB_CFG, 15, 53), today = Core.addDays(D1, 15), cfg = Object.assign({}, TB_CFG, {newPerDay: 90});
+  for (const m of [15, 30]) {
+    const {rv, nwS} = tbParts(Core.buildPlan(TB_POOL, log, today, cfg, 0, m));
+    assert.ok(rv.length < tbParts(Core.buildPlan(TB_POOL, log, today, cfg, 0)).rv.length && nwS <= m * 60 * 0.3, `${m}：复习 ${rv.length}、新题 ${nwS} 秒`);
   }
 });

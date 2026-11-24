@@ -2377,35 +2377,6 @@ async function selfTest() {
       }
       await startVia(go, '今天的课表');
       ck('half-back', mode === 'day' && !!cur && dayNow() === before);
-      // 今天能做多少分钟：做到一半回主界面选 15 分钟，课表变小、答过的都还在；接着把这一份做完，结算是「今天的份做完了」，
-      // 主界面写「做完了」、不写「做到一半」；改回「全部」又是原来那一份，接着做
-      await toHome(back);
-      const planKey = () => dayPlan.phases.map(p => `${p.key}:${p.items.map(i => i.id).join()}`).join('|');
-      const btnOf = m => $$('[data-m]', hTimeList).find(b => b.dataset.m === m);
-      const full = planKey(), fullTotal = dayPlan.total, nRec = log.length;
-      const triedIds = new Set(log.filter(r => r.d === today && !Core.isDrill(r) && !r.place).map(r => r.item));
-      click(btnOf('15')); await tick(60);
-      {
-        const inPlan = new Set(dayPlan.phases.flatMap(p => p.items.map(i => i.id))), want = Core.buildPlan(pool(), pickRecs, today, cfg, extra, 15);
-        out.time = {full: fullTotal, m15: dayPlan.total, min15: Core.minutesFor(dayPlan.phases.flatMap(p => p.items)), tried: triedIds.size};
-        let saved = null; try { saved = JSON.parse(localStorage.getItem('dayMin') || 'null'); } catch (e) {}
-        ck('time-15', dayMin === 15 && dayPlan.total < fullTotal && dayPlan.total > triedIds.size && JSON.stringify(dayPlan) === JSON.stringify(want) && [...triedIds].every(id => inPlan.has(id)) &&
-          dayState() === 'half' && btnOf('15').getAttribute('aria-pressed') === 'true' && btnOf('0').getAttribute('aria-pressed') === 'false' &&
-          tCard.textContent.includes('做到一半') && goTxt.textContent === '继续' && out.time.min15 <= 16 && log.length === nRec && !!saved && saved.d === today && saved.m === 15, JSON.stringify(out.time));
-      }
-      await startVia(go, '今天的课表');
-      for (let g = 0; cur && g < 300; g++) await step();
-      await tick(1300);   // 等结算的数一行一行数完
-      out.time.did = log.length - nRec;
-      ck('time-sum', view === 'play' && !cur && qText.textContent === '今天的份做完了' && sess.done && daySess.done && sess.total === out.time.m15 && !sumEl.hidden, `${qText.textContent} ${sess.cleared}/${sess.total}`);
-      press('Enter'); await tick(OUT_MS + 60);   // 结算时按确认就是回主界面
-      ck('time-done', shown === 'home' && dayState() === 'done' && tCard.textContent.includes('做完了') && !tCard.textContent.includes('做到一半') && !tCard.querySelector('.t-prog') &&
-        goTxt.textContent === (dayPlan.moreNew > 0 ? '再来一组' : '今天完成') && !hTime.hidden, `${dayState()} ${goTxt.textContent} ${dayPlan.moreNew}`);
-      click(btnOf('0')); await tick(60);
-      ck('time-all', dayMin === 0 && planKey() === full && dayPlan.total === fullTotal && dayState() === 'half' && goTxt.textContent === '继续' && !summaryFired &&
-        btnOf('0').getAttribute('aria-pressed') === 'true' && tCard.textContent.includes('做到一半'), `${dayMin} ${dayPlan.total}/${fullTotal} ${dayState()}`);
-      await startVia(go, '今天的课表');
-      ck('time-after', mode === 'day' && !!cur, mode);
     };
     // 换阶段的三个时刻：先只有名字，再伸长写「共 N 题」，再缩回成进度
     const checkPhase = async () => {
@@ -2740,6 +2711,44 @@ async function selfTest() {
       press('Escape'); await tick(OUT_MS + 60);   // 地图回主界面
       out.focus.ok = want.total > 0 && out.focus.asked === want.total && out.focus.recs === want.total && out.focus.fields && out.focus.only && out.focus.sumShown &&
         out.focus.dayKept && out.focus.after && out.focus.fresh !== false && shown === 'home';
+      await settle();
+    }
+    // 今天能做多少分钟（2026-11-24）：干净的测试进度上没有复习，15 分钟放得下今天全部 60 道新题，选了也不变小。
+    // 所以在今天的份做完以后按一次「再来一组」（新题目标多 60 道），回主界面选 15 分钟：课表变小、答过的都还在；
+    // 接着把这一份做完，结算是「今天的份做完了」，主界面写「做完了」、不写「做到一半」、确认键「今天完成」；改回「全部」又是原来那一份。
+    // 放在加练、自选、练这 N 题都测完以后（它们要今天的份是做完的），读文件之前（作答要先存完）
+    {
+      const btnOf = m => $$('[data-m]', hTimeList).find(b => b.dataset.m === m);
+      const planKey = () => dayPlan.phases.map(p => `${p.key}:${p.items.map(i => i.id).join()}`).join('|');
+      const done0 = dayState(), min0 = dayMin;
+      await startVia(go, '再来一组');
+      await toHome(back);
+      const full = planKey(), fullTotal = dayPlan.total, nRec = log.length;
+      const triedIds = new Set(log.filter(r => r.d === today && !Core.isDrill(r) && !r.place).map(r => r.item));
+      click(btnOf('15')); await tick(60);
+      {
+        const inPlan = new Set(dayPlan.phases.flatMap(p => p.items.map(i => i.id))), want = Core.buildPlan(pool(), pickRecs, today, cfg, extra, 15);
+        out.time = {full: fullTotal, m15: dayPlan.total, tried: triedIds.size, todo15: queueOf(daySess).length};
+        let saved = null; try { saved = JSON.parse(localStorage.getItem('dayMin') || 'null'); } catch (e) {}
+        ck('time-15', done0 === 'done' && min0 === 0 && dayMin === 15 && dayPlan.total < fullTotal && dayPlan.total > triedIds.size && JSON.stringify(dayPlan) === JSON.stringify(want) &&
+          [...triedIds].every(id => inPlan.has(id)) && dayState() === 'half' && btnOf('15').getAttribute('aria-pressed') === 'true' && btnOf('0').getAttribute('aria-pressed') === 'false' &&
+          tCard.textContent.includes('做到一半') && goTxt.textContent === '继续' && log.length === nRec && !!saved && saved.d === today && saved.m === 15, JSON.stringify(out.time));
+      }
+      await startVia(go, '今天的课表');
+      for (let g = 0; cur && g < 300; g++) await step();
+      await tick(1300);   // 等结算的数一行一行数完
+      out.time.did = log.length - nRec;
+      ck('time-sum', view === 'play' && !cur && qText.textContent === '今天的份做完了' && sess.done && daySess.done && sess.total === out.time.m15 && !sumEl.hidden, `${qText.textContent} ${sess.cleared}/${sess.total}`);
+      press('Enter'); await tick(OUT_MS + 60);   // 结算时按确认就是回主界面
+      out.time.goTxt = goTxt.textContent;
+      ck('time-done', shown === 'home' && dayState() === 'done' && tCard.textContent.includes('做完了') && !tCard.textContent.includes('做到一半') && !tCard.querySelector('.t-prog') &&
+        goTxt.textContent === (dayPlan.moreNew > 0 ? '再来一组' : '今天完成') && !hTime.hidden, `${dayState()} ${goTxt.textContent} ${dayPlan.moreNew}`);
+      click(btnOf('0')); await tick(60);
+      ck('time-all', dayMin === 0 && planKey() === full && dayPlan.total === fullTotal && dayState() === 'half' && goTxt.textContent === '继续' && !summaryFired &&
+        btnOf('0').getAttribute('aria-pressed') === 'true' && tCard.textContent.includes('做到一半'), `${dayMin} ${dayPlan.total}/${fullTotal} ${dayState()}`);
+      // 再选回 15 分钟：又是做完的（后面学习页的「练这 N 题」要今天的份做完才给）
+      click(btnOf('15')); await tick(60);
+      ck('time-back', dayMin === 15 && dayState() === 'done' && dayPlan.total === out.time.m15, `${dayMin} ${dayState()}`);
       await settle();
     }
     const disk = await (await fetch('/api/state')).json();
