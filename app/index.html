@@ -58,6 +58,16 @@
           <button class="entry in x" id="eDrill" type="button" hidden><span class="e-name">加练</span><span class="e-meta"><span class="read" id="eDrillA"></span><span class="read" id="eDrillB"></span></span></button>
         </div>
       </div>
+      <section class="htime in" id="hTime" aria-labelledby="hTimeT" hidden>
+        <h2 class="hw-t" id="hTimeT">今天能做多少分钟</h2>
+        <div class="ht-list" id="hTimeList" role="group" aria-labelledby="hTimeT">
+          <button class="btn" type="button" data-m="15" aria-pressed="false">15</button>
+          <button class="btn" type="button" data-m="30" aria-pressed="false">30</button>
+          <button class="btn" type="button" data-m="45" aria-pressed="false">45</button>
+          <button class="btn" type="button" data-m="60" aria-pressed="false">60</button>
+          <button class="btn all" type="button" data-m="0" aria-pressed="true">全部</button>
+        </div>
+      </section>
       <section class="hweak in" id="hWeak" aria-labelledby="hWeakT" hidden>
         <h2 class="hw-t" id="hWeakT">最该回头看的</h2>
         <div class="hw-list" id="hWeakList"></div>
@@ -143,7 +153,6 @@
       <p class="read" id="sumMin" hidden></p>
       <p class="k" id="goWhy" hidden></p>
     </div>
-    <button class="btn quick" id="quick" type="button" hidden>只做 15 分钟</button>
     <button class="cta" id="go" type="button"><span class="cta-t" id="goTxt">开始</span><i class="cta-fill" id="goFill"></i></button>
   </footer>
 </div>
