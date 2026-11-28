@@ -1,0 +1,871 @@
+<!doctype html>
+<!-- 看得见的进步样张（不进正式页面，不联网、不出声、不存盘、没有 fetch）
+     数据生成日期：2026-11-28
+     生成命令：node tools/progress_stats.mjs "C:\Users\qjuna\Documents\模型摸底-2026-11-28\量三样\reviews-去掉答案.jsonl" --today 2026-11-28 -->
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>看得见的进步 · 样张</title>
+<style>
+/* 颜色、字体、间距直接沿用 app/style.css 现成变量，不新增颜色值，字号只用三档（标题 38、正文 16、读数 13），不加新动效。
+   浅色底，粉、紫、青、黄的实色块；绿色和橙红只留给对和错（及正式页面既有的等级色 --lv2）。 */
+:root{
+  --bg:#fbf7ff; --panel:#ffffff; --panel2:#f4f1fc; --line:#dcd6ef;
+  --ink:#1c1733; --dim:#6d6890; --solid:#1c1733; --on-solid:#ffffff; --on-fill:#14102a;
+  --hot:#ff2e93; --hot2:#8a4dff; --on-hot:#ffffff;
+  --ok:#1ee6bd; --ok2:#2bb3ff; --on-ok:#06231c; --ok-ink:#009e7a;
+  --no:#ff5226; --cool:#2ea6ff;
+  --lv1:#e9e6f4; --lv2:#1ee6bd; --lv3:#ffd400; --lv4:#ff2e93;
+  --shadow:0 8px 28px rgba(90,60,170,.12);
+  --fs-title:clamp(24px,3.2vw,38px); --fs-body:16px; --fs-read:13px;
+  --zh:"Noto Sans SC","Microsoft YaHei UI","Microsoft YaHei","PingFang SC",sans-serif;
+  --ja:"Yu Gothic UI","Yu Gothic","Meiryo","Hiragino Sans","Noto Sans JP",sans-serif;
+  --mono:"Cascadia Mono","Consolas","SF Mono",ui-monospace,monospace;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:var(--fs-body)/1.75 var(--zh);min-height:100vh;overflow-x:hidden}
+[lang=ja]{font-family:var(--ja)}
+p,h1,h2,h3,ol,ul{margin:0;padding:0}
+ol,ul{list-style:none}
+button{font:inherit;color:inherit}
+
+/* 静态浅色背景（沿用 app/style.css，不加动画） */
+.bg{position:fixed;inset:0;z-index:-1;overflow:hidden;background:
+  radial-gradient(900px 520px at 90% -12%,rgba(255,46,147,.20),transparent 62%),
+  radial-gradient(800px 480px at -6% 108%,rgba(46,166,255,.20),transparent 62%),
+  radial-gradient(700px 420px at 55% 118%,rgba(255,212,0,.18),transparent 60%),
+  var(--bg)}
+.bg::before{content:"";position:absolute;inset:0;
+  background-image:linear-gradient(rgba(60,40,140,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(60,40,140,.05) 1px,transparent 1px);
+  background-size:48px 48px;
+  -webkit-mask-image:radial-gradient(ellipse at 50% 40%,#000 30%,transparent 80%);
+          mask-image:radial-gradient(ellipse at 50% 40%,#000 30%,transparent 80%)}
+
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.read{font:var(--fs-read)/1.4 var(--mono);font-variant-numeric:tabular-nums;color:var(--dim)}
+.k{font:var(--fs-read)/1.4 var(--zh);color:var(--dim)}
+.tag{display:inline-block;font:700 var(--fs-read)/1.4 var(--zh);padding:2px 10px;background:var(--hot2);color:var(--on-hot)}
+.tag.hot{background:var(--hot);color:var(--on-fill)}
+.tag.cool{background:var(--cool);color:var(--on-fill)}
+.tag.solid{background:var(--solid);color:var(--on-solid)}
+
+.wrap{width:100%;max-width:1180px;margin:0 auto;padding:20px 16px 36px;display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}
+
+/* 顶部样张开关栏 */
+.bar-sw{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:12px 16px;background:var(--panel);border:1px solid var(--line);box-shadow:var(--shadow)}
+.bar-sw .sw-title{font:700 var(--fs-body)/1.5 var(--zh);margin-right:auto;white-space:nowrap}
+.btn{background:transparent;border:1px solid var(--line);color:var(--ink);padding:5px 12px;font:var(--fs-read)/1.4 var(--zh);cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.btn:hover{border-color:var(--ink)}
+.btn[aria-pressed=true]{background:var(--solid);border-color:var(--solid);color:var(--on-solid)}
+.btn[aria-pressed=false]{color:var(--dim)}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+
+/* 对照块：正式页面现在的两个读数 */
+.panel{background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--ink);padding:18px 22px;display:grid;gap:14px;min-width:0;
+  clip-path:polygon(0 0,calc(100% - 16px) 0,100% 16px,100% 100%,0 100%)}
+.panel-hd{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px}
+.panel-hd h2{font:700 var(--fs-body)/1.5 var(--zh)}
+
+.now-row{display:flex;flex-wrap:wrap;gap:14px 40px;align-items:baseline}
+.stat{display:grid;gap:2px;min-width:0}
+.stat .v{font:600 var(--fs-title)/1.1 var(--mono);font-variant-numeric:tabular-nums;color:var(--ink)}
+.stat .unit{font:700 var(--fs-body)/1.5 var(--zh);margin-left:4px;color:var(--ink)}
+
+/* 甲：主界面顶上的一条（桌面一行，390 宽最多折两行） */
+.strip{background:var(--panel);border:1px solid var(--line);border-left:5px solid var(--hot);padding:12px 18px;box-shadow:var(--shadow);
+  display:flex;flex-wrap:wrap;align-items:center;gap:8px 28px;min-width:0}
+.strip-item{display:inline-flex;align-items:baseline;gap:6px;white-space:nowrap;min-width:0}
+.strip-item .v,.strip-week .v{font:700 var(--fs-body)/1.4 var(--mono);font-variant-numeric:tabular-nums;color:var(--ink)}
+.strip-item .v.lit,.strip-week .v.lit{color:var(--hot)}
+.strip-item .v.purp,.strip-week .v.purp{color:var(--hot2)}
+.strip-week{display:inline-flex;align-items:center;gap:8px;white-space:nowrap;min-width:0}
+.dots{display:inline-flex;align-items:center;gap:4px}
+.dot{width:16px;height:16px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line);background:var(--panel2);
+  font:var(--fs-read)/1 var(--zh);color:var(--dim)}
+.dot.on{background:var(--hot);border-color:var(--hot);color:var(--on-fill);font-weight:700}
+
+/* 乙：结算页的一块「这周的长进」 */
+.cb-list{display:grid;gap:0}
+.cb-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:4px 16px;padding:8px 0;border-top:1px solid var(--line)}
+.cb-row:first-child{border-top:0;padding-top:2px}
+.cb-q{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;min-width:0;overflow-wrap:anywhere}
+.cb-q .qtext{font:700 var(--fs-body)/1.5 var(--ja);color:var(--ink)}
+.cb-q .ans{font:var(--fs-read)/1.4 var(--ja);color:var(--hot2)}
+.cb-q .ans.zh{font-family:var(--zh)}
+.cb-dates{font:var(--fs-read)/1.4 var(--zh);color:var(--dim);white-space:nowrap}
+.cb-dates .m-no{color:var(--no);font-weight:700}
+.cb-dates .m-ok{color:var(--ok-ink);font-weight:700}
+
+.long-row{border-top:1px solid var(--line);padding-top:12px;display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px}
+.long-main{display:inline-flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.long-main .qtext{font:700 var(--fs-body)/1.5 var(--ja);color:var(--ink)}
+.long-main .gap{font:700 var(--fs-read)/1.4 var(--zh);background:var(--lv3);color:var(--on-fill);padding:1px 8px}
+.long-more{font:var(--fs-read)/1.4 var(--ja);color:var(--dim)}
+.lm-i{white-space:nowrap}
+
+/* 丙：一整页「我的进步」 */
+.page-c{display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}
+.sub-card{background:var(--panel);border:1px solid var(--line);padding:18px 22px;display:grid;gap:14px;min-width:0}
+.sub-hd{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px}
+.sub-hd h3{font:700 var(--fs-body)/1.5 var(--zh)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
+.leg{display:inline-flex;align-items:center;gap:6px;font:var(--fs-read)/1.4 var(--zh);color:var(--dim)}
+.leg i{display:inline-block;width:10px;height:10px;flex:none}
+.leg .c-came{background:var(--cool)}
+.leg .c-fresh{background:var(--hot)}
+.leg .c-cb{background:var(--hot2)}
+
+/* 丙-1：按周小图 */
+.weeks{display:grid;gap:12px}
+.wk-row{display:grid;grid-template-columns:112px minmax(0,1fr);gap:8px 16px;align-items:center;padding-top:10px;border-top:1px solid var(--line)}
+.wk-row:first-child{border-top:0;padding-top:0}
+.wk-lbl{display:grid;gap:2px}
+.wk-bars{display:grid;gap:6px;min-width:0}
+.b-line{display:grid;grid-template-columns:46px minmax(0,1fr) 54px;gap:8px;align-items:center}
+.b-track{height:10px;background:var(--panel2);overflow:hidden}
+.b-fill{height:100%;min-width:0}
+.b-fill.came{background:var(--cool)}
+.b-fill.fresh{background:var(--hot)}
+.b-fill.cb{background:var(--hot2)}
+.b-val{font:700 var(--fs-read)/1.4 var(--mono);font-variant-numeric:tabular-nums;text-align:right;color:var(--ink);white-space:nowrap}
+.b-val .u{font-family:var(--zh);font-weight:400;color:var(--dim);margin-left:2px}
+
+/* 丙-2：词的四个数（从左到右进度） */
+.funnel{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.f-step{position:relative;background:var(--panel2);border:1px solid var(--line);border-top:4px solid var(--solid);padding:12px 14px;display:grid;gap:6px;align-content:start;min-width:0}
+.f-step.s-placed{border-top-color:var(--cool)}
+.f-step.s-3d{border-top-color:var(--lv3)}
+.f-step.s-learned{border-top-color:var(--hot2)}
+.f-step .v{font:600 var(--fs-title)/1.1 var(--mono);font-variant-numeric:tabular-nums;color:var(--ink)}
+.f-bar{height:6px;background:var(--line);overflow:hidden}
+.f-bar b{display:block;height:100%;background:var(--solid)}
+.f-step.s-placed .f-bar b{background:var(--cool)}
+.f-step.s-3d .f-bar b{background:var(--lv3)}
+.f-step.s-learned .f-bar b{background:var(--hot2)}
+
+/* 丙-3：文法各等级知识点数（沿用正式页面 .card.lv1-4） */
+.g-stack{display:flex;height:12px;background:var(--lv1);overflow:hidden;gap:2px}
+.g-seg{height:100%}
+.g-seg.lv4{background:var(--lv4)}
+.g-seg.lv3{background:var(--lv3)}
+.g-seg.lv2{background:var(--lv2)}
+.g-seg.lv1{background:var(--lv1)}
+.g-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.g-card{--c:var(--lv1);--on:var(--ink);background:var(--c);color:var(--on);padding:12px 14px;display:grid;gap:6px;min-width:0;
+  clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,0 100%)}
+.g-card.lv2{--c:var(--lv2);--on:var(--on-fill)}
+.g-card.lv3{--c:var(--lv3);--on:var(--on-fill)}
+.g-card.lv4{--c:var(--lv4);--on:var(--on-fill)}
+.g-card .lv{justify-self:start;font:700 var(--fs-read)/1.4 var(--mono);background:var(--on);color:var(--c);padding:1px 8px}
+.g-card .v{font:600 var(--fs-title)/1.1 var(--mono);font-variant-numeric:tabular-nums}
+.g-card .sub{font:var(--fs-read)/1.4 var(--zh);color:inherit;opacity:.8}
+
+.empty{font:var(--fs-body)/1.6 var(--zh);color:var(--dim)}
+
+@media (max-width:720px){
+  .funnel{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .g-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:520px){
+  .wrap{padding:14px 12px 28px;gap:14px}
+  .bar-sw{padding:10px 12px;gap:6px}
+  .bar-sw .sw-title{flex-basis:100%}
+  .strip{padding:10px 12px;gap:6px 14px}
+  .dot{width:15px;height:15px}
+  .panel,.sub-card{padding:14px 14px}
+  .cb-row{grid-template-columns:minmax(0,1fr);gap:2px}
+  .wk-row{grid-template-columns:minmax(0,1fr);gap:6px}
+  .b-line{grid-template-columns:42px minmax(0,1fr) 48px;gap:6px}
+}
+</style>
+</head>
+<body>
+<div class="bg" aria-hidden="true"></div>
+<main class="wrap">
+
+  <nav class="bar-sw" aria-label="样张开关">
+    <span class="sw-title">看得见的进步 · 样张</span>
+    <button class="btn" id="swA" type="button" aria-pressed="true">甲 · 主界面顶条</button>
+    <button class="btn" id="swB" type="button" aria-pressed="true">乙 · 这周的长进</button>
+    <button class="btn" id="swC" type="button" aria-pressed="true">丙 · 我的进步</button>
+    <button class="btn" id="swNow" type="button" aria-pressed="false">现在的</button>
+  </nav>
+
+  <section class="panel" id="secNow" hidden>
+    <div class="panel-hd">
+      <h2>正式页面现在的读数</h2>
+      <span class="tag solid">对照</span>
+    </div>
+    <div class="now-row" id="nowRow"></div>
+  </section>
+
+  <section class="strip" id="secA" aria-label="主界面顶上的一条"></section>
+
+  <section class="panel" id="secB" aria-label="结算页·这周的长进">
+    <div class="panel-hd">
+      <h2>这周的长进</h2>
+      <span class="tag hot">乙 · 结算页</span>
+    </div>
+    <ul class="cb-list" id="cbList"></ul>
+    <div class="long-row" id="longRow"></div>
+  </section>
+
+  <section class="page-c" id="secC" aria-label="一整页·我的进步">
+    <div class="sub-card">
+      <div class="sub-hd">
+        <h3>我的进步 · 按周</h3>
+        <div class="legend">
+          <span class="leg"><i class="c-came"></i>来了几天</span>
+          <span class="leg"><i class="c-fresh"></i>新学</span>
+          <span class="leg"><i class="c-cb"></i>翻盘</span>
+        </div>
+      </div>
+      <div class="weeks" id="wkChart"></div>
+    </div>
+
+    <div class="sub-card">
+      <div class="sub-hd">
+        <h3>词的进度</h3>
+        <span class="k" id="wordTotal"></span>
+      </div>
+      <div class="funnel" id="wordFunnel"></div>
+    </div>
+
+    <div class="sub-card">
+      <div class="sub-hd">
+        <h3>文法知识点</h3>
+        <span class="k" id="gramTotal"></span>
+      </div>
+      <div class="g-stack" id="gramStack" aria-hidden="true"></div>
+      <div class="g-cards" id="gramCards"></div>
+    </div>
+  </section>
+
+</main>
+
+<script id="progress-data" type="application/json">
+{
+  "meta": {
+    "today": "2026-11-28",
+    "firstDay": "2026-11-12",
+    "totalRecords": 1325,
+    "activeDays": 9,
+    "dropped": {
+      "bad": 0,
+      "dup": 0,
+      "future": 0
+    },
+    "unknownItems": 6
+  },
+  "current": {
+    "streak": 0,
+    "learnedWords": 39
+  },
+  "thisWeek": {
+    "from": "2026-11-22",
+    "to": "2026-11-28",
+    "todayFresh": 0,
+    "cameDays": 2,
+    "days": [
+      {
+        "d": "2026-11-22",
+        "weekday": 0,
+        "came": false,
+        "fresh": 0,
+        "answers": 0
+      },
+      {
+        "d": "2026-11-23",
+        "weekday": 1,
+        "came": false,
+        "fresh": 0,
+        "answers": 0
+      },
+      {
+        "d": "2026-11-24",
+        "weekday": 2,
+        "came": true,
+        "fresh": 0,
+        "answers": 84
+      },
+      {
+        "d": "2026-11-25",
+        "weekday": 3,
+        "came": false,
+        "fresh": 0,
+        "answers": 0
+      },
+      {
+        "d": "2026-11-26",
+        "weekday": 4,
+        "came": true,
+        "fresh": 0,
+        "answers": 13
+      },
+      {
+        "d": "2026-11-27",
+        "weekday": 5,
+        "came": false,
+        "fresh": 0,
+        "answers": 0
+      },
+      {
+        "d": "2026-11-28",
+        "weekday": 6,
+        "came": false,
+        "fresh": 0,
+        "answers": 0
+      }
+    ],
+    "comebacks": 3
+  },
+  "days": [
+    {
+      "d": "2026-11-12",
+      "came": true,
+      "answers": 28,
+      "fresh": 20,
+      "review": 0,
+      "distinct": 20,
+      "firstOk": 13,
+      "firstOkRate": 0.65,
+      "ms": 293598,
+      "minutes": 5
+    },
+    {
+      "d": "2026-11-13",
+      "came": true,
+      "answers": 370,
+      "fresh": 188,
+      "review": 20,
+      "distinct": 208,
+      "firstOk": 167,
+      "firstOkRate": 0.803,
+      "ms": 3146094,
+      "minutes": 52
+    },
+    {
+      "d": "2026-11-14",
+      "came": true,
+      "answers": 222,
+      "fresh": 0,
+      "review": 214,
+      "distinct": 214,
+      "firstOk": 187,
+      "firstOkRate": 0.874,
+      "ms": 2454399,
+      "minutes": 41
+    },
+    {
+      "d": "2026-11-15",
+      "came": true,
+      "answers": 402,
+      "fresh": 186,
+      "review": 68,
+      "distinct": 254,
+      "firstOk": 226,
+      "firstOkRate": 0.89,
+      "ms": 3180558,
+      "minutes": 53
+    },
+    {
+      "d": "2026-11-16",
+      "came": true,
+      "answers": 35,
+      "fresh": 0,
+      "review": 13,
+      "distinct": 13,
+      "firstOk": 9,
+      "firstOkRate": 0.692,
+      "ms": 343862,
+      "minutes": 6
+    },
+    {
+      "d": "2026-11-17",
+      "came": true,
+      "answers": 134,
+      "fresh": 0,
+      "review": 134,
+      "distinct": 134,
+      "firstOk": 112,
+      "firstOkRate": 0.836,
+      "ms": 1061400,
+      "minutes": 18
+    },
+    {
+      "d": "2026-11-18",
+      "came": false,
+      "answers": 0,
+      "fresh": 0,
+      "review": 0,
+      "distinct": 0,
+      "firstOk": 0,
+      "firstOkRate": null,
+      "ms": 0,
+      "minutes": 0
+    },
+    {
+      "d": "2026-11-19",
+      "came": false,
+      "answers": 0,
+      "fresh": 0,
+      "review": 0,
+      "distinct": 0,
+      "firstOk": 0,
+      "firstOkRate": null,
+      "ms": 0,
+      "minutes": 0
+    },
+    {
+      "d": "2026-11-20",
+      "came": false,
+      "answers": 0,
+      "fresh": 0,
+      "review": 0,
+      "distinct": 0,
+      "firstOk": 0,
+      "firstOkRate": null,
+      "ms": 0,
+      "minutes": 0
+    },
+    {
+      "d": "2026-11-21",
+      "came": true,
+      "answers": 37,
+      "fresh": 0,
+      "review": 37,
+      "distinct": 37,
+      "firstOk": 13,
+      "firstOkRate": 0.351,
+      "ms": 853209,
+      "minutes": 14
+    },
+    {
+      "d": "2026-11-22",
+      "came": false,
+      "answers": 0,
+      "fresh": 0,
+      "review": 0,
+      "distinct": 0,
+      "firstOk": 0,
+      "firstOkRate": null,
+      "ms": 0,
+      "minutes": 0
+    },
+    {
+      "d": "2026-11-23",
+      "came": false,
+      "answers": 0,
+      "fresh": 0,
+      "review": 0,
+      "distinct": 0,
+      "firstOk": 0,
+      "firstOkRate": null,
+      "ms": 0,
+      "minutes": 0
+    },
+    {
+      "d": "2026-11-24",
+      "came": true,
+      "answers": 84,
+      "fresh": 0,
+      "review": 84,
+      "distinct": 84,
+      "firstOk": 59,
+      "firstOkRate": 0.702,
+      "ms": 1815456,
+      "minutes": 30
+    },
+    {
+      "d": "2026-11-25",
+      "came": false,
+      "answers": 0,
+      "fresh": 0,
+      "review": 0,
+      "distinct": 0,
+      "firstOk": 0,
+      "firstOkRate": null,
+      "ms": 0,
+      "minutes": 0
+    },
+    {
+      "d": "2026-11-26",
+      "came": true,
+      "answers": 13,
+      "fresh": 0,
+      "review": 13,
+      "distinct": 13,
+      "firstOk": 10,
+      "firstOkRate": 0.769,
+      "ms": 140405,
+      "minutes": 2
+    },
+    {
+      "d": "2026-11-27",
+      "came": false,
+      "answers": 0,
+      "fresh": 0,
+      "review": 0,
+      "distinct": 0,
+      "firstOk": 0,
+      "firstOkRate": null,
+      "ms": 0,
+      "minutes": 0
+    },
+    {
+      "d": "2026-11-28",
+      "came": false,
+      "answers": 0,
+      "fresh": 0,
+      "review": 0,
+      "distinct": 0,
+      "firstOk": 0,
+      "firstOkRate": null,
+      "ms": 0,
+      "minutes": 0
+    }
+  ],
+  "weeks": [
+    {
+      "weekStart": "2026-11-09",
+      "from": "2026-11-12",
+      "to": "2026-11-15",
+      "came": 4,
+      "answers": 1022,
+      "fresh": 394,
+      "comebacks": 60,
+      "minutes": 151
+    },
+    {
+      "weekStart": "2026-11-16",
+      "from": "2026-11-16",
+      "to": "2026-11-22",
+      "came": 3,
+      "answers": 206,
+      "fresh": 0,
+      "comebacks": 31,
+      "minutes": 38
+    },
+    {
+      "weekStart": "2026-11-23",
+      "from": "2026-11-23",
+      "to": "2026-11-28",
+      "came": 2,
+      "answers": 97,
+      "fresh": 0,
+      "comebacks": 3,
+      "minutes": 32
+    }
+  ],
+  "comebacks": {
+    "total": 94,
+    "fromPlace": 31,
+    "fromDrill": 0,
+    "byWeek": [
+      {
+        "weekStart": "2026-11-09",
+        "from": "2026-11-12",
+        "to": "2026-11-15",
+        "count": 60
+      },
+      {
+        "weekStart": "2026-11-16",
+        "from": "2026-11-16",
+        "to": "2026-11-22",
+        "count": 31
+      },
+      {
+        "weekStart": "2026-11-23",
+        "from": "2026-11-23",
+        "to": "2026-11-28",
+        "count": 3
+      }
+    ],
+    "recent": [
+      {
+        "item": "n5-1584800-w",
+        "q": "門",
+        "answer": "もん",
+        "skill": "vocab",
+        "wrongDay": "2026-11-15",
+        "rightDay": "2026-11-24",
+        "gap": 9
+      },
+      {
+        "item": "vc-13",
+        "q": "着る",
+        "answer": "二类",
+        "skill": "grammar",
+        "wrongDay": "2026-11-15",
+        "rightDay": "2026-11-24",
+        "gap": 9
+      },
+      {
+        "item": "vc-06",
+        "q": "入る",
+        "answer": "一类",
+        "skill": "grammar",
+        "wrongDay": "2026-11-15",
+        "rightDay": "2026-11-24",
+        "gap": 9
+      },
+      {
+        "item": "n5-1307630-w",
+        "q": "姉",
+        "answer": "あね",
+        "skill": "vocab",
+        "wrongDay": "2026-11-15",
+        "rightDay": "2026-11-21",
+        "gap": 6
+      },
+      {
+        "item": "n5-1447440-w",
+        "q": "東",
+        "answer": "ひがし",
+        "skill": "vocab",
+        "wrongDay": "2026-11-15",
+        "rightDay": "2026-11-21",
+        "gap": 6
+      },
+      {
+        "item": "n5-1421290-w",
+        "q": "地図",
+        "answer": "ちず",
+        "skill": "vocab",
+        "wrongDay": "2026-11-15",
+        "rightDay": "2026-11-21",
+        "gap": 6
+      },
+      {
+        "item": "n5-1317170-w",
+        "q": "耳",
+        "answer": "みみ",
+        "skill": "vocab",
+        "wrongDay": "2026-11-15",
+        "rightDay": "2026-11-21",
+        "gap": 6
+      },
+      {
+        "item": "n5-1006670-m",
+        "q": "そこ",
+        "answer": "那里（你那边）",
+        "skill": "vocab",
+        "wrongDay": "2026-11-15",
+        "rightDay": "2026-11-21",
+        "gap": 6
+      }
+    ]
+  },
+  "words": {
+    "collected": 1317,
+    "seen": 235,
+    "placed": 86,
+    "retained3d": 18,
+    "interval3dAll": 77,
+    "learned": 39
+  },
+  "grammar": {
+    "total": 55,
+    "seen": 22,
+    "unseen": 33,
+    "byLevel": [
+      {
+        "level": 1,
+        "count": 35
+      },
+      {
+        "level": 2,
+        "count": 10
+      },
+      {
+        "level": 3,
+        "count": 9
+      },
+      {
+        "level": 4,
+        "count": 1
+      }
+    ]
+  },
+  "longestRecall": [
+    {
+      "item": "vw-02",
+      "q": "地震",
+      "answer": "じしん",
+      "prevDay": "2026-11-15",
+      "day": "2026-11-26",
+      "gap": 11
+    },
+    {
+      "item": "vm-04",
+      "q": "間に合う",
+      "answer": "赶得上",
+      "prevDay": "2026-11-15",
+      "day": "2026-11-26",
+      "gap": 11
+    },
+    {
+      "item": "vr-38",
+      "q": "時々",
+      "answer": "ときどき",
+      "prevDay": "2026-11-15",
+      "day": "2026-11-26",
+      "gap": 11
+    },
+    {
+      "item": "vr-30",
+      "q": "雰囲気",
+      "answer": "ふんいき",
+      "prevDay": "2026-11-15",
+      "day": "2026-11-26",
+      "gap": 11
+    },
+    {
+      "item": "vr-17",
+      "q": "折れる",
+      "answer": "おれる",
+      "prevDay": "2026-11-15",
+      "day": "2026-11-26",
+      "gap": 11
+    }
+  ]
+}
+</script>
+<script>
+(() => {
+  'use strict';
+  const DATA = JSON.parse(document.getElementById('progress-data').textContent);
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const md = d => String(d || '').slice(5);
+  const WD = ['日', '一', '二', '三', '四', '五', '六'];
+  const isJa = s => /[぀-ヿ]/.test(String(s || ''));
+
+  // 对照：正式页面现在的两个读数
+  $('nowRow').innerHTML =
+    `<div class="stat"><span class="k">连续天数</span><div><span class="v">${DATA.current.streak}</span><span class="unit">天</span></div></div>` +
+    `<div class="stat"><span class="k">学会的词</span><div><span class="v">${DATA.current.learnedWords}</span><span class="unit">个词</span></div></div>`;
+
+  // 甲：主界面顶上的一条
+  const tw = DATA.thisWeek;
+  const dotsHTML = tw.days.map(x =>
+    `<span class="dot${x.came ? ' on' : ''}" title="${esc(md(x.d))} · ${x.came ? x.answers + ' 次' : '未练'}">${WD[x.weekday]}</span>`
+  ).join('');
+  const cbValHTML = tw.comebacks > 0
+    ? `<span class="v purp">${tw.comebacks}</span><span class="k">道</span>`
+    : `<span class="k">这周还没有</span>`;
+  $('secA').innerHTML =
+    `<div class="strip-item"><span class="k">今天新学</span><span class="v">${tw.todayFresh}</span><span class="k">道</span></div>` +
+    `<div class="strip-week"><span class="k">这周来了</span><span class="v lit">${tw.cameDays}</span><span class="read">/7</span><span class="dots" aria-label="近七天出勤">${dotsHTML}</span></div>` +
+    `<div class="strip-item"><span class="k">这周翻盘</span>${cbValHTML}</div>`;
+
+  // 乙：结算页「这周的长进」
+  const recent5 = (DATA.comebacks.recent || []).slice(0, 5);
+  if (!recent5.length) {
+    $('cbList').innerHTML = `<li class="empty">这周还没有</li>`;
+  } else {
+    $('cbList').innerHTML = recent5.map(x => {
+      const ansCls = isJa(x.answer) ? 'ans' : 'ans zh';
+      return `<li class="cb-row">` +
+        `<div class="cb-q"><span class="qtext" lang="ja">${esc(x.q)}</span><span class="${ansCls}">${esc(x.answer)}</span></div>` +
+        `<div class="cb-dates"><span class="num">${esc(md(x.wrongDay))}</span> <span class="m-no">错</span>，<span class="num">${esc(md(x.rightDay))}</span> <span class="m-ok">对</span></div>` +
+      `</li>`;
+    }).join('');
+  }
+  const lr = DATA.longestRecall || [];
+  if (!lr.length) {
+    $('longRow').innerHTML = `<span class="k">隔得最久还记得的</span><span class="empty">还没有</span>`;
+  } else {
+    const top = lr[0];
+    const rest = lr.slice(1).map(x => `<span class="lm-i">${esc(x.q)}（<span class="num">${x.gap}</span>天）</span>`).join(' · ');
+    $('longRow').innerHTML =
+      `<span class="k">隔得最久还记得的</span>` +
+      `<span class="long-main"><span class="qtext" lang="ja">${esc(top.q)}</span><span class="gap">隔 <span class="num">${top.gap}</span> 天</span></span>` +
+      (rest ? `<span class="long-more">${rest}</span>` : '');
+  }
+
+  // 丙-1：按周小图
+  const wks = DATA.weeks || [];
+  const maxFresh = Math.max(1, ...wks.map(w => w.fresh));
+  const maxCb = Math.max(1, ...wks.map(w => w.comebacks));
+  if (!wks.length) {
+    $('wkChart').innerHTML = `<div class="empty">还没有记录</div>`;
+  } else {
+    $('wkChart').innerHTML = wks.map(w => {
+      const pCame = Math.round(100 * w.came / 7);
+      const pFresh = Math.round(100 * w.fresh / maxFresh);
+      const pCb = Math.round(100 * w.comebacks / maxCb);
+      return `<div class="wk-row">` +
+        `<div class="wk-lbl"><span class="read">${esc(md(w.from))}～${esc(md(w.to))}</span><span class="k"><span class="num">${w.minutes}</span> 分钟</span></div>` +
+        `<div class="wk-bars">` +
+          `<div class="b-line"><span class="k">来了</span><div class="b-track"><div class="b-fill came" style="width:${pCame}%"></div></div><span class="b-val">${w.came}<span class="u">天</span></span></div>` +
+          `<div class="b-line"><span class="k">新学</span><div class="b-track"><div class="b-fill fresh" style="width:${pFresh}%"></div></div><span class="b-val">${w.fresh}<span class="u">道</span></span></div>` +
+          `<div class="b-line"><span class="k">翻盘</span><div class="b-track"><div class="b-fill cb" style="width:${pCb}%"></div></div><span class="b-val">${w.comebacks}<span class="u">道</span></span></div>` +
+        `</div>` +
+      `</div>`;
+    }).join('');
+  }
+
+  // 丙-2：词的四个数（见过 → 摸底认得 → 隔三天还记得 → 学会）
+  const wd = DATA.words;
+  const base = Math.max(1, wd.seen);
+  $('wordTotal').innerHTML = `题库共 <span class="num">${wd.collected}</span> 词`;
+  const steps = [
+    { cls: '', label: '见过', val: wd.seen, pct: wd.seen ? 100 : 0 },
+    { cls: 's-placed', label: '摸底认得', val: wd.placed, pct: Math.round(100 * wd.placed / base) },
+    { cls: 's-3d', label: '隔三天还记得', val: wd.retained3d, pct: Math.round(100 * wd.retained3d / base) },
+    { cls: 's-learned', label: '学会', val: wd.learned, pct: Math.round(100 * wd.learned / base) },
+  ];
+  $('wordFunnel').innerHTML = steps.map(s =>
+    `<div class="f-step ${s.cls}"><span class="k">${s.label}</span><span class="v">${s.val}</span><div class="f-bar"><b style="width:${s.pct}%"></b></div></div>`
+  ).join('');
+
+  // 丙-3：文法各等级知识点数
+  const gr = DATA.grammar;
+  const lvMap = new Map((gr.byLevel || []).map(x => [x.level, x.count]));
+  const totalG = Math.max(1, gr.total);
+  $('gramTotal').innerHTML = `共 <span class="num">${gr.total}</span> 个知识点 · 已练 <span class="num">${gr.seen}</span>`;
+  const lvOrder = [
+    { lv: 4, cls: 'lv4', name: 'L4', sub: '稳固' },
+    { lv: 3, cls: 'lv3', name: 'L3', sub: '较熟' },
+    { lv: 2, cls: 'lv2', name: 'L2', sub: '在练' },
+    { lv: 1, cls: 'lv1', name: 'L1', sub: `含未练 ${gr.unseen}` },
+  ];
+  $('gramStack').innerHTML = lvOrder.map(x => {
+    const c = lvMap.get(x.lv) || 0;
+    return c ? `<div class="g-seg ${x.cls}" style="flex:${c} 0 0"></div>` : '';
+  }).join('');
+  $('gramCards').innerHTML = lvOrder.map(x => {
+    const c = lvMap.get(x.lv) || 0;
+    return `<div class="g-card ${x.cls}"><span class="lv">${x.name}</span><span class="v">${c}</span><span class="sub">${x.sub}</span></div>`;
+  }).join('');
+
+  // 开关控制（默认甲/乙/丙全开，「现在的」关；支持 URL 参数 ?only=a|b|c&now=1）
+  const pairs = [
+    ['swA', 'secA'],
+    ['swB', 'secB'],
+    ['swC', 'secC'],
+    ['swNow', 'secNow'],
+  ];
+  const setOn = (btnId, secId, on) => {
+    $(btnId).setAttribute('aria-pressed', on ? 'true' : 'false');
+    $(secId).hidden = !on;
+  };
+  for (const [b, s] of pairs) {
+    $(b).addEventListener('click', () => setOn(b, s, $(b).getAttribute('aria-pressed') !== 'true'));
+  }
+  const params = new URLSearchParams(location.search);
+  const only = params.get('only');
+  if (only === 'a' || only === 'b' || only === 'c') {
+    setOn('swA', 'secA', only === 'a');
+    setOn('swB', 'secB', only === 'b');
+    setOn('swC', 'secC', only === 'c');
+  }
+  if (params.get('now') === '1') setOn('swNow', 'secNow', true);
+})();
+</script>
+</body>
+</html>
