@@ -2018,18 +2018,20 @@ let composing = false;
 inBox.addEventListener('compositionstart', () => { composing = true; disarmDk(); });
 inBox.addEventListener('compositionend', () => { composing = false; });
 inBox.addEventListener('input', () => { if (dkArmed) disarmDk(); });
+inBox.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.repeat || e.altKey || e.ctrlKey || e.metaKey || e.isComposing || e.keyCode === 229 || composing) return;
+  if (view !== 'play' || !cur || locked || inBox.value.trim()) return;
+  // 只有键盘回车才走「再按一次回车算不知道」；空着点「确定」不触发（浏览器隐式提交时 submitter 也会是「确定」，不能靠 submitter 区分）
+  e.preventDefault();
+  if (dkArmed) { disarmDk(); answer('不知道', true); }
+  else { dkArmed = true; dkHint.hidden = false; }
+});
 inForm.addEventListener('submit', e => {
   e.preventDefault();
   if (view !== 'play' || !cur) return;
   if (locked) return advance();
   if (composing) return;
-  const v = inBox.value.trim();
-  if (!v) {
-    // 输入框为空时按回车：第一次出提示，第二次算不知道；中间打了字会取消
-    if (dkArmed) { disarmDk(); answer('不知道', true); }
-    else { dkArmed = true; dkHint.hidden = false; }
-    return;
-  }
+  const v = inBox.value.trim(); if (!v) return;
   disarmDk();
   answer(v);
 });
@@ -3007,32 +3009,41 @@ async function selfTest() {
             JSON.stringify({rec, q0: q[0] && q[0].id, qEnd: q[q.length - 1] && q[q.length - 1].id}));
           click(nextBtn);
         }
-        // 2. 输入题：空回车一次出提示 → 打字取消 → 再空回车一次 → 进学习页再回来清掉 → 连续两次空回车触发不知道
+        // 2. 输入题：空点两次「确定」不出提示也不存记录；空回车一次出提示 → 打字取消 → 再空回车一次 → 进学习页再回来清掉 → 连续两次空回车触发不知道
         const hasInput1 = await findType('input');
         const iId1 = hasInput1 ? cur.item.id : '', iIdx1 = sess.cur, n1 = log.length;
         if (hasInput1) {
-          inBox.value = ''; inForm.requestSubmit();
+          inBox.value = '';
+          const goBtn = $('inGo');
+          click(goBtn); click(goBtn);
+          inForm.requestSubmit(goBtn); inForm.requestSubmit(goBtn);
+          ck('dk-ingo-empty', !locked && log.length === n1 && dkHint.hidden && !dkArmed,
+            JSON.stringify({locked, n: log.length, n1, hintHidden: dkHint.hidden, dkArmed}));
+          press('Enter', inBox);
           const armed1 = !locked && log.length === n1 && !dkHint.hidden && dkHint.textContent === '再按一次回车算不知道';
           inBox.value = 'あ'; inBox.dispatchEvent(new Event('input', {bubbles: true}));
           const cancelled = dkHint.hidden && !dkArmed;
           inBox.value = ''; inBox.dispatchEvent(new Event('input', {bubbles: true}));
-          inForm.requestSubmit();
+          press('Enter', inBox);
           const armed2 = !locked && log.length === n1 && !dkHint.hidden;
           openPage(pageOf(cur.item)); await tick(OUT_MS + 60);
           const clearedAway = view === 'learn' && dkHint.hidden && !dkArmed;
           click(back); await tick(OUT_MS + 120);
           const clearedBack = view === 'play' && dkHint.hidden && !dkArmed && !locked && log.length === n1;
-          inBox.value = ''; inForm.requestSubmit();
+          inBox.value = ''; press('Enter', inBox);
           const armed3 = !locked && !dkHint.hidden && log.length === n1;
-          inForm.requestSubmit();
+          // 提示已出时点「确定」也不触发不知道
+          click(goBtn);
+          const armedAfterGo = !locked && log.length === n1 && !dkHint.hidden && dkArmed;
+          press('Enter', inBox);
           const rec = log[n1], q = sess.phases[iIdx1].queue;
-          ck('dk-enter', armed1 && cancelled && armed2 && clearedAway && clearedBack && armed3 &&
+          ck('dk-enter', armed1 && cancelled && armed2 && clearedAway && clearedBack && armed3 && armedAfterGo &&
             locked && dkRow.hidden && dkHint.hidden && !qWhy.hidden && log.length === n1 + 1 &&
             rec.item === iId1 && rec.ok === false && rec.ans === '不知道' && rec.dk === 1 &&
             q.length >= 2 && q[0].id !== iId1 && q[q.length - 1].id === iId1,
-            JSON.stringify({armed1, cancelled, armed2, clearedAway, clearedBack, armed3, rec}));
+            JSON.stringify({armed1, cancelled, armed2, clearedAway, clearedBack, armed3, armedAfterGo, rec}));
           click(nextBtn);
-        } else ck('dk-enter', false, '没遇到输入题');
+        } else { ck('dk-ingo-empty', false, '没遇到输入题'); ck('dk-enter', false, '没遇到输入题'); }
         // 3. 输入题直接点「不知道」按钮
         const hasInput2 = await findType('input');
         const iId2 = hasInput2 ? cur.item.id : '', iIdx2 = sess.cur, n2 = log.length;
