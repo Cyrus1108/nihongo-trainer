@@ -133,18 +133,21 @@ button{font:inherit;color:inherit}
 .b-val{font:700 var(--fs-read)/1.4 var(--mono);font-variant-numeric:tabular-nums;text-align:right;color:var(--ink);white-space:nowrap}
 .b-val .u{font-family:var(--zh);font-weight:400;color:var(--dim);margin-left:2px}
 
-/* 丙-2：词的四个数（从左到右进度） */
+/* 丙-2：词的进度（四步从左到右严格嵌套，摸底认得单独放下面） */
 .funnel{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
 .f-step{position:relative;background:var(--panel2);border:1px solid var(--line);border-top:4px solid var(--solid);padding:12px 14px;display:grid;gap:6px;align-content:start;min-width:0}
-.f-step.s-placed{border-top-color:var(--cool)}
+.f-step.s-1d{border-top-color:var(--cool)}
 .f-step.s-3d{border-top-color:var(--lv3)}
-.f-step.s-learned{border-top-color:var(--hot2)}
+.f-step.s-7d{border-top-color:var(--hot2)}
 .f-step .v{font:600 var(--fs-title)/1.1 var(--mono);font-variant-numeric:tabular-nums;color:var(--ink)}
 .f-bar{height:6px;background:var(--line);overflow:hidden}
 .f-bar b{display:block;height:100%;background:var(--solid)}
-.f-step.s-placed .f-bar b{background:var(--cool)}
+.f-step.s-1d .f-bar b{background:var(--cool)}
 .f-step.s-3d .f-bar b{background:var(--lv3)}
-.f-step.s-learned .f-bar b{background:var(--hot2)}
+.f-step.s-7d .f-bar b{background:var(--hot2)}
+.placed-row{border-top:1px dashed var(--line);padding-top:12px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.f-step.s-placed{background:var(--panel);border:1px dashed var(--line);border-top:3px solid var(--dim)}
+.f-step.s-placed .f-bar b{background:var(--dim)}
 
 /* 丙-3：文法各等级知识点数（沿用正式页面 .card.lv1-4） */
 .g-stack{display:flex;height:12px;background:var(--lv1);overflow:hidden;gap:2px}
@@ -166,7 +169,7 @@ button{font:inherit;color:inherit}
 .empty{font:var(--fs-body)/1.6 var(--zh);color:var(--dim)}
 
 @media (max-width:720px){
-  .funnel{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .funnel,.placed-row{grid-template-columns:repeat(2,minmax(0,1fr))}
   .g-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media (max-width:520px){
@@ -232,6 +235,7 @@ button{font:inherit;color:inherit}
         <span class="k" id="wordTotal"></span>
       </div>
       <div class="funnel" id="wordFunnel"></div>
+      <div class="placed-row" id="wordPlaced"></div>
     </div>
 
     <div class="sub-card">
@@ -662,9 +666,10 @@ button{font:inherit;color:inherit}
   "words": {
     "collected": 1317,
     "seen": 235,
-    "placed": 86,
+    "retained1d": 99,
     "retained3d": 18,
-    "interval3dAll": 77,
+    "retained7d": 8,
+    "placed": 86,
     "learned": 39
   },
   "grammar": {
@@ -809,19 +814,22 @@ button{font:inherit;color:inherit}
     }).join('');
   }
 
-  // 丙-2：词的四个数（见过 → 摸底认得 → 隔三天还记得 → 学会）
+  // 丙-2：词的进度（四步严格嵌套：见过 → 隔天还答对过 → 隔三天以上还答对过 → 隔一周以上还答对过；摸底认得单独放下面）
   const wd = DATA.words;
   const base = Math.max(1, wd.seen);
   $('wordTotal').innerHTML = `题库共 <span class="num">${wd.collected}</span> 词`;
   const steps = [
     { cls: '', label: '见过', val: wd.seen, pct: wd.seen ? 100 : 0 },
-    { cls: 's-placed', label: '摸底认得', val: wd.placed, pct: Math.round(100 * wd.placed / base) },
-    { cls: 's-3d', label: '隔三天还记得', val: wd.retained3d, pct: Math.round(100 * wd.retained3d / base) },
-    { cls: 's-learned', label: '学会', val: wd.learned, pct: Math.round(100 * wd.learned / base) },
+    { cls: 's-1d', label: '隔天还答对过', val: wd.retained1d, pct: Math.round(100 * wd.retained1d / base) },
+    { cls: 's-3d', label: '隔三天以上还答对过', val: wd.retained3d, pct: Math.round(100 * wd.retained3d / base) },
+    { cls: 's-7d', label: '隔一周以上还答对过', val: wd.retained7d, pct: Math.round(100 * wd.retained7d / base) },
   ];
   $('wordFunnel').innerHTML = steps.map(s =>
     `<div class="f-step ${s.cls}"><span class="k">${s.label}</span><span class="v">${s.val}</span><div class="f-bar"><b style="width:${s.pct}%"></b></div></div>`
   ).join('');
+  const placedPct = Math.round(100 * wd.placed / base);
+  $('wordPlaced').innerHTML =
+    `<div class="f-step s-placed"><span class="k">摸底时本来就认得</span><span class="v">${wd.placed}</span><div class="f-bar"><b style="width:${placedPct}%"></b></div></div>`;
 
   // 丙-3：文法各等级知识点数
   const gr = DATA.grammar;

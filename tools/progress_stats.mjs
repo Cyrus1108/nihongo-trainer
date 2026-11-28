@@ -155,15 +155,20 @@ for (let i = 0; i < 7; i++) {
 const thisWeekComebacks = allComebacks.filter(cb => cb.rightDay >= week7From && cb.rightDay <= today);
 const todayRow = dayByDate.get(today) || { d: today, came: false, answers: 0, fresh: 0, review: 0, distinct: 0, firstOk: 0, firstOkRate: null, ms: 0, minutes: 0 };
 
-// 3. 词的四个数
+// 3. 词的进度（全按实际隔了几天还答对算，严格嵌套：见过 ⊇ 隔天 ⊇ 隔三天以上 ⊇ 隔一周以上；摸底认得单独记）
 const ws = Core.wordStats(items, state);
 const wg = Core.wordGroups(items);
 const itemToWord = new Map();
 for (const [k, list] of wg) for (const it of list) itemToWord.set(it.id, k);
 const lastDayByItem = new Map();
+const seenWords = new Set();
+const retained1dWords = new Set();
 const retained3dWords = new Set();
+const retained7dWords = new Set();
 const longestCandidates = [];
 for (const r of log) {
+  const wk = itemToWord.get(r.item);
+  if (wk) seenWords.add(wk);
   const prev = lastDayByItem.get(r.item);
   if (prev && r.ok) {
     const gap = Core.dayDiff(prev, r.d);
@@ -178,20 +183,14 @@ for (const r of log) {
         gap,
         t: r.t,
       });
-    }
-    if (gap >= 3) {
-      const wk = itemToWord.get(r.item);
-      if (wk) retained3dWords.add(wk);
+      if (wk) {
+        retained1dWords.add(wk);
+        if (gap >= 3) retained3dWords.add(wk);
+        if (gap >= 7) retained7dWords.add(wk);
+      }
     }
   }
   lastDayByItem.set(r.item, r.d);
-}
-// 同时附带排程间隔 >= 3 天的口径数，方便核对（主数 retained3d 按真实间隔 >= 3 天还答对）
-let wordsInterval3All = 0;
-const pl = state.place;
-for (const [k, list] of wg) {
-  if (pl && pl.pc.probe.has(k) && pl.known(k)) continue;
-  if (list.every(i => { const s = state.get(i.id); return s && s.interval >= 3; })) wordsInterval3All++;
 }
 
 // 4. 文法：各等级的知识点各几个（用 Core.pointStats）
@@ -247,10 +246,11 @@ const out = {
   },
   words: {
     collected: ws.collected,
-    seen: ws.started,
-    placed: ws.placed || 0,
+    seen: seenWords.size,
+    retained1d: retained1dWords.size,
     retained3d: retained3dWords.size,
-    interval3dAll: wordsInterval3All,
+    retained7d: retained7dWords.size,
+    placed: ws.placed || 0,
     learned: ws.learned,
   },
   grammar: {
