@@ -733,7 +733,7 @@ function renderTop(live) {   // live：这次变化是刚答的一题引起的�
    每个阶段一个颜色（热身黄、单词粉、文法紫、听力蓝、结算用底色的反色，绿色和橙红留给对错）。
    底色是当前那一格自己的，不再另外放一块色块去对齐：那样错位过两次，盖住了下一个阶段的名字，原因一直没找到。
    换阶段：下一格从右边滑到中间并展开、上一格缩回去滑到左边（450，靠 CSS 过渡），这时只有名字；再写「共 N 题」并弹一下（300 带回弹），停 900；换成进度。 */
-const HUE = {review: ['var(--lv3)', 'var(--on-fill)'], vocab: ['var(--hot)', 'var(--on-fill)'], grammar: ['var(--hot2)', 'var(--on-hot)'],
+const HUE = {first: ['var(--lv3)', 'var(--on-fill)'], review: ['var(--lv3)', 'var(--on-fill)'], vocab: ['var(--hot)', 'var(--on-fill)'], grammar: ['var(--hot2)', 'var(--on-hot)'],
              listening: ['var(--cool)', 'var(--on-fill)'], place: ['var(--hot)', 'var(--on-fill)'], end: ['var(--solid)', 'var(--on-solid)']};
 // 加练（几种题混在一起）没有自己的颜色，用原来的粉色
 let phaseKey = '', phaseIdx = -1, annT = [], announcing = false;
@@ -909,12 +909,16 @@ function showCurrent() {
   if (!content.items.length) return message('题库是空的', 'content 文件夹里还没有题目。');
   if (sess.cur === -1) return mode === 'day' ? showSummary() : showGroupSummary();
   const ph = sess.phases[sess.cur], it = ph.queue[0];
-  if (lastPhase !== null && lastPhase !== ph.key && LINES.phase[ph.key]) {
-    const l = pickLine(`phase.${ph.key}`, LINES.phase[ph.key]);
-    const was = sess.phases.findIndex(x => x.key === lastPhase) + 1 || sess.cur + 1;   // 上一个阶段是第几个；找不到就不滚
+  if (lastPhase !== null && lastPhase !== sess.cur && (LINES.phase[ph.key] || ph.key === 'first')) {
+    // first 用现成的开局台词；复习不在第一个时，从现成的复习台词里挑不带「先 / 从复习开始」的，不新写日语台词
+    const slot = ph.key === 'first' ? LINES.start
+      : ph.key === 'review' && sess.cur > 0 ? {v: LINES.phase.review.v.filter(x => !/^先|^从/.test(x.zh))}
+      : LINES.phase[ph.key];
+    const l = pickLine(`phase.${ph.key}`, slot);
+    const was = lastPhase >= 0 && lastPhase < sess.phases.length ? lastPhase + 1 : sess.cur + 1;   // 上一个阶段是第几个；找不到就不滚
     fire({t: ph.name, ja: l.ja, zh: l.zh, acc: 'hot', roll: ['', was, sess.cur + 1, `/${plan.phases.length + 1}`], short: true});
   }
-  lastPhase = ph.key;
+  lastPhase = sess.cur;
   const tries = log.filter(r => r.d === today && r.item === it.id).length;
   cur = {item: it, shownAt: Date.now(), plays: 0, slow: 0};
   clearPanel();
@@ -2104,8 +2108,12 @@ async function boot() {
   try { const x = JSON.parse(localStorage.getItem('dayMin') || 'null'); if (x && x.d === today && TIME_OPTS.includes(x.m)) dayMin = x.m; } catch (e) {}
   try { const x = JSON.parse(sessionStorage.getItem('drill') || 'null'); if (x && x.d === today) drillRound = x.n | 0; } catch (e) {}
   const params = new URLSearchParams(location.search);
-  // 自检时可以加 &placement 打开摸底，不用改 config.json；只在测试进度文件夹上有效
+  // 自检时可以加 &placement 打开摸底、加 &newfirst 打开先出新题，不用改 config.json；只在测试进度文件夹上有效
   if (data.testMode && params.has('placement')) cfg.engine = Object.assign({}, cfg.engine, {placement: true});
+  if (data.testMode && params.has('newfirst')) {
+    const v = parseInt(params.get('newfirst'), 10);
+    cfg.engine = Object.assign({}, cfg.engine, {newFirst: v >= 1 ? v : 10});
+  }
   await voicesReady;
   stubVoice = !!data.testMode && (params.has('selftest') || params.has('fakevoice'));   // 测试用的浏览器没有语音，假装有一个
   if (stubVoice) window.__sfx = sfx;   // 只在测试进度上：让测试脚本能单独触发每一种音效，看它放的是哪个文件
@@ -2952,6 +2960,70 @@ async function selfTest() {
     ck('prev-checked', prevChecked); ck('input-back-checked', inputBack);
     out.spoke = +document.body.dataset.spoke || 0;   // 假语音挡下了几次浏览器语音（一次都没交出去）
     out.sfx = document.body.dataset.sfx || '';       // 'el' 录好的音效读齐了；'synth' 没读齐、用的是合成音；空着是自检跑完时还没读完（快进时间时常见，不算错）
+    // 先出新题（&newfirst，2026-11-28）：在测试进度上种 3 道昨天答错的文法题（保证今天到期，不受 firstGap/probeWait 影响），
+    // 走完一整份「新的 → 热身 → 剩下的新题」课表，核对阶段先后、每阶段题数、颜色、复习换阶段台词不带「先」、每次换阶段横幅序号从旧到新滚。
+    if (Core.newFirstOf(cfg.engine) > 0) {
+      const nf = Core.newFirstOf(cfg.engine);
+      const keep = {log, pickRecs, extra, dayMin, summaryFired, answeredThisVisit, mode, group, fetch: window.fetch};
+      const yDay = Core.addDays(today, -1);
+      const revItems = pool().filter(i => i.skill === 'grammar').slice(0, 3);
+      const yLog = revItems.map((it, idx) => ({t: Date.now() - 864e5 + idx * 1000, d: yDay, item: it.id, ok: false, ans: 'x', ms: 3000}));
+      window.fetch = (u, o) => (o && o.method === 'POST' && String(u).includes('/api/review')
+        ? Promise.resolve(new Response('{"ok":true}', {status: 200, headers: {'Content-Type': 'application/json'}}))
+        : keep.fetch(u, o));
+      try {
+        log = yLog; pickRecs = yLog; extra = 0; dayMin = 0; summaryFired = false; answeredThisVisit = false; mode = 'day'; group = null;
+        recompute(); renderHome();
+        const offCfg = Object.assign({}, cfg, {engine: Object.assign({}, cfg.engine, {newFirst: 0})});
+        const planOff = Core.buildPlan(pool(), pickRecs, today, offCfg, 0, 0);
+        const wantNew = planOff.phases.filter(p => p.key !== 'review').reduce((s, p) => s + p.items.length, 0);
+        const wantPhases = dayPlan.phases.map(p => [p.key, p.name, p.items.length]);
+        const keys = dayPlan.phases.map(p => p.key);
+        const tailN = dayPlan.phases.slice(2).reduce((s, p) => s + p.items.length, 0);
+        ck('nf-order', keys[0] === 'first' && keys[1] === 'review' && keys.length >= 3 && new Set(keys).size === keys.length, keys.join());
+        ck('nf-counts', dayPlan.phases[0].name === '新的' && dayPlan.phases[0].items.length === Math.min(nf, wantNew) &&
+          dayPlan.phases[1].items.length === revItems.length && tailN > 0 && dayPlan.phases[0].items.length + tailN === wantNew && dayPlan.total === planOff.total,
+          JSON.stringify(wantPhases));
+        ck('nf-home-chips', tCard.textContent.includes(`新的${dayPlan.phases[0].items.length}`) && tCard.textContent.includes(`热身${revItems.length}`), tCard.textContent.slice(0, 80));
+        await startVia(tCard, '今天的课表');
+        ck('nf-start', barList() === dayPlan.phases.map(p => p.name).concat('结算').join(',') && curText() === `新的0/${dayPlan.phases[0].items.length}` &&
+          VIEWS.play.style.getPropertyValue('--pc') === HUE.first[0] && bTitle.textContent === '开局', `${barList()} | ${curText()} | ${bTitle.textContent}`);
+        const visited = [], banners = [];
+        let lastI = -1;
+        for (let g = 0; cur && g < 300; g++) {
+          if (sess.cur !== lastI) {
+            const ph = sess.phases[sess.cur];
+            visited.push([ph.key, ph.total]);
+            if (lastI >= 0) {
+              const fromTxt = bTag.textContent, titleTxt = bTitle.textContent, jaTxt = bJa.textContent;
+              let toTxt = '';
+              if (ph.key === 'review') { await tick(1100); toTxt = bTag.textContent; }
+              else toTxt = `${sess.cur + 1}/${plan.phases.length + 1}`;
+              banners.push({from: lastI + 1, to: sess.cur + 1, title: titleTxt, ja: jaTxt, tag0: fromTxt, tag1: toTxt});
+              ck(`nf-banner-${ph.key}`, titleTxt === ph.name && fromTxt === `${lastI + 1}/${plan.phases.length + 1}` &&
+                (ph.key !== 'review' || (toTxt === `${sess.cur + 1}/${plan.phases.length + 1}` && !/^(まずは|復習から)/.test(jaTxt))),
+                JSON.stringify(banners[banners.length - 1]));
+            }
+            lastI = sess.cur;
+          }
+          const it = cur.item;
+          if (it.type === 'choice') click($$('.opt').find(b => b.dataset.v === it.answer));
+          else { inBox.value = it.accept[0]; inForm.requestSubmit(); }
+          click(nextBtn);
+        }
+        await tick(900);
+        ck('nf-done', sess.done && sess.cleared === plan.total && !sumEl.hidden && qText.textContent === '今天的份做完了' &&
+          JSON.stringify(visited) === JSON.stringify(plan.phases.map(p => [p.key, p.items.length])), JSON.stringify({visited, cleared: sess.cleared, total: plan.total}));
+        out.newFirst = {nf, phases: wantPhases, banners, done: sess.done, cleared: sess.cleared};
+        await toHome(toHomeBtn);
+        await settle();
+      } finally {
+        window.fetch = keep.fetch;
+        log = keep.log; pickRecs = keep.pickRecs; extra = keep.extra; dayMin = keep.dayMin;
+        summaryFired = keep.summaryFired; answeredThisVisit = keep.answeredThisVisit; mode = keep.mode; group = keep.group;
+        recompute(); renderHome();
+      }
+    }
     if (fails.length) out.fails = fails;
     out.ok = out.done && out.cleared === out.planned && out.firstRound === out.total && used.click > 0 && used.key > 0 && used.form > 0 && used.nextBtn > 0 && used.enter > 0 && used.listen > 0 && out.listenLogged && out.topOk && out.sumOk && out.flagOk && used.down > 0 && planShown &&
       wrongChoice && wrongTyped && digitIgnored === true && saveFail === true && out.onDisk && out.pending === 0 && out.wrong === 2 && out.mapShown &&
