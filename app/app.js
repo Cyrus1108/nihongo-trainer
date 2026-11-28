@@ -515,6 +515,7 @@ let state = new Map(), stats = new Map(), plan = {phases: [], total: 0, moreNew:
 // 做一组时 plan 和 sess 换成这一组的，今天课表的留在 dayPlan、daySess。
 let mode = 'day', group = null, dayPlan = plan, daySess = null, drillRound = 0, groupFired = false;
 const inDrill = () => mode === 'drill' || mode === 'custom' || mode === 'focus';
+const inPlanPlace = it => !!(mode === 'day' && it && Array.isArray(dayPlan.probes) && dayPlan.probes.includes(it.id));
 // view：现在在哪一屏，'home' 主界面、'steps' 自选练习的三步、'map' 知识点地图、'play' 做题页
 let autoAdv = false;   // 答对以后正在等自动跳到下一题
 let itemById = new Map();
@@ -535,12 +536,19 @@ function usable(it, ids) {
      (it.type === 'input' && Array.isArray(it.accept) && it.accept.length));
 }
 const pool = () => content.items.filter(i => i.skill !== 'listening' || canHear(i));   // 出不了声的听力题不排：没有日语语音、也没有录好的配音
+// 服务不认得 place 时，课表里不出摸底阶段（当作 placePerDay 没开），免得旧服务把 place 字段丢掉
+function planCfg() {
+  return Core.placePerDayOf(cfg.engine) > 0 && !accepts.has('place')
+    ? Object.assign({}, cfg, {engine: Object.assign({}, cfg.engine, {placePerDay: 0})})
+    : cfg;
+}
 function recompute() {
   // 加练记录算不算进排程由 engine.drill 定；摸底的规则要题库，只在 engine.placement 开着时才起作用。没配置时和以前一样
+  const pcfg = planCfg();
   state = Core.replay(log, undefined, cfg.engine, content.items);
   stats = Core.pointStats(content.points, content.items, state, today);
-  dayPlan = Core.buildPlan(pool(), pickRecs, today, cfg, extra, dayMin);   // 挑题：不看今天晚到的；dayMin 是 0 时和不给一样
-  daySess = Core.sessionState(dayPlan, log, today, cfg.engine);   // 摸底和加练的记录不算进今天课表的进度
+  dayPlan = Core.buildPlan(pool(), pickRecs, today, pcfg, extra, dayMin);   // 挑题：不看今天晚到的；dayMin 是 0 时和不给一样
+  daySess = Core.sessionState(dayPlan, log, today, pcfg.engine);   // 课表外的摸底和加练记录不算进今天课表的进度
   if (mode === 'place') { plan = group; sess = Core.placeState(group, log, today); }
   else if (inDrill()) { plan = group; sess = Core.drillState(group, log, today); }
   else { plan = dayPlan; sess = daySess; }
@@ -563,8 +571,8 @@ function nextDrill() {
   }
   return null;
 }
-// 服务认得 place 才给摸底：没重启的旧服务会把这个字段丢掉，存下来的就成了普通作答，以后补不回来
-function placeLeft() { return Core.placeOn(cfg.engine) && accepts.has('place') ? Core.buildPlacement(pool(), pickRecs, today, cfg).left : 0; }
+// 服务认得 place 才给摸底：没重启的旧服务会把这个字段丢掉，存下来的就成了普通作答，以后补不回来；摸底并进课表（placePerDay）后主界面不再单独留摸底入口
+function placeLeft() { return Core.placeOn(cfg.engine) && !Core.placePerDayOf(cfg.engine) && accepts.has('place') ? Core.buildPlacement(pool(), pickRecs, today, cfg).left : 0; }
 // 加练和自选练习只在今天课表一题都没答时和做完以后给（做到一半答错的题还排在今天的队尾，不该先拿去加练）
 const drillOpen = () => daySess.answered === 0 || daySess.done || !dayPlan.total;
 
@@ -625,8 +633,11 @@ function startDay() {
   mode = 'day'; group = null; lastPhase = null;
   recompute();
   if (!plan.total) return;
-  const q = queueOf(sess), fresh = q.filter(it => !state.has(it.id)).length, rev = q.length - fresh;
-  const nums = sess.answered === 0 ? [[fresh, '新题'], [rev, '复习']] : [[q.length, '题还没做']];
+  const q = queueOf(sess);
+  const rv = sess.phases.filter(p => p.key === 'review').reduce((n, p) => n + p.queue.length, 0);
+  const plN = sess.phases.filter(p => p.key === 'place').reduce((n, p) => n + p.queue.length, 0);
+  const fresh = q.length - rv - plN;
+  const nums = sess.answered === 0 ? [[fresh, '新题'], [rv, '复习']].concat(plN ? [[plN, '摸底']] : []) : [[q.length, '题还没做']];
   nums.push([Core.minutesFor(q), '分钟左右']);
   const l = sess.answered === 0 && title === '今天的课表' ? pickLine('start', LINES.start) : null;
   startPlay({title, nums, chips: sess.phases.filter(p => p.queue.length).map(p => ({key: p.key, name: p.name, n: p.queue.length})),
@@ -914,9 +925,10 @@ function showCurrent() {
   if (!content.items.length) return message('题库是空的', 'content 文件夹里还没有题目。');
   if (sess.cur === -1) return mode === 'day' ? showSummary() : showGroupSummary();
   const ph = sess.phases[sess.cur], it = ph.queue[0];
-  if (lastPhase !== null && lastPhase !== sess.cur && (LINES.phase[ph.key] || ph.key === 'first')) {
-    // first 用现成的开局台词；复习不在第一个时，从现成的复习台词里挑不带「先 / 从复习开始」的，不新写日语台词
+  if (lastPhase !== null && lastPhase !== sess.cur && (LINES.phase[ph.key] || ph.key === 'first' || ph.key === 'place')) {
+    // first 用现成的开局台词；place 用现成的摸底台词；复习不在第一个时，从现成的复习台词里挑不带「先 / 从复习开始」的，不新写日语台词
     const slot = ph.key === 'first' ? LINES.start
+      : ph.key === 'place' ? LINES.group.place
       : ph.key === 'review' && sess.cur > 0 ? {v: LINES.phase.review.v.filter(x => !/^先|^从/.test(x.zh))}
       : LINES.phase[ph.key];
     const l = pickLine(`phase.${ph.key}`, slot);
@@ -966,7 +978,8 @@ function answer(given, dk = false) {
   if (dk && accepts.has('dk')) rec.dk = 1;
   lastAns = {id: it.id, ans: rec.ans, ok, dk: !!dk};   // 换到下一题时，字幕条上显示它
   if (it.skill === 'listening') { rec.plays = cur.plays; rec.slow = cur.slow; }
-  if (mode === 'place') rec.place = 1; else if (inDrill()) rec.drill = 1;   // 自选练习、学习页的「练这 N 题」都是加练
+  const isPl = mode === 'place' || inPlanPlace(it);
+  if (isPl) rec.place = 1; else if (inDrill()) rec.drill = 1;   // 课表内摸底题同单独摸底一样写 place: 1；自选练习、学习页「练这 N 题」写 drill: 1
   if (mode === 'day') answeredThisVisit = true;
   addRec(rec); save(rec);
   recompute(); renderTop(true);
@@ -1000,7 +1013,7 @@ function answer(given, dk = false) {
     }
   } else {
     sfx.no(); shake();
-    const l = wrongLine(combo0, mode === 'place'); say(l.ja, l.zh);   // 连对 10 以上断掉的，换成「断掉了」那几句；摸底答错照旧
+    const l = wrongLine(combo0, isPl); say(l.ja, l.zh);   // 连对 10 以上断掉的，换成「断掉了」那几句；摸底答错照旧
     const whyH = rubyHTML(it.why || '');
     qWhy.innerHTML = `<b lang="${it.type === 'choice' && it.oz ? 'zh-Hans' : 'ja'}"${bigAns(it.answer) ? ' class="big"' : ''}>${esc(it.answer)}</b><span class="why${rbCls(whyH)}">${whyH}</span>${dk ? '' : pickedHTML(it, given)}`;
     qWhy.hidden = false;
@@ -1010,7 +1023,7 @@ function answer(given, dk = false) {
   let leveled = false;
   it.points.forEach((pid, i) => {
     const s = stats.get(pid); if (!s) return;
-    if (s.level > before[i] && mode !== 'place') {   // 摸底一组四十题差不多都在同一个知识点里，全对会连着晋升两次，摸底时不放
+    if (s.level > before[i] && !isPl) {   // 摸底一组四十题差不多都在同一个知识点里，全对会连着晋升两次，摸底（含课表内摸底）时不放
       levelUpCard(pid);
       if (!leveled) {
         leveled = true;
@@ -1053,7 +1066,7 @@ function answerAfterMidnight(given, nowDay, dk = false) {
   const rec = {t: Date.now(), d: nowDay, item: it.id, ok, ans: dk ? '不知道' : String(given).slice(0, 200), ms: Date.now() - cur.shownAt};
   if (dk && accepts.has('dk')) rec.dk = 1;
   if (it.skill === 'listening') { rec.plays = cur.plays; rec.slow = cur.slow; }
-  if (mode === 'place') rec.place = 1; else if (inDrill()) rec.drill = 1;
+  if (mode === 'place' || inPlanPlace(it)) rec.place = 1; else if (inDrill()) rec.drill = 1;
   for (const b of $$('.opt')) b.disabled = true;
   inBox.readOnly = true; $('inGo').hidden = true; nextBtn.hidden = true;
   showAlert('过了半夜。这一题记在新的一天，存上以后换成今天的课表。');
@@ -1112,16 +1125,25 @@ function showSummary() {
   qNo.innerHTML = `<span class="read">${today}</span>`;
   qText.textContent = '今天的份做完了';
   const startStats = Core.pointStats(content.points, content.items, Core.replay(log, today, cfg.engine, content.items), today);
-  const ups = content.points.filter(p => stats.get(p.id).level > startStats.get(p.id).level), promoted = ups.length;
+  const hasTodayPlace = log.some(r => r.d === today && Core.isPlace(r));
+  const endStats = hasTodayPlace
+    ? Core.pointStats(content.points, content.items, Core.replay(log.filter(r => !(r.d === today && Core.isPlace(r))), undefined, cfg.engine, content.items), today)
+    : stats;
+  const ups = content.points.filter(p => endStats.get(p.id).level > startStats.get(p.id).level), promoted = ups.length;
   const tomorrow = Core.addDays(today, 1);
   let dueTomorrow = 0; for (const s of state.values()) if (s.due <= tomorrow) dueTomorrow++;
   const pct = sess.distinct ? Math.round(100 * sess.firstOk / sess.distinct) : 0;
   const rows = [
     [sess.distinct, '道题做完', ''],
-    [`${pct}%`, '第一次就答对', pct >= 80 ? 'good' : 'bad'],
+    [sess.distinct ? `${pct}%` : '–', '第一次就答对', sess.distinct ? (pct >= 80 ? 'good' : 'bad') : ''],
     [promoted, '个知识点晋升', promoted ? 'good' : ''],
     [dueTomorrow, '道题明天到期', ''],
   ];
+  const pk = sess.placeKnown || 0, pu = sess.placeUnknown || 0;
+  if (pk + pu > 0) {
+    const tail = pu > 0 ? ` · 两到四周后再考（另 ${pu} 个不认得，明天开始学）` : ' · 两到四周后再考（0 个不认得）';
+    rows.splice(1, 0, [pk, `个词摸底认得${tail}`, pk ? 'good' : '']);
+  }
   const pi = planInfo(); if (pi) rows.push(pi.row);
   const justDone = !summaryFired && sess.answered > 0 && answeredThisVisit && lastPhase !== null;   // 刚做完最后一题才数数字；回头再看、从加练回来时直接显示
   sumEl.innerHTML = rows.map(([n, t, c]) => `<li><span class="n ${c}">${n}</span><span>${t}</span></li>`).join('');
@@ -1137,7 +1159,8 @@ function showSummary() {
   showCards(justDone, ups.map(p => p.id));
   if (justDone) {
     summaryFired = true;
-    const l = sess.wrongItems.length === 0 ? pickLine('perfect', LINES.perfect) : pickLine('done', LINES.done);
+    const perfect = sess.distinct > 0 && sess.wrongItems.length === 0 && !(sess.placeUnknown > 0);
+    const l = perfect ? pickLine('perfect', LINES.perfect) : pickLine('done', LINES.done);
     fire({t: l.t, ja: l.ja, zh: l.zh, acc: l.acc, seal: l.seal, clip: l.clip, roll: ['', sess.cleared - 1, sess.cleared, `/${sess.total}`]});
   }
 }
@@ -1657,7 +1680,8 @@ const dayState = () => (!ready ? 'wait' : !dayPlan.total ? 'none' : daySess.done
 let bootMsg = ['正在读取', ''];
 function dayMinutes() {   // 今天的课表实际用了几分钟：今天计进课表进度的作答的用时，每题最多算一分钟（和 dailyStats 一样）
   const pon = Core.placeOn(cfg.engine), cap = Core.ENGINE.MS_CAP;
-  let ms = 0; for (const r of log) if (r.d === today && !Core.isDrill(r) && !(pon && Core.isPlace(r)) && typeof r.ms === 'number' && r.ms >= 0) ms += Math.min(r.ms, cap);
+  const planProbes = Array.isArray(dayPlan.probes) && dayPlan.probes.length ? new Set(dayPlan.probes) : null;
+  let ms = 0; for (const r of log) if (r.d === today && !Core.isDrill(r) && (!(pon && Core.isPlace(r)) || (planProbes && planProbes.has(r.item))) && typeof r.ms === 'number' && r.ms >= 0) ms += Math.min(r.ms, cap);
   return Math.max(1, Math.round(ms / 60000));
 }
 const hueOf = k => (HUE[k] ? HUE[k][0] : 'var(--hot)');
@@ -1696,16 +1720,17 @@ function renderHome() {
     let nums, tag = '';
     if (d === 'done') {
       const pct = s.distinct ? Math.round(100 * s.firstOk / s.distinct) : 0;
-      nums = numHTML(s.distinct, '题做完') + numHTML(`${pct}%`, '第一次就答对') + numHTML(dayMinutes(), '分钟');
+      nums = numHTML(s.distinct, '题做完') + numHTML(s.distinct ? `${pct}%` : '–', '第一次就答对') + numHTML(dayMinutes(), '分钟');
       tag = '<span class="t-state">做完了</span>';
     } else {
-      const q = queueOf(s), fresh = s.phases.filter(p => p.key !== 'review').reduce((n, p) => n + p.queue.length, 0);
-      if (d === 'fresh') nums = numHTML(fresh, '新题') + numHTML(q.length - fresh, '复习') + numHTML(Core.minutesFor(q), '分钟左右');
-      else {   // 做到一半：复习和新题分开写，各还剩几题、做了几题，底下一条整份的进度
-        const rv = s.phases.filter(p => p.key === 'review'), nw = s.phases.filter(p => p.key !== 'review');
+      const q = queueOf(s), rvN = s.phases.filter(p => p.key === 'review').reduce((n, p) => n + p.queue.length, 0);
+      const plN = s.phases.filter(p => p.key === 'place').reduce((n, p) => n + p.queue.length, 0), fresh = q.length - rvN - plN;
+      if (d === 'fresh') nums = numHTML(fresh, '新题') + numHTML(rvN, '复习') + (plN ? numHTML(plN, '摸底') : '') + numHTML(Core.minutesFor(q), '分钟左右');
+      else {   // 做到一半：复习、新题、摸底分开写，各还剩几题、做了几题，底下一条整份的进度
+        const rv = s.phases.filter(p => p.key === 'review'), pl = s.phases.filter(p => p.key === 'place'), nw = s.phases.filter(p => p.key !== 'review' && p.key !== 'place');
         const done = ps => ps.reduce((n, p) => n + p.cleared, 0), all = ps => ps.reduce((n, p) => n + p.total, 0);
         const part = (ps, k) => (all(ps) ? numHTML(all(ps) - done(ps), k, `做完 ${done(ps)}`) : '');
-        nums = part(rv, '复习还剩') + part(nw, '新题还剩') + numHTML(Core.minutesFor(q), '分钟左右')
+        nums = part(rv, '复习还剩') + part(nw, '新题还剩') + part(pl, '摸底还剩') + numHTML(Core.minutesFor(q), '分钟左右')
           + `<span class="t-prog"><i style="--p:${(s.cleared / Math.max(1, s.total)).toFixed(3)}"></i><span class="k">做完 <span class="read">${s.cleared}/${s.total}</span></span></span>`;
         tag = '<span class="t-state">做到一半</span>';
       }
@@ -2262,6 +2287,10 @@ async function boot() {
     const v = parseInt(params.get('newfirst'), 10);
     cfg.engine = Object.assign({}, cfg.engine, {newFirst: v >= 1 ? v : 10});
   }
+  if (data.testMode && params.has('placeday')) {
+    const v = parseInt(params.get('placeday'), 10);
+    cfg.engine = Object.assign({}, cfg.engine, {placement: true, placePerDay: v >= 1 ? v : 15});
+  }
   await voicesReady;
   stubVoice = !!data.testMode && (params.has('selftest') || params.has('fakevoice'));   // 测试用的浏览器没有语音，假装有一个
   if (stubVoice) window.__sfx = sfx;   // 只在测试进度上：让测试脚本能单独触发每一种音效，看它放的是哪个文件
@@ -2512,7 +2541,7 @@ async function selfTest() {
     goBoxes.home = box(go);
     // 先做一组摸底（摸底开着时）：只出摸底题、不重问、记录带 place，今天课表的进度不动
     out.place = 'off';
-    if (Core.placeOn(cfg.engine)) {
+    if (Core.placeOn(cfg.engine) && !Core.placePerDayOf(cfg.engine)) {
       const day0 = dayNow(), left0 = placeLeft();
       if (ePlace.hidden || !$('ePlaceA').textContent.includes(String(left0))) throw new Error('主界面没有摸底入口，或者没写还剩几个词');
       await startVia(ePlace, '摸底');
@@ -2536,6 +2565,8 @@ async function selfTest() {
       out.place.ok = total > 0 && out.place.asked === total && out.place.distinct === total && out.place.recs === total && out.place.fields && out.place.firstWrong &&
         out.place.known === total - 1 && out.place.unknown === 1 && out.place.left === left0 - total && sumShown && out.place.top === `${total}/${total}` &&
         out.place.nextNew === (left0 > total) && out.place.dayKept;
+    } else if (Core.placePerDayOf(cfg.engine) > 0) {
+      ck('placeday-eplace-hidden-init', ePlace.hidden && placeLeft() === 0, `${ePlace.hidden} ${placeLeft()}`);
     }
     // 今天的课表：一键开始，启动画面跳过以后放开局横幅
     await startVia(tCard, '今天的课表');
@@ -3302,6 +3333,132 @@ async function selfTest() {
           `${endProg.hidden} ${$$('.cb-row', cbList).length} ${longRow.textContent.slice(0, 60)}`);
         out.newFirst = {nf, phases: wantPhases, banners, done: sess.done, cleared: sess.cleared};
         await toHome(toHomeBtn);
+        await settle();
+      } finally {
+        window.fetch = keep.fetch;
+        log = keep.log; pickRecs = keep.pickRecs; extra = keep.extra; dayMin = keep.dayMin;
+        summaryFired = keep.summaryFired; answeredThisVisit = keep.answeredThisVisit; mode = keep.mode; group = keep.group;
+        recompute(); renderHome();
+      }
+    }
+    // 摸底并进每天的课表（&placeday）：种昨天的记录让非摸底新单词只剩 5 个词（不够新单词名额），并种 3 道昨天答错的文法题触发「新的 + 摸底 + 热身 + 其余」；
+    // 验阶段先后、单独摸底入口隐藏、accepts 缺 place 时不出摸底阶段、课表摸底答错/不知道/答对各只存 1 条带 place:1 且不重问、结算出现认得/不认得行、回主界面和再来一组不再冒摸底题。
+    if (Core.placePerDayOf(cfg.engine) > 0) {
+      const ppd = Core.placePerDayOf(cfg.engine);
+      const keep = {log, pickRecs, extra, dayMin, summaryFired, answeredThisVisit, mode, group, fetch: window.fetch};
+      const yDay = Core.addDays(today, -1);
+      const allPool = pool();
+      const probeWords = new Set(allPool.filter(i => i.probe && i.skill === 'vocab').map(Core.wordKey));
+      const openVocab = allPool.filter(i => i.skill === 'vocab' && !probeWords.has(Core.wordKey(i)));
+      const keepOpenWords = new Set([...new Set(openVocab.map(Core.wordKey))].slice(0, 5));
+      const revItems = allPool.filter(i => i.skill === 'grammar').slice(0, 3);
+      let t0 = Date.now() - 864e5;
+      const seedLog = [];
+      for (const it of openVocab) if (!keepOpenWords.has(Core.wordKey(it))) seedLog.push({t: t0++, d: yDay, item: it.id, ok: true, ans: it.answer, ms: 3000});
+      for (const it of revItems) seedLog.push({t: t0++, d: yDay, item: it.id, ok: false, ans: 'x', ms: 3000});
+      window.fetch = (u, o) => (o && o.method === 'POST' && String(u).includes('/api/review')
+        ? Promise.resolve(new Response('{"ok":true}', {status: 200, headers: {'Content-Type': 'application/json'}}))
+        : keep.fetch(u, o));
+      try {
+        log = seedLog.slice(); pickRecs = log; extra = 0; dayMin = 0; summaryFired = false; answeredThisVisit = false; mode = 'day'; group = null;
+        recompute(); renderHome();
+        const keys = dayPlan.phases.map(p => p.key);
+        const probeIds = Array.isArray(dayPlan.probes) ? dayPlan.probes.slice() : [];
+        const wantFresh = dayPlan.phases.filter(p => p.key !== 'review' && p.key !== 'place').reduce((s, p) => s + p.items.length, 0);
+        ck('pd-order', keys[0] === 'first' && keys[1] === 'place' && keys[2] === 'review' && keys.length >= 4 && probeIds.length === ppd, `${keys.join()} probes=${probeIds.length}`);
+        ck('pd-home', ePlace.hidden && placeLeft() === 0 && tCard.textContent.includes(`摸底${ppd}`) &&
+          tNums().slice(0, 3).join() === [wantFresh, revItems.length, ppd].join(), `${ePlace.hidden} ${tNums().join()}`);
+        // accepts 不认得 place 时，课表里不出摸底阶段
+        const hadPlace = accepts.has('place');
+        accepts.delete('place'); recompute();
+        const noPlaceOk = dayPlan.phases.every(p => p.key !== 'place') && !dayPlan.probes;
+        if (hadPlace) accepts.add('place');
+        recompute(); renderHome();
+        ck('pd-accepts-guard', noPlaceOk, String(noPlaceOk));
+        // 点开始：核对启动画面带摸底，跳过后走完所有阶段
+        click(tCard); await tick(260);
+        const launchHasPlace = launching && lNums.textContent.includes(`${ppd}摸底`) && lChips.textContent.includes(`摸底${ppd}`);
+        press('1'); await tick(60);
+        ck('pd-launch', launchHasPlace && view === 'play' && mode === 'day', `${launchHasPlace} ${lNums.textContent}`);
+        let placeBannerOk = false, placeDone = 0, noReaskOk = true, noLevelUpInPlace = true;
+        const placeLines = new Set(LINES.group.place.v.map(x => x.ja));
+        for (let g = 0; cur && g < 300; g++) {
+          const it = cur.item, ph = sess.phases[sess.cur];
+          if (ph.key === 'place') {
+            if (placeDone === 0) {
+              placeBannerOk = bTitle.textContent === '摸底' && placeLines.has(bJa.textContent) && VIEWS.play.style.getPropertyValue('--pc') === HUE.place[0];
+            }
+            const beforeCleared = ph.cleared;
+            if (placeDone === 0) {
+              if (it.type === 'choice') click($$('.opt').find(b => b.dataset.v !== it.answer));
+              else { inBox.value = 'まちがい'; inForm.requestSubmit(); }
+            } else if (placeDone === 1) {
+              click(dkBtn);
+            } else {
+              if (it.type === 'choice') click($$('.opt').find(b => b.dataset.v === it.answer));
+              else { inBox.value = it.accept[0]; inForm.requestSubmit(); }
+            }
+            const phNow = sess.phases.find(p => p.key === 'place');
+            if (!phNow || phNow.cleared !== beforeCleared + 1 || phNow.queue.some(x => x.id === it.id)) noReaskOk = false;
+            if (bTitle.textContent.includes('晋升')) noLevelUpInPlace = false;
+            placeDone++;
+            click(nextBtn);
+          } else {
+            if (it.type === 'choice') click($$('.opt').find(b => b.dataset.v === it.answer));
+            else { inBox.value = it.accept[0]; inForm.requestSubmit(); }
+            click(nextBtn);
+          }
+        }
+        await tick(2600);
+        const todayPlaceRecs = probeIds.map(id => log.filter(r => r.d === today && r.item === id));
+        const recCountsOk = todayPlaceRecs.every(a => a.length === 1 && a[0].place === 1);
+        const r0 = todayPlaceRecs[0] && todayPlaceRecs[0][0], r1 = todayPlaceRecs[1] && todayPlaceRecs[1][0];
+        const kindsOk = !!r0 && r0.ok === false && !r0.dk && !!r1 && r1.ok === false && r1.dk === 1 && r1.ans === '不知道' &&
+          todayPlaceRecs.slice(2).every(a => a[0] && a[0].ok === true);
+        ck('pd-place-run', placeBannerOk && placeDone === ppd && noReaskOk && noLevelUpInPlace && recCountsOk && kindsOk,
+          JSON.stringify({placeBannerOk, placeDone, noReaskOk, noLevelUpInPlace, recCountsOk, kindsOk}));
+        const wantReg = plan.total - ppd, wantKnown = ppd - 2;
+        const pdStartStats = Core.pointStats(content.points, content.items, Core.replay(log, today, cfg.engine, content.items), today);
+        const pdNoPlStats = Core.pointStats(content.points, content.items, Core.replay(log.filter(r => !(r.d === today && Core.isPlace(r))), undefined, cfg.engine, content.items), today);
+        const pdRawUps = content.points.filter(p => stats.get(p.id).level > pdStartStats.get(p.id).level).map(p => p.id);
+        const pdRealUps = content.points.filter(p => pdNoPlStats.get(p.id).level > pdStartStats.get(p.id).level).map(p => p.id);
+        const pdPlaceOnlyUps = pdRawUps.filter(id => !pdRealUps.includes(id));
+        const upBadgeIds = [...cardsEl.querySelectorAll('.card')].filter(c => c.querySelector('.up')).map(c => c.dataset.id);
+        ck('pd-summary', !sumEl.hidden && qText.textContent === '今天的份做完了' &&
+          sumEl.firstChild.firstChild.textContent === String(wantReg) && sess.distinct === wantReg &&
+          sess.placeKnown === wantKnown && sess.placeUnknown === 2 &&
+          sumEl.textContent.includes(`${wantKnown}个词摸底认得`) && sumEl.textContent.includes('另 2 个不认得，明天开始学') &&
+          weakEl.hidden && wList.hidden && !endProg.hidden,
+          `${sumEl.textContent.slice(0, 120)} weak=${weakEl.hidden} wList=${wList.hidden}`);
+        // 摸底有不认得的：结算横幅不是「全对」，而是「今日完成」
+        ck('pd-not-perfect', bTitle.textContent === '今日完成' && seal.textContent === '本日完了', `${bTitle.textContent}|${seal.textContent}`);
+        // 结算「个知识点晋升」与右侧卡片「晋升」标均不含摸底带来的升级
+        ck('pd-no-place-promo', pdPlaceOnlyUps.length > 0 && sumEl.textContent.includes(`${pdRealUps.length}个知识点晋升`) &&
+          pdPlaceOnlyUps.every(id => !upBadgeIds.includes(id)) && upBadgeIds.every(id => pdRealUps.includes(id)),
+          JSON.stringify({raw: pdRawUps.length, real: pdRealUps.length, placeOnly: pdPlaceOnlyUps, badges: upBadgeIds}));
+        await toHome(toHomeBtn);
+        const homeDoneOk = dayState() === 'done' && tCard.textContent.includes('做完了') && ePlace.hidden && daySess.phases.every(p => p.queue.length === 0);
+        // 再来一组：摸底题不翻倍、不再重出
+        extra += cfg.newPerDay; recompute();
+        const extraPlacePh = daySess.phases.find(p => p.key === 'place');
+        const extraOk = Array.isArray(dayPlan.probes) && dayPlan.probes.join() === probeIds.join() && !!extraPlacePh && extraPlacePh.queue.length === 0;
+        ck('pd-after-done', homeDoneOk && extraOk, `${homeDoneOk} ${extraOk}`);
+        // 极端的一天：课表里 0 道常规题、只有摸底题，做完后主界面不出 0%
+        {
+          let t1 = Date.now() - 864e5;
+          const onlyLog = [];
+          for (const it of allPool) if (!(it.skill === 'vocab' && probeWords.has(Core.wordKey(it)))) onlyLog.push({t: t1++, d: yDay, item: it.id, ok: true, ans: it.answer, ms: 3000});
+          log = onlyLog; pickRecs = log; extra = 0; dayMin = 0; mode = 'day'; group = null;
+          recompute();
+          const onlyProbes = Array.isArray(dayPlan.probes) ? dayPlan.probes.slice() : [];
+          let t2 = Date.now();
+          for (const id of onlyProbes) addRec({t: t2++, d: today, item: id, ok: true, place: 1, ans: 'x', ms: 2000});
+          recompute(); renderHome();
+          ck('pd-only-place-no-pct', dayPlan.phases.length === 1 && dayPlan.phases[0].key === 'place' && onlyProbes.length === ppd &&
+            dayState() === 'done' && daySess.distinct === 0 && !tCard.textContent.includes('%') && tNums()[1] === '–',
+            `${dayPlan.phases.map(p => p.key).join()} ${dayState()} ${tNums().join()}`);
+        }
+        out.placeDay = {ppd, phases: keys, placeDone, known: wantKnown, unknown: 2, placeOnlyUps: pdPlaceOnlyUps, ok: homeDoneOk && extraOk && recCountsOk && kindsOk};
         await settle();
       } finally {
         window.fetch = keep.fetch;
