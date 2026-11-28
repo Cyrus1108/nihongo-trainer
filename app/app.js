@@ -1125,7 +1125,11 @@ function showSummary() {
   qNo.innerHTML = `<span class="read">${today}</span>`;
   qText.textContent = '今天的份做完了';
   const startStats = Core.pointStats(content.points, content.items, Core.replay(log, today, cfg.engine, content.items), today);
-  const ups = content.points.filter(p => stats.get(p.id).level > startStats.get(p.id).level), promoted = ups.length;
+  const hasTodayPlace = log.some(r => r.d === today && Core.isPlace(r));
+  const endStats = hasTodayPlace
+    ? Core.pointStats(content.points, content.items, Core.replay(log.filter(r => !(r.d === today && Core.isPlace(r))), undefined, cfg.engine, content.items), today)
+    : stats;
+  const ups = content.points.filter(p => endStats.get(p.id).level > startStats.get(p.id).level), promoted = ups.length;
   const tomorrow = Core.addDays(today, 1);
   let dueTomorrow = 0; for (const s of state.values()) if (s.due <= tomorrow) dueTomorrow++;
   const pct = sess.distinct ? Math.round(100 * sess.firstOk / sess.distinct) : 0;
@@ -1155,7 +1159,8 @@ function showSummary() {
   showCards(justDone, ups.map(p => p.id));
   if (justDone) {
     summaryFired = true;
-    const l = sess.wrongItems.length === 0 ? pickLine('perfect', LINES.perfect) : pickLine('done', LINES.done);
+    const perfect = sess.distinct > 0 && sess.wrongItems.length === 0 && !(sess.placeUnknown > 0);
+    const l = perfect ? pickLine('perfect', LINES.perfect) : pickLine('done', LINES.done);
     fire({t: l.t, ja: l.ja, zh: l.zh, acc: l.acc, seal: l.seal, clip: l.clip, roll: ['', sess.cleared - 1, sess.cleared, `/${sess.total}`]});
   }
 }
@@ -1715,7 +1720,7 @@ function renderHome() {
     let nums, tag = '';
     if (d === 'done') {
       const pct = s.distinct ? Math.round(100 * s.firstOk / s.distinct) : 0;
-      nums = numHTML(s.distinct, '题做完') + numHTML(`${pct}%`, '第一次就答对') + numHTML(dayMinutes(), '分钟');
+      nums = numHTML(s.distinct, '题做完') + numHTML(s.distinct ? `${pct}%` : '–', '第一次就答对') + numHTML(dayMinutes(), '分钟');
       tag = '<span class="t-state">做完了</span>';
     } else {
       const q = queueOf(s), rvN = s.phases.filter(p => p.key === 'review').reduce((n, p) => n + p.queue.length, 0);
@@ -3413,12 +3418,24 @@ async function selfTest() {
         ck('pd-place-run', placeBannerOk && placeDone === ppd && noReaskOk && noLevelUpInPlace && recCountsOk && kindsOk,
           JSON.stringify({placeBannerOk, placeDone, noReaskOk, noLevelUpInPlace, recCountsOk, kindsOk}));
         const wantReg = plan.total - ppd, wantKnown = ppd - 2;
+        const pdStartStats = Core.pointStats(content.points, content.items, Core.replay(log, today, cfg.engine, content.items), today);
+        const pdNoPlStats = Core.pointStats(content.points, content.items, Core.replay(log.filter(r => !(r.d === today && Core.isPlace(r))), undefined, cfg.engine, content.items), today);
+        const pdRawUps = content.points.filter(p => stats.get(p.id).level > pdStartStats.get(p.id).level).map(p => p.id);
+        const pdRealUps = content.points.filter(p => pdNoPlStats.get(p.id).level > pdStartStats.get(p.id).level).map(p => p.id);
+        const pdPlaceOnlyUps = pdRawUps.filter(id => !pdRealUps.includes(id));
+        const upBadgeIds = [...cardsEl.querySelectorAll('.card')].filter(c => c.querySelector('.up')).map(c => c.dataset.id);
         ck('pd-summary', !sumEl.hidden && qText.textContent === '今天的份做完了' &&
           sumEl.firstChild.firstChild.textContent === String(wantReg) && sess.distinct === wantReg &&
           sess.placeKnown === wantKnown && sess.placeUnknown === 2 &&
           sumEl.textContent.includes(`${wantKnown}个词摸底认得`) && sumEl.textContent.includes('另 2 个不认得，明天开始学') &&
           weakEl.hidden && wList.hidden && !endProg.hidden,
           `${sumEl.textContent.slice(0, 120)} weak=${weakEl.hidden} wList=${wList.hidden}`);
+        // 摸底有不认得的：结算横幅不是「全对」，而是「今日完成」
+        ck('pd-not-perfect', bTitle.textContent === '今日完成' && seal.textContent === '本日完了', `${bTitle.textContent}|${seal.textContent}`);
+        // 结算「个知识点晋升」与右侧卡片「晋升」标均不含摸底带来的升级
+        ck('pd-no-place-promo', pdPlaceOnlyUps.length > 0 && sumEl.textContent.includes(`${pdRealUps.length}个知识点晋升`) &&
+          pdPlaceOnlyUps.every(id => !upBadgeIds.includes(id)) && upBadgeIds.every(id => pdRealUps.includes(id)),
+          JSON.stringify({raw: pdRawUps.length, real: pdRealUps.length, placeOnly: pdPlaceOnlyUps, badges: upBadgeIds}));
         await toHome(toHomeBtn);
         const homeDoneOk = dayState() === 'done' && tCard.textContent.includes('做完了') && ePlace.hidden && daySess.phases.every(p => p.queue.length === 0);
         // 再来一组：摸底题不翻倍、不再重出
@@ -3426,7 +3443,22 @@ async function selfTest() {
         const extraPlacePh = daySess.phases.find(p => p.key === 'place');
         const extraOk = Array.isArray(dayPlan.probes) && dayPlan.probes.join() === probeIds.join() && !!extraPlacePh && extraPlacePh.queue.length === 0;
         ck('pd-after-done', homeDoneOk && extraOk, `${homeDoneOk} ${extraOk}`);
-        out.placeDay = {ppd, phases: keys, placeDone, known: wantKnown, unknown: 2, ok: homeDoneOk && extraOk && recCountsOk && kindsOk};
+        // 极端的一天：课表里 0 道常规题、只有摸底题，做完后主界面不出 0%
+        {
+          let t1 = Date.now() - 864e5;
+          const onlyLog = [];
+          for (const it of allPool) if (!(it.skill === 'vocab' && probeWords.has(Core.wordKey(it)))) onlyLog.push({t: t1++, d: yDay, item: it.id, ok: true, ans: it.answer, ms: 3000});
+          log = onlyLog; pickRecs = log; extra = 0; dayMin = 0; mode = 'day'; group = null;
+          recompute();
+          const onlyProbes = Array.isArray(dayPlan.probes) ? dayPlan.probes.slice() : [];
+          let t2 = Date.now();
+          for (const id of onlyProbes) addRec({t: t2++, d: today, item: id, ok: true, place: 1, ans: 'x', ms: 2000});
+          recompute(); renderHome();
+          ck('pd-only-place-no-pct', dayPlan.phases.length === 1 && dayPlan.phases[0].key === 'place' && onlyProbes.length === ppd &&
+            dayState() === 'done' && daySess.distinct === 0 && !tCard.textContent.includes('%') && tNums()[1] === '–',
+            `${dayPlan.phases.map(p => p.key).join()} ${dayState()} ${tNums().join()}`);
+        }
+        out.placeDay = {ppd, phases: keys, placeDone, known: wantKnown, unknown: 2, placeOnlyUps: pdPlaceOnlyUps, ok: homeDoneOk && extraOk && recCountsOk && kindsOk};
         await settle();
       } finally {
         window.fetch = keep.fetch;
