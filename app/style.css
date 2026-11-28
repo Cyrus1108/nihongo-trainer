@@ -657,7 +657,9 @@ b.a{font-weight:700;color:var(--hot2)}
   .hd-r[data-v=play]{flex:1 1 0;min-width:0;justify-content:flex-end}
   .hd-r[data-v=play] .tools{margin-left:auto}
   .btn.ico{width:44px;height:44px}
-  .pstrip{padding:10px 12px;gap:6px 14px}
+  .pstrip{padding:10px 10px;gap:6px 10px}
+  .pstrip-week{gap:5px}
+  .pstrip-dots{gap:3px}
   .pstrip-dot{width:15px;height:15px}
   .sub-card{padding:14px 14px}
   .wk-row{grid-template-columns:minmax(0,1fr);gap:6px}
