@@ -26,6 +26,7 @@
 
     <div class="hd" data-v="map" hidden><p class="stepno"><b class="s-name">知识点地图</b></p></div>
     <div class="hd" data-v="learn" hidden><p class="stepno"><b class="s-name" id="lName">知识点</b><span class="read" id="lHdr"></span></p></div>
+    <div class="hd" data-v="progress" hidden><p class="stepno"><b class="s-name">我的进步</b></p></div>
 
     <div class="hd rd" data-v="play" hidden>
       <div class="stat"><span class="k" id="kDone">今日进度</span><span class="vrow"><span class="v" id="vDone"><b class="n" id="nDone">0</b>/<span id="nTotal">0</span></span><span class="delta" id="dDone" hidden></span></span><i class="bar"><b id="barDone"></b></i></div>
@@ -49,6 +50,7 @@
     </div>
 
     <section class="view" id="vHome">
+      <button class="pstrip in" id="pStrip" type="button" title="我的进步" hidden></button>
       <div class="home">
         <button class="today in" id="tCard" type="button"></button>
         <div class="entries" id="entries">
@@ -101,6 +103,38 @@
 
     <section class="view" id="viewLearn" hidden><div class="learn" id="learn"></div></section>
 
+    <section class="view" id="viewProg" hidden>
+      <div class="page-c" id="progPage">
+        <div class="sub-card in">
+          <div class="sub-hd">
+            <h2>我的进步 · 按周</h2>
+            <div class="legend">
+              <span class="leg"><i class="c-came"></i>来了几天</span>
+              <span class="leg"><i class="c-fresh"></i>新学</span>
+              <span class="leg"><i class="c-cb"></i>翻盘</span>
+            </div>
+          </div>
+          <div class="weeks" id="wkChart"></div>
+        </div>
+        <div class="sub-card in">
+          <div class="sub-hd">
+            <h2>词的进度</h2>
+            <span class="k" id="wordTotal"></span>
+          </div>
+          <div class="funnel" id="wordFunnel"></div>
+          <div class="placed-row" id="wordPlaced"></div>
+        </div>
+        <div class="sub-card in">
+          <div class="sub-hd">
+            <h2>文法知识点</h2>
+            <span class="k" id="gramTotal"></span>
+          </div>
+          <div class="g-stack" id="gramStack" aria-hidden="true"></div>
+          <div class="g-cards" id="gramCards"></div>
+        </div>
+      </div>
+    </section>
+
     <section class="view" id="viewTrain" hidden>
       <div class="stage">
         <nav class="phases" aria-label="阶段"><ol id="phases"></ol><i class="ind" id="ind"></i></nav>
@@ -134,6 +168,11 @@
             <div class="wlist" id="wList" hidden></div>
             <section class="cards" id="cards" aria-label="今天练到的知识点"></section>
           </div>
+          <section class="endprog" id="endProg" aria-labelledby="endProgT" hidden>
+            <h2 id="endProgT">这周的长进</h2>
+            <ul class="cb-list" id="cbList"></ul>
+            <div class="long-row" id="longRow"></div>
+          </section>
           <div class="q-foot">
             <div class="flagbox" id="flagBox" hidden>
               <button class="btn quiet" id="flag" type="button">这题有问题</button>

@@ -66,7 +66,7 @@ ol,ul{list-style:none}
 .msgs{grid-row:1;display:grid;gap:8px;margin-bottom:14px}
 .msgs:not(:has(>:not([hidden]))){display:none}
 .view{grid-row:2;min-width:0;min-height:0}
-#viewTrain,#viewMap{display:grid;gap:18px;grid-template-columns:minmax(0,1fr);align-content:start}
+#viewTrain,#viewMap,#viewProg{display:grid;gap:18px;grid-template-columns:minmax(0,1fr);align-content:start}
 .stat{position:relative;display:grid;gap:2px;min-width:88px}
 .stat .v{font:600 var(--fs-title)/1.1 var(--mono);font-variant-numeric:tabular-nums;display:inline-block;transform-origin:left bottom}
 .stat .v.lit{color:var(--hot)}
@@ -357,10 +357,33 @@ b.a{font-weight:700;color:var(--hot2)}
 /* 知识点卡片：做题时收起，结算时放在结算卡右边那一块（2026-11-14 他定的）。结算时题目卡分两栏：左边是标题和几个数，右边是卡片 */
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;align-content:start;overflow-y:auto;max-height:440px;min-width:0;padding:2px}
 .q.end{grid-template-columns:minmax(0,20em) minmax(0,1fr);grid-template-rows:auto auto auto auto minmax(0,1fr) auto;column-gap:28px;grid-template-areas:"v v" "m m" "t c" "s c" "w c" "f f"}
-.q.end>.voice{grid-area:v}.q.end>.q-meta{grid-area:m}.q.end>.q-text{grid-area:t}.q.end>.sum{grid-area:s}.q.end>.weak{grid-area:w}.q.end>.endside{grid-area:c}.q.end>.q-foot{grid-area:f}
+.q.end.has-prog{grid-template-rows:auto auto auto auto minmax(0,1fr) auto auto;grid-template-areas:"v v" "m m" "t c" "s c" "w c" "p p" "f f"}
+.q.end>.voice{grid-area:v}.q.end>.q-meta{grid-area:m}.q.end>.q-text{grid-area:t}.q.end>.sum{grid-area:s}.q.end>.weak{grid-area:w}.q.end>.endside{grid-area:c}.q.end.has-prog>.endprog{grid-area:p}.q.end>.q-foot{grid-area:f}
 .q.end>.q-hint{display:none}
 .card .up{font:700 var(--fs-read)/1.4 var(--zh);background:var(--on);color:var(--c);padding:1px 8px;margin-left:auto}
-@media (max-width:760px){.q.end{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-template-areas:"v" "m" "t" "s" "w" "c" "f"}.cards{max-height:none}}
+@media (max-width:760px){.q.end{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-template-areas:"v" "m" "t" "s" "w" "c" "f"}.q.end.has-prog{grid-template-rows:none;grid-template-areas:"v" "m" "t" "s" "w" "c" "p" "f"}.cards{max-height:none}}
+
+/* 乙：今天课表结算页的「这周的长进」（照 style-sample/progress.html，跨两栏排在操作按钮上方；摸底/加练/自选/练这 N 题不出） */
+.endprog{border-top:2px solid var(--line);padding-top:16px;display:grid;gap:12px;min-width:0}
+.endprog h2{font:700 var(--fs-body)/1.5 var(--zh)}
+.cb-list{display:grid;gap:0}
+.cb-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:4px 16px;padding:8px 0;border-top:1px solid var(--line)}
+.cb-row:first-child{border-top:0;padding-top:2px}
+.cb-q{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;min-width:0;overflow-wrap:anywhere}
+.cb-q .qtext{font:700 var(--fs-body)/1.5 var(--ja);color:var(--ink)}
+.cb-q .qtext[lang^=zh]{font-family:var(--zh)}
+.cb-q .ans{font:var(--fs-read)/1.4 var(--ja);color:var(--hot2)}
+.cb-q .ans[lang^=zh]{font-family:var(--zh)}
+.cb-dates{font:var(--fs-read)/1.4 var(--zh);color:var(--dim);white-space:nowrap}
+.cb-dates .m-no{color:var(--no);font-weight:700}
+.cb-dates .m-ok{color:var(--ok-ink);font-weight:700}
+.long-row{border-top:1px solid var(--line);padding-top:12px;display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px}
+.long-main{display:inline-flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.long-main .qtext{font:700 var(--fs-body)/1.5 var(--ja);color:var(--ink)}
+.long-main .qtext[lang^=zh]{font-family:var(--zh)}
+.long-main .gap{font:700 var(--fs-read)/1.4 var(--zh);background:var(--lv3);color:var(--on-fill);padding:1px 8px}
+.long-more{font:var(--fs-read)/1.4 var(--ja);color:var(--dim)}
+.lm-i{white-space:nowrap}
 .card{--c:var(--lv1);--on:var(--ink);position:relative;overflow:hidden;background:var(--c);color:var(--on);padding:12px 14px 14px;display:grid;gap:8px;align-content:start;
   clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,0 100%)}
 .card.lv2{--c:var(--lv2);--on:var(--on-fill)}
@@ -430,7 +453,81 @@ b.a{font-weight:700;color:var(--hot2)}
 .sum3 .sep{color:var(--dim);font-weight:400}
 
 /* 主界面：最大的入口是今天的课表，旁边是自选练习、知识点地图；有摸底、加练时排在它们下面一行 */
-#vHome{display:grid;align-items:end}
+#vHome{display:grid;align-items:end;align-content:end}
+/* 甲：主界面顶上的一条进步读数（照 style-sample/progress.html，整条可点进「我的进步」） */
+.pstrip{width:100%;margin-bottom:16px;background:var(--panel);border:1px solid var(--line);border-left:5px solid var(--hot);
+  padding:12px 18px;box-shadow:var(--shadow);display:flex;flex-wrap:wrap;align-items:center;gap:8px 28px;min-width:0;
+  text-align:left;cursor:pointer;transition:transform .12s var(--ease)}
+.pstrip:hover{border-color:var(--ink);border-left-color:var(--hot);transform:translateY(-2px)}
+.pstrip:active{transform:scale(.99)}
+.pstrip-item{display:inline-flex;align-items:baseline;gap:6px;white-space:nowrap;min-width:0}
+.pstrip-item .v,.pstrip-week .v{font:700 var(--fs-body)/1.4 var(--mono);font-variant-numeric:tabular-nums;color:var(--ink)}
+.pstrip-item .v.lit,.pstrip-week .v.lit{color:var(--hot)}
+.pstrip-item .v.purp,.pstrip-week .v.purp{color:var(--hot2)}
+.pstrip-week{display:inline-flex;align-items:center;gap:8px;white-space:nowrap;min-width:0}
+.pstrip-dots{display:inline-flex;align-items:center;gap:4px}
+.pstrip-dot{width:16px;height:16px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line);background:var(--panel2);
+  font:var(--fs-read)/1 var(--zh);color:var(--dim)}
+.pstrip-dot.on{background:var(--hot);border-color:var(--hot);color:var(--on-fill);font-weight:700}
+
+/* 丙：一整页「我的进步」（照 style-sample/progress.html，不新增颜色、字号与动效） */
+.p-num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.p-empty{font:var(--fs-body)/1.6 var(--zh);color:var(--dim)}
+.page-c{display:grid;gap:18px;grid-template-columns:minmax(0,1fr)}
+.sub-card{background:var(--panel);border:1px solid var(--line);padding:18px 22px;display:grid;gap:14px;min-width:0}
+.sub-hd{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px}
+.sub-hd h2{font:700 var(--fs-body)/1.5 var(--zh)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
+.leg{display:inline-flex;align-items:center;gap:6px;font:var(--fs-read)/1.4 var(--zh);color:var(--dim)}
+.leg i{display:inline-block;width:10px;height:10px;flex:none}
+.leg .c-came{background:var(--cool)}
+.leg .c-fresh{background:var(--hot)}
+.leg .c-cb{background:var(--hot2)}
+.weeks{display:grid;gap:12px}
+.wk-row{display:grid;grid-template-columns:112px minmax(0,1fr);gap:8px 16px;align-items:center;padding-top:10px;border-top:1px solid var(--line)}
+.wk-row:first-child{border-top:0;padding-top:0}
+.wk-lbl{display:grid;gap:2px}
+.wk-bars{display:grid;gap:6px;min-width:0}
+.b-line{display:grid;grid-template-columns:46px minmax(0,1fr) 54px;gap:8px;align-items:center}
+.b-track{height:10px;background:var(--panel2);overflow:hidden}
+.b-fill{height:100%;min-width:0}
+.b-fill.came{background:var(--cool)}
+.b-fill.fresh{background:var(--hot)}
+.b-fill.cb{background:var(--hot2)}
+.b-val{font:700 var(--fs-read)/1.4 var(--mono);font-variant-numeric:tabular-nums;text-align:right;color:var(--ink);white-space:nowrap}
+.b-val .u{font-family:var(--zh);font-weight:400;color:var(--dim);margin-left:2px}
+.funnel{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.f-step{position:relative;background:var(--panel2);border:1px solid var(--line);border-top:4px solid var(--solid);padding:12px 14px;display:grid;gap:6px;align-content:start;min-width:0}
+.f-step.s-1d{border-top-color:var(--cool)}
+.f-step.s-3d{border-top-color:var(--lv3)}
+.f-step.s-7d{border-top-color:var(--hot2)}
+.f-step .v{font:600 var(--fs-title)/1.1 var(--mono);font-variant-numeric:tabular-nums;color:var(--ink)}
+.f-bar{height:6px;background:var(--line);overflow:hidden}
+.f-bar b{display:block;height:100%;background:var(--solid)}
+.f-step.s-1d .f-bar b{background:var(--cool)}
+.f-step.s-3d .f-bar b{background:var(--lv3)}
+.f-step.s-7d .f-bar b{background:var(--hot2)}
+.placed-row{border-top:1px dashed var(--line);padding-top:12px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.f-step.s-placed{background:var(--panel);border:1px dashed var(--line);border-top:3px solid var(--dim)}
+.f-step.s-placed .f-bar b{background:var(--dim)}
+.g-stack{display:flex;height:12px;background:var(--lv1);overflow:hidden;gap:2px}
+.g-seg{height:100%}
+.g-seg.lv4{background:var(--lv4)}
+.g-seg.lv3{background:var(--lv3)}
+.g-seg.lv2{background:var(--lv2)}
+.g-seg.lv1{background:var(--lv1)}
+.g-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.g-card{--c:var(--lv1);--on:var(--ink);background:var(--c);color:var(--on);padding:12px 14px;display:grid;gap:6px;min-width:0;
+  clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,0 100%)}
+.g-card.lv2{--c:var(--lv2);--on:var(--on-fill)}
+.g-card.lv3{--c:var(--lv3);--on:var(--on-fill)}
+.g-card.lv4{--c:var(--lv4);--on:var(--on-fill)}
+.g-card .lv{justify-self:start;font:700 var(--fs-read)/1.4 var(--mono);background:var(--on);color:var(--c);padding:1px 8px}
+.g-card .v{font:600 var(--fs-title)/1.1 var(--mono);font-variant-numeric:tabular-nums}
+.g-card .sub{font:var(--fs-read)/1.4 var(--zh);color:inherit;opacity:.8}
+@media (max-width:720px){
+  .funnel,.placed-row,.g-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 .home{display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
 .entries{display:grid;gap:16px;grid-template-columns:repeat(2,minmax(0,1fr))}
 .entries .x.solo{grid-column:1/-1}
@@ -559,5 +656,13 @@ b.a{font-weight:700;color:var(--hot2)}
   .hd.rd{order:2;flex-basis:100%;column-gap:56px}
   .hd-r[data-v=play]{flex:1 1 0;min-width:0;justify-content:flex-end}
   .hd-r[data-v=play] .tools{margin-left:auto}
-  .btn.ico{width:44px;height:44px}}
+  .btn.ico{width:44px;height:44px}
+  .pstrip{padding:10px 10px;gap:6px 10px}
+  .pstrip-week{gap:5px}
+  .pstrip-dots{gap:3px}
+  .pstrip-dot{width:15px;height:15px}
+  .sub-card{padding:14px 14px}
+  .wk-row{grid-template-columns:minmax(0,1fr);gap:6px}
+  .b-line{grid-template-columns:42px minmax(0,1fr) 48px;gap:6px}
+  .cb-row{grid-template-columns:minmax(0,1fr);gap:2px}}
 @media (prefers-reduced-motion:reduce){.bg::after{animation:none}.phases li,.phases li.cur::after{transition:none}}
