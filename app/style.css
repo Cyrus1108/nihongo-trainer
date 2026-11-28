@@ -176,6 +176,9 @@ button{font:inherit;color:inherit}
 .inbox:focus{outline:none;border-color:var(--ink)}
 .inbox.ok{background:var(--ok);border-color:var(--ok);color:var(--on-ok)}
 .inbox.no{background:var(--no);border-color:var(--no);color:#fff}
+.dk-row{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+.dk-row .k{margin-right:auto}
+.dk-btn{color:var(--dim);padding:5px 12px}
 
 .note{background:var(--panel);border-left:4px solid var(--cool);padding:8px 14px;box-shadow:var(--shadow);overflow-wrap:anywhere}
 .listen{display:flex;gap:10px;align-items:center}

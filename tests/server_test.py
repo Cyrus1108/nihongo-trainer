@@ -1689,19 +1689,27 @@ def main():
             check("摸底的标记 place 也收，类型不对只丢掉它", server.clean_review({**listen, "place": 1}).get("place") == 1
                   and "place" not in server.clean_review({**listen, "place": "是"}) and "place" not in server.clean_review({**listen, "place": True})
                   and server.clean_review({**listen, "place": "是"})["item"] == "lw-01")
+            dk_rec = {**good, "t": good["t"] + 5000, "item": "te-03", "ok": False, "ans": "不知道", "dk": 1}
+            dk_code = post("/api/review", dk_rec)[0]
+            check("不知道的标记 dk 存得下、读得回，类型或范围不对只丢掉它", dk_code == 200
+                  and server.clean_review({**listen, "dk": 1}).get("dk") == 1
+                  and "dk" not in server.clean_review({**listen, "dk": "是"}) and "dk" not in server.clean_review({**listen, "dk": True})
+                  and "dk" not in server.clean_review({**listen, "dk": -1}) and "dk" not in server.clean_review({**listen, "dk": 1.5})
+                  and server.clean_review({**listen, "dk": "是"})["item"] == "lw-01")
             check("次数不对只丢掉这两个字段，整条记录照收", codes[1:] == [200, 200] and len(recs) == 5
                   and all("plays" not in r and "slow" not in r for r in recs[3:]) and "plays" not in recs[0])
 
             (Path(tmp) / "reviews.jsonl").open("a", encoding="utf-8").write("这一行坏了\n")
             st = json.loads(get("/api/state")[1])
-            check("坏掉的行会跳过并提示，好的行照常读出", len(st["log"]) == 5 and len(st["errors"]) == 1 and st["log"][1]["ok"] is False)
+            check("坏掉的行会跳过并提示，好的行照常读出", len(st["log"]) == 6 and len(st["errors"]) == 1 and st["log"][1]["ok"] is False
+                  and st["log"][5].get("dk") == 1 and st["log"][5].get("ans") == "不知道")
         finally:
             p.kill(); p.wait()
 
         p = start(tmp)
         try:
             st = json.loads(get("/api/state")[1])
-            check("重启后记录还在", len(st["log"]) == 5 and st["log"][0]["item"] == "te-01" and st["log"][2]["plays"] == 3)
+            check("重启后记录还在", len(st["log"]) == 6 and st["log"][0]["item"] == "te-01" and st["log"][2]["plays"] == 3 and st["log"][5].get("dk") == 1)
         finally:
             p.kill(); p.wait()
 
@@ -1716,7 +1724,7 @@ def main():
                    post("/api/flag", flag, {"Origin": "http://evil.example"})[0]]
             st = json.loads(get("/api/state")[1])
             lines = (Path(tmp) / "flags.jsonl").read_text(encoding="utf-8").splitlines()
-            check("状态里报出服务认得哪些可选字段（页面靠它判断服务是不是新的）", set(st.get("accepts") or []) >= {"plays", "slow", "drill", "place"})
+            check("状态里报出服务认得哪些可选字段（页面靠它判断服务是不是新的）", set(st.get("accepts") or []) >= {"plays", "slow", "drill", "place", "dk"})
             check("标记写进 flags.jsonl，页面能读回来，作答记录还是一条", ok == 200 and len(lines) == 1 and st["flags"] == [flag]
                   and len((Path(tmp) / "reviews.jsonl").read_text(encoding="utf-8").splitlines()) == 1 and len(st["log"]) == 1)
             check("标记的类别不对、日期不对、缺字段都拒收，别的网站来源也拒收", bad == [400, 400, 400, 403])

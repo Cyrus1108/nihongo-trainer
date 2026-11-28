@@ -64,7 +64,7 @@ MERGE_RECS = 20000           # /api/merge 一次最多几条
 BACKUP_FOLDER = "日语训练台备份"
 KEEP_BACKUPS = 14
 MIRROR_RETRY = 60            # 网盘那份没放成时，至少隔这么多秒再试
-COUNTS = ("plays", "slow", "drill", "place")   # 听力题：答题前播放了几次、其中慢速几次；drill 是 1 表示这条是加练，place 是 1 表示这条是摸底，都不是正式课表里的
+COUNTS = ("plays", "slow", "drill", "place", "dk")   # 听力题：答题前播放了几次、其中慢速几次；drill 是 1 表示这条是加练，place 是 1 表示这条是摸底，都不是正式课表里的；dk 是 1 表示点了「不知道」
 
 # 同步（docs/同步的约定.md）。进度文件夹里没有 sync.json 时，这一整套都不起作用
 SYNC_NAME = "sync.json"
