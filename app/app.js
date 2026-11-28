@@ -31,6 +31,7 @@ const vDone = $('vDone'), barDone = $('barDone'), vCombo = $('vCombo'), vStreak 
       hWeak = $('hWeak'), hWeakList = $('hWeakList'), hTime = $('hTime'), hTimeList = $('hTimeList'),
       pStrip = $('pStrip'), wkChart = $('wkChart'), wordTotal = $('wordTotal'), wordFunnel = $('wordFunnel'), wordPlaced = $('wordPlaced'),
       gramTotal = $('gramTotal'), gramStack = $('gramStack'), gramCards = $('gramCards'),
+      endProg = $('endProg'), cbList = $('cbList'), longRow = $('longRow'),
       sNo = $('sNo'), sName = $('sName'), picks = $('picks'), lockin = $('lockin'), lkBg = $('lkBg'), lkTitle = $('lkTitle'), lkMin = $('lkMin'),
       launchEl = $('launch'), lVeil = $('lVeil'), lPlate = $('lPlate'), lFlash = $('lFlash'), lStripe = $('lStripe'), lTitle = $('lTitle'), lNums = $('lNums'), lChips = $('lChips');
 
@@ -335,7 +336,7 @@ function slideFrom(nodes) {
   const vis = nodes.filter(n => n && !n.hidden), before = vis.map(n => n.getBoundingClientRect().top);
   return () => { if (RM) return; vis.forEach((n, i) => { const d = before[i] - n.getBoundingClientRect().top; if (Math.abs(d) > 1) n.animate([{transform: `translateY(${d}px)`}, {transform: 'none'}], {duration: 320, easing: EASE}); }); };
 }
-const inCard = () => [...qBox.querySelectorAll('.q-meta, .q-text, .q-hint, .listen, .q-script, .q-why, .opts, .inform, .dk-row, .sum, .weak, .cards, .q-foot')];
+const inCard = () => [...qBox.querySelectorAll('.q-meta, .q-text, .q-hint, .listen, .q-script, .q-why, .opts, .inform, .dk-row, .sum, .weak, .cards, .endprog, .q-foot')];
 // 字幕条在题目卡顶上，平时显示「上一题」（对错、题干和答案、去它的学习页），台词来了先让给台词。
 // 台词的计时结束后再留 SUB_HOLD，换回上一题；换到下一题时那一句还在念（音柱还在动），也等它念完再换。
 const SUB_HOLD = 1500;
@@ -893,7 +894,7 @@ function showCards(justDone, ups) {
 /* ---------- 题目面板 ---------- */
 function clearPanel() {
   clearTimeout(advT); stopCount(); disarmDk();
-  for (const n of [qTag, listenEl, opts, inForm, dkRow, sumEl, weakEl, qScript, qWhy, moreBtn, toHomeBtn, nextBtn, flagBox, endSide]) n.hidden = true;   // 知识点卡片做题时收起，结算时才出来
+  for (const n of [qTag, listenEl, opts, inForm, dkRow, sumEl, weakEl, qScript, qWhy, moreBtn, toHomeBtn, nextBtn, flagBox, endSide, endProg]) n.hidden = true;   // 知识点卡片和「这周的长进」做题时收起，结算时才出来
   qBox.classList.remove('end');
   qNo.textContent = ''; qHint.textContent = ''; qWhy.className = 'q-why';
 }
@@ -1130,8 +1131,9 @@ function showSummary() {
     weakEl.innerHTML = `<h2>今天答错过</h2><ul>${weak.map(([p, n]) => `<li><span class="nm">${esc(p.name)}</span><span class="c"><span class="read">${n}</span> 次</span></li>`).join('')}</ul>`;
     weakEl.hidden = false;
   }
+  renderEndProgress(progressData());
   moreBtn.hidden = plan.moreNew <= 0; toHomeBtn.hidden = false;   // 出路：再来一组，或者回主界面（地图在主界面上）
-  if (justDone && !RM) { enter([qText]); countRows(rows); } else enter([qText, sumEl]);
+  if (justDone && !RM) { enter([qText, endProg]); countRows(rows); } else enter([qText, sumEl, endProg]);
   showCards(justDone, ups.map(p => p.id));
   if (justDone) {
     summaryFired = true;
@@ -1796,6 +1798,34 @@ function renderProgStrip(data) {
     `<span class="pstrip-item"><span class="k">这周翻盘</span>${cbHTML}</span>`;
   pStrip.hidden = false;
 }
+function renderEndProgress(data) {
+  const recent5 = (data.comebacks && data.comebacks.recent || []).slice(0, 5);
+  if (!recent5.length) {
+    cbList.innerHTML = '<li class="p-empty">这周还没有</li>';
+  } else {
+    cbList.innerHTML = recent5.map(x => {
+      const it = itemById.get(x.item);
+      const qLang = it && it.qz ? 'zh-Hans' : 'ja';
+      const aLang = it ? ansLang(it) : (/[\u3040-\u30ff]/.test(String(x.answer || '')) ? 'ja' : 'zh-Hans');
+      return `<li class="cb-row">` +
+        `<div class="cb-q"><span class="qtext" lang="${qLang}">${esc(x.q)}</span><span class="ans" lang="${aLang}">${esc(x.answer)}</span></div>` +
+        `<div class="cb-dates"><span class="p-num">${esc(mdOf(x.wrongDay))}</span> <span class="m-no">错</span>，<span class="p-num">${esc(mdOf(x.rightDay))}</span> <span class="m-ok">对</span></div>` +
+      `</li>`;
+    }).join('');
+  }
+  const lr = data.longestRecall || [];
+  if (!lr.length) {
+    longRow.innerHTML = '<span class="k">隔得最久还记得的</span><span class="p-empty">这周还没有</span>';
+  } else {
+    const top = lr[0], topIt = itemById.get(top.item), topLang = topIt && topIt.qz ? 'zh-Hans' : 'ja';
+    const rest = lr.slice(1).map(x => `<span class="lm-i">${esc(x.q)}（<span class="p-num">${x.gap}</span>天）</span>`).join(' · ');
+    longRow.innerHTML =
+      `<span class="k">隔得最久还记得的</span>` +
+      `<span class="long-main"><span class="qtext" lang="${topLang}">${esc(top.q)}</span><span class="gap">隔 <span class="p-num">${top.gap}</span> 天</span></span>` +
+      (rest ? `<span class="long-more">${rest}</span>` : '');
+  }
+  endProg.hidden = false;
+}
 function renderProgress() {
   const data = progressData();
   const wks = data.weeks || [];
@@ -2447,6 +2477,37 @@ async function selfTest() {
       click(back); await tick(OUT_MS + 120);
       ck('weak-back', view === 'home' && shown === 'home' && hWeak.hidden && !hTime.hidden, `${view} ${hWeak.hidden}`);
     }
+    // 看得见的进步（甲 + 丙）：主界面顶条三个数和 Core.progress 一致、不挡确认键；点进「我的进步」核对三块内容、Esc 回主界面后照常开始今天的课表
+    const checkStrip = tag => {
+      const p = Core.progress(content.items, log, today, {engine: cfg.engine}), tw = p.thisWeek;
+      const items3 = [...pStrip.children];
+      const freshV = items3[0] && items3[0].querySelector('.v') ? items3[0].querySelector('.v').textContent : '';
+      const cameV = items3[1] && items3[1].querySelector('.v') ? items3[1].querySelector('.v').textContent : '';
+      const dotsAll = pStrip.querySelectorAll('.pstrip-dot').length, dotsOn = pStrip.querySelectorAll('.pstrip-dot.on').length;
+      const cbOk = tw.comebacks > 0
+        ? (items3[2] && items3[2].querySelector('.v') && items3[2].querySelector('.v').textContent === String(tw.comebacks))
+        : (items3[2] && items3[2].textContent.includes('这周还没有'));
+      const sr = pStrip.getBoundingClientRect(), gr = go.getBoundingClientRect();
+      const noHit = sr.bottom <= gr.top || sr.top >= gr.bottom || sr.right <= gr.left || sr.left >= gr.right;
+      ck(tag, !pStrip.hidden && pStrip.tagName === 'BUTTON' && !pStrip.hasAttribute('data-v') && !pStrip.querySelector('[data-v]') &&
+        freshV === String(tw.todayFresh) && cameV === String(tw.cameDays) && dotsAll === 7 && dotsOn === tw.cameDays && cbOk &&
+        noHit && document.documentElement.scrollWidth <= innerWidth + 1,
+        JSON.stringify({freshV, cameV, dotsAll, dotsOn, tw: {f: tw.todayFresh, c: tw.cameDays, cb: tw.comebacks}, noHit}));
+    };
+    checkStrip('prog-strip-init');
+    {
+      click(pStrip); await tick(OUT_MS + 60);
+      const stepLabels = [...wordFunnel.querySelectorAll('.f-step .k')].map(el => el.textContent).join('|');
+      const placedLabel = wordPlaced.querySelector('.f-step .k') ? wordPlaced.querySelector('.f-step .k').textContent : '';
+      ck('prog-view', view === 'progress' && shown === 'progress' && !VIEWS.progress.hidden && !back.hidden && foot.hidden &&
+        !VIEWS.progress.querySelector('[data-v]') && document.activeElement !== pStrip &&
+        stepLabels === '见过|隔天还答对过|隔三天以上还答对过|隔一周以上还答对过' && placedLabel === '摸底时本来就认得' &&
+        gramCards.children.length === 4 && wkChart.textContent.trim().length > 0 &&
+        document.documentElement.scrollWidth <= innerWidth + 1, `${view} ${stepLabels} ${placedLabel}`);
+      backBoxes.progress = box(back);
+      press('Escape'); await tick(OUT_MS + 60);
+      ck('prog-back', view === 'home' && shown === 'home' && !VIEWS.home.hidden && back.hidden && !foot.hidden && !go.disabled, `${view} ${shown}`);
+    }
     goBoxes.home = box(go);
     // 先做一组摸底（摸底开着时）：只出摸底题、不重问、记录带 place，今天课表的进度不动
     out.place = 'off';
@@ -2461,6 +2522,7 @@ async function selfTest() {
       const g = await runGroup('place', true);
       await tick(150);   // 等顶上的数字滚完
       const sumShown = !sumEl.hidden && !toHomeBtn.hidden && qText.textContent === '这一组摸完了';
+      ck('place-no-endprog', endProg.hidden);
       out.place = {total, asked: g.seen.length, distinct: new Set(g.seen).size, recs: g.recs.length,
         fields: g.recs.every(r => r.place === 1 && r.drill === undefined), firstWrong: g.recs[0] && g.recs[0].ok === false,
         known: sess.known, unknown: sess.unknown, left: placeLeft(), left0, sumShown, top: vDone.textContent};
@@ -2589,6 +2651,9 @@ async function selfTest() {
       out.weakRows = lis.map((li, k) => `${names[k]} ${nums[k]}`);
       ck('end-weak', !weakEl.hidden && weakEl.querySelector('h2').textContent === '今天答错过' && names.length === want.size && names.every(x => want.has(x))
         && nums.reduce((a, b) => a + b, 0) === total && nums.every((x, k) => x >= 1 && (k === 0 || nums[k - 1] >= x)) && !/ · /.test(weakEl.textContent), JSON.stringify(out.weakRows));
+      ck('end-prog', !endProg.hidden && !endProg.hasAttribute('data-v') && endProg.querySelector('h2').textContent === '这周的长进' &&
+        cbList.textContent.trim().length > 0 && longRow.textContent.includes('隔得最久还记得的') &&
+        document.documentElement.scrollWidth <= innerWidth + 1, `${endProg.hidden} ${cbList.textContent.slice(0, 40)}`);
     }
     {
       const rows = $$('.wrow', wList).map(b => b.dataset.i);
@@ -2730,6 +2795,7 @@ async function selfTest() {
     ck('done-home', shown === 'home' && dayState() === 'done' && goTxt.textContent === (dayPlan.moreNew > 0 ? '再来一组' : '没有新题了') && go.disabled === !(dayPlan.moreNew > 0) && tCard.textContent.includes('做完了') &&
       tNums()[0] === String(doneDistinct), tNums().join());
     ck('done-time', !hTime.hidden && dayMin === 0 && !tCard.querySelector('.t-prog'), `${hTime.hidden} ${dayMin}`);   // 做完了：选时间那一行还在（改长了可以接着做），数照旧
+    checkStrip('prog-strip-done');
     await checkStreak();
     // 做完以后做一组加练：记录带 drill，今天课表的进度不动
     {
@@ -2740,6 +2806,7 @@ async function selfTest() {
       const g = await runGroup('drill', false);
       out.drill = {total: dn, asked: g.seen.length, recs: g.recs.length, fields: g.recs.every(r => r.drill === 1 && r.place === undefined),
         sumShown: !sumEl.hidden && qText.textContent === '这一组加练做完了'};
+      ck('drill-no-endprog', endProg.hidden);
       out.drill.again = !moreBtn.hidden;   // 候选只有一组时，做完不该再有「再来一组」
       await toHome(toHomeBtn);
       out.drill.dayKept = mode === 'day' && dayNow() === day0 && dayState() === 'done';
@@ -2796,6 +2863,7 @@ async function selfTest() {
         skill: g.seen.every(id => content.items.find(i => i.id === id).skill === sel.skill),
         learned: g.seen.every(id => g.recs.some(r => r.item === id) && log.some(r => r.item === id && !r.drill)),
         sumShown: !sumEl.hidden && qText.textContent === '这一组自选练习做完了'};
+      ck('custom-no-endprog', endProg.hidden);
       await toHome(toHomeBtn);
       out.custom.dayKept = dayNow() === day0;
       out.custom.saved = (() => { try { return JSON.parse(localStorage.getItem('customSel')).scope === 'all'; } catch (e) { return false; } })() && $('eCustomA').textContent.startsWith('上次 ');
@@ -2824,6 +2892,7 @@ async function selfTest() {
       const g = await runGroup('focus', false);
       out.focus = {total: want.total, asked: new Set(g.seen).size, recs: g.recs.length, fields: g.recs.every(r => r.drill === 1 && r.place === undefined),
         only: g.seen.every(id => ids.includes(id)), sumShown: !sumEl.hidden && qText.textContent === '这一组加练做完了' && moreBtn.hidden};
+      ck('focus-no-endprog', endProg.hidden);
       await toHome(toHomeBtn);
       out.focus.dayKept = dayNow() === day0 && dayState() === 'done';
       // 刚练完：再进这个词的页，按钮灰着，写着今天练过了
@@ -3228,6 +3297,8 @@ async function selfTest() {
         await tick(900);
         ck('nf-done', sess.done && sess.cleared === plan.total && !sumEl.hidden && qText.textContent === '今天的份做完了' &&
           JSON.stringify(visited) === JSON.stringify(plan.phases.map(p => [p.key, p.items.length])), JSON.stringify({visited, cleared: sess.cleared, total: plan.total}));
+        ck('nf-end-prog', !endProg.hidden && $$('.cb-row', cbList).length === revItems.length && longRow.textContent.includes('隔 1 天'),
+          `${endProg.hidden} ${$$('.cb-row', cbList).length} ${longRow.textContent.slice(0, 60)}`);
         out.newFirst = {nf, phases: wantPhases, banners, done: sess.done, cleared: sess.cleared};
         await toHome(toHomeBtn);
         await settle();
