@@ -146,7 +146,7 @@ if (ret.all.d30.n && ret.all.d30.n < 30) say('到期复习还不到 30 题，比
    答错的类别是照他答的字粗分的，只用来看趋势。 */
 {
   const since = Core.addDays(today, -29), firstSeen = new Set(), acc = new Map(), kinds = new Map();
-  let dunno = 0, kanji = 0, wrong = 0;
+  let dunno = 0, dkClick = 0, kanji = 0, wrong = 0;
   const hira = s => s.replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60));
   const clean = s => hira(String(s ?? '').normalize('NFKC').trim().replace(/[\s。、．.]/g, ''));
   const kana = s => /^[ぁ-ゖー]+$/.test(s);
@@ -173,11 +173,19 @@ if (ret.all.d30.n && ret.all.d30.n < 30) say('到期复习还不到 30 题，比
     const x = acc.get(key) || {n: 0, ok: 0}; x.n++; if (r.ok) x.ok++; acc.set(key, x);
     if (r.ok) continue;
     wrong++;
+    const ansClean = clean(r.ans);
     const goods = [it.answer].concat(it.accept || []).filter(v => typeof v === 'string');
-    const kd = (it.type === 'input' ? typed(clean(r.ans), goods) : null) ||
-      (it.type === 'choice'
-        ? (it.skill === 'grammar' ? '文法选错' : it.skill === 'listening' ? '听力选错' : kana(clean(it.answer)) ? '读音选错' : '意思选错')
-        : it.skill === 'grammar' ? '变形写错' : '别的打字错');
+    let kd;
+    if (r.dk || ansClean === '不知道') {
+      dunno++;
+      if (r.dk) dkClick++;
+      kd = '打的是「不知道」一类的话';
+    } else {
+      kd = (it.type === 'input' ? typed(ansClean, goods) : null) ||
+        (it.type === 'choice'
+          ? (it.skill === 'grammar' ? '文法选错' : it.skill === 'listening' ? '听力选错' : kana(clean(it.answer)) ? '读音选错' : '意思选错')
+          : it.skill === 'grammar' ? '变形写错' : '别的打字错');
+    }
     kinds.set(kd, (kinds.get(kd) || 0) + 1);
   }
   say('');
@@ -189,7 +197,10 @@ if (ret.all.d30.n && ret.all.d30.n < 30) say('到期复习还不到 30 题，比
     say(`【答错的类别】近 30 天答错 ${wrong} 次（当天第一次作答），照他答的字粗分`);
     for (const [k, v] of [...kinds].sort((a, b) => b[1] - a[1])) say(`${k}　${v} 次`);
     if (kanji) say(`其中 ${kanji} 次打的是汉字：多半是输入法转换了，不一定是不会读，现在照样算答错。`);
-    if (dunno) say(`其中 ${dunno} 次打的是「不知道」一类的话：页面没有「不知道」的键。`);
+    if (dunno) {
+      say(`其中 ${dunno} 次是「不知道」一类。`);
+      say(`其中点的是「不知道」键 ${dkClick} 次`);
+    }
   }
 }
 
