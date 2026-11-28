@@ -29,6 +29,8 @@ const vDone = $('vDone'), barDone = $('barDone'), vCombo = $('vCombo'), vStreak 
       syncBox = $('syncBox'), syncLine = $('syncLine'), syncForm = $('syncForm'), syncEmail = $('syncEmail'), syncPass = $('syncPass'),
       syncGo = $('syncGo'), syncNow = $('syncNow'), syncMsg = $('syncMsg'),
       hWeak = $('hWeak'), hWeakList = $('hWeakList'), hTime = $('hTime'), hTimeList = $('hTimeList'),
+      pStrip = $('pStrip'), wkChart = $('wkChart'), wordTotal = $('wordTotal'), wordFunnel = $('wordFunnel'), wordPlaced = $('wordPlaced'),
+      gramTotal = $('gramTotal'), gramStack = $('gramStack'), gramCards = $('gramCards'),
       sNo = $('sNo'), sName = $('sName'), picks = $('picks'), lockin = $('lockin'), lkBg = $('lkBg'), lkTitle = $('lkTitle'), lkMin = $('lkMin'),
       launchEl = $('launch'), lVeil = $('lVeil'), lPlate = $('lPlate'), lFlash = $('lFlash'), lStripe = $('lStripe'), lTitle = $('lTitle'), lNums = $('lNums'), lChips = $('lChips');
 
@@ -1578,7 +1580,7 @@ const LAUNCH_MS = 1500;   // 启动画面（照小过场）
 const OUT_MS = 160;       // 换屏时旧内容退场
 const SHIFT = 24;         // 换步时内容横移的距离（px）
 const AUTO_MS = 1200;     // 最后一步确认后，自动开始前可以取消的时间
-const VIEWS = {home: $('vHome'), steps: $('vSteps'), map: $('viewMap'), play: $('viewTrain'), learn: $('viewLearn')};
+const VIEWS = {home: $('vHome'), steps: $('vSteps'), map: $('viewMap'), progress: $('viewProg'), play: $('viewTrain'), learn: $('viewLearn')};
 let shown = null, navSeq = 0, navT = 0, step = 0, lockedIn = false, lockT = 0, fillAnim = null;
 const footOver = () => foot.classList.toggle('over', document.documentElement.scrollHeight > innerHeight + 2);
 new ResizeObserver(footOver).observe(screenEl); addEventListener('resize', footOver);
@@ -1604,6 +1606,7 @@ function showView(v) {
   if (v === 'home') renderHome();
   if (v === 'steps') renderSteps();
   if (v === 'map') renderMap();
+  if (v === 'progress') renderProgress();
   footOver();
 }
 let streakRoll = null;   // 回到主界面时连续天数要不要当面加一：{from, to}
@@ -1662,11 +1665,12 @@ let homeStreak = null;
 function renderHome() {
   $('today').textContent = today;
   if (!ready) {
-    tCard.disabled = true; entriesEl.hidden = true;
+    tCard.disabled = true; entriesEl.hidden = true; pStrip.hidden = true;
     tCard.innerHTML = `<span class="t-head"><span class="t-name">${esc(bootMsg[0])}</span></span><span class="t-nums"><span class="k">${esc(bootMsg[1])}</span></span><span></span>`;
     chrome(); return;
   }
   entriesEl.hidden = false;
+  renderProgStrip(progressData());
   $('hExam').textContent = Math.max(0, Core.dayDiff(today, cfg.examDate));
   $('kExam').textContent = cfg.examDateTentative ? '距离考试（暂定）' : '距离考试';
   const st = Core.streak(log, today);
@@ -1761,6 +1765,100 @@ function weakList(lg) {
 function paintWeak(list) {
   hWeak.hidden = !list.length;
   hWeakList.innerHTML = list.map(w => `<button class="hw" type="button" data-p="${esc(w.id)}"><span class="hw-n">${esc(w.name)}</span><span class="k">${esc(w.why)}</span></button>`).join('');
+}
+
+/* ---------- 看得见的进步（甲：主界面顶条；乙：结算页「这周的长进」；丙：一整页「我的进步」） ----------
+   数据一律来自 Core.progress(content.items, log, today, {engine: cfg.engine})，用全部整理后的 log（不用 pickRecs）。
+   只在回主界面、进结算、进「我的进步」时算，每答一题不算；记录和配置没变时复用上次结果。 */
+const WD = ['日', '一', '二', '三', '四', '五', '六'];
+const mdOf = d => String(d || '').slice(5);
+let progMemo = null;
+function progressData() {
+  const last = log.length ? log[log.length - 1].t : 0;
+  const engKey = cfg.engine ? JSON.stringify(cfg.engine) : '';
+  if (progMemo && progMemo.log === log && progMemo.len === log.length && progMemo.last === last &&
+      progMemo.today === today && progMemo.items === content.items && progMemo.engKey === engKey) return progMemo.data;
+  const data = Core.progress(content.items, log, today, {engine: cfg.engine});
+  progMemo = {log, len: log.length, last, today, items: content.items, engKey, data};
+  return data;
+}
+function renderProgStrip(data) {
+  const tw = data.thisWeek;
+  const dots = tw.days.map(x =>
+    `<span class="pstrip-dot${x.came ? ' on' : ''}" title="${esc(mdOf(x.d))} · ${x.came ? `${x.answers} 次` : '未练'}">${WD[x.weekday]}</span>`
+  ).join('');
+  const cbHTML = tw.comebacks > 0
+    ? `<span class="v purp">${tw.comebacks}</span><span class="k">道</span>`
+    : `<span class="k">这周还没有</span>`;
+  pStrip.innerHTML =
+    `<span class="pstrip-item"><span class="k">今天新学</span><span class="v">${tw.todayFresh}</span><span class="k">道</span></span>` +
+    `<span class="pstrip-week"><span class="k">这周来了</span><span class="v lit">${tw.cameDays}</span><span class="read">/7</span><span class="pstrip-dots" aria-label="近七天出勤">${dots}</span></span>` +
+    `<span class="pstrip-item"><span class="k">这周翻盘</span>${cbHTML}</span>`;
+  pStrip.hidden = false;
+}
+function renderProgress() {
+  const data = progressData();
+  const wks = data.weeks || [];
+  if (!wks.length || !data.meta.totalRecords) {
+    wkChart.innerHTML = '<div class="p-empty">这周还没有</div>';
+  } else {
+    const maxFresh = Math.max(1, ...wks.map(w => w.fresh));
+    const maxCb = Math.max(1, ...wks.map(w => w.comebacks));
+    wkChart.innerHTML = wks.map(w => {
+      const pCame = Math.round(100 * w.came / 7);
+      const pFresh = Math.round(100 * w.fresh / maxFresh);
+      const pCb = Math.round(100 * w.comebacks / maxCb);
+      return `<div class="wk-row">` +
+        `<div class="wk-lbl"><span class="read">${esc(mdOf(w.from))}～${esc(mdOf(w.to))}</span><span class="k"><span class="p-num">${w.minutes}</span> 分钟</span></div>` +
+        `<div class="wk-bars">` +
+          `<div class="b-line"><span class="k">来了</span><div class="b-track"><div class="b-fill came" style="width:${pCame}%"></div></div><span class="b-val">${w.came}<span class="u">天</span></span></div>` +
+          `<div class="b-line"><span class="k">新学</span><div class="b-track"><div class="b-fill fresh" style="width:${pFresh}%"></div></div><span class="b-val">${w.fresh}<span class="u">道</span></span></div>` +
+          `<div class="b-line"><span class="k">翻盘</span><div class="b-track"><div class="b-fill cb" style="width:${pCb}%"></div></div><span class="b-val">${w.comebacks}<span class="u">道</span></span></div>` +
+        `</div></div>`;
+    }).join('');
+  }
+  const wd = data.words, base = Math.max(1, wd.seen);
+  wordTotal.innerHTML = `题库共 <span class="p-num">${wd.collected}</span> 词`;
+  const steps = [
+    {cls: '', label: '见过', val: wd.seen, pct: wd.seen ? 100 : 0},
+    {cls: 's-1d', label: '隔天还答对过', val: wd.retained1d, pct: Math.round(100 * wd.retained1d / base)},
+    {cls: 's-3d', label: '隔三天以上还答对过', val: wd.retained3d, pct: Math.round(100 * wd.retained3d / base)},
+    {cls: 's-7d', label: '隔一周以上还答对过', val: wd.retained7d, pct: Math.round(100 * wd.retained7d / base)},
+  ];
+  wordFunnel.innerHTML = steps.map(s =>
+    `<div class="f-step ${s.cls}"><span class="k">${s.label}</span><span class="v">${s.val}</span><div class="f-bar"><b style="width:${s.pct}%"></b></div></div>`
+  ).join('');
+  const placedPct = Math.round(100 * wd.placed / base);
+  wordPlaced.innerHTML =
+    `<div class="f-step s-placed"><span class="k">摸底时本来就认得</span><span class="v">${wd.placed}</span><div class="f-bar"><b style="width:${placedPct}%"></b></div></div>`;
+  const gr = data.grammar, lvMap = new Map((gr.byLevel || []).map(x => [x.level, x.count]));
+  gramTotal.innerHTML = `共 <span class="p-num">${gr.total}</span> 个知识点 · 已练 <span class="p-num">${gr.seen}</span>`;
+  const lvOrder = [
+    {lv: 4, cls: 'lv4', name: 'L4', sub: '稳固'},
+    {lv: 3, cls: 'lv3', name: 'L3', sub: '较熟'},
+    {lv: 2, cls: 'lv2', name: 'L2', sub: '在练'},
+    {lv: 1, cls: 'lv1', name: 'L1', sub: `含未练 ${gr.unseen}`},
+  ];
+  gramStack.innerHTML = lvOrder.map(x => {
+    const c = lvMap.get(x.lv) || 0;
+    return c ? `<div class="g-seg ${x.cls}" style="flex:${c} 0 0"></div>` : '';
+  }).join('');
+  gramCards.innerHTML = lvOrder.map(x => {
+    const c = lvMap.get(x.lv) || 0;
+    return `<div class="g-card ${x.cls}"><span class="lv">${x.name}</span><span class="v">${c}</span><span class="sub">${x.sub}</span></div>`;
+  }).join('');
+}
+function openProgress() {
+  if (view !== 'home' || !ready || launching) return;
+  sfx.tick();
+  clearTimeout(syncT);
+  if (!syncForm.hidden) syncShowForm(false);
+  const a = document.activeElement; if (a && a !== document.body && a.blur) a.blur();
+  nav('progress');
+}
+function leaveProgress() {
+  const a = document.activeElement; if (a && a !== document.body && a.blur) a.blur();
+  nav('home', {dir: -1});
 }
 
 /* ---------- 同步那一行（docs/同步的约定.md） ----------
@@ -1998,6 +2096,7 @@ function backAct() {
     sfx.tick(); return nav('home', {dir: -1});
   }
   if (view === 'map') { sfx.tick(); return nav('home', {dir: -1}); }
+  if (view === 'progress') { sfx.tick(); return leaveProgress(); }
   if (view === 'learn') { sfx.tick(); return learnBack(); }
   if (view === 'play') { sfx.tick(); return goHome(); }
 }
@@ -2008,6 +2107,7 @@ back.addEventListener('click', backAct);
 tCard.addEventListener('click', () => { if (view === 'home') startDay(); });
 eCustom.addEventListener('click', () => { if (view === 'home') openCustom(); });
 eMap.addEventListener('click', () => { if (view === 'home') { sfx.tick(); nav('map'); } });
+pStrip.addEventListener('click', openProgress);
 hWeakList.addEventListener('click', e => { const b = e.target.closest('.hw'); if (b && view === 'home') openPage({kind: 'p', id: b.dataset.p}); });
 hTimeList.addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b && view === 'home' && ready) { sfx.tick(); setDayMin(+b.dataset.m); } });
 ePlace.addEventListener('click', () => { if (view === 'home') startGroup('place'); });
