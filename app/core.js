@@ -42,8 +42,8 @@
   // 同一个词一天只出一道题（cfg.engine.oneWord，2026-11-17 加的）：写 true 才算开。只管今天的课表（buildPlan），
   // 加练、自选练习、学习页的「练这 N 题」、摸底一律不变。「同一个词」只看单词题，按 wordKey 认。
   const oneWordOn = eng => !!(eng && eng.oneWord === true);
-  // 今天的课表先出几道新题（cfg.engine.newFirst，2026-11-28 加的）：1 以上的整数才算开，其余（不写、0、小数、字符串、没有 engine）当没开，返回 0。
-  // 开着时复习和各技能新题的集合与各自先后都不变，只按 单词、文法、听力 轮流取出前 N 道新题排在复习前面，剩下的新题排在复习后面。
+  // 今天的课表先出几道新题，再复习，再出剩下的新题（cfg.engine.newFirst，2026-11-28 加的）：1 以上的整数才算数，别的当没开，返回 0。
+  // 没有复习题时不拆；有复习题时把先出的新题合成一个阶段（first「新的」，按单词、文法、听力轮着取），不改重放、到期日、总题数和 moreNew。
   const newFirstOf = eng => (eng && Number.isInteger(eng.newFirst) && eng.newFirst >= 1 ? eng.newFirst : 0);
 
   /* ---------- 整理作答记录 ----------
@@ -195,7 +195,7 @@
      第一次答对隔几天（firstGap，规整以后的数）、一个词一天一道开没开（oneWord；它不改重算，放进来只是为了换开关时一定重算）。
      比一遍是几千、几万次引用比较，比重算便宜得多。只记最近的一份。
      记住的结果只读：拿到的人只查不改（step 会原地改状态，所以「现在的状态」照旧每次整份重放，不从这里接着放）。 */
-  // 摸底答错的等这个词学过再回来（probeWait，只在摸底开着时算数，规整成 true/false）、先出几道新题（newFirst，规整以后的数，换开关时重算）也在键里。
+  // 摸底答错的等这个词学过再回来（probeWait，只在摸底开着时算数，规整成 true/false）、先出几道新题（newFirst，规整成非负整数）也在键里。
   function memoKey(items, recs, today, eng) { return {items: items.slice(), recs, today, sched: drillMode(eng), pon: placeOn(eng), fg: firstGapOf(eng), ow: oneWordOn(eng), pw: probeWaitOn(eng), nf: newFirstOf(eng)}; }
   function sameArr(a, b) {
     if (a.length !== b.length) return false;
@@ -448,17 +448,22 @@
       if (head.length) pools0.vocab = head.concat(pools0.vocab.filter(i => fr(i) === undefined));
     }
     const share = Object.assign({vocab: 0.3, listening: 0.25}, cfg.share || {});
+    // 按名额 n 和各技能池子长度，算每个技能各取几道（不够的让给别的技能）
+    const allocNew = (pools, n) => {
+      const want = {vocab: Math.round(n * share.vocab), listening: Math.round(n * share.listening)};
+      want.grammar = Math.max(0, n - want.vocab - want.listening);
+      const take = {}; let left = 0;
+      for (const k of SKILLS) { take[k] = Math.min(pools[k].length, want[k]); left += want[k] - take[k]; }
+      for (const k of ['grammar', 'vocab', 'listening']) { const add = Math.max(0, Math.min(left, pools[k].length - take[k])); take[k] += add; left -= add; }
+      return take;
+    };
     // 给 n 个新题名额、复习是 rev 时的新题。sec 是按名额取的新题一共几秒（今天答过、排在名额外的不算）
     const pickNew = (n, rev) => {
       const pools = Object.assign({}, pools0);
       // oneWord：单词那一池排好先后以后，去掉「它的词今天的复习里已经有了」和「它的词在这一池里前面已经出现过」的题，再算名额。
       // 今天已经答过的题照样留在原位（它们的词先算占了），不然名额往后挪，课表做到一半会多出一题。被去掉的仍是没学过的题，之后的日子会出。
       if (ow) pools.vocab = oneEach(pools.vocab, new Set([...triedWords, ...rev.filter(isV).map(wordKey)]));
-      const want = {vocab: Math.round(n * share.vocab), listening: Math.round(n * share.listening)};
-      want.grammar = Math.max(0, n - want.vocab - want.listening);
-      const take = {}; let left = 0;
-      for (const k of SKILLS) { take[k] = Math.min(pools[k].length, want[k]); left += want[k] - take[k]; }
-      for (const k of ['grammar', 'vocab', 'listening']) { const add = Math.max(0, Math.min(left, pools[k].length - take[k])); take[k] += add; left -= add; }
+      const take = allocNew(pools, n);
       const fresh = {}, have = new Set();
       for (const k of SKILLS) { fresh[k] = pools[k].slice(0, take[k]); for (const i of fresh[k]) have.add(i.id); }
       return {pools, fresh, have, n, got: SKILLS.reduce((s, k) => s + take[k], 0), sec: SKILLS.reduce((s, k) => s + take[k] * secOf(k), 0)};
@@ -489,34 +494,46 @@
     const {pools, fresh, have} = res;
     for (const i of unseen) if (tried.has(i.id) && !have.has(i.id) && fresh[i.skill]) fresh[i.skill].push(i);
 
-    const nf = newFirstOf(eng);
+    // 没有复习题时不拆（和关着时一样）；有复习题时把先出的新题合成一个阶段 first「新的」，再复习，再出剩下的各技能新题。
+    const nf = review.length ? newFirstOf(eng) : 0;
     let phases;
-    if (!nf) {
+    if (nf) {
+      const first = [], at = {vocab: 0, grammar: 0, listening: 0};
+      const takeRR = cap => {
+        while (first.length < nf) {
+          let moved = false;
+          for (const k of SKILLS) {
+            const end = cap ? Math.min(fresh[k].length, cap[k]) : fresh[k].length;
+            if (first.length < nf && at[k] < end) { first.push(fresh[k][at[k]++]); moved = true; }
+          }
+          if (!moved) break;
+        }
+      };
+      // 点了「再来一组」（extra > 0）时，先按之前的名额把已经在 first 里的题取出来，保证不挪到复习后面，再把多出来的新题补进 first
+      if ((extra || 0) > 0 && cfg.newPerDay > 0) {
+        const maxPool = SKILLS.reduce((s, k) => s + pools[k].length, 0);
+        for (let e = 0; e < extra && first.length < nf; e += cfg.newPerDay) {
+          const n = Math.min(res.n, cfg.newPerDay + e);
+          takeRR(allocNew(pools, n));
+          if (n >= res.n || n >= maxPool) break;
+        }
+      }
+      takeRR(null);
+      const tail = {};
+      for (const k of SKILLS) tail[k] = fresh[k].slice(at[k]);
+      phases = [
+        {key: 'first', name: '新的', items: first},
+        {key: 'review', name: '热身', items: review},
+        {key: 'vocab', name: '单词', items: tail.vocab},
+        {key: 'grammar', name: '文法', items: tail.grammar},
+        {key: 'listening', name: '听力', items: tail.listening},
+      ].filter(p => p.items.length);
+    } else {
       phases = [
         {key: 'review', name: '热身', items: review},
         {key: 'vocab', name: '单词', items: fresh.vocab},
         {key: 'grammar', name: '文法', items: fresh.grammar},
         {key: 'listening', name: '听力', items: fresh.listening},
-      ].filter(p => p.items.length);
-    } else {
-      const head = {vocab: 0, grammar: 0, listening: 0};
-      let took = 0;
-      while (took < nf) {
-        let moved = false;
-        for (const k of SKILLS) {
-          if (took >= nf) break;
-          if (head[k] < fresh[k].length) { head[k]++; took++; moved = true; }
-        }
-        if (!moved) break;
-      }
-      phases = [
-        {key: 'vocab', name: '单词', items: fresh.vocab.slice(0, head.vocab)},
-        {key: 'grammar', name: '文法', items: fresh.grammar.slice(0, head.grammar)},
-        {key: 'listening', name: '听力', items: fresh.listening.slice(0, head.listening)},
-        {key: 'review', name: '热身', items: review},
-        {key: 'vocab', name: '单词', items: fresh.vocab.slice(head.vocab)},
-        {key: 'grammar', name: '文法', items: fresh.grammar.slice(head.grammar)},
-        {key: 'listening', name: '听力', items: fresh.listening.slice(head.listening)},
       ].filter(p => p.items.length);
     }
     const picked = fresh.vocab.length + fresh.grammar.length + fresh.listening.length;
@@ -902,7 +919,7 @@
        engine.drillSize  加练一组几题，默认 10
        engine.firstGap   1 以上的整数：第一次见就答对的题隔这么多天再来（不写是明天），见 firstGapOf
        engine.oneWord    true：今天的课表里同一个词只出一道单词题，见 oneWordOn 和 buildPlan
-       engine.newFirst   1 以上的整数：今天的课表先按技能轮流排出这么多道新题，再复习，再排剩下的新题，见 newFirstOf */
+       engine.newFirst   1 以上的整数：有复习题时先出这么多道新题合成 first「新的」（单词、文法、听力轮流取），再复习，再出剩下的新题，见 newFirstOf 和 buildPlan */
   const HALF_LIFE = 14;               // 14 天前的作答，分量减半
   const FRESH_WEIGHT = 0.5;           // 第一次见就答错，多半是还没学，分量减半
   const LAPSE_COST = 1.3;             // 答对过又答错，比一般的错更说明没记牢
@@ -1306,8 +1323,8 @@
 
   return {LEARNED_AT, wordStats, wordKey, wordGroups, planValue, planDayFor, planStatus, planReport, rubyParts, rubySplit, furiPlain, showParts, showPlain,
           tidyLog, pickLog, INTERVALS, MATURE, LEVELS, localDay, addDays, dayDiff, nextInterval, replay, itemMastery, levelOf, levelProgress,
-          pointStats, focusOrder, buildPlan, sessionState, newFirstOf, streak, norm, checkAnswer, seededShuffle, mergePacks, validateContent, checkLearn, LEARN,
+          pointStats, focusOrder, buildPlan, sessionState, streak, norm, checkAnswer, seededShuffle, mergePacks, validateContent, checkLearn, LEARN,
           ENGINE, isDrill, drillMode, weakness, activeLessons, buildDrill, drillState, leeches, retention, forecast, dailyStats,
           isPlace, placeOn, placeGap, buildPlacement, placeState, placementStats,
-          SEC, minutesOf, itemsIn, minutesFor};
+          newFirstOf, SEC, minutesOf, itemsIn, minutesFor};
 });

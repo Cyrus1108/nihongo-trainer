@@ -5,6 +5,14 @@ Cyrus 每天用的日语学习工具，目标是 2027 年 12 月考过 N2（考�
 
 **开工与每个里程碑结束时先读 `目标与验收.md`，照它核对，再更新进度一节。**（2026-11-14 用 `/kaigong` 定的这一轮：学习页加配音。）
 2026-11-17 用 `/kaigong` 定的这一轮是「复习减负」，文件在 `docs/复习减负-目标与验收.md`：开工和每个里程碑先读它；要派活先看 `/fengong`；做完跑 `/shougong`。
+2026-11-28 用 `/kaigong` 加 `/grill-me` 定的这一轮是「英语练习卡」，文件在 `docs/英语练习卡-目标与验收.md`：开工和每个里程碑先读它；要派活先看 `/fengong`；做完跑 `/shougong`。
+2026-11-28 下午他另定了一个方向：「学习体验」。文件在 `docs/学习体验-基线与模型摸底-2026-11-28.md`（他的原话、基线的数、三个 Gemini 模型的摸底），还没有写成目标与验收。
+- 他的原话：「我要的是最有效的学习方法、最好的使用者体验：如果需要改 UI，那就改 UI；如果需要改出题方式，那就改出题方式。」UI 不再是重点，重点是他能不能有动力一直学、感觉得到进步、真的开口说。
+- 他来得少的原因是他自己说的：头六天每天三四百题、几乎全是一样的题、已经很熟了还在出、没有新的。记录对得上，数在那份文件里。
+- **各模型的分工（他定的）**：简单的任务（搜索、快速查看、爬网页找资料）交给 Hydrogen 或 Sonnet；看图片交给 Hydrogen 或 Neon（主导认为 Sonnet、Opus 更好时也可以）；写代码交给 Opus（力度 High）或 Gemini 的 Neon、Carbon（力度 High）；做决策的是主导（Fable 5.2）。这一条盖过下面「谁负责什么」里写的 Opus medium。
+- Gemini 的模型经 Orca 调：`orca orchestration worker-start --environment local --agent antigravity --model gemini-4-<neon|hydrogen|carbon> --effort high --worktree current --spec-file <文件>`，做完 Orca 会叫醒主导。它们不占 Claude 的额度。
+  **Antigravity 里还有另一份 Claude 的额度**（他 11-28 说的，当时都是 100%）：`--model claude-opus-5-5`、`claude-sonnet-5-5`（力度 low 到 high），另有 `gemini-3.8-flash`、`gpt-oss-120b-medium`。Claude Code 这边的周额度紧的时候，要 Opus、Sonnet 做的活走这条路，同样是 Orca worker。
+  它们的工作目录就是这个仓库，读得到 `content-private/`：任务说明里写明不许读它和 `progress/`，材料能拷到仓库外就拷出去再指给它。
 
 ## 怎么跑
 

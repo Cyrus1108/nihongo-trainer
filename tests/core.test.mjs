@@ -1629,7 +1629,7 @@ test('显示字段：内容检查拦得住写坏的', () => {
 
 test('显示字段：真实题库里文法题印在学习页上的日语，有汉字的都写了读音（# 和中文的除外）', () => {
   const g = realItems().filter(i => i.skill === 'grammar');
-  assert.equal(g.length, 225);   // class-grammar 168 道，加 try-n3-07 的 47 道、handout-27 的 10 道
+  assert.equal(g.length, 315);   // class-grammar 168 道，加 try-n3-07 的 47 道、handout-27 的 10 道、open-n4-grammar 的 90 道
   const kanji = /[㐀-鿿々〆ヶ]/;
   // 答案是中文、或者是「て形」这类讲文法用的说法的，不标读音（只是排在日语那一格里）
   const ZH_ANS = new Set(['pot-09', 'js-02', 'pk-04', 'md-04', 'no-02']);
@@ -2330,296 +2330,235 @@ test('今天能做多少分钟：复习不够填满时，剩下的秒数也给�
   }
 });
 
-/* ==================== 今天的课表先出新题（engine.newFirst，2026-11-28） ==================== */
-const NF_BEFORE = '2792e3d371e9d6268177dc22e9f795960b5b9e2d';   // 加 newFirst 之前的 core.js
-const NF_BEFORE_SRC = srcAt(NF_BEFORE);
+/* ==================== 先出新题，再复习，再出剩下的新题（engine.newFirst，2026-11-28） ==================== */
+const NF_SRC = srcAt('2792e3d371e9d6268177dc22e9f795960b5b9e2d');   // 开工时 main 上的 core.js（还没有 newFirst）
 const nfCfg = (base, n, more) => Object.assign({}, base, {engine: Object.assign({}, base.engine || {}, {newFirst: n}, more || {})});
-const PHASE_NAME = {review: '热身', vocab: '单词', grammar: '文法', listening: '听力'};
+// 从课表里按技能拼回全部新题（first 里的这一类 + 剩下的这一类）
+const newSkillIds = (plan, skill) => plan.phases.filter(p => p.key !== 'review').flatMap(p => p.items).filter(i => i.skill === skill).map(i => i.id);
+const flatPlan = plan => plan.phases.flatMap(p => p.items.map(it => ({key: p.key, name: p.name, id: it.id, skill: it.skill})));
 
-// 照说明原文另算：给定关着时的课表和 N，算开着时应当长什么样
-function nfOracle(offPlan, n) {
-  const byKey = k => { const p = offPlan.phases.find(x => x.key === k); return p ? p.items.slice() : []; };
-  const rev = byKey('review'), groups = {vocab: byKey('vocab'), grammar: byKey('grammar'), listening: byKey('listening')};
-  const head = {vocab: [], grammar: [], listening: []};
-  let left = n;
-  while (left > 0) {
-    let any = false;
-    for (const k of ['vocab', 'grammar', 'listening']) {
-      if (left <= 0) break;
-      if (groups[k].length) { head[k].push(groups[k].shift()); left--; any = true; }
-    }
-    if (!any) break;
+test('newFirstOf 规整：只有 1 以上的整数算开，其余都当没开返回 0', () => {
+  for (const eng of [undefined, null, {}, {newFirst: undefined}, {newFirst: null}, {newFirst: 0}, {newFirst: -1}, {newFirst: -100},
+    {newFirst: 0.5}, {newFirst: 2.5}, {newFirst: '1'}, {newFirst: '10'}, {newFirst: true}, {newFirst: false}, {newFirst: NaN},
+    {newFirst: Infinity}, {newFirst: -Infinity}, {newFirst: []}, {newFirst: {}}]) {
+    assert.equal(Core.newFirstOf(eng), 0, JSON.stringify(eng));
   }
-  const phases = [
-    {key: 'vocab', name: '单词', items: head.vocab},
-    {key: 'grammar', name: '文法', items: head.grammar},
-    {key: 'listening', name: '听力', items: head.listening},
-    {key: 'review', name: '热身', items: rev},
-    {key: 'vocab', name: '单词', items: groups.vocab},
-    {key: 'grammar', name: '文法', items: groups.grammar},
-    {key: 'listening', name: '听力', items: groups.listening},
-  ].filter(p => p.items.length);
-  return {phases, total: offPlan.total, moreNew: offPlan.moreNew};
-}
-const beforeRevIds = plan => {
-  const out = [];
-  for (const ph of plan.phases) { if (ph.key === 'review') break; for (const it of ph.items) out.push(it.id); }
-  return out;
-};
-const firstNewIds = (plan, n) => {
-  const revIdx = plan.phases.findIndex(p => p.key === 'review');
-  if (revIdx >= 0) return beforeRevIds(plan);
-  return plan.phases.flatMap(p => ids(p.items)).slice(0, n);
-};
-
-test('newFirstOf：1 以上的整数才算开，不写、0、负数、小数、字符串、布尔、没有 engine 都返回 0', () => {
   assert.equal(Core.newFirstOf({newFirst: 1}), 1);
   assert.equal(Core.newFirstOf({newFirst: 10}), 10);
-  assert.equal(Core.newFirstOf({newFirst: 250}), 250);
-  assert.equal(Core.newFirstOf({newFirst: 3.0}), 3);
-  for (const bad of [undefined, null, false, true, 0, 10, '10', [], {},
-    {newFirst: undefined}, {newFirst: null}, {newFirst: 0}, {newFirst: -1}, {newFirst: -10},
-    {newFirst: 0.5}, {newFirst: 2.5}, {newFirst: NaN}, {newFirst: Infinity}, {newFirst: -Infinity},
-    {newFirst: '1'}, {newFirst: '10'}, {newFirst: true}, {newFirst: false}, {newFirst: [10]}, {newFirst: {}}]) {
-    assert.equal(Core.newFirstOf(bad), 0, JSON.stringify(bad));
-  }
+  assert.equal(Core.newFirstOf({newFirst: 999}), 999);
 });
 
-test('先出新题关着或写错值时：和改之前的 core.js（2792e3d）逐题相同（编出来的记录、真实题库、选分钟数、再来一组，同一套比法）', () => {
-  const OldNf = coreFrom(NF_BEFORE_SRC);
-  const badVals = [undefined, 0, -3, 1.5, '10', false, true, null, NaN, Infinity];
+test('newFirst 关着（不写或写成无效值）时，和改之前（2792e3d）逐项一样（编出来的记录、真实题库、选分钟数）', () => {
   let n = 0, total = 0;
+  const bad = [undefined, 0, -3, 2.5, '10', true, false, null];
   for (let k = 0; k < 24; k++) {
     const base = SYN_CFGS[k % 3], days = 4 + (k * 5) % 18, today = Core.addDays(D1, days - 1);
-    const v = badVals[k % badVals.length];
-    const cf = k === 0 ? {newPerDay: 6, reviewCap: 30} : v === undefined ? base : Object.assign({}, base, {engine: Object.assign({}, base.engine || {}, {newFirst: v})});
+    const v = bad[k % bad.length], cf = v === undefined ? base : nfCfg(base, v);
     const raw = genLog({items: SYN, cfg: base, seed: 5100 + k, days, start: D1, todayN: 2 + k % 7, places: k % 2 ? 3 : 0, drills: 0.15});
-    const r = compareCores({Old: OldNf, New: Core, items: SYN, points: SYN_PTS, cfg: cf, raw, today});
+    const r = compareCores({Old: coreFrom(NF_SRC), New: Core, items: SYN, points: SYN_PTS, cfg: cf, raw, today});
     assert.deepEqual(r.diffs, [], `第 ${k} 份（newFirst ${JSON.stringify(v)}）`);
-    for (const extra of [0, 5]) for (const m of [undefined, 0, 15, 30]) {
-      assert.deepEqual(Core.buildPlan(SYN, raw, today, cf, extra, m), OldNf.buildPlan(SYN, raw, today, cf, extra, m));
-    }
     total += r.total; n++;
   }
-  const itemsR = realItems(), cfgR = realCfg(), pts = [...new Set(itemsR.flatMap(i => i.points))].map(id => ({id, name: id, group: 'G'}));
-  const rawR = genLog({items: itemsR, cfg: cfgR, seed: 5199, days: 6, start: D1, todayN: 15, places: 25, drills: 0.1});
-  const tdR = Core.addDays(D1, 5);
-  for (const cf of [cfgR, Object.assign({}, cfgR, {engine: Object.assign({}, cfgR.engine, {newFirst: 0})}), Object.assign({}, cfgR, {engine: Object.assign({}, cfgR.engine, {newFirst: '10'})})]) {
-    const r = compareCores({Old: OldNf, New: Core, items: itemsR, points: pts, cfg: cf, raw: rawR, today: tdR});
-    assert.deepEqual(r.diffs, [], '真实题库');
-    for (const extra of [0, 60]) for (const m of [undefined, 15, 30, 45, 60]) {
-      assert.deepEqual(Core.buildPlan(itemsR, rawR, tdR, cf, extra, m), OldNf.buildPlan(itemsR, rawR, tdR, cf, extra, m));
-    }
-    total += r.total; n++;
+  const items = realItems(), cfgR = realCfgOld(), pts = [...new Set(items.flatMap(i => i.points))].map(id => ({id, name: id, group: 'G'}));
+  const raw = genLog({items, cfg: cfgR, seed: 5199, days: 5, start: D1, todayN: 15, places: 20});
+  const td = Core.addDays(D1, 4);
+  const r = compareCores({Old: coreFrom(NF_SRC), New: Core, items, points: pts, cfg: nfCfg(cfgR, 0), raw, today: td});
+  assert.deepEqual(r.diffs, [], '真实题库');
+  total += r.total; n++;
+  // 给了 minutes 时关着也和改之前逐题相同
+  const Old = coreFrom(NF_SRC), logT = tbLog(TB_CFG, 12, 61), dT = Core.addDays(D1, 12);
+  for (const m of [0, 15, 30, 45, 60]) for (const v of [undefined, 0, '10', 1.5]) {
+    const cf = v === undefined ? TB_CFG : nfCfg(TB_CFG, v);
+    assert.deepEqual(Core.buildPlan(TB_POOL, logT, dT, cf, 0, m), Old.buildPlan(TB_POOL, logT, dT, TB_CFG, 0, m), `m=${m} v=${v}`);
   }
-  console.log(`newFirst 关着：和 ${NF_BEFORE.slice(0, 7)} 比了 ${n} 份记录、${total} 项`);
+  console.log(`newFirst 没开：和 2792e3d 比了 ${n} 份记录、${total} 项`);
 });
 
-test('先出新题开着时：集合不变、各技能「先出+剩下」等于原来那组、按单词→文法→听力轮流取、前 N 题都是新题、N 不够或超出时都对', () => {
-  const log = tbLog(TB_CFG, 10, 81), today = Core.addDays(D1, 10);
-  const before = Core.replay(log, today, TB_CFG.engine, TB_POOL);
-  const off = Core.buildPlan(TB_POOL, log, today, TB_CFG, 0);
-  const offNew = off.phases.filter(p => p.key !== 'review').flatMap(p => p.items);
-  assert.equal(offNew.length, 30);   // 单词 15、文法 9、听力 6
-  assert.ok(off.phases[0].key === 'review' && off.phases[0].items.length > 20);
-
-  // N = 10：第 1~3 轮各取 单词、文法、听力（9 题），第 4 轮取单词 1 题 -> 先出 单词 4、文法 3、听力 3；剩下 单词 11、文法 6、听力 3
-  const p10 = Core.buildPlan(TB_POOL, log, today, nfCfg(TB_CFG, 10), 0);
-  assert.deepEqual(p10.phases.map(p => [p.key, p.name, p.items.length]), [
-    ['vocab', '单词', 4], ['grammar', '文法', 3], ['listening', '听力', 3],
-    ['review', '热身', off.phases[0].items.length],
-    ['vocab', '单词', 11], ['grammar', '文法', 6], ['listening', '听力', 3],
+test('newFirst 开着：有复习时合成 first「新的」（轮着取顺序），每个 key 最多出现一次；没有复习时不拆；集合、各技能先后、total、moreNew 不变', () => {
+  const pool = [
+    mk('r1', 'pR'), mk('r2', 'pR'), mk('r3', 'pR'),
+    ...many('v', 'pV', 5, 'vocab'), ...many('g', 'pG', 4, 'grammar'), lis('l1', 'pL'), lis('l2', 'pL'),
+  ];
+  const base = {newPerDay: 7, reviewCap: 40, share: {vocab: 4 / 7, listening: 1 / 7}};
+  // 没有复习题时不拆：和关着时完全一致（不出 first）
+  assert.deepEqual(Core.buildPlan(pool, [], D1, nfCfg(base, 4), 0), Core.buildPlan(pool, [], D1, base, 0));
+  assert.deepEqual(Core.buildPlan(pool, [], D1, nfCfg(base, 10), 0), Core.buildPlan(pool, [], D1, base, 0));
+  // 有复习题：D1 答了 3 道，D2 到期
+  const log = [rec(D1, 'r1', true), rec(D1, 'r2', true), rec(D1, 'r3', true)];
+  const off = Core.buildPlan(pool, log, D2, base, 0);
+  assert.deepEqual(off.phases.map(p => [p.key, ids(p.items)]), [
+    ['review', ['r1', 'r2', 'r3']], ['vocab', ['v1', 'v2', 'v3', 'v4']], ['grammar', ['g1', 'g2']], ['listening', ['l1']],
   ]);
-
-  // 某个技能中途先取完：听力只有 2 道（share 0.05 -> 2 道），N = 10 -> 1~2 轮各 3 题（6 题），3~4 轮听力没了只取单词和文法（4 题） -> 单词 4、文法 4、听力 2
-  const cfgShortL = Object.assign({}, TB_CFG, {newPerDay: 20, share: {vocab: 0.5, listening: 0.1}});
-  const pShortL = Core.buildPlan(TB_POOL, log, today, nfCfg(cfgShortL, 10), 0);
-  assert.deepEqual(pShortL.phases.map(p => [p.key, p.items.length]), [
-    ['vocab', 4], ['grammar', 4], ['listening', 2], ['review', off.phases[0].items.length], ['vocab', 6], ['grammar', 4],
+  // N = 4：轮着取 v1, g1, l1, v2 合成 first「新的」；剩下 vocab:[v3,v4], grammar:[g2]
+  const p4 = Core.buildPlan(pool, log, D2, nfCfg(base, 4), 0);
+  assert.deepEqual(p4.phases.map(p => [p.key, p.name, ids(p.items)]), [
+    ['first', '新的', ['v1', 'g1', 'l1', 'v2']],
+    ['review', '热身', ['r1', 'r2', 'r3']],
+    ['vocab', '单词', ['v3', 'v4']], ['grammar', '文法', ['g2']],
   ]);
-
-  // 各种 N（1 到超过新题总数）、各种分钟数、空新题、空复习，逐一对照 nfOracle
-  for (const m of [undefined, 15, 30, 60]) {
-    const basePlan = Core.buildPlan(TB_POOL, log, today, TB_CFG, 0, m);
-    const totalNew = basePlan.phases.filter(p => p.key !== 'review').reduce((s, p) => s + p.items.length, 0);
-    for (const n of [1, 2, 3, 4, 7, 10, 22, totalNew, totalNew + 1, 999]) {
-      const on = Core.buildPlan(TB_POOL, log, today, nfCfg(TB_CFG, n), 0, m);
-      assert.deepEqual(planOfPlan(on), planOfPlan(nfOracle(basePlan, n)), `m=${m} n=${n}`);
-      assert.equal(on.total, basePlan.total);
-      assert.equal(on.moreNew, basePlan.moreNew);
-      for (const p of on.phases) { assert.ok(p.items.length > 0); assert.equal(p.name, PHASE_NAME[p.key]); }
-      // 题目集合不变，且没有重复出题
-      const allOn = on.phases.flatMap(p => ids(p.items)), allOff = basePlan.phases.flatMap(p => ids(p.items));
-      assert.equal(allOn.length, allOff.length);
-      assert.deepEqual(allOn.slice().sort(), allOff.slice().sort());
-      // 每个技能「先出的 + 剩下的」正好等于关着时那一组、先后不变
-      for (const k of ['vocab', 'grammar', 'listening', 'review']) {
-        const joined = on.phases.filter(p => p.key === k).flatMap(p => ids(p.items));
-        const orig = basePlan.phases.filter(p => p.key === k).flatMap(p => ids(p.items));
-        assert.deepEqual(joined, orig, `${k} n=${n}`);
-      }
-      // 前 min(N, 新题总数) 题都是新题；N >= 新题总数时所有新题都在复习前面
-      const kFront = Math.min(n, totalNew);
-      assert.equal(allOn.slice(0, kFront).every(id => !before.has(id)), true, `前 ${kFront} 题都要是新题`);
-      assert.equal(beforeRevIds(on).length, kFront);
-      if (n >= totalNew) {
-        const revIdx = on.phases.findIndex(p => p.key === 'review');
-        if (revIdx >= 0) assert.equal(revIdx, on.phases.length - 1, 'N 大于等于新题总数时，新题全在复习前面');
-      }
-    }
-  }
-
-  // 新题不够 N 道（含 0 道新题）与没有复习（第一天）的边界
-  const zeroNew = Core.buildPlan(TB_POOL, log, today, nfCfg(Object.assign({}, TB_CFG, {newPerDay: 0}), 10), 0);
-  assert.deepEqual(zeroNew.phases.map(p => p.key), ['review']);
-  const fewNew = Core.buildPlan(TB_POOL, log, today, nfCfg(Object.assign({}, TB_CFG, {newPerDay: 4}), 10), 0);
-  assert.equal(beforeRevIds(fewNew).length, 4);
-  assert.equal(fewNew.phases[fewNew.phases.length - 1].key, 'review');
-  const day1 = Core.buildPlan(TB_POOL, [], D1, nfCfg(TB_CFG, 10), 0);
-  assert.ok(day1.phases.every(p => p.key !== 'review') && day1.total === 30);
-});
-function planOfPlan(p) { return {phases: p.phases.map(ph => ({key: ph.key, name: ph.name, ids: ids(ph.items)})), total: p.total, moreNew: p.moreNew}; }
-
-test('先出新题：不改 replay 和到期日；换开关时记住的底子重算；同 key 出现两次时 sessionState 的 cur、cleared、queue 都对', () => {
-  const cfOff = {newPerDay: 18, reviewCap: 40, share: {vocab: 0.5, listening: 0.2}, engine: {weak: true, drill: 'schedule', placement: true, placeSize: 4, probeWait: true, firstGap: 3, oneWord: true}};
-  const cfOn = nfCfg(cfOff, 8);
-  const log = genLog({items: SYN, cfg: cfOff, seed: 5201, days: 8, start: D1, todayN: 4, places: 3, drills: 0.1});
-  const today = Core.addDays(D1, 7);
-  // 重放、到期日、未来到期、统计、加练、摸底与关着时完全一致
-  assert.deepEqual(sorted(Core.replay(log, undefined, cfOn.engine, SYN)), sorted(Core.replay(log, undefined, cfOff.engine, SYN)));
-  assert.deepEqual(sorted(Core.replay(log, today, cfOn.engine, SYN)), sorted(Core.replay(log, today, cfOff.engine, SYN)));
-  assert.deepEqual(Core.forecast(SYN, log, today, 14, cfOn.engine), Core.forecast(SYN, log, today, 14, cfOff.engine));
-  assert.deepEqual(Core.pointStats(SYN_PTS, SYN, Core.replay(log, undefined, cfOn.engine, SYN), today), Core.pointStats(SYN_PTS, SYN, Core.replay(log, undefined, cfOff.engine, SYN), today));
-  assert.deepEqual(Core.weakness(SYN, log, today, cfOn.engine), Core.weakness(SYN, log, today, cfOff.engine));
-  assert.deepEqual(Core.leeches(SYN, log, today, {all: true}, cfOn.engine), Core.leeches(SYN, log, today, {all: true}, cfOff.engine));
-  assert.deepEqual(Core.retention(SYN, log, today, cfOn.engine), Core.retention(SYN, log, today, cfOff.engine));
-  assert.deepEqual(Core.dailyStats(log, cfOn.engine), Core.dailyStats(log, cfOff.engine));
-  assert.deepEqual(Core.buildDrill(SYN, log, today, cfOn, {round: 0}), Core.buildDrill(SYN, log, today, cfOff, {round: 0}));
-  assert.deepEqual(Core.buildPlacement(SYN, log, today, cfOn), Core.buildPlacement(SYN, log, today, cfOff));
-
-  // 来回换开关：每次结果都和全新实例（blankCore）一致
-  const nowBlank = () => coreFrom(fs.readFileSync(path.join(ROOT, 'app', 'core.js'), 'utf8'));
-  for (const c of [cfOff, cfOn, nfCfg(cfOff, 3), cfOff, nfCfg(cfOff, '8'), cfOn]) {
-    assert.deepEqual(planOfPlan(Core.buildPlan(SYN, log, today, c, 0)), planOfPlan(nowBlank().buildPlan(SYN, log, today, c, 0)));
-  }
-
-  // sessionState：同一个 key（vocab、grammar、listening）前后各出现一次，逐题做过（含答错排本阶段队尾）
-  const d = Core.addDays(today, 1);
-  const p = Core.buildPlan(TB_POOL, tbLog(TB_CFG, 6, 88), d, nfCfg(TB_CFG, 7), 0);
-  assert.equal(p.phases.filter(x => x.key === 'vocab').length, 2);
-  assert.equal(p.phases.filter(x => x.key === 'grammar').length, 2);
-  assert.equal(p.phases.filter(x => x.key === 'listening').length, 2);
-  const recs = [];
-  let t = 9e12;
-  // 第一阶段（先出的单词，3 题）：第 1 题答对，第 2 题答错 -> 第 2 题排在第一阶段队尾，剩下的单词（第 5 阶段）一题没动
-  const v0 = p.phases[0].items;
-  assert.equal(v0.length, 3);
-  recs.push(rx(d, v0[0].id, true, {t: t++}), rx(d, v0[1].id, false, {t: t++}));
-  let s = Core.sessionState(p, recs, d);
-  assert.equal(s.cur, 0);
-  assert.equal(s.phases[0].cleared, 1);
-  assert.deepEqual(ids(s.phases[0].queue), [v0[2].id, v0[1].id]);
-  assert.equal(s.phases[4].key, 'vocab');
-  assert.equal(s.phases[4].cleared, 0);
-  assert.equal(s.phases[4].queue.length, p.phases[4].items.length);
-  // 把第一阶段剩下的两题答对 -> cur 进到第 1 阶段（先出的文法），不跳到第 4 阶段
-  recs.push(rx(d, v0[2].id, true, {t: t++}), rx(d, v0[1].id, true, {t: t++}));
-  s = Core.sessionState(p, recs, d);
-  assert.equal(s.phases[0].cleared, 3); assert.deepEqual(s.phases[0].queue, []);
-  assert.equal(s.cur, 1); assert.equal(s.phases[1].key, 'grammar');
-  assert.equal(s.phases[4].cleared, 0);
-});
-
-test('先出新题：答了几题、点了「再来一组」、选了分钟数（含开着 oneWord、probeWait），先出的那几道不换位置，sessionState 全程对', () => {
-  const pool = OW_PLACE.concat(
-    Array.from({length: 55}, (_, i) => wN(`新詞${i}`, `pVN${i % 4}`, 2)).flat(),
-    many('ng', 'pGN', 55),
-    Array.from({length: 35}, (_, i) => lis(`nl${i}`, `pLN${i % 2}`)),
-  );
-  const cfg = {
-    newPerDay: 18, reviewCap: 60, share: {vocab: 0.5, listening: 0.2},
-    engine: {weak: true, drill: 'schedule', placement: true, placeSize: 4, probeWait: true, firstGap: 3, oneWord: true, newFirst: 6},
-  };
-  const R = rng(20261128), log = [];
-  let t = 7e12, extraRuns = 0;
-  // 连跑 8 天：每天可能摸底、一题一题按 sessionState 做完（有答错重做）、做完点「再来一组」继续做完
-  for (let dayIdx = 0; dayIdx < 8; dayIdx++) {
-    const d = Core.addDays(D1, dayIdx);
-    const g = Core.buildPlacement(pool, log, d, cfg);
-    for (const it of g.phases.length ? g.phases[0].items : []) log.push(rx(d, it.id, R() < 0.5, {t: t += 1000, place: 1}));
-    const morning = Core.buildPlan(pool, log, d, cfg, 0);
-    const morningNew = morning.phases.filter(x => x.key !== 'review').reduce((s, x) => s + x.items.length, 0);
-    const wantHead = Math.min(6, morningNew);
-    const head0 = firstNewIds(morning, 6);
-    assert.equal(head0.length, wantHead, `${d} 早上先出 ${wantHead} 题`);
-    for (const extra of dayIdx % 2 === 1 ? [0, cfg.newPerDay] : [0]) {
-      if (extra && !(morning.moreNew > 0)) break;
-      const p0 = Core.buildPlan(pool, log, d, cfg, extra);
-      assert.deepEqual(firstNewIds(p0, 6), head0, `${d} extra=${extra} 先出的那几道不换位置`);
-      if (extra > 0) {
-        extraRuns++;
-        // 点「再来一组」时前面阶段和复习都已过完，cur 直接落在后面的「剩下的…」阶段，不会倒回复习前
-        const sExtra = Core.sessionState(p0, log, d, cfg.engine);
-        const revIdx = p0.phases.findIndex(x => x.key === 'review');
-        if (sExtra.cur >= 0 && revIdx >= 0) assert.ok(sExtra.cur > revIdx, `${d} 再来一组后 cur=${sExtra.cur} 应在 review(${revIdx}) 之后`);
-      }
-      let prevCur = -1;
-      for (let guard = 0; guard < 500; guard++) {
-        const s = Core.sessionState(p0, log, d, cfg.engine);
-        if (s.cur < 0) { assert.equal(s.done, p0.total > 0); assert.equal(s.cleared, p0.total); break; }
-        assert.ok(s.cur >= prevCur, `${d} 阶段序号单调往前：${prevCur} -> ${s.cur}`);
-        prevCur = s.cur;
-        for (let k = 0; k < s.cur; k++) { assert.equal(s.phases[k].cleared, s.phases[k].total); assert.deepEqual(s.phases[k].queue, []); }
-        const it = s.phases[s.cur].queue[0];
-        log.push(rx(d, it.id, R() < 0.78, {t: t += 1000}));
-        const again = Core.buildPlan(pool, log, d, cfg, extra);
-        assert.deepEqual(planOfPlan(again), planOfPlan(p0), `${d} extra=${extra} 答了 ${it.id} 后课表不变`);
-        assert.deepEqual(firstNewIds(again, 6), head0);
+  assert.equal(p4.total, off.total); assert.equal(p4.moreNew, off.moreNew);
+  // N = 6：R1 v1,g1,l1；R2 v2,g2；R3 v3 → 剩 v4
+  const p6 = Core.buildPlan(pool, log, D2, nfCfg(base, 6), 0);
+  assert.deepEqual(p6.phases.map(p => [p.key, ids(p.items)]), [
+    ['first', ['v1', 'g1', 'l1', 'v2', 'g2', 'v3']], ['review', ['r1', 'r2', 'r3']], ['vocab', ['v4']],
+  ]);
+  // N = 20（大于新题总数 7）：全部新题都在 first 里、排在复习前面，后面没有剩余新题
+  const p20 = Core.buildPlan(pool, log, D2, nfCfg(base, 20), 0);
+  assert.deepEqual(p20.phases.map(p => [p.key, ids(p.items)]), [
+    ['first', ['v1', 'g1', 'l1', 'v2', 'g2', 'v3', 'v4']], ['review', ['r1', 'r2', 'r3']],
+  ]);
+  assert.equal(p20.total, off.total); assert.equal(p20.moreNew, off.moreNew);
+  // N = 1：只先出一道单词 v1
+  const p1 = Core.buildPlan(pool, log, D2, nfCfg(base, 1), 0);
+  assert.deepEqual(p1.phases.map(p => [p.key, ids(p.items)]), [
+    ['first', ['v1']], ['review', ['r1', 'r2', 'r3']],
+    ['vocab', ['v2', 'v3', 'v4']], ['grammar', ['g1', 'g2']], ['listening', ['l1']],
+  ]);
+  // 缺少单词新题时，轮着取文法、听力
+  const noVocabPool = pool.filter(i => i.skill !== 'vocab');
+  const pNV = Core.buildPlan(noVocabPool, log, D2, nfCfg(Object.assign({}, base, {newPerDay: 6, share: {vocab: 0, listening: 1 / 3}}), 3), 0);
+  assert.deepEqual(pNV.phases.map(p => [p.key, ids(p.items)]), [
+    ['first', ['g1', 'l1', 'g2']], ['review', ['r1', 'r2', 'r3']], ['grammar', ['g3', 'g4']], ['listening', ['l2']],
+  ]);
+  // 各种 N、多种配置和分钟数：检查不变量
+  const logT = tbLog(TB_CFG, 15, 62), dT = Core.addDays(D1, 15);
+  for (const cf0 of [TB_CFG, Object.assign({}, TB_CFG, {engine: {weak: true, oneWord: true, firstGap: 3}})]) {
+    for (const m of [0, 15, 30, 60]) {
+      const offP = Core.buildPlan(TB_POOL, logT, dT, cf0, 0, m);
+      const totalNew = offP.phases.filter(p => p.key !== 'review').reduce((s, p) => s + p.items.length, 0);
+      for (const N of [1, 4, 10, 25, 100]) {
+        const onP = Core.buildPlan(TB_POOL, logT, dT, nfCfg(cf0, N), 0, m);
+        assert.equal(onP.total, offP.total, `m=${m} N=${N}`);
+        assert.equal(onP.moreNew, offP.moreNew, `m=${m} N=${N}`);
+        // 每个 key 最多出现一次
+        const ks = onP.phases.map(p => p.key);
+        assert.equal(new Set(ks).size, ks.length, `m=${m} N=${N} key 重复：${ks.join()}`);
+        // 复习不变；每个技能在 first + 剩下里的先后与关着时完全相同
+        assert.deepEqual(ids((onP.phases.find(p => p.key === 'review') || {items: []}).items), ids((offP.phases.find(p => p.key === 'review') || {items: []}).items));
+        for (const k of ['vocab', 'grammar', 'listening']) assert.deepEqual(newSkillIds(onP, k), newSkillIds(offP, k), `m=${m} N=${N} ${k}`);
+        const flat = flatPlan(onP), frontN = Math.min(N, totalNew);
+        assert.ok(flat.slice(0, frontN).every(x => x.key === 'first'), `m=${m} N=${N} 前 ${frontN} 题都要在 first 里`);
+        if (N >= totalNew) {
+          assert.deepEqual(ks, ['first', 'review'], `m=${m} N=${N} 新题应全在 first、排在复习前面`);
+        }
       }
     }
   }
-  assert.ok(extraRuns >= 3, `再来一组至少跑了 ${extraRuns} 次`);
+});
 
-  // 选了分钟数（15、30、45）：逐题答、做完 15 分钟改选 30 分钟、再选回 15 分钟，先出的那几道都不换位置
-  const mCfg = nfCfg(Object.assign({}, TB_CFG, {engine: {weak: true, firstGap: 3}}), 8);
-  const mLog = tbLog(mCfg, 15, 93), mDay = Core.addDays(D1, 15);
-  const p15 = Core.buildPlan(TB_POOL, mLog, mDay, mCfg, 0, 15), head15 = beforeRevIds(p15);
-  assert.equal(head15.length, 8);
-  assert.deepEqual(beforeRevIds(Core.buildPlan(TB_POOL, mLog, mDay, mCfg, 0, 30)), head15, '15 分钟和 30 分钟先出的 8 道相同');
-  assert.deepEqual(beforeRevIds(Core.buildPlan(TB_POOL, mLog, mDay, mCfg, 0)), head15, '15 分钟和全部先出的 8 道相同');
-  const runLog = mLog.slice();
-  for (let g = 0; g < 400; g++) {
-    const s = Core.sessionState(p15, runLog, mDay, mCfg.engine);
-    if (s.cur < 0) break;
-    runLog.push(rx(mDay, s.phases[s.cur].queue[0].id, g % 4 !== 1, {t: t++}));
-    const cur15 = Core.buildPlan(TB_POOL, runLog, mDay, mCfg, 0, 15);
-    assert.deepEqual(planOfPlan(cur15), planOfPlan(p15));
-    assert.deepEqual(beforeRevIds(cur15), head15);
+test('newFirst 开着：小名额点「再来一组」时，已在 first 里的题不挪到复习后面，first 可因新题变多而变长', () => {
+  const pool = [
+    mk('r1', 'pR'), mk('r2', 'pR'),
+    ...many('v', 'pV', 12, 'vocab'), ...many('g', 'pG', 10, 'grammar'), ...Array.from({length: 6}, (_, i) => lis(`l${i + 1}`, 'pL')),
+  ];
+  const log = [rec(D1, 'r1', true), rec(D1, 'r2', true)];
+  // 场景 A：newPerDay=6, share={vocab:0.5, listening:0.2} -> v:3, g:2, l:1；N=6 时 first=[v1,g1,l1,v2,g2,v3]
+  // 点「再来一组」（extra=6 -> v:6, g:4, l:2）：v3 必须留在 first，不能被 l2 挤到复习后面
+  const cfgA = {newPerDay: 6, reviewCap: 40, share: {vocab: 0.5, listening: 0.2}, engine: {newFirst: 6}};
+  const a0 = Core.buildPlan(pool, log, D2, cfgA, 0);
+  const a1 = Core.buildPlan(pool, log, D2, cfgA, 6);
+  assert.deepEqual(ids(a0.phases[0].items), ['v1', 'g1', 'l1', 'v2', 'g2', 'v3']);
+  assert.deepEqual(ids(a1.phases[0].items), ids(a0.phases[0].items), '已在 first 里的 v3 不得被挪到复习后面');
+  assert.deepEqual(a1.phases.map(p => [p.key, ids(p.items)]), [
+    ['first', ['v1', 'g1', 'l1', 'v2', 'g2', 'v3']],
+    ['review', ['r1', 'r2']],
+    ['vocab', ['v4', 'v5', 'v6']], ['grammar', ['g3', 'g4']], ['listening', ['l2']],
+  ]);
+  // 场景 B：N=10 大于 newPerDay=6；extra=0 时 first 6 道，extra=6 时保留前 6 道原位并补长到 10 道，extra=12 时不再变
+  const cfgB = {newPerDay: 6, reviewCap: 40, share: {vocab: 0.5, listening: 0.2}, engine: {newFirst: 10}};
+  const b0 = Core.buildPlan(pool, log, D2, cfgB, 0);
+  const b1 = Core.buildPlan(pool, log, D2, cfgB, 6);
+  const b2 = Core.buildPlan(pool, log, D2, cfgB, 12);
+  assert.deepEqual(ids(b0.phases[0].items), ['v1', 'g1', 'l1', 'v2', 'g2', 'v3']);
+  assert.deepEqual(ids(b1.phases[0].items).slice(0, 6), ids(b0.phases[0].items), '原有 6 道保持在最前不变');
+  assert.equal(b1.phases[0].items.length, 10, 'first 可因新题变多而补长到 N');
+  assert.deepEqual(ids(b1.phases[0].items), ['v1', 'g1', 'l1', 'v2', 'g2', 'v3', 'v4', 'g3', 'l2', 'v5']);
+  assert.deepEqual(ids(b2.phases[0].items), ids(b1.phases[0].items), '补满 N 后再点再来一组 first 不变');
+  // 无论 extra 多少，每个技能拼起来仍和关着时一样
+  for (const ex of [0, 6, 12]) {
+    const on = Core.buildPlan(pool, log, D2, cfgB, ex), off = Core.buildPlan(pool, log, D2, Object.assign({}, cfgB, {engine: {}}), ex);
+    assert.equal(on.total, off.total); assert.equal(on.moreNew, off.moreNew);
+    for (const k of ['vocab', 'grammar', 'listening']) assert.deepEqual(newSkillIds(on, k), newSkillIds(off, k));
   }
-  assert.equal(Core.sessionState(p15, runLog, mDay, mCfg.engine).done, true);
-  // 改选 30 分钟：先出的 8 道不变，已做完的都在，cur 落在还没做的阶段
-  const p30 = Core.buildPlan(TB_POOL, runLog, mDay, mCfg, 0, 30);
-  assert.deepEqual(beforeRevIds(p30), head15);
-  const s30 = Core.sessionState(p30, runLog, mDay, mCfg.engine);
-  assert.equal(s30.done, false);
-  assert.ok(s30.cur >= p30.phases.findIndex(x => x.key === 'review'), `改长到 30 分钟后不会倒回先出阶段：cur=${s30.cur}`);
-  for (const it of s30.phases.flatMap(x => x.queue).slice(0, 6)) runLog.push(rx(mDay, it.id, true, {t: t++}));
-  const back15 = Core.buildPlan(TB_POOL, runLog, mDay, mCfg, 0, 15);
-  assert.deepEqual(beforeRevIds(back15), head15);
-  assert.equal(Core.sessionState(back15, runLog, mDay, mCfg.engine).done, true);
-  // 开着 oneWord + 固定选定的分钟数：逐题作答全程先出的题不换位置
-  const mOwCfg = nfCfg(Object.assign({}, TB_CFG, {engine: {weak: true, oneWord: true, firstGap: 3}}), 8);
-  for (const mins of [15, 30]) {
-    const pM0 = Core.buildPlan(TB_POOL, mLog, mDay, mOwCfg, 0, mins), hM0 = beforeRevIds(pM0), lgM = mLog.slice();
-    assert.equal(hM0.length, 8);
-    for (let g = 0; g < 400; g++) {
-      const s = Core.sessionState(pM0, lgM, mDay, mOwCfg.engine);
+});
+
+test('newFirst 开着：不改重放和到期日；换开关时记住的结果跟着重算', () => {
+  const cf = SYN_CFGS[2], today = Core.addDays(D1, 7);
+  const log = genLog({items: SYN, cfg: cf, seed: 63, days: 7, start: D1, places: 3, drills: 0.1});
+  const on = nfCfg(cf, 5);
+  assert.deepEqual(sorted(Core.replay(log, undefined, on.engine, SYN)), sorted(Core.replay(log, undefined, cf.engine, SYN)));
+  assert.deepEqual(Core.forecast(SYN, log, today, 14, on.engine), Core.forecast(SYN, log, today, 14, cf.engine));
+  const out = (C, c) => planIds(C.buildPlan(SYN, log, today, c, 0));
+  const a = out(Core, cf), b = out(Core, nfCfg(cf, 4)), c = out(Core, cf), d = out(Core, nfCfg(cf, 8)), e = out(Core, nfCfg(cf, '4'));
+  assert.notDeepEqual(b, a); assert.deepEqual(c, a); assert.notDeepEqual(d, b); assert.deepEqual(e, a);
+  for (const [x, cc] of [[a, cf], [b, nfCfg(cf, 4)], [d, nfCfg(cf, 8)]]) assert.deepEqual(x, out(blankCore(), cc));
+});
+
+test('newFirst 开着：逐题作答（含答错重来）、再来一组、选分钟数、开 oneWord 和 probeWait，first 不换位置，sessionState 逐阶段正确', () => {
+  const base = Object.assign({}, TB_CFG, {engine: {weak: true, oneWord: true, firstGap: 3, newFirst: 10}});
+  const log0 = tbLog(TB_CFG, 15, 64), today = Core.addDays(D1, 15);
+  const firstIds = p => ids((p.phases.find(x => x.key === 'first') || {items: []}).items);
+  for (const m of [30, 0]) {
+    const p0 = Core.buildPlan(TB_POOL, log0, today, base, 0, m), log = log0.slice();
+    assert.deepEqual(p0.phases.map(x => x.key), ['first', 'review', 'vocab', 'grammar', 'listening'], `m=${m} 应当 5 个阶段`);
+    assert.equal(p0.phases[0].items.length, 10);
+    let t = 6e12, prevCur = 0, wrongOnce = new Set();
+    for (let g = 0; g < 600; g++) {
+      const s = Core.sessionState(p0, log, today, base.engine);
+      if (s.cur < 0) {
+        assert.equal(s.done, true);
+        assert.equal(s.cleared, p0.total);
+        assert.ok(s.phases.every(ph => ph.cleared === ph.total && ph.queue.length === 0));
+        break;
+      }
+      assert.ok(s.cur >= prevCur, `m=${m} cur 只能往前走：${prevCur} -> ${s.cur}`);
+      prevCur = s.cur;
+      for (let i = 0; i < s.cur; i++) assert.ok(s.phases[i].cleared === s.phases[i].total && s.phases[i].queue.length === 0);
+      for (let i = s.cur + 1; i < s.phases.length; i++) assert.equal(s.phases[i].cleared, 0, `m=${m} 阶段 ${i} 还没做到不应有 cleared`);
+      const ph = s.phases[s.cur], it = ph.queue[0];
+      const fail = !wrongOnce.has(s.cur);
+      if (fail) wrongOnce.add(s.cur);
+      log.push(rx(today, it.id, !fail, {t: t++}));
+      const again = Core.buildPlan(TB_POOL, log, today, base, 0, m);
+      assert.deepEqual(planIds(again), planIds(p0), `m=${m} 答了 ${it.id} 以后课表变了`);
+      assert.deepEqual(firstIds(again), firstIds(p0), `m=${m} 答了 ${it.id} 以后 first 变了`);
+      if (fail) {
+        const s2 = Core.sessionState(again, log, today, base.engine);
+        assert.equal(s2.cur, s.cur);
+        assert.equal(s2.phases[s.cur].queue[s2.phases[s.cur].queue.length - 1].id, it.id, '答错的题排到本阶段末尾');
+        assert.equal(s2.phases[s.cur].cleared, ph.cleared);
+      }
+    }
+    assert.ok(Core.sessionState(p0, log, today, base.engine).done, `m=${m} 应当全部答完`);
+    if (m === 0) {
+      const more = Core.buildPlan(TB_POOL, log, today, base, base.newPerDay, 0);
+      assert.ok(more.total > p0.total);
+      assert.deepEqual(firstIds(more), firstIds(p0), '点了再来一组以后 first 不能换位置');
+      const sm = Core.sessionState(more, log, today, base.engine);
+      assert.equal(sm.done, false);
+      assert.equal(sm.cur, 2, '再来一组后 cur 应在 review(1) 之后指向 vocab(2)');
+      assert.equal(sm.phases[0].queue.length, 0); assert.equal(sm.phases[1].queue.length, 0);
+    }
+  }
+  // 真实题库 + 摸底 + probeWait + oneWord + firstGap + newFirst + minutes
+  const items = realItems(), cfgR = realCfgOld();
+  const cfAll = Object.assign({}, cfgR, {engine: Object.assign({}, cfgR.engine, {probeWait: true, firstGap: 3, oneWord: true, newFirst: 10})});
+  const raw = genLog({items, cfg: cfAll, seed: 65, days: 6, start: D1, places: 40, drills: 0.05}), d6 = Core.addDays(D1, 6);
+  for (const m of [0, 30]) {
+    const p0 = Core.buildPlan(items, raw, d6, cfAll, 0, m), f0 = firstIds(p0);
+    assert.equal(f0.length, 10);
+    let lg = raw.slice(), t = 7e12;
+    for (let k = 0; k < 15; k++) {
+      const s = Core.sessionState(p0, lg, d6, cfAll.engine);
       if (s.cur < 0) break;
-      lgM.push(rx(mDay, s.phases[s.cur].queue[0].id, g % 5 !== 2, {t: t++}));
-      const pM1 = Core.buildPlan(TB_POOL, lgM, mDay, mOwCfg, 0, mins);
-      assert.deepEqual(planOfPlan(pM1), planOfPlan(pM0), `oneWord minutes=${mins} 第 ${g + 1} 步`);
-      assert.deepEqual(beforeRevIds(pM1), hM0);
+      lg.push(rx(d6, s.phases[s.cur].queue[0].id, k % 3 !== 0, {t: t++}));
+      const p1 = Core.buildPlan(items, lg, d6, cfAll, 0, m);
+      assert.deepEqual(firstIds(p1), f0, `真实题库 m=${m} 第 ${k + 1} 题后 first 变了`);
+      assert.deepEqual(planIds(p1), planIds(p0), `真实题库 m=${m} 第 ${k + 1} 题后课表变了`);
     }
-    assert.equal(Core.sessionState(pM0, lgM, mDay, mOwCfg.engine).done, true);
+    if (m === 0 && p0.moreNew > 0) {
+      const px = Core.buildPlan(items, lg, d6, cfAll, cfAll.newPerDay, 0);
+      assert.deepEqual(firstIds(px), f0, '真实题库点了再来一组以后 first 变了');
+    }
   }
 });

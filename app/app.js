@@ -13,7 +13,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;',
 const vDone = $('vDone'), barDone = $('barDone'), vCombo = $('vCombo'), vStreak = $('vStreak'), vDays = $('vDays'), kDays = $('kDays'),
       tSfx = $('tSfx'), tVoice = $('tVoice'), alertEl = $('alert'), alertText = $('alertText'), alertBtn = $('alertBtn'),
       phasesEl = $('phases'), qBox = $('q'), qTag = $('qTag'), qNo = $('qNo'), qText = $('qText'), qHint = $('qHint'),
-      opts = $('opts'), inForm = $('inForm'), inBox = $('inBox'), sumEl = $('sum'), weakEl = $('weak'), qWhy = $('qWhy'),
+      opts = $('opts'), inForm = $('inForm'), inBox = $('inBox'), dkRow = $('dkRow'), dkHint = $('dkHint'), dkBtn = $('dkBtn'), sumEl = $('sum'), weakEl = $('weak'), qWhy = $('qWhy'),
       moreBtn = $('more'), toHomeBtn = $('toHome'), nextBtn = $('next'), voice = $('voice'), vJa = $('vJa'), vZh = $('vZh'),
       cardsEl = $('cards'), endSide = $('endSide'), wList = $('wList'), vLines = $('vLines'), vPrev = $('vPrev'), learnEl = $('learn'), lHdr = $('lHdr'), lName = $('lName'), goWhy = $('goWhy'), mapSum = $('mapSum'), mapGroups = $('mapGroups'), fx = $('fx'), banner = $('banner'), flash = $('flash'),
       plate = $('plate'), edge = $('edge'), bTitle = $('bTitle'), bJa = $('bJa'), bTag = $('bTag'), seal = $('seal'),
@@ -333,7 +333,7 @@ function slideFrom(nodes) {
   const vis = nodes.filter(n => n && !n.hidden), before = vis.map(n => n.getBoundingClientRect().top);
   return () => { if (RM) return; vis.forEach((n, i) => { const d = before[i] - n.getBoundingClientRect().top; if (Math.abs(d) > 1) n.animate([{transform: `translateY(${d}px)`}, {transform: 'none'}], {duration: 320, easing: EASE}); }); };
 }
-const inCard = () => [...qBox.querySelectorAll('.q-meta, .q-text, .q-hint, .listen, .q-script, .q-why, .opts, .inform, .sum, .weak, .cards, .q-foot')];
+const inCard = () => [...qBox.querySelectorAll('.q-meta, .q-text, .q-hint, .listen, .q-script, .q-why, .opts, .inform, .dk-row, .sum, .weak, .cards, .q-foot')];
 // 字幕条在题目卡顶上，平时显示「上一题」（对错、题干和答案、去它的学习页），台词来了先让给台词。
 // 台词的计时结束后再留 SUB_HOLD，换回上一题；换到下一题时那一句还在念（音柱还在动），也等它念完再换。
 const SUB_HOLD = 1500;
@@ -344,7 +344,7 @@ function prevHTML(r) {
   const pg = pageOf(it);
   const m = readMean(it);   // 读法题在答案后面接上意思（只在这一条加，学习页、结算的题目列表照旧）
   return `<span class="mk ${r.ok ? 'ok' : 'no'}">${r.ok ? '〇' : '✕'}</span><span class="pv-l"><span class="pv-q">${lineHTML(it)}${m ? `<span class="pv-m" lang="zh-Hans">${esc(m)}</span>` : ''}</span>
-    <span class="pv-s">${r.ok ? '<span class="k">上一题 · 答对</span>' : `<span class="k">上一题 · 你答了「<span lang="${ansLang(it)}">${esc(r.ans)}</span>」</span>`}<span class="go-l">学「${pageNameHTML(pg)}」</span></span></span>`;
+    <span class="pv-s">${r.ok ? '<span class="k">上一题 · 答对</span>' : `<span class="k">上一题 · ${r.dk ? '你点了不知道' : `你答了「<span lang="${ansLang(it)}">${esc(r.ans)}</span>」`}</span>`}<span class="go-l">学「${pageNameHTML(pg)}」</span></span></span>`;
 }
 function clearSub() {   // 台词收起：有上一题就换成上一题，没有就空着
   clearTimeout(subT); subT = 0;
@@ -516,6 +516,8 @@ const inDrill = () => mode === 'drill' || mode === 'custom' || mode === 'focus';
 let autoAdv = false;   // 答对以后正在等自动跳到下一题
 let itemById = new Map();
 let cur = null, locked = false, advT = 0, lastPhase = null, summaryFired = false, view = 'home', wrongN = 0, ready = false;
+let dkArmed = false;   // 输入题空着按了一次回车，等着再按一次算不知道
+function disarmDk() { dkArmed = false; dkHint.hidden = true; }
 const pending = []; let flushing = false;
 let dayOver = false;   // 过了半夜答了一题、等着重载（answerAfterMidnight）
 // 今天能做多少分钟（2026-11-24 换掉「只做 15 分钟」）：0 是「全部」，课表和以前一模一样；别的数交给 Core.buildPlan 按时间分配。
@@ -660,7 +662,7 @@ function startGroup(kind) {
 }
 // 做到一半回主界面：作答都已经存了，进度不丢；再进来时今天的课表接着做，摸底、加练接着那一组，自选练习挑没做过的
 function goHome() {
-  clearTimeout(advT); hush(); stopAnnounce(); skipBanner(); stopCount();
+  clearTimeout(advT); hush(); stopAnnounce(); skipBanner(); stopCount(); disarmDk();
   if (mode !== 'day') { mode = 'day'; group = null; recompute(); }
   cur = null; locked = false; lastPhase = null;
   nav('home', {dir: -1});
@@ -733,7 +735,7 @@ function renderTop(live) {   // live：这次变化是刚答的一题引起的�
    每个阶段一个颜色（热身黄、单词粉、文法紫、听力蓝、结算用底色的反色，绿色和橙红留给对错）。
    底色是当前那一格自己的，不再另外放一块色块去对齐：那样错位过两次，盖住了下一个阶段的名字，原因一直没找到。
    换阶段：下一格从右边滑到中间并展开、上一格缩回去滑到左边（450，靠 CSS 过渡），这时只有名字；再写「共 N 题」并弹一下（300 带回弹），停 900；换成进度。 */
-const HUE = {review: ['var(--lv3)', 'var(--on-fill)'], vocab: ['var(--hot)', 'var(--on-fill)'], grammar: ['var(--hot2)', 'var(--on-hot)'],
+const HUE = {first: ['var(--lv3)', 'var(--on-fill)'], review: ['var(--lv3)', 'var(--on-fill)'], vocab: ['var(--hot)', 'var(--on-fill)'], grammar: ['var(--hot2)', 'var(--on-hot)'],
              listening: ['var(--cool)', 'var(--on-fill)'], place: ['var(--hot)', 'var(--on-fill)'], end: ['var(--solid)', 'var(--on-solid)']};
 // 加练（几种题混在一起）没有自己的颜色，用原来的粉色
 let phaseKey = '', phaseIdx = -1, annT = [], announcing = false;
@@ -888,8 +890,8 @@ function showCards(justDone, ups) {
 
 /* ---------- 题目面板 ---------- */
 function clearPanel() {
-  clearTimeout(advT); stopCount();
-  for (const n of [qTag, listenEl, opts, inForm, sumEl, weakEl, qScript, qWhy, moreBtn, toHomeBtn, nextBtn, flagBox, endSide]) n.hidden = true;   // 知识点卡片做题时收起，结算时才出来
+  clearTimeout(advT); stopCount(); disarmDk();
+  for (const n of [qTag, listenEl, opts, inForm, dkRow, sumEl, weakEl, qScript, qWhy, moreBtn, toHomeBtn, nextBtn, flagBox, endSide]) n.hidden = true;   // 知识点卡片做题时收起，结算时才出来
   qBox.classList.remove('end');
   qNo.textContent = ''; qHint.textContent = ''; qWhy.className = 'q-why';
 }
@@ -909,12 +911,16 @@ function showCurrent() {
   if (!content.items.length) return message('题库是空的', 'content 文件夹里还没有题目。');
   if (sess.cur === -1) return mode === 'day' ? showSummary() : showGroupSummary();
   const ph = sess.phases[sess.cur], it = ph.queue[0];
-  if (lastPhase !== null && lastPhase !== ph.key && LINES.phase[ph.key]) {
-    const l = pickLine(`phase.${ph.key}`, LINES.phase[ph.key]);
-    const was = sess.phases.findIndex(x => x.key === lastPhase) + 1 || sess.cur + 1;   // 上一个阶段是第几个；找不到就不滚
+  if (lastPhase !== null && lastPhase !== sess.cur && (LINES.phase[ph.key] || ph.key === 'first')) {
+    // first 用现成的开局台词；复习不在第一个时，从现成的复习台词里挑不带「先 / 从复习开始」的，不新写日语台词
+    const slot = ph.key === 'first' ? LINES.start
+      : ph.key === 'review' && sess.cur > 0 ? {v: LINES.phase.review.v.filter(x => !/^先|^从/.test(x.zh))}
+      : LINES.phase[ph.key];
+    const l = pickLine(`phase.${ph.key}`, slot);
+    const was = lastPhase >= 0 && lastPhase < sess.phases.length ? lastPhase + 1 : sess.cur + 1;   // 上一个阶段是第几个；找不到就不滚
     fire({t: ph.name, ja: l.ja, zh: l.zh, acc: 'hot', roll: ['', was, sess.cur + 1, `/${plan.phases.length + 1}`], short: true});
   }
-  lastPhase = ph.key;
+  lastPhase = sess.cur;
   const tries = log.filter(r => r.d === today && r.item === it.id).length;
   cur = {item: it, shownAt: Date.now(), plays: 0, slow: 0};
   clearPanel();
@@ -924,15 +930,16 @@ function showCurrent() {
   qText.lang = it.qz ? 'zh-Hans' : 'ja'; qText.textContent = it.q; qHint.textContent = it.hint || '';
   if (it.skill === 'listening') { listenEl.hidden = false; clearSub(); }   // 听力题不出上一句台词的字幕，免得和题目的声音对不上
   if (!launching) armQ();   // 启动画面盖着时先不计时、不出声，等它退场（revealPlay）
+  dkRow.hidden = false; dkBtn.disabled = false;
   if (it.type === 'choice') {
     const order = Core.seededShuffle(it.options, `${it.id}|${today}|${tries}`);
     const long = order.some(o => o.length > 8);
     opts.innerHTML = order.map((o, i) => `<button class="opt${long ? ' long' : ''}" lang="${it.oz ? 'zh-Hans' : 'ja'}" data-v="${esc(o)}"><span class="read">${i + 1}</span><span>${esc(o)}</span></button>`).join('');
     opts.hidden = false;
-    enter([qText, qHint, opts]);
+    enter([qText, qHint, opts, dkRow]);
   } else {
     inBox.value = ''; inBox.readOnly = false; inBox.className = 'inbox'; inForm.hidden = false; $('inGo').hidden = false;
-    enter([qText, qHint, inForm]);
+    enter([qText, qHint, inForm, dkRow]);
     if (view === 'play' && !launching) inBox.focus({preventScroll: true});
   }
 }
@@ -944,16 +951,17 @@ function armQ() {
   if (it.skill === 'listening' && gesture) setTimeout(() => { if (cur && cur.item === it && !locked && !launching && view === 'play') speakQ(1); }, 350);   // 第一次点击之前浏览器不让出声，那时靠「播放」按钮
   if (it.type === 'input' && view === 'play') inBox.focus({preventScroll: true});
 }
-function answer(given) {
+function answer(given, dk = false) {
   if (locked || !cur || view !== 'play') return;   // 不在做题页（比如正看着学习页）时，什么路径都不许存下一条作答
   const nowDay = Core.localDay(new Date());
-  if (nowDay !== today) return answerAfterMidnight(given, nowDay);   // 过了半夜：这一题记在新的一天，存上以后再重新出今天的课表
-  locked = true;
-  const it = cur.item, ok = Core.checkAnswer(it, given);
+  if (nowDay !== today) return answerAfterMidnight(given, nowDay, dk);   // 过了半夜：这一题记在新的一天，存上以后再重新出今天的课表
+  locked = true; disarmDk(); dkRow.hidden = true;
+  const it = cur.item, ok = dk ? false : Core.checkAnswer(it, given);
   const before = it.points.map(pid => (stats.get(pid) ? stats.get(pid).level : 1));
   const cleared0 = sess.cleared, combo0 = sess.combo;
-  const rec = {t: Date.now(), d: today, item: it.id, ok, ans: String(given).slice(0, 200), ms: Date.now() - cur.shownAt};
-  lastAns = {id: it.id, ans: rec.ans, ok};   // 换到下一题时，字幕条上显示它
+  const rec = {t: Date.now(), d: today, item: it.id, ok, ans: dk ? '不知道' : String(given).slice(0, 200), ms: Date.now() - cur.shownAt};
+  if (dk && accepts.has('dk')) rec.dk = 1;
+  lastAns = {id: it.id, ans: rec.ans, ok, dk: !!dk};   // 换到下一题时，字幕条上显示它
   if (it.skill === 'listening') { rec.plays = cur.plays; rec.slow = cur.slow; }
   if (mode === 'place') rec.place = 1; else if (inDrill()) rec.drill = 1;   // 自选练习、学习页的「练这 N 题」都是加练
   if (mode === 'day') answeredThisVisit = true;
@@ -969,8 +977,8 @@ function answer(given) {
     for (const b of $$('.opt')) {
       b.disabled = true;
       const v = b.dataset.v;
-      b.classList.add(v === it.answer ? 'ok' : v === given ? 'no' : 'dim');
-      if (v === given) target = b;
+      b.classList.add(v === it.answer ? 'ok' : !dk && v === given ? 'no' : 'dim');
+      if (!dk && v === given) target = b;
     }
   } else {
     inBox.readOnly = true; inBox.classList.add(ok ? 'ok' : 'no'); $('inGo').hidden = true; target = inBox;
@@ -991,7 +999,7 @@ function answer(given) {
     sfx.no(); shake();
     const l = wrongLine(combo0, mode === 'place'); say(l.ja, l.zh);   // 连对 10 以上断掉的，换成「断掉了」那几句；摸底答错照旧
     const whyH = rubyHTML(it.why || '');
-    qWhy.innerHTML = `<b lang="${it.type === 'choice' && it.oz ? 'zh-Hans' : 'ja'}"${bigAns(it.answer) ? ' class="big"' : ''}>${esc(it.answer)}</b><span class="why${rbCls(whyH)}">${whyH}</span>${pickedHTML(it, given)}`;
+    qWhy.innerHTML = `<b lang="${it.type === 'choice' && it.oz ? 'zh-Hans' : 'ja'}"${bigAns(it.answer) ? ' class="big"' : ''}>${esc(it.answer)}</b><span class="why${rbCls(whyH)}">${whyH}</span>${dk ? '' : pickedHTML(it, given)}`;
     qWhy.hidden = false;
     qWhy.animate([{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], {duration: 280, easing: EASE});
   }
@@ -1024,7 +1032,7 @@ function answer(given) {
   fall();
   sayLead();   // 上面没有哪句台词把它带着念出来（答对又没有横幅）：单独念
   nextBtn.textContent = '下一题'; nextBtn.hidden = false;
-  cur.given = String(given).slice(0, 200); showFlag(it);
+  cur.given = rec.ans; showFlag(it);
   // 答对自动下一题。正确的说法还在念，就等它念完。
   // 整句的听力题答完要留时间看原文，不自动跳；听的是单个词的（原文写成「词（读法）」，比如 喫茶店（きっさてん））没有整句要看，照样自动跳（2026-11-14 他在手机上提的）
   if (ok && (it.skill !== 'listening' || oneWord(it))) {
@@ -1036,10 +1044,11 @@ const oneWord = it => /^[^（）。、？！?!\s]+（[^（）]+）$/.test(it.scr
 function advance() { clearTimeout(advT); if (ready && !dayOver) showCurrent(); }
 // 过了半夜还在做前一天的课表时答的一题：照实际的日期（新的一天）存下去，不再出下一题；确认存上（或被服务拒收）以后重载。
 // 没存上（服务关了、超时）时先不重载，重载会把没存上的这条丢掉；提示条上有重试，重试存上了再重载。
-function answerAfterMidnight(given, nowDay) {
-  locked = true; dayOver = true; clearTimeout(advT); autoAdv = false;
-  const it = cur.item, ok = Core.checkAnswer(it, given);
-  const rec = {t: Date.now(), d: nowDay, item: it.id, ok, ans: String(given).slice(0, 200), ms: Date.now() - cur.shownAt};
+function answerAfterMidnight(given, nowDay, dk = false) {
+  locked = true; dayOver = true; clearTimeout(advT); autoAdv = false; disarmDk(); dkRow.hidden = true;
+  const it = cur.item, ok = dk ? false : Core.checkAnswer(it, given);
+  const rec = {t: Date.now(), d: nowDay, item: it.id, ok, ans: dk ? '不知道' : String(given).slice(0, 200), ms: Date.now() - cur.shownAt};
+  if (dk && accepts.has('dk')) rec.dk = 1;
   if (it.skill === 'listening') { rec.plays = cur.plays; rec.slow = cur.slow; }
   if (mode === 'place') rec.place = 1; else if (inDrill()) rec.drill = 1;
   for (const b of $$('.opt')) b.disabled = true;
@@ -1342,7 +1351,7 @@ function openPage(pg, pin) {
       // 做题做到一半：答对正在等自动跳的，先不跳，回来时再跳到下一题。
       // 在这里就跳的话，换阶段的横幅、最后一题之后的结算，都会在看不见的地方放掉（2026-11-14 复核时发现）
       if (autoAdv) { clearTimeout(advT); autoAdv = false; pendAdv = true; }
-      hush(); skipBanner();
+      hush(); skipBanner(); disarmDk();
       // 焦点别留在藏起来的输入框里，不然在学习页里打字、按回车会落到那道看不见的题上
       const a = document.activeElement; if (a && a !== document.body && a.blur) a.blur();
     }
@@ -1380,13 +1389,13 @@ function ruleCell(c, k, big) {
 }
 function exHTML(it, m) {
   const last = m[m.length - 1];
-  const rec = last ? `<p class="rec"><span class="miss">答错过 ${m.length} 次</span><span class="said">${esc(String(last.d).slice(5))} 你答了「<b lang="${ansLang(it)}">${esc(last.ans || '')}</b>」</span></p>` : '';
+  const rec = last ? `<p class="rec"><span class="miss">答错过 ${m.length} 次</span><span class="said">${esc(String(last.d).slice(5))} ${last.dk ? '你点了不知道' : `你答了「<b lang="${ansLang(it)}">${esc(last.ans || '')}</b>」`}</span></p>` : '';
   const whyH = whyShowHTML(it);   // 解释空着的（原文上标了读音的听力题）不留空行
   const btn = REPLAY_IN_LIST ? replayBtnHTML(it) : '';
   return `<li class="ex${m.length ? ' missed' : ''}" data-item="${esc(it.id)}"><p class="line">${lineHTML(it, true, btn)}</p>${whyH ? `<p class="why${rbCls(whyH)}">${whyH}</p>` : ''}${rec}</li>`;
 }
 const pinHTML = (pinIt, pin) => `<section class="pin in" id="lPin" data-item="${esc(pinIt.id)}"><span class="k">刚才那一题</span><p class="line">${lineHTML(pinIt, true, replayBtnHTML(pinIt))}</p>
-    <p class="said ${pin.ok ? 'ok' : 'no'}">${pin.ok ? '你答对了' : `你答了「<span lang="${ansLang(pinIt)}">${esc(pin.ans || '')}</span>」`}</p>${pinWhy(pinIt)}</section>`;
+    <p class="said ${pin.ok ? 'ok' : 'no'}">${pin.ok ? '你答对了' : pin.dk ? '你点了不知道' : `你答了「<span lang="${ansLang(pinIt)}">${esc(pin.ans || '')}</span>」`}</p>${pinWhy(pinIt)}</section>`;
 const pinWhy = it => { const h = whyShowHTML(it); return h ? `<p class="why${rbCls(h)}">${h}</p>` : ''; };
 /* ---------- 重听这一句（2026-11-15 他要的）：学习页「刚才那一题」那一行旁边的喇叭 ----------
    放的和「答完念一遍」是同一条路（leadOf）：有录音放录音，没有的用浏览器语音，音量照原来的常数。leadOf 说没有可念的就不出喇叭。
@@ -1509,9 +1518,9 @@ function renderWrongs() {
   const ids = (sess.wrongItems || []).filter(id => itemById.has(id) && pointOf(itemById.get(id)));
   wList.hidden = !ids.length;
   wList.innerHTML = ids.length ? '<h2>答错的题</h2>' + ids.map(id => {
-    const it = itemById.get(id), m = log.filter(r => r.item === id && r.d === today && r.ok === false), ans = m.length ? m[m.length - 1].ans || '' : '';
-    return `<button class="wrow" type="button" data-i="${esc(id)}" data-ans="${esc(ans)}"><span class="wq">${lineHTML(it)}</span><span class="go-l">学「${pageNameHTML(pageOf(it))}」</span>
-      <span class="wp">你答了「<span lang="${ansLang(it)}">${esc(ans)}</span>」</span></button>`;
+    const it = itemById.get(id), m = log.filter(r => r.item === id && r.d === today && r.ok === false), last = m[m.length - 1], ans = last ? last.ans || '' : '', isDk = !!(last && last.dk);
+    return `<button class="wrow" type="button" data-i="${esc(id)}" data-ans="${esc(ans)}"${isDk ? ' data-dk="1"' : ''}><span class="wq">${lineHTML(it)}</span><span class="go-l">学「${pageNameHTML(pageOf(it))}」</span>
+      <span class="wp">${isDk ? '你点了不知道' : `你答了「<span lang="${ansLang(it)}">${esc(ans)}</span>」`}</span></button>`;
   }).join('') : '';
 }
 
@@ -1543,7 +1552,7 @@ function startPractice() {
   recompute();
   const q = queueOf(sess); if (!q.length) { mode = was.mode; group = was.group; recompute(); return; }   // 挑不出题就留在学习页，什么都不动
   // 离开学习页：做题页那边停着的结算放下，和回主界面一样（作答都已经存了）
-  clearTimeout(advT); autoAdv = false; pendAdv = false; hush(); stopAnnounce(); skipBanner(); stopCount();
+  clearTimeout(advT); autoAdv = false; pendAdv = false; hush(); stopAnnounce(); skipBanner(); stopCount(); disarmDk();
   learnStack = []; cur = null; locked = false; lastPhase = null; groupFired = false;
   const l = pickLine('group.focus', LINES.start);
   startPlay({title: '练这几题', nums: [[q.length, '题'], [Core.minutesFor(q), '分钟左右']],
@@ -1554,7 +1563,7 @@ function startPractice() {
 const cardClick = e => { const c = e.target.closest('.card.tap'); if (c && c.dataset.id) openLearn(c.dataset.id); };
 mapGroups.addEventListener('click', cardClick);
 cardsEl.addEventListener('click', cardClick);
-wList.addEventListener('click', e => { const b = e.target.closest('.wrow'); if (!b) return; const it = itemById.get(b.dataset.i); openPage(pageOf(it), {id: it.id, ans: b.dataset.ans, ok: false}); });
+wList.addEventListener('click', e => { const b = e.target.closest('.wrow'); if (!b) return; const it = itemById.get(b.dataset.i); openPage(pageOf(it), {id: it.id, ans: b.dataset.ans, ok: false, dk: b.dataset.dk === '1'}); });
 vPrev.addEventListener('click', () => { const r = prevRec, it = r && itemById.get(r.id); if (it) openPage(pageOf(it), r); });
 learnEl.addEventListener('click', e => {
   const rp = e.target.closest('button[data-replay]'); if (rp) return replayPlay(rp);
@@ -1601,6 +1610,7 @@ let streakRoll = null;   // 回到主界面时连续天数要不要当面加一�
 function nav(v, {dir = 1, instant = false} = {}) {
   const seq = ++navSeq; clearTimeout(navT);
   if (v !== 'learn' && replayOn) hush();   // 离开学习页：正在重听的那一句停下，喇叭恢复原样
+  if (v !== 'play') disarmDk();            // 离开做题页：清掉「再按一次回车算不知道」
   const from = shown; view = v; chrome();
   const swap = () => {
     if (seq !== navSeq) return;
@@ -2005,16 +2015,27 @@ eDrill.addEventListener('click', () => { if (view === 'home') startGroup('drill'
 picks.addEventListener('click', e => { const b = e.target.closest('.pick'); if (b) pick(+b.dataset.i); });
 opts.addEventListener('click', e => { const b = e.target.closest('.opt'); if (b && !b.disabled) answer(b.dataset.v); });
 let composing = false;
-inBox.addEventListener('compositionstart', () => { composing = true; });
+inBox.addEventListener('compositionstart', () => { composing = true; disarmDk(); });
 inBox.addEventListener('compositionend', () => { composing = false; });
+inBox.addEventListener('input', () => { if (dkArmed) disarmDk(); });
+inBox.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.repeat || e.altKey || e.ctrlKey || e.metaKey || e.isComposing || e.keyCode === 229 || composing) return;
+  if (view !== 'play' || !cur || locked || inBox.value.trim()) return;
+  // 只有键盘回车才走「再按一次回车算不知道」；空着点「确定」不触发（浏览器隐式提交时 submitter 也会是「确定」，不能靠 submitter 区分）
+  e.preventDefault();
+  if (dkArmed) { disarmDk(); answer('不知道', true); }
+  else { dkArmed = true; dkHint.hidden = false; }
+});
 inForm.addEventListener('submit', e => {
   e.preventDefault();
-  if (view !== 'play') return;
+  if (view !== 'play' || !cur) return;
   if (locked) return advance();
   if (composing) return;
   const v = inBox.value.trim(); if (!v) return;
+  disarmDk();
   answer(v);
 });
+dkBtn.addEventListener('click', () => { if (view === 'play' && cur && !locked) answer('不知道', true); });
 nextBtn.addEventListener('click', () => { sfx.tick(); advance(); });
 playBtn.addEventListener('click', () => speakQ(1));
 slowBtn.addEventListener('click', () => speakQ(0.7));
@@ -2104,8 +2125,12 @@ async function boot() {
   try { const x = JSON.parse(localStorage.getItem('dayMin') || 'null'); if (x && x.d === today && TIME_OPTS.includes(x.m)) dayMin = x.m; } catch (e) {}
   try { const x = JSON.parse(sessionStorage.getItem('drill') || 'null'); if (x && x.d === today) drillRound = x.n | 0; } catch (e) {}
   const params = new URLSearchParams(location.search);
-  // 自检时可以加 &placement 打开摸底，不用改 config.json；只在测试进度文件夹上有效
+  // 自检时可以加 &placement 打开摸底、加 &newfirst 打开先出新题，不用改 config.json；只在测试进度文件夹上有效
   if (data.testMode && params.has('placement')) cfg.engine = Object.assign({}, cfg.engine, {placement: true});
+  if (data.testMode && params.has('newfirst')) {
+    const v = parseInt(params.get('newfirst'), 10);
+    cfg.engine = Object.assign({}, cfg.engine, {newFirst: v >= 1 ? v : 10});
+  }
   await voicesReady;
   stubVoice = !!data.testMode && (params.has('selftest') || params.has('fakevoice'));   // 测试用的浏览器没有语音，假装有一个
   if (stubVoice) window.__sfx = sfx;   // 只在测试进度上：让测试脚本能单独触发每一种音效，看它放的是哪个文件
@@ -2952,6 +2977,167 @@ async function selfTest() {
     ck('prev-checked', prevChecked); ck('input-back-checked', inputBack);
     out.spoke = +document.body.dataset.spoke || 0;   // 假语音挡下了几次浏览器语音（一次都没交出去）
     out.sfx = document.body.dataset.sfx || '';       // 'el' 录好的音效读齐了；'synth' 没读齐、用的是合成音；空着是自检跑完时还没读完（快进时间时常见，不算错）
+    // 「不知道」键（2026-11-28）：选择题点一次、输入题点一次 + 两次空回车（中途打字取消、离开页面清掉），
+    // 核对存进文件的记录（ok: false, ans: '不知道', dk: 1）、accepts 含 dk、题目回到本阶段队尾、答错文案改写为「你点了不知道」。
+    {
+      const keep = {log, pickRecs, extra, dayMin, summaryFired, answeredThisVisit, mode, group};
+      try {
+        log = []; pickRecs = []; extra = 0; dayMin = 0; summaryFired = false; answeredThisVisit = false; mode = 'day'; group = null;
+        recompute(); renderHome();
+        await startVia(tCard, '今天的课表');
+        const findType = async want => {
+          for (let g = 0; cur && cur.item.type !== want && g < 120; g++) {
+            const it = cur.item;
+            if (it.type === 'choice') click($$('.opt').find(b => b.dataset.v === it.answer));
+            else { inBox.value = it.accept[0]; inForm.requestSubmit(); }
+            click(nextBtn);
+          }
+          return cur && cur.item.type === want;
+        };
+        // 1. 选择题点「不知道」
+        const hasChoice = await findType('choice');
+        const cId = hasChoice ? cur.item.id : '', cIdx = sess.cur, n0 = log.length;
+        ck('dk-btn-choice', hasChoice && !dkRow.hidden && !dkBtn.hidden && dkBtn.textContent === '不知道' && dkHint.hidden && !dkBtn.hasAttribute('data-v'),
+          `${hasChoice} ${dkRow.hidden} ${dkBtn.textContent}`);
+        if (hasChoice) {
+          click(dkBtn);
+          const rec = log[n0], q = sess.phases[cIdx].queue;
+          ck('dk-choice', locked && dkRow.hidden && !qWhy.hidden && !nextBtn.hidden && log.length === n0 + 1 &&
+            rec.item === cId && rec.ok === false && rec.ans === '不知道' && rec.dk === 1 &&
+            q.length >= 2 && q[0].id !== cId && q[q.length - 1].id === cId &&
+            prevHTML(lastAns).includes('你点了不知道') && !prevHTML(lastAns).includes('你答了'),
+            JSON.stringify({rec, q0: q[0] && q[0].id, qEnd: q[q.length - 1] && q[q.length - 1].id}));
+          click(nextBtn);
+        }
+        // 2. 输入题：空点两次「确定」不出提示也不存记录；空回车一次出提示 → 打字取消 → 再空回车一次 → 进学习页再回来清掉 → 连续两次空回车触发不知道
+        const hasInput1 = await findType('input');
+        const iId1 = hasInput1 ? cur.item.id : '', iIdx1 = sess.cur, n1 = log.length;
+        if (hasInput1) {
+          inBox.value = '';
+          const goBtn = $('inGo');
+          click(goBtn); click(goBtn);
+          inForm.requestSubmit(goBtn); inForm.requestSubmit(goBtn);
+          ck('dk-ingo-empty', !locked && log.length === n1 && dkHint.hidden && !dkArmed,
+            JSON.stringify({locked, n: log.length, n1, hintHidden: dkHint.hidden, dkArmed}));
+          press('Enter', inBox);
+          const armed1 = !locked && log.length === n1 && !dkHint.hidden && dkHint.textContent === '再按一次回车算不知道';
+          inBox.value = 'あ'; inBox.dispatchEvent(new Event('input', {bubbles: true}));
+          const cancelled = dkHint.hidden && !dkArmed;
+          inBox.value = ''; inBox.dispatchEvent(new Event('input', {bubbles: true}));
+          press('Enter', inBox);
+          const armed2 = !locked && log.length === n1 && !dkHint.hidden;
+          openPage(pageOf(cur.item)); await tick(OUT_MS + 60);
+          const clearedAway = view === 'learn' && dkHint.hidden && !dkArmed;
+          click(back); await tick(OUT_MS + 120);
+          const clearedBack = view === 'play' && dkHint.hidden && !dkArmed && !locked && log.length === n1;
+          inBox.value = ''; press('Enter', inBox);
+          const armed3 = !locked && !dkHint.hidden && log.length === n1;
+          // 提示已出时点「确定」也不触发不知道
+          click(goBtn);
+          const armedAfterGo = !locked && log.length === n1 && !dkHint.hidden && dkArmed;
+          press('Enter', inBox);
+          const rec = log[n1], q = sess.phases[iIdx1].queue;
+          ck('dk-enter', armed1 && cancelled && armed2 && clearedAway && clearedBack && armed3 && armedAfterGo &&
+            locked && dkRow.hidden && dkHint.hidden && !qWhy.hidden && log.length === n1 + 1 &&
+            rec.item === iId1 && rec.ok === false && rec.ans === '不知道' && rec.dk === 1 &&
+            q.length >= 2 && q[0].id !== iId1 && q[q.length - 1].id === iId1,
+            JSON.stringify({armed1, cancelled, armed2, clearedAway, clearedBack, armed3, armedAfterGo, rec}));
+          click(nextBtn);
+        } else { ck('dk-ingo-empty', false, '没遇到输入题'); ck('dk-enter', false, '没遇到输入题'); }
+        // 3. 输入题直接点「不知道」按钮
+        const hasInput2 = await findType('input');
+        const iId2 = hasInput2 ? cur.item.id : '', iIdx2 = sess.cur, n2 = log.length;
+        if (hasInput2) {
+          click(dkBtn);
+          const rec = log[n2], q = sess.phases[iIdx2].queue;
+          ck('dk-input-btn', locked && dkRow.hidden && !qWhy.hidden && log.length === n2 + 1 &&
+            rec.item === iId2 && rec.ok === false && rec.ans === '不知道' && rec.dk === 1 &&
+            q.length >= 2 && q[0].id !== iId2 && q[q.length - 1].id === iId2,
+            JSON.stringify({rec, qEnd: q[q.length - 1] && q[q.length - 1].id}));
+        } else ck('dk-input-btn', false, '没遇到第二道输入题');
+        renderWrongs();
+        ck('dk-wrongs-text', wList.textContent.includes('你点了不知道') && !wList.textContent.includes('你答了「不知道」'), wList.textContent.slice(0, 80));
+        await toHome(back);
+        await settle();
+        const diskDk = await (await fetch('/api/state')).json();
+        const savedDk = diskDk.log.filter(r => r.dk === 1 && r.ok === false && r.ans === '不知道');
+        ck('dk-disk', Array.isArray(diskDk.accepts) && diskDk.accepts.includes('dk') &&
+          [cId, iId1, iId2].every(id => savedDk.some(r => r.item === id)),
+          JSON.stringify({accepts: diskDk.accepts, saved: savedDk.map(r => r.item)}));
+        out.dk = {choice: cId, inputEnter: iId1, inputBtn: iId2, onDisk: savedDk.length};
+      } finally {
+        log = keep.log; pickRecs = keep.pickRecs; extra = keep.extra; dayMin = keep.dayMin;
+        summaryFired = keep.summaryFired; answeredThisVisit = keep.answeredThisVisit; mode = keep.mode; group = keep.group;
+        recompute(); renderHome();
+      }
+    }
+    // 先出新题（&newfirst，2026-11-28）：在测试进度上种 3 道昨天答错的文法题（保证今天到期，不受 firstGap/probeWait 影响），
+    // 走完一整份「新的 → 热身 → 剩下的新题」课表，核对阶段先后、每阶段题数、颜色、复习换阶段台词不带「先」、每次换阶段横幅序号从旧到新滚。
+    if (Core.newFirstOf(cfg.engine) > 0) {
+      const nf = Core.newFirstOf(cfg.engine);
+      const WANT_HUE = {first: 'var(--lv3)', review: 'var(--lv3)', vocab: 'var(--hot)', grammar: 'var(--hot2)', listening: 'var(--cool)'};
+      const keep = {log, pickRecs, extra, dayMin, summaryFired, answeredThisVisit, mode, group, fetch: window.fetch};
+      const yDay = Core.addDays(today, -1);
+      const revItems = pool().filter(i => i.skill === 'grammar').slice(0, 3);
+      const yLog = revItems.map((it, idx) => ({t: Date.now() - 864e5 + idx * 1000, d: yDay, item: it.id, ok: false, ans: 'x', ms: 3000}));
+      window.fetch = (u, o) => (o && o.method === 'POST' && String(u).includes('/api/review')
+        ? Promise.resolve(new Response('{"ok":true}', {status: 200, headers: {'Content-Type': 'application/json'}}))
+        : keep.fetch(u, o));
+      try {
+        log = yLog; pickRecs = yLog; extra = 0; dayMin = 0; summaryFired = false; answeredThisVisit = false; mode = 'day'; group = null;
+        recompute(); renderHome();
+        const offCfg = Object.assign({}, cfg, {engine: Object.assign({}, cfg.engine, {newFirst: 0})});
+        const planOff = Core.buildPlan(pool(), pickRecs, today, offCfg, 0, 0);
+        const wantNew = planOff.phases.filter(p => p.key !== 'review').reduce((s, p) => s + p.items.length, 0);
+        const wantPhases = dayPlan.phases.map(p => [p.key, p.name, p.items.length]);
+        const keys = dayPlan.phases.map(p => p.key);
+        const tailN = dayPlan.phases.slice(2).reduce((s, p) => s + p.items.length, 0);
+        ck('nf-order', keys[0] === 'first' && keys[1] === 'review' && keys.length >= 3 && new Set(keys).size === keys.length, keys.join());
+        ck('nf-counts', dayPlan.phases[0].name === '新的' && dayPlan.phases[0].items.length === Math.min(nf, wantNew) &&
+          dayPlan.phases[1].items.length === revItems.length && tailN > 0 && dayPlan.phases[0].items.length + tailN === wantNew && dayPlan.total === planOff.total,
+          JSON.stringify(wantPhases));
+        ck('nf-home-chips', tCard.textContent.includes(`新的${dayPlan.phases[0].items.length}`) && tCard.textContent.includes(`热身${revItems.length}`), tCard.textContent.slice(0, 80));
+        await startVia(tCard, '今天的课表');
+        ck('nf-start', barList() === dayPlan.phases.map(p => p.name).concat('结算').join(',') && curText() === `新的0/${dayPlan.phases[0].items.length}` &&
+          VIEWS.play.style.getPropertyValue('--pc') === WANT_HUE.first && VIEWS.play.style.getPropertyValue('--pon') === 'var(--on-fill)' && bTitle.textContent === '开局',
+          `${barList()} | ${curText()} | ${VIEWS.play.style.getPropertyValue('--pc')} | ${bTitle.textContent}`);
+        const visited = [], banners = [];
+        let lastI = -1;
+        for (let g = 0; cur && g < 300; g++) {
+          if (sess.cur !== lastI) {
+            const ph = sess.phases[sess.cur];
+            visited.push([ph.key, ph.total]);
+            if (lastI >= 0) {
+              const fromTxt = bTag.textContent, titleTxt = bTitle.textContent, jaTxt = bJa.textContent;
+              // 每个阶段都实测滚动以后的 DOM 读数，并核对当前阶段颜色变量
+              await tick(1100);
+              const toTxt = bTag.textContent, pcVal = VIEWS.play.style.getPropertyValue('--pc');
+              banners.push({from: lastI + 1, to: sess.cur + 1, title: titleTxt, ja: jaTxt, tag0: fromTxt, tag1: toTxt, pc: pcVal});
+              ck(`nf-banner-${ph.key}`, titleTxt === ph.name && fromTxt === `${lastI + 1}/${plan.phases.length + 1}` &&
+                toTxt === `${sess.cur + 1}/${plan.phases.length + 1}` && pcVal === WANT_HUE[ph.key] &&
+                (ph.key !== 'review' || !/^(まずは|復習から)/.test(jaTxt)),
+                JSON.stringify(banners[banners.length - 1]));
+            }
+            lastI = sess.cur;
+          }
+          const it = cur.item;
+          if (it.type === 'choice') click($$('.opt').find(b => b.dataset.v === it.answer));
+          else { inBox.value = it.accept[0]; inForm.requestSubmit(); }
+          click(nextBtn);
+        }
+        await tick(900);
+        ck('nf-done', sess.done && sess.cleared === plan.total && !sumEl.hidden && qText.textContent === '今天的份做完了' &&
+          JSON.stringify(visited) === JSON.stringify(plan.phases.map(p => [p.key, p.items.length])), JSON.stringify({visited, cleared: sess.cleared, total: plan.total}));
+        out.newFirst = {nf, phases: wantPhases, banners, done: sess.done, cleared: sess.cleared};
+        await toHome(toHomeBtn);
+        await settle();
+      } finally {
+        window.fetch = keep.fetch;
+        log = keep.log; pickRecs = keep.pickRecs; extra = keep.extra; dayMin = keep.dayMin;
+        summaryFired = keep.summaryFired; answeredThisVisit = keep.answeredThisVisit; mode = keep.mode; group = keep.group;
+        recompute(); renderHome();
+      }
+    }
     if (fails.length) out.fails = fails;
     out.ok = out.done && out.cleared === out.planned && out.firstRound === out.total && used.click > 0 && used.key > 0 && used.form > 0 && used.nextBtn > 0 && used.enter > 0 && used.listen > 0 && out.listenLogged && out.topOk && out.sumOk && out.flagOk && used.down > 0 && planShown &&
       wrongChoice && wrongTyped && digitIgnored === true && saveFail === true && out.onDisk && out.pending === 0 && out.wrong === 2 && out.mapShown &&
