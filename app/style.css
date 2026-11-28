@@ -357,11 +357,11 @@ b.a{font-weight:700;color:var(--hot2)}
 /* 知识点卡片：做题时收起，结算时放在结算卡右边那一块（2026-11-14 他定的）。结算时题目卡分两栏：左边是标题和几个数，右边是卡片 */
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;align-content:start;overflow-y:auto;max-height:440px;min-width:0;padding:2px}
 .q.end{grid-template-columns:minmax(0,20em) minmax(0,1fr);grid-template-rows:auto auto auto auto minmax(0,1fr) auto;column-gap:28px;grid-template-areas:"v v" "m m" "t c" "s c" "w c" "f f"}
-.q.end:has(>#endProg:not([hidden])){grid-template-rows:auto auto auto auto minmax(0,1fr) auto auto;grid-template-areas:"v v" "m m" "t c" "s c" "w c" "p p" "f f"}
-.q.end>.voice{grid-area:v}.q.end>.q-meta{grid-area:m}.q.end>.q-text{grid-area:t}.q.end>.sum{grid-area:s}.q.end>.weak{grid-area:w}.q.end>.endside{grid-area:c}.q.end>.endprog{grid-area:p}.q.end>.q-foot{grid-area:f}
+.q.end.has-prog{grid-template-rows:auto auto auto auto minmax(0,1fr) auto auto;grid-template-areas:"v v" "m m" "t c" "s c" "w c" "p p" "f f"}
+.q.end>.voice{grid-area:v}.q.end>.q-meta{grid-area:m}.q.end>.q-text{grid-area:t}.q.end>.sum{grid-area:s}.q.end>.weak{grid-area:w}.q.end>.endside{grid-area:c}.q.end.has-prog>.endprog{grid-area:p}.q.end>.q-foot{grid-area:f}
 .q.end>.q-hint{display:none}
 .card .up{font:700 var(--fs-read)/1.4 var(--zh);background:var(--on);color:var(--c);padding:1px 8px;margin-left:auto}
-@media (max-width:760px){.q.end{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-template-areas:"v" "m" "t" "s" "w" "c" "f"}.q.end:has(>#endProg:not([hidden])){grid-template-rows:none;grid-template-areas:"v" "m" "t" "s" "w" "c" "p" "f"}.cards{max-height:none}}
+@media (max-width:760px){.q.end{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-template-areas:"v" "m" "t" "s" "w" "c" "f"}.q.end.has-prog{grid-template-rows:none;grid-template-areas:"v" "m" "t" "s" "w" "c" "p" "f"}.cards{max-height:none}}
 
 /* 乙：今天课表结算页的「这周的长进」（照 style-sample/progress.html，跨两栏排在操作按钮上方；摸底/加练/自选/练这 N 题不出） */
 .endprog{border-top:2px solid var(--line);padding-top:16px;display:grid;gap:12px;min-width:0}

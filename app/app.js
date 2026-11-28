@@ -895,7 +895,7 @@ function showCards(justDone, ups) {
 function clearPanel() {
   clearTimeout(advT); stopCount(); disarmDk();
   for (const n of [qTag, listenEl, opts, inForm, dkRow, sumEl, weakEl, qScript, qWhy, moreBtn, toHomeBtn, nextBtn, flagBox, endSide, endProg]) n.hidden = true;   // 知识点卡片和「这周的长进」做题时收起，结算时才出来
-  qBox.classList.remove('end');
+  qBox.classList.remove('end', 'has-prog');
   qNo.textContent = ''; qHint.textContent = ''; qWhy.className = 'q-why';
 }
 function message(title, hint) {
@@ -1825,6 +1825,7 @@ function renderEndProgress(data) {
       (rest ? `<span class="long-more">${rest}</span>` : '');
   }
   endProg.hidden = false;
+  qBox.classList.add('has-prog');
 }
 function renderProgress() {
   const data = progressData();
@@ -2522,7 +2523,7 @@ async function selfTest() {
       const g = await runGroup('place', true);
       await tick(150);   // 等顶上的数字滚完
       const sumShown = !sumEl.hidden && !toHomeBtn.hidden && qText.textContent === '这一组摸完了';
-      ck('place-no-endprog', endProg.hidden);
+      ck('place-no-endprog', endProg.hidden && !qBox.classList.contains('has-prog'));
       out.place = {total, asked: g.seen.length, distinct: new Set(g.seen).size, recs: g.recs.length,
         fields: g.recs.every(r => r.place === 1 && r.drill === undefined), firstWrong: g.recs[0] && g.recs[0].ok === false,
         known: sess.known, unknown: sess.unknown, left: placeLeft(), left0, sumShown, top: vDone.textContent};
@@ -2651,7 +2652,7 @@ async function selfTest() {
       out.weakRows = lis.map((li, k) => `${names[k]} ${nums[k]}`);
       ck('end-weak', !weakEl.hidden && weakEl.querySelector('h2').textContent === '今天答错过' && names.length === want.size && names.every(x => want.has(x))
         && nums.reduce((a, b) => a + b, 0) === total && nums.every((x, k) => x >= 1 && (k === 0 || nums[k - 1] >= x)) && !/ · /.test(weakEl.textContent), JSON.stringify(out.weakRows));
-      ck('end-prog', !endProg.hidden && !endProg.hasAttribute('data-v') && endProg.querySelector('h2').textContent === '这周的长进' &&
+      ck('end-prog', !endProg.hidden && qBox.classList.contains('has-prog') && !endProg.hasAttribute('data-v') && endProg.querySelector('h2').textContent === '这周的长进' &&
         cbList.textContent.trim().length > 0 && longRow.textContent.includes('隔得最久还记得的') &&
         document.documentElement.scrollWidth <= innerWidth + 1, `${endProg.hidden} ${cbList.textContent.slice(0, 40)}`);
     }
@@ -2806,7 +2807,7 @@ async function selfTest() {
       const g = await runGroup('drill', false);
       out.drill = {total: dn, asked: g.seen.length, recs: g.recs.length, fields: g.recs.every(r => r.drill === 1 && r.place === undefined),
         sumShown: !sumEl.hidden && qText.textContent === '这一组加练做完了'};
-      ck('drill-no-endprog', endProg.hidden);
+      ck('drill-no-endprog', endProg.hidden && !qBox.classList.contains('has-prog'));
       out.drill.again = !moreBtn.hidden;   // 候选只有一组时，做完不该再有「再来一组」
       await toHome(toHomeBtn);
       out.drill.dayKept = mode === 'day' && dayNow() === day0 && dayState() === 'done';
@@ -2863,7 +2864,7 @@ async function selfTest() {
         skill: g.seen.every(id => content.items.find(i => i.id === id).skill === sel.skill),
         learned: g.seen.every(id => g.recs.some(r => r.item === id) && log.some(r => r.item === id && !r.drill)),
         sumShown: !sumEl.hidden && qText.textContent === '这一组自选练习做完了'};
-      ck('custom-no-endprog', endProg.hidden);
+      ck('custom-no-endprog', endProg.hidden && !qBox.classList.contains('has-prog'));
       await toHome(toHomeBtn);
       out.custom.dayKept = dayNow() === day0;
       out.custom.saved = (() => { try { return JSON.parse(localStorage.getItem('customSel')).scope === 'all'; } catch (e) { return false; } })() && $('eCustomA').textContent.startsWith('上次 ');
@@ -2892,7 +2893,7 @@ async function selfTest() {
       const g = await runGroup('focus', false);
       out.focus = {total: want.total, asked: new Set(g.seen).size, recs: g.recs.length, fields: g.recs.every(r => r.drill === 1 && r.place === undefined),
         only: g.seen.every(id => ids.includes(id)), sumShown: !sumEl.hidden && qText.textContent === '这一组加练做完了' && moreBtn.hidden};
-      ck('focus-no-endprog', endProg.hidden);
+      ck('focus-no-endprog', endProg.hidden && !qBox.classList.contains('has-prog'));
       await toHome(toHomeBtn);
       out.focus.dayKept = dayNow() === day0 && dayState() === 'done';
       // 刚练完：再进这个词的页，按钮灰着，写着今天练过了
