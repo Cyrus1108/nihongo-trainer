@@ -42,6 +42,9 @@
   // 同一个词一天只出一道题（cfg.engine.oneWord，2026-11-17 加的）：写 true 才算开。只管今天的课表（buildPlan），
   // 加练、自选练习、学习页的「练这 N 题」、摸底一律不变。「同一个词」只看单词题，按 wordKey 认。
   const oneWordOn = eng => !!(eng && eng.oneWord === true);
+  // 今天的课表先出几道新题（cfg.engine.newFirst，2026-11-28 加的）：1 以上的整数才算开，其余（不写、0、小数、字符串、没有 engine）当没开，返回 0。
+  // 开着时复习和各技能新题的集合与各自先后都不变，只按 单词、文法、听力 轮流取出前 N 道新题排在复习前面，剩下的新题排在复习后面。
+  const newFirstOf = eng => (eng && Number.isInteger(eng.newFirst) && eng.newFirst >= 1 ? eng.newFirst : 0);
 
   /* ---------- 整理作答记录 ----------
      所有读记录的地方都先过它（页面开机、教练周报、模拟）。排程只看记录的先后，不读 t，所以先后要在这里定好。
@@ -192,14 +195,14 @@
      第一次答对隔几天（firstGap，规整以后的数）、一个词一天一道开没开（oneWord；它不改重算，放进来只是为了换开关时一定重算）。
      比一遍是几千、几万次引用比较，比重算便宜得多。只记最近的一份。
      记住的结果只读：拿到的人只查不改（step 会原地改状态，所以「现在的状态」照旧每次整份重放，不从这里接着放）。 */
-  // 摸底答错的等这个词学过再回来（probeWait，只在摸底开着时算数，规整成 true/false）也在键里。
-  function memoKey(items, recs, today, eng) { return {items: items.slice(), recs, today, sched: drillMode(eng), pon: placeOn(eng), fg: firstGapOf(eng), ow: oneWordOn(eng), pw: probeWaitOn(eng)}; }
+  // 摸底答错的等这个词学过再回来（probeWait，只在摸底开着时算数，规整成 true/false）、先出几道新题（newFirst，规整以后的数，换开关时重算）也在键里。
+  function memoKey(items, recs, today, eng) { return {items: items.slice(), recs, today, sched: drillMode(eng), pon: placeOn(eng), fg: firstGapOf(eng), ow: oneWordOn(eng), pw: probeWaitOn(eng), nf: newFirstOf(eng)}; }
   function sameArr(a, b) {
     if (a.length !== b.length) return false;
     for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
     return true;
   }
-  const sameKey = (a, b) => a.today === b.today && a.sched === b.sched && a.pon === b.pon && a.fg === b.fg && a.ow === b.ow && a.pw === b.pw && sameArr(a.items, b.items) && sameArr(a.recs, b.recs);
+  const sameKey = (a, b) => a.today === b.today && a.sched === b.sched && a.pon === b.pon && a.fg === b.fg && a.ow === b.ow && a.pw === b.pw && a.nf === b.nf && sameArr(a.items, b.items) && sameArr(a.recs, b.recs);
   // 今天开始时：今天以前的记录（按原来的先后）和重放出来的状态。buildPlan 和弱项分（weakBefore）用。
   // 弱项分用到时才算，记在同一份上（weak）。
   let startMemo = null;
@@ -486,12 +489,36 @@
     const {pools, fresh, have} = res;
     for (const i of unseen) if (tried.has(i.id) && !have.has(i.id) && fresh[i.skill]) fresh[i.skill].push(i);
 
-    const phases = [
-      {key: 'review', name: '热身', items: review},
-      {key: 'vocab', name: '单词', items: fresh.vocab},
-      {key: 'grammar', name: '文法', items: fresh.grammar},
-      {key: 'listening', name: '听力', items: fresh.listening},
-    ].filter(p => p.items.length);
+    const nf = newFirstOf(eng);
+    let phases;
+    if (!nf) {
+      phases = [
+        {key: 'review', name: '热身', items: review},
+        {key: 'vocab', name: '单词', items: fresh.vocab},
+        {key: 'grammar', name: '文法', items: fresh.grammar},
+        {key: 'listening', name: '听力', items: fresh.listening},
+      ].filter(p => p.items.length);
+    } else {
+      const head = {vocab: 0, grammar: 0, listening: 0};
+      let took = 0;
+      while (took < nf) {
+        let moved = false;
+        for (const k of SKILLS) {
+          if (took >= nf) break;
+          if (head[k] < fresh[k].length) { head[k]++; took++; moved = true; }
+        }
+        if (!moved) break;
+      }
+      phases = [
+        {key: 'vocab', name: '单词', items: fresh.vocab.slice(0, head.vocab)},
+        {key: 'grammar', name: '文法', items: fresh.grammar.slice(0, head.grammar)},
+        {key: 'listening', name: '听力', items: fresh.listening.slice(0, head.listening)},
+        {key: 'review', name: '热身', items: review},
+        {key: 'vocab', name: '单词', items: fresh.vocab.slice(head.vocab)},
+        {key: 'grammar', name: '文法', items: fresh.grammar.slice(head.grammar)},
+        {key: 'listening', name: '听力', items: fresh.listening.slice(head.listening)},
+      ].filter(p => p.items.length);
+    }
     const picked = fresh.vocab.length + fresh.grammar.length + fresh.listening.length;
     // moreNew：「再来一组」还能加进几道新题。oneWord 开着时，可能还有没学过的题，但它们的词今天已经有题了，加不进来，这些不算。
     let moreNew = ow ? SKILLS.reduce((n, k) => n + pools[k].filter(i => !have.has(i.id) && !tried.has(i.id)).length, 0) : unseen.length - picked;
@@ -874,7 +901,8 @@
        engine.drill      加练记录怎么算：'stats'（默认，只计入统计）或 'schedule'（当成正式复习），见 drillMode
        engine.drillSize  加练一组几题，默认 10
        engine.firstGap   1 以上的整数：第一次见就答对的题隔这么多天再来（不写是明天），见 firstGapOf
-       engine.oneWord    true：今天的课表里同一个词只出一道单词题，见 oneWordOn 和 buildPlan */
+       engine.oneWord    true：今天的课表里同一个词只出一道单词题，见 oneWordOn 和 buildPlan
+       engine.newFirst   1 以上的整数：今天的课表先按技能轮流排出这么多道新题，再复习，再排剩下的新题，见 newFirstOf */
   const HALF_LIFE = 14;               // 14 天前的作答，分量减半
   const FRESH_WEIGHT = 0.5;           // 第一次见就答错，多半是还没学，分量减半
   const LAPSE_COST = 1.3;             // 答对过又答错，比一般的错更说明没记牢
@@ -1278,7 +1306,7 @@
 
   return {LEARNED_AT, wordStats, wordKey, wordGroups, planValue, planDayFor, planStatus, planReport, rubyParts, rubySplit, furiPlain, showParts, showPlain,
           tidyLog, pickLog, INTERVALS, MATURE, LEVELS, localDay, addDays, dayDiff, nextInterval, replay, itemMastery, levelOf, levelProgress,
-          pointStats, focusOrder, buildPlan, sessionState, streak, norm, checkAnswer, seededShuffle, mergePacks, validateContent, checkLearn, LEARN,
+          pointStats, focusOrder, buildPlan, sessionState, newFirstOf, streak, norm, checkAnswer, seededShuffle, mergePacks, validateContent, checkLearn, LEARN,
           ENGINE, isDrill, drillMode, weakness, activeLessons, buildDrill, drillState, leeches, retention, forecast, dailyStats,
           isPlace, placeOn, placeGap, buildPlacement, placeState, placementStats,
           SEC, minutesOf, itemsIn, minutesFor};
