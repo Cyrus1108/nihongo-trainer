@@ -12,7 +12,9 @@ Cyrus 每天用的日语学习工具，目标是 2027 年 12 月考过 N2（考�
 - **各模型的分工（他定的）**：简单的任务（搜索、快速查看、爬网页找资料）交给 Hydrogen 或 Sonnet；看图片交给 Hydrogen 或 Neon（主导认为 Sonnet、Opus 更好时也可以）；写代码交给 Opus（力度 High）或 Gemini 的 Neon、Carbon（力度 High）；做决策的是主导（Fable 5.2）。这一条盖过下面「谁负责什么」里写的 Opus medium。
 - Gemini 的模型经 Orca 调：`orca orchestration worker-start --environment local --agent antigravity --model gemini-4-<neon|hydrogen|carbon> --effort high --worktree current --spec-file <文件>`，做完 Orca 会叫醒主导。它们不占 Claude 的额度。
   **Antigravity 里还有另一份 Claude 的额度**（他 11-28 说的，当时都是 100%）：`--model claude-opus-5-5`、`claude-sonnet-5-5`（力度 low 到 high），另有 `gemini-3.8-flash`、`gpt-oss-120b-medium`。Claude Code 这边的周额度紧的时候，要 Opus、Sonnet 做的活走这条路，同样是 Orca worker。
-  它们的工作目录就是这个仓库，读得到 `content-private/`：任务说明里写明不许读它和 `progress/`，材料能拷到仓库外就拷出去再指给它。
+  它们的工作目录就是这个仓库，读得到 `content-private/`：任务说明里写明不许读它和 `progress/`。
+  **材料不用先拷到仓库外面**（2026-11-28 晚他说的，原话：「不需要先拷贝一次，这样很耗token，直接在仓库读就ok了」）。让它们直接读仓库里的文件，盲测和判卷也一样，不为了「不让它看到」把东西挪到仓库外面。他的道理（原话）：「如果说它能够遵守你给的约束，那么就算是在仓库里面做，你告诉它不能看答案，那他就不会看，如果它能够看到整台电脑，那么就算你拷贝出来他一样可以进仓库看。」所以管用的只有两样：任务说明里写明不许读什么；答案表不要放在任务要它打开的那个文件夹里（免得它照常列目录时顺手看到）。
+  他同一天还连了 Grok（`--agent grok --model grok-4.7`，免费档，一天 60 万词元，两件活没交东西就用光了）和 OpenCode 的免费方案（`--agent opencode --model opencode/big-pickle` 或 `opencode/deepseek-v4.1-flash-free`；`anthropic/`、`openai/` 开头的型号会扣他的 API 钱，没有他明说不许用）。摸底的结果在 `docs/学习体验-目标与验收.md`。
 
 ## 怎么跑
 

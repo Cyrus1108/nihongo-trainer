@@ -1323,6 +1323,233 @@
     }, pon ? {place: D.place} : {}));
   }
 
+  /* 进步读数：给「看得见的进步」那一页用的全部数字（2026-11-28 从 tools/progress_stats.mjs 搬进来的，口径以那个脚本为准）。
+     items 是 mergePacks 出来的题；log 是已经过了 tidyLog 的全部记录（和 dailyStats、streak 一样，这里不再整理，也不看 pick）；
+     today 是 YYYY-MM-DD，只看参数，不读时钟。纯函数：不改传进来的 items、log，同样的输入给同样的输出。
+     可选 opts（都不给时和开关全关、没丢记录一样）：
+       engine：cfg.engine。加练记不记进排程、摸底、firstGap 都会影响重放和每日统计，要和页面、脚本用同一份配置。
+       dropped：整理记录时丢掉的条数 {bad, dup, future}。log 已经整理过，这里看不到，由调用方给；不给就是 0。
+     返回：meta（今天、第一天、记录条数、来了几天、丢掉的、题库里没有的题）、current（连续天数、学会的词）、
+     thisWeek（近 7 天）、days（从第一天到今天，没来的天也有一格）、weeks（自然周，周一起）、
+     comebacks（翻盘的题）、words（词的四步、摸底认得）、grammar（文法各等级的知识点）、longestRecall（隔得最久还记得的 5 次）。 */
+  function progress(items, log, today, opts) {
+    const eng = (opts && opts.engine) || null;
+    const dropped = Object.assign({bad: 0, dup: 0, future: 0}, (opts && opts.dropped) || {});
+    const itemById = new Map(items.map(i => [i.id, i]));
+    const state = replay(log, undefined, eng, items);
+    const weekdayOf = d => { const [y, m, dd] = parts(d); return new Date(y, m - 1, dd).getDay(); }; // 0=日..6=六
+    const mondayOf = d => { const w = weekdayOf(d); return addDays(d, w === 0 ? -6 : 1 - w); };
+    const displayQ = it => {
+      if (!it) return '';
+      if (it.skill === 'listening' && it.script) return it.script;
+      return String(it.q || '');
+    };
+
+    // 1. 每天（从第一条记录那天到 today，没来的天也有一格）
+    const dailyMap = new Map(dailyStats(log, eng).map(x => [x.d, x]));
+    const firstDay = log.length ? log[0].d : today;
+    const spanDays = Math.max(0, dayDiff(firstDay, today));
+    const days = [];
+    for (let i = 0; i <= spanDays; i++) {
+      const d = addDays(firstDay, i);
+      const x = dailyMap.get(d);
+      if (!x) {
+        days.push({
+          d, came: false, answers: 0, fresh: 0, review: 0,
+          distinct: 0, firstOk: 0, firstOkRate: null, ms: 0, minutes: 0,
+        });
+      } else {
+        days.push({
+          d, came: true, answers: x.answers, fresh: x.fresh, review: x.review,
+          distinct: x.distinct, firstOk: x.firstOk,
+          firstOkRate: x.distinct ? Math.round(1000 * x.firstOk / x.distinct) / 1000 : null,
+          ms: x.ms, minutes: Math.round(x.ms / 60000),
+        });
+      }
+    }
+
+    // 2. 翻盘的题：首次作答（当天第一次）答错，后来隔至少 1 天再出现时当天第一次就答对；每题按最早翻盘那一天计一次
+    const firstPerDayByItem = new Map();
+    for (const r of log) {
+      let dm = firstPerDayByItem.get(r.item);
+      if (!dm) firstPerDayByItem.set(r.item, dm = new Map());
+      if (!dm.has(r.d)) dm.set(r.d, r);
+    }
+    const allComebacks = [];
+    let cbFromPlace = 0, cbFromDrill = 0;
+    for (const [id, dm] of firstPerDayByItem) {
+      const ds = [...dm.keys()].sort();
+      if (ds.length < 2) continue;
+      const f0 = dm.get(ds[0]);
+      if (f0.ok) continue;
+      for (let i = 1; i < ds.length; i++) {
+        const fi = dm.get(ds[i]);
+        if (fi.ok && dayDiff(ds[0], ds[i]) >= 1) {
+          const it = itemById.get(id);
+          if (isPlace(f0)) cbFromPlace++;
+          if (isDrill(f0) || isDrill(fi)) cbFromDrill++;
+          allComebacks.push({
+            item: id,
+            q: it ? displayQ(it) : id,
+            answer: it ? String(it.answer || '') : '',
+            skill: it ? it.skill : '',
+            wrongDay: ds[0],
+            rightDay: ds[i],
+            gap: dayDiff(ds[0], ds[i]),
+            rightT: fi.t,
+          });
+          break;
+        }
+      }
+    }
+    allComebacks.sort((a, b) => b.rightDay.localeCompare(a.rightDay) || b.rightT - a.rightT);
+
+    // 按自然周（周一起）汇总每周来了几天、新学多少、翻盘多少
+    const weekMap = new Map();
+    for (const day of days) {
+      const wk = mondayOf(day.d);
+      let w = weekMap.get(wk);
+      if (!w) weekMap.set(wk, w = { weekStart: wk, from: day.d, to: day.d, came: 0, answers: 0, fresh: 0, comebacks: 0, minutes: 0 });
+      w.to = day.d;
+      if (day.came) w.came++;
+      w.answers += day.answers;
+      w.fresh += day.fresh;
+      w.minutes += day.minutes;
+    }
+    for (const cb of allComebacks) {
+      const wk = mondayOf(cb.rightDay);
+      const w = weekMap.get(wk);
+      if (w) w.comebacks++;
+    }
+    const weeks = [...weekMap.values()].sort((a, b) => a.weekStart.localeCompare(b.weekStart));
+
+    // 近 7 天（today-6 到 today，与 coach.mjs「这一周」口径一致）
+    const week7From = addDays(today, -6);
+    const last7Days = [];
+    const dayByDate = new Map(days.map(x => [x.d, x]));
+    for (let i = 0; i < 7; i++) {
+      const d = addDays(week7From, i);
+      const x = dayByDate.get(d);
+      last7Days.push({
+        d, weekday: weekdayOf(d),
+        came: x ? x.came : false,
+        fresh: x ? x.fresh : 0,
+        answers: x ? x.answers : 0,
+      });
+    }
+    const thisWeekComebacks = allComebacks.filter(cb => cb.rightDay >= week7From && cb.rightDay <= today);
+    const todayRow = dayByDate.get(today) || { d: today, came: false, answers: 0, fresh: 0, review: 0, distinct: 0, firstOk: 0, firstOkRate: null, ms: 0, minutes: 0 };
+
+    // 3. 词的进度（全按实际隔了几天还答对算，严格嵌套：见过 ⊇ 隔天 ⊇ 隔三天以上 ⊇ 隔一周以上；摸底认得单独记）
+    const ws = wordStats(items, state);
+    const wg = wordGroups(items);
+    const itemToWord = new Map();
+    for (const [k, list] of wg) for (const it of list) itemToWord.set(it.id, k);
+    const lastDayByItem = new Map();
+    const seenWords = new Set();
+    const retained1dWords = new Set();
+    const retained3dWords = new Set();
+    const retained7dWords = new Set();
+    const longestCandidates = [];
+    for (const r of log) {
+      const wk = itemToWord.get(r.item);
+      if (wk) seenWords.add(wk);
+      const prev = lastDayByItem.get(r.item);
+      if (prev && r.ok) {
+        const gap = dayDiff(prev, r.d);
+        if (gap >= 1) {
+          const it = itemById.get(r.item);
+          longestCandidates.push({
+            item: r.item,
+            q: it ? displayQ(it) : r.item,
+            answer: it ? String(it.answer || '') : '',
+            prevDay: prev,
+            day: r.d,
+            gap,
+            t: r.t,
+          });
+          if (wk) {
+            retained1dWords.add(wk);
+            if (gap >= 3) retained3dWords.add(wk);
+            if (gap >= 7) retained7dWords.add(wk);
+          }
+        }
+      }
+      lastDayByItem.set(r.item, r.d);
+    }
+
+    // 4. 文法：各等级的知识点各几个。pointStats 要一份知识点表，这里按文法题引用的知识点现取（只要 id；
+    //    等级和见过几道都是从 items 和 state 算出来的，和把整份 points 传进去一样）
+    const grammarIds = new Set();
+    for (const it of items) if (it.skill === 'grammar') for (const pid of it.points) grammarIds.add(pid);
+    const ps = pointStats([...grammarIds].map(id => ({id})), items, state, today);
+    const byLevel = { 1: 0, 2: 0, 3: 0, 4: 0 };
+    let grammarSeen = 0, grammarUnseen = 0;
+    for (const pid of grammarIds) {
+      const o = ps.get(pid);
+      byLevel[o.level] = (byLevel[o.level] || 0) + 1;
+      if (o.seen > 0) grammarSeen++; else grammarUnseen++;
+    }
+
+    // 5. 隔得最久还记得的：答对作答中离上次作答隔最久的 5 次（按每道题取其最长一次，避免同题占多行）
+    longestCandidates.sort((a, b) => b.gap - a.gap || b.day.localeCompare(a.day) || b.t - a.t);
+    const seenLong = new Set(), longestRecall = [];
+    for (const x of longestCandidates) {
+      if (seenLong.has(x.item)) continue;
+      seenLong.add(x.item);
+      longestRecall.push({ item: x.item, q: x.q, answer: x.answer, prevDay: x.prevDay, day: x.day, gap: x.gap });
+      if (longestRecall.length >= 5) break;
+    }
+
+    return {
+      meta: {
+        today,
+        firstDay,
+        totalRecords: log.length,
+        activeDays: days.filter(x => x.came).length,
+        dropped: { bad: dropped.bad, dup: dropped.dup, future: dropped.future },
+        unknownItems: [...new Set(log.filter(r => !itemById.has(r.item)).map(r => r.item))].length,
+      },
+      current: {
+        streak: streak(log, today),
+        learnedWords: ws.learned,
+      },
+      thisWeek: {
+        from: week7From,
+        to: today,
+        todayFresh: todayRow.fresh,
+        cameDays: last7Days.filter(x => x.came).length,
+        days: last7Days,
+        comebacks: thisWeekComebacks.length,
+      },
+      days,
+      weeks,
+      comebacks: {
+        total: allComebacks.length,
+        fromPlace: cbFromPlace,
+        fromDrill: cbFromDrill,
+        byWeek: weeks.map(w => ({ weekStart: w.weekStart, from: w.from, to: w.to, count: w.comebacks })),
+        recent: allComebacks.slice(0, 8).map(({ rightT, ...rest }) => rest),
+      },
+      words: {
+        collected: ws.collected,
+        seen: seenWords.size,
+        retained1d: retained1dWords.size,
+        retained3d: retained3dWords.size,
+        retained7d: retained7dWords.size,
+        placed: ws.placed || 0,
+        learned: ws.learned,
+      },
+      grammar: {
+        total: grammarIds.size,
+        seen: grammarSeen,
+        unseen: grammarUnseen,
+        byLevel: [1, 2, 3, 4].map(lv => ({ level: lv, count: byLevel[lv] })),
+      },
+      longestRecall,
+    };
+  }
+
   /* 摸底的一组：还没摸过底的词的摸底题，按题库里的先后，一组 engine.placeSize 道（默认 40）。
      按「今天开始时还没摸过的」切组，当前组是第一组还没做完的，所以做到一半刷新还是同一组；一天里可以连做几组。
      每道题只问一次，答错不重问。不占每天的新题名额。摸底关着时返回空的一组。
@@ -1380,7 +1607,7 @@
   return {LEARNED_AT, wordStats, wordKey, wordGroups, planValue, planDayFor, planStatus, planReport, rubyParts, rubySplit, furiPlain, showParts, showPlain,
           tidyLog, pickLog, INTERVALS, MATURE, LEVELS, localDay, addDays, dayDiff, nextInterval, replay, itemMastery, levelOf, levelProgress,
           pointStats, focusOrder, buildPlan, sessionState, streak, norm, checkAnswer, seededShuffle, mergePacks, validateContent, checkLearn, LEARN,
-          ENGINE, isDrill, drillMode, weakness, activeLessons, buildDrill, drillState, leeches, retention, forecast, dailyStats,
+          ENGINE, isDrill, drillMode, weakness, activeLessons, buildDrill, drillState, leeches, retention, forecast, dailyStats, progress,
           isPlace, placeOn, placePerDayOf, placeGap, buildPlacement, placeState, placementStats,
           newFirstOf, SEC, minutesOf, itemsIn, minutesFor};
 });
