@@ -2562,3 +2562,110 @@ test('newFirst 开着：逐题作答（含答错重来）、再来一组、选�
     }
   }
 });
+
+/* ---------- 进步读数（Core.progress）：给「看得见的进步」那一页用的数 ---------- */
+const pRec = (d, item, ok, more) => Object.assign({t: 0, d, item, ok}, more || {});
+const pVocab = (id, word) => ({id, points: ['pV'], skill: 'vocab', mode: 'recog', type: 'choice', q: word, word, options: ['a', 'b'], answer: 'a', why: 'w', src: 's'});
+const pGram = id => ({id, points: ['pG'], skill: 'grammar', mode: 'recog', type: 'choice', q: '文' + id, options: ['a', 'b'], answer: 'a', why: 'w', src: 's'});
+// progress 收的是整理过的记录：t 各不相同、按 (日期, 时间) 排好
+const tidyP = (log, today) => Core.tidyLog(log.map((r, i) => Object.assign({}, r, {t: i + 1})), {today}).log;
+
+test('进步读数：没来的天也有一格；空记录、只有一天、今天没作答都不出错，数是 0', () => {
+  const items = [pGram('g1')];
+  const empty = Core.progress(items, [], D1);
+  assert.equal(empty.meta.today, D1);
+  assert.equal(empty.meta.firstDay, D1);
+  assert.equal(empty.meta.totalRecords, 0);
+  assert.equal(empty.meta.activeDays, 0);
+  assert.deepEqual(empty.days, [{d: D1, came: false, answers: 0, fresh: 0, review: 0, distinct: 0, firstOk: 0, firstOkRate: null, ms: 0, minutes: 0}]);
+  assert.equal(empty.current.streak, 0);
+  assert.equal(empty.comebacks.total, 0);
+  assert.deepEqual(empty.longestRecall, []);
+  assert.equal(empty.words.seen, 0);
+  assert.equal(empty.words.retained1d, 0);
+  assert.equal(empty.weeks.length, 1);
+  assert.equal(empty.thisWeek.comebacks, 0);
+
+  // 只有一天
+  const one = Core.progress(items, tidyP([pRec(D1, 'g1', true)], D1), D1);
+  assert.equal(one.days.length, 1);
+  assert.equal(one.days[0].came, true);
+  assert.equal(one.days[0].answers, 1);
+  assert.equal(one.days[0].fresh, 1);
+  assert.equal(one.weeks.length, 1);
+
+  // D1 有记录、今天（D4）没作答：中间两天和今天都有一格，came 是 false
+  const p = Core.progress(items, tidyP([pRec(D1, 'g1', true)], '2026-11-15'), '2026-11-15');
+  assert.deepEqual(p.days.map(x => x.d), ['2026-11-12', '2026-11-13', '2026-11-14', '2026-11-15']);
+  assert.deepEqual(p.days.map(x => x.came), [true, false, false, false]);
+  assert.equal(p.days[3].answers, 0);
+  assert.equal(p.thisWeek.todayFresh, 0);
+  assert.equal(p.meta.activeDays, 1);
+});
+
+test('进步读数：摸底的记录不算新学，也不当第一次见；摸底关着时照普通记录算', () => {
+  const items = [pVocab('v1', 'ねこ')];
+  const log = tidyP([pRec(D1, 'v1', true, {place: 1}), pRec(D2, 'v1', true)], D2);
+  const on = Core.progress(items, log, D2, {engine: {placement: true}});
+  assert.equal(on.days[0].answers, 1);
+  assert.equal(on.days[0].fresh, 0);   // 摸底不算新学
+  assert.equal(on.days[1].fresh, 0);
+  assert.equal(on.days[1].review, 1);  // 摸底那天算见过了，隔天算复习
+  const off = Core.progress(items, log, D2);
+  assert.equal(off.days[0].fresh, 1);
+  assert.equal(off.days[1].review, 1);
+});
+
+test('进步读数：翻盘要第一次作答答错、隔至少一天再出现时第一次就答对；同一天答对、先答对的都不算', () => {
+  const D4 = '2026-11-15';
+  const items = [pGram('g1'), pGram('g2'), pGram('g3'), pGram('g4'), pGram('g5')];
+  const log = tidyP([
+    pRec(D1, 'g1', false), pRec(D2, 'g1', true),                                  // 隔 1 天翻盘
+    pRec(D1, 'g2', false), pRec(D2, 'g2', false), pRec(D3, 'g2', true),           // 隔 2 天翻盘
+    pRec(D1, 'g3', false), pRec(D1, 'g3', true),                                  // 同一天答对：不算
+    pRec(D1, 'g4', true), pRec(D2, 'g4', true),                                   // 第一次就答对：不算
+    pRec(D1, 'g5', false), pRec(D2, 'g5', true), pRec(D3, 'g5', false), pRec(D4, 'g5', true),  // 只算最早那次
+  ], D4);
+  const p = Core.progress(items, log, D4);
+  assert.equal(p.comebacks.total, 3);
+  assert.deepEqual(p.comebacks.recent.map(x => [x.item, x.wrongDay, x.rightDay, x.gap]),
+    [['g2', D1, D3, 2], ['g5', D1, D2, 1], ['g1', D1, D2, 1]]);
+  assert.equal(p.comebacks.byWeek.reduce((n, w) => n + w.count, 0), 3);
+  assert.equal(p.thisWeek.comebacks, 3);
+});
+
+test('进步读数：词的四步一个套一个（见过 ⊇ 隔天 ⊇ 隔三天 ⊇ 隔一周），按实际隔了几天还答对算', () => {
+  const items = [pVocab('a1', 'いぬ'), pVocab('a2', 'いぬ'), pVocab('b1', 'ねこ'), pVocab('c1', 'とり')];
+  const log = tidyP([
+    pRec(D1, 'a1', true), pRec(D2, 'a2', true),                       // いぬ：隔 1 天
+    pRec('2026-11-16', 'a2', true),                                   // いぬ：隔 3 天
+    pRec('2026-11-23', 'a1', true),                                   // いぬ：隔 7 天
+    pRec(D1, 'b1', true), pRec(D3, 'b1', true),                       // ねこ：隔 2 天，只到隔天
+    pRec(D1, 'c1', true),                                             // とり：只见过
+  ], '2026-11-23');
+  const p = Core.progress(items, log, '2026-11-23');
+  assert.equal(p.words.collected, 3);
+  assert.equal(p.words.seen, 3);
+  assert.equal(p.words.retained1d, 2);
+  assert.equal(p.words.retained3d, 1);
+  assert.equal(p.words.retained7d, 1);
+  assert.ok(p.words.retained7d <= p.words.retained3d && p.words.retained3d <= p.words.retained1d && p.words.retained1d <= p.words.seen);
+  // 隔得最久还记得的：いぬ 的 a1 隔了 11 天排第一
+  assert.equal(p.longestRecall[0].item, 'a1');
+  assert.equal(p.longestRecall[0].gap, 11);
+});
+
+test('进步读数：同样的输入两次结果一样；传进去的 items、log 没被改动；opts.dropped 原样带出来', () => {
+  const items = [pVocab('v1', 'ねこ'), pGram('g1')];
+  const log = tidyP([pRec(D1, 'v1', false), pRec(D2, 'v1', true), pRec(D1, 'g1', true), pRec(D3, 'g1', false)], D3);
+  const itemsBefore = JSON.stringify(items), logBefore = JSON.stringify(log);
+  const opts = {engine: {placement: true, firstGap: 3}, dropped: {bad: 2, dup: 1, future: 3}};
+  const a = Core.progress(items, log, D3, opts), b = Core.progress(items, log, D3, opts);
+  assert.deepEqual(a, b);
+  assert.equal(JSON.stringify(items), itemsBefore);
+  assert.equal(JSON.stringify(log), logBefore);
+  assert.deepEqual(a.meta.dropped, {bad: 2, dup: 1, future: 3});
+  assert.deepEqual(Core.progress(items, log, D3).meta.dropped, {bad: 0, dup: 0, future: 0});
+  assert.doesNotThrow(() => Core.progress(Object.freeze(items), Object.freeze(log), D3));
+});
+
