@@ -1312,7 +1312,7 @@ const SYN_CFGS = [
 ];
 const realCfg = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'config.json'), 'utf8'));
 // 和旧版核心比的测试用：仓库里的配置去掉旧版不认的开关（2026-11-17 起 config.json 打开了 firstGap、oneWord，旧版当没开，比出来就不一样了）
-const realCfgOld = () => { const c = realCfg(); if (c.engine) { c.engine = Object.assign({}, c.engine); for (const k of ['firstGap', 'oneWord', 'cover', 'probeWait', 'newFirst']) delete c.engine[k]; } return c; };
+const realCfgOld = () => { const c = realCfg(); if (c.engine) { c.engine = Object.assign({}, c.engine); for (const k of ['firstGap', 'oneWord', 'cover', 'probeWait', 'newFirst', 'placePerDay']) delete c.engine[k]; } return c; };
 
 test('晚到：认出来的就是「今天第一条后面、日期更早的」；不分正式、加练、摸底；坏的、重复的、日期比今天晚的不算', () => {
   const T = D3, Y = D2;
@@ -2561,4 +2561,311 @@ test('newFirst 开着：逐题作答（含答错重来）、再来一组、选�
       assert.deepEqual(firstIds(px), f0, '真实题库点了再来一组以后 first 变了');
     }
   }
+});
+
+/* ==================== 摸底并进每天的课表（engine.placePerDay，2026-11-28） ==================== */
+const PPD_SRC = srcAt('24e3d1034ba4ea7ebe8748996879c738526e6cb8');   // 改之前合并好 main 的 core.js（还没有 placePerDay）
+const ppdCfg = (base, k, more) => Object.assign({}, base, {engine: Object.assign({placement: true}, base.engine || {}, {placePerDay: k}, more || {})});
+const COPY_LOG = 'C:\\Users\\qjuna\\Documents\\模型摸底-2026-11-28\\量三样\\reviews-去掉答案.jsonl';
+
+test('placePerDayOf 规整：只有摸底开着而且是 1 以上的整数才算开，其余一律当没开返回 0', () => {
+  assert.equal(typeof Core.placePerDayOf, 'function');
+  for (const eng of [
+    undefined, null, {}, {placePerDay: 15}, {placement: false, placePerDay: 15}, {placement: 0, placePerDay: 15},
+    {placement: '', placePerDay: 15}, {placement: null, placePerDay: 15},
+    {placement: true}, {placement: true, placePerDay: undefined}, {placement: true, placePerDay: null},
+    {placement: true, placePerDay: 0}, {placement: true, placePerDay: -1}, {placement: true, placePerDay: -15},
+    {placement: true, placePerDay: 0.5}, {placement: true, placePerDay: 15.2}, {placement: true, placePerDay: '15'},
+    {placement: true, placePerDay: true}, {placement: true, placePerDay: false}, {placement: true, placePerDay: NaN},
+    {placement: true, placePerDay: Infinity}, {placement: true, placePerDay: -Infinity},
+    {placement: true, placePerDay: []}, {placement: true, placePerDay: {}},
+  ]) {
+    assert.equal(Core.placePerDayOf(eng), 0, JSON.stringify(eng));
+  }
+  assert.equal(Core.placePerDayOf({placement: true, placePerDay: 1}), 1);
+  assert.equal(Core.placePerDayOf({placement: true, placePerDay: 15}), 15);
+  assert.equal(Core.placePerDayOf({placement: true, placePerDay: 999}), 999);
+});
+
+test('placePerDay 关着（不写、无效值、或 placement 关着）时，buildPlan 与 sessionState 等和改之前（24e3d10）逐题逐项相同', () => {
+  const Old = coreFrom(PPD_SRC);
+  let n = 0, total = 0;
+  const bad = [undefined, 0, -5, 1.5, '15', true, false, null];
+  for (let k = 0; k < 24; k++) {
+    const base = SYN_CFGS[k % 3], days = 4 + (k * 5) % 18, today = Core.addDays(D1, days - 1);
+    const pon = !!(base.engine && base.engine.placement);
+    const v = pon ? bad[k % bad.length] : 15;   // placement 关着时就算写 15 也当没开
+    const cf = v === undefined ? base : Object.assign({}, base, {engine: Object.assign({}, base.engine || {}, {placePerDay: v})});
+    const raw = genLog({items: SYN, cfg: base, seed: 7100 + k, days, start: D1, todayN: 2 + k % 7, places: k % 2 ? 3 : 0, drills: 0.15});
+    const r = compareCores({Old, New: Core, items: SYN, points: SYN_PTS, cfg: cf, raw, today});
+    assert.deepEqual(r.diffs, [], `第 ${k} 份（placePerDay ${JSON.stringify(v)}）`);
+    total += r.total; n++;
+  }
+  const itemsR = realItems(), cfgR = realCfg(), pts = [...new Set(itemsR.flatMap(i => i.points))].map(id => ({id, name: id, group: 'G'}));
+  const rawR = genLog({items: itemsR, cfg: cfgR, seed: 7199, days: 5, start: D1, todayN: 15, places: 20});
+  const td = Core.addDays(D1, 4);
+  for (const v of [undefined, 0, '15']) {
+    const cf = v === undefined ? cfgR : Object.assign({}, cfgR, {engine: Object.assign({}, cfgR.engine, {placePerDay: v})});
+    const r = compareCores({Old, New: Core, items: itemsR, points: pts, cfg: cf, raw: rawR, today: td});
+    assert.deepEqual(r.diffs, [], `真实题库 v=${JSON.stringify(v)}`);
+    total += r.total; n++;
+  }
+  // 给了 minutes、extra 时，buildPlan 和 sessionState 返回对象连键名都和改之前一模一样（不挂多余的 probes / placeKnown）
+  for (const m of [0, 15, 30, 45, 60]) for (const ex of [0, 30]) {
+    const pNew = Core.buildPlan(itemsR, rawR, td, cfgR, ex, m), pOld = Old.buildPlan(itemsR, rawR, td, cfgR, ex, m);
+    assert.deepEqual(pNew, pOld, `m=${m} ex=${ex} buildPlan`);
+    assert.equal('probes' in pNew, false);
+    const sNew = Core.sessionState(pNew, rawR, td, cfgR.engine), sOld = Old.sessionState(pOld, rawR, td, cfgR.engine);
+    assert.deepEqual(sNew, sOld, `m=${m} ex=${ex} sessionState`);
+    assert.equal('placeKnown' in sNew, false);
+  }
+  console.log(`placePerDay 没开：和 24e3d10 比了 ${n} 份记录、${total} 项`);
+});
+
+test('placePerDay 重放不改：打开开关前后，合成记录与他的真实记录副本上每道题的到期日、每个词认不认得完全不变；缓存跟着开关变', () => {
+  const cf = SYN_CFGS[2], on = ppdCfg(cf, 15), today = Core.addDays(D1, 8);
+  const log = genLog({items: SYN, cfg: cf, seed: 7201, days: 8, start: D1, places: 4, drills: 0.1});
+  assert.deepEqual(sorted(Core.replay(log, undefined, on.engine, SYN)), sorted(Core.replay(log, undefined, cf.engine, SYN)));
+  assert.deepEqual(Core.placementStats(SYN, log, on.engine), Core.placementStats(SYN, log, cf.engine));
+  assert.deepEqual(Core.forecast(SYN, log, today, 14, on.engine), Core.forecast(SYN, log, today, 14, cf.engine));
+
+  // 在他的脱敏记录副本上核对：开关打开前后，每道题到期日、每个词认得与否一字不差
+  if (fs.existsSync(COPY_LOG)) {
+    const raw = fs.readFileSync(COPY_LOG, 'utf8').split(/\r?\n/).filter(l => l.trim()).map(l => JSON.parse(l));
+    const itemsR = realItems(), cfgOff = realCfg();
+    delete cfgOff.engine.placePerDay;
+    const cfgOn15 = Object.assign({}, cfgOff, {engine: Object.assign({}, cfgOff.engine, {placePerDay: 15})});
+    const tidy = Core.tidyLog(raw, {today: '2026-11-29'});
+    const stOff = Core.replay(tidy.log, undefined, cfgOff.engine, itemsR);
+    const stOn = Core.replay(tidy.log, undefined, cfgOn15.engine, itemsR);
+    assert.deepEqual(sorted(stOn), sorted(stOff), '真实记录副本每道题状态与到期日不变');
+    assert.deepEqual([...stOn.place.words], [...stOff.place.words], '每个摸过的词记录不变');
+    assert.deepEqual([...stOn.place.hidden], [...stOff.place.hidden], 'covered 隐藏题不变');
+    for (const w of stOff.place.pc.probe.keys()) assert.equal(stOn.place.known(w), stOff.place.known(w), `词 ${w} 认得与否不变`);
+    assert.deepEqual(Core.placementStats(itemsR, tidy.log, cfgOn15.engine), Core.placementStats(itemsR, tidy.log, cfgOff.engine));
+  }
+
+  // memoKey / sameKey：同一份记录来回切 placePerDay，每次都和新建的空白核心一致
+  const sparsePool = [...many('g', 'pG', 6), ...Array.from({length: 8}, (_, i) => word3(`词${i}`, 'pW')).flat()];
+  const baseC = {newPerDay: 10, reviewCap: 40, share: {vocab: 0.6, listening: 0}, engine: {placement: true, newFirst: 4}};
+  const lg = [rec(D1, 'g1', true)];
+  const out = (C, c) => Core.planIds ? C.buildPlan(sparsePool, lg, D2, c, 0) : C.buildPlan(sparsePool, lg, D2, c, 0);
+  const a = out(Core, baseC), b = out(Core, ppdCfg(baseC, 4)), c = out(Core, baseC), d = out(Core, ppdCfg(baseC, 8)), e = out(Core, ppdCfg(baseC, '4'));
+  assert.equal(b.probes.length, 4); assert.equal(d.probes.length, 6);
+  assert.deepEqual(c, a); assert.deepEqual(e, a);
+  for (const [x, cc] of [[a, baseC], [b, ppdCfg(baseC, 4)], [d, ppdCfg(baseC, 8)]]) assert.deepEqual(x, out(blankCore(), cc));
+});
+
+test('placePerDay 补位与阶段：只补新单词自身名额、别的技能让出的名额绝不补摸底、总数封顶、排在 first 后 review 前（无 first 排最前）、计入 minutes 预算', () => {
+  // 题库：15 个带摸底题的词（語0..語14，每词 3 题），6 道无摸底普通单词（v1..v6），20 道文法（g1..g20），2 道复习题（r1,r2）
+  const probeWords = Array.from({length: 15}, (_, i) => word3(`語${i}`, 'pW')).flat();
+  const pool = [mk('r1', 'pR'), mk('r2', 'pR'), ...many('v', 'pV', 6, 'vocab'), ...many('g', 'pG', 20, 'grammar'), ...probeWords];
+  const base = {newPerDay: 20, reviewCap: 40, share: {vocab: 0.5, listening: 0.2}, engine: {placement: true, newFirst: 4, placePerDay: 15}};
+  const logRev = [rec(D1, 'r1', true), rec(D1, 'r2', true)];
+
+  // 1) 新单词自身名额够填（newPerDay=10 -> want.vocab=5，普通单词有 6 道）：补 0 道摸底，不出 place 阶段，但挂空 probes
+  const enoughCfg = Object.assign({}, base, {newPerDay: 10});
+  const pEnough = Core.buildPlan(pool, logRev, D2, enoughCfg, 0);
+  assert.deepEqual(pEnough.probes, []);
+  assert.ok(!pEnough.phases.some(p => p.key === 'place'));
+
+  // 2) 新单词自身名额 10，普通单词只有 6 道 -> 缺口 4 道：只补前 4 个未摸词的摸底题；听力 0 道让出的 4 个名额给文法（6+4=10），不给摸底
+  const pGap4 = Core.buildPlan(pool, logRev, D2, base, 0);
+  assert.deepEqual(pGap4.probes, ['語0-p', '語1-p', '語2-p', '語3-p']);
+  assert.deepEqual(pGap4.phases.map(p => [p.key, p.name, p.items.length]), [
+    ['first', '新的', 4],
+    ['place', '摸底', 4],
+    ['review', '热身', 2],
+    ['vocab', '单词', 4],
+    ['grammar', '文法', 8],
+  ]);
+  // first 里只含普通新题（v1,g1,v2,g2），不含摸底题
+  assert.deepEqual(ids(pGap4.phases[0].items), ['v1', 'g1', 'v2', 'g2']);
+  assert.deepEqual(ids(pGap4.phases[1].items), pGap4.probes);
+
+  // 3) 文法和听力全都 0 道（别的技能让出 10 个空名额）：普通单词 6 道，自身名额 10 道 -> 摸底仍然只补 4 道，绝不吃文法/听力的 10 个空名额！
+  const noGramPool = pool.filter(i => !i.id.startsWith('g'));
+  const pNoGram = Core.buildPlan(noGramPool, logRev, D2, base, 0);
+  assert.deepEqual(pNoGram.probes, ['語0-p', '語1-p', '語2-p', '語3-p'], '别的技能空出来的名额不许拿去补摸底');
+  assert.equal(pNoGram.total, 6 + 4 + 2);
+
+  // 4) 缺口大于 placePerDay（普通单词 0 道，want.vocab=10，placePerDay=5）：最多补 5 道，单词没补满的 5 个名额照常让给文法
+  const noRegVocab = pool.filter(i => !i.id.startsWith('v'));
+  const pCap5 = Core.buildPlan(noRegVocab, logRev, D2, ppdCfg(base, 5), 0);
+  assert.deepEqual(pCap5.probes, ['語0-p', '語1-p', '語2-p', '語3-p', '語4-p']);
+  assert.equal(newSkillIds(pCap5, 'grammar').length, 15, '单词扣掉 5 道摸底后剩 5 个空位，连同听力的 4 个一起让给文法（6+5+4=15）');
+
+  // 5) 没有 first 时排在最前：① 没有复习题；② newFirst 关着；③ 有复习且开着 newFirst 但普通新题为 0 道
+  const pNoRev = Core.buildPlan(pool, [], D1, base, 0);
+  assert.deepEqual(pNoRev.phases.map(p => p.key), ['place', 'vocab', 'grammar']);
+  const pNfOff = Core.buildPlan(pool, logRev, D2, ppdCfg(base, 15, {newFirst: 0}), 0);
+  assert.deepEqual(pNfOff.phases.map(p => p.key), ['place', 'review', 'vocab', 'grammar']);
+  const onlyProbesAndRev = [mk('r1', 'pR'), ...probeWords];
+  const pOnlyPR = Core.buildPlan(onlyProbesAndRev, [rec(D1, 'r1', true)], D2, base, 0);
+  assert.deepEqual(pOnlyPR.phases.map(p => p.key), ['place', 'review'], '普通新题为 0 道时不出空的 first，place 排在最前');
+
+  // 6) 给了 minutes 时，摸底题的秒数算在预算里（复习多时新题+摸底 <= 三成预算；总秒数 <= 总预算）
+  const bigPool = [
+    ...Array.from({length: 120}, (_, i) => mk(`rv${i}`, 'pR')),
+    ...many('g', 'pG', 40, 'grammar'),
+    ...Array.from({length: 30}, (_, i) => word3(`探${i}`, 'pW')).flat(),
+  ];
+  const bigLog = Array.from({length: 120}, (_, i) => rec(D1, `rv${i}`, true));
+  const bigCfg = {newPerDay: 60, reviewCap: 250, share: {vocab: 0.5, listening: 0.2}, engine: {placement: true, newFirst: 10, placePerDay: 15}};
+  for (const m of [15, 30, 45, 60]) {
+    const pm = Core.buildPlan(bigPool, bigLog, D2, bigCfg, 0, m), B = m * 60;
+    const nonRevSec = pm.phases.filter(p => p.key !== 'review').flatMap(p => p.items).reduce((s, it) => s + Core.SEC[it.skill], 0);
+    const allSec = pm.phases.flatMap(p => p.items).reduce((s, it) => s + Core.SEC[it.skill], 0);
+    assert.ok(pm.probes.length > 0 && pm.probes.length <= 15, `m=${m} probes=${pm.probes.length}`);
+    assert.ok(nonRevSec <= B * 0.3, `m=${m} 新题加摸底 ${nonRevSec}s 超过三成 ${B * 0.3}s`);
+    assert.ok(allSec <= B, `m=${m} 总秒数 ${allSec}s 超过预算 ${B}s`);
+  }
+});
+
+test('sessionState：课表里的摸底题只问一次（答错或点不知道都不重问），带 place:1 照认，不进 wrongItems/firstOk/distinct，另算 placeKnown/placeUnknown', () => {
+  const probeWords = Array.from({length: 6}, (_, i) => word3(`語${i}`, 'pW')).flat();
+  const pool = [mk('r1', 'pR'), mk('v1', 'pV', 'vocab'), mk('g1', 'pG', 'grammar'), ...probeWords];
+  const cf = {newPerDay: 6, reviewCap: 40, share: {vocab: 0.5, listening: 0}, engine: {placement: true, newFirst: 2, placePerDay: 10}};
+  const baseLog = [rec(D1, 'r1', true)];
+  const plan = Core.buildPlan(pool, baseLog, D2, cf, 0);
+  // want.vocab=3，普通单词只有 v1（1道） -> 补 2 道摸底（語0-p, 語1-p）；阶段：first[v1,g1] -> place[語0-p,語1-p] -> review[r1]
+  assert.deepEqual(plan.probes, ['語0-p', '語1-p']);
+  assert.deepEqual(plan.phases.map(p => [p.key, ids(p.items)]), [
+    ['first', ['v1', 'g1']], ['place', ['語0-p', '語1-p']], ['review', ['r1']],
+  ]);
+
+  let log = baseLog.slice(), t = 1000;
+  let s = Core.sessionState(plan, log, D2, cf.engine);
+  assert.equal(s.placeKnown, 0); assert.equal(s.placeUnknown, 0); assert.equal(s.cur, 0);
+
+  // 先答 first：v1 答对，g1 答错（普通题答错要排到 first 队尾重问）
+  log.push(rx(D2, 'v1', true, {t: t++}), rx(D2, 'g1', false, {t: t++}));
+  s = Core.sessionState(plan, log, D2, cf.engine);
+  assert.equal(s.cur, 0); assert.deepEqual(ids(s.phases[0].queue), ['g1']);
+  assert.equal(s.distinct, 2); assert.equal(s.firstOk, 1); assert.deepEqual(s.wrongItems, ['g1']);
+
+  // g1 重问答对 -> 进 place 阶段（cur=1）
+  log.push(rx(D2, 'g1', true, {t: t++}));
+  s = Core.sessionState(plan, log, D2, cf.engine);
+  assert.equal(s.cur, 1); assert.deepEqual(ids(s.phases[1].queue), ['語0-p', '語1-p']);
+
+  // 课表外的独立摸底记录（語5-p）和加练记录（r1 drill:1）不混入今天课表进度
+  log.push(rx(D2, '語5-p', false, {t: t++, place: 1}), rx(D2, 'r1', false, {t: t++, drill: 1}));
+  s = Core.sessionState(plan, log, D2, cf.engine);
+  assert.equal(s.cur, 1); assert.equal(s.placeKnown, 0); assert.equal(s.placeUnknown, 0); assert.equal(s.answered, 3);
+
+  // 語0-p 点「不知道」（ok:false, dk:1, place:1）：只问一次直接算过，不进队尾重问，也不进 wrongItems/distinct/firstOk！
+  log.push(rx(D2, '語0-p', false, {t: t++, place: 1, dk: 1, ans: '不知道'}));
+  s = Core.sessionState(plan, log, D2, cf.engine);
+  assert.equal(s.cur, 1);
+  assert.deepEqual(ids(s.phases[1].queue), ['語1-p'], '答错的摸底题不排进队尾重问');
+  assert.equal(s.phases[1].cleared, 1);
+  assert.equal(s.placeKnown, 0); assert.equal(s.placeUnknown, 1);
+  assert.equal(s.distinct, 2, '摸底题不进 distinct');
+  assert.equal(s.firstOk, 1, '摸底题不进 firstOk');
+  assert.deepEqual(s.wrongItems, ['g1'], '摸底题不进 wrongItems');
+
+  // 語1-p 答对（ok:true, place:1） -> place 阶段清空，切到 review（cur=2）
+  log.push(rx(D2, '語1-p', true, {t: t++, place: 1}));
+  s = Core.sessionState(plan, log, D2, cf.engine);
+  assert.equal(s.cur, 2);
+  assert.equal(s.placeKnown, 1); assert.equal(s.placeUnknown, 1);
+  assert.equal(s.distinct, 2); assert.equal(s.firstOk, 1);
+
+  // r1 答对 -> 整份课表做完
+  log.push(rx(D2, 'r1', true, {t: t++}));
+  s = Core.sessionState(plan, log, D2, cf.engine);
+  assert.equal(s.done, true); assert.equal(s.cur, -1); assert.equal(s.cleared, plan.total);
+  assert.equal(s.distinct, 3); assert.equal(s.firstOk, 2);
+  assert.equal(s.placeKnown, 1); assert.equal(s.placeUnknown, 1);
+
+  // 纯摸底日（0 复习、0 普通新题、2 道摸底全点不知道）：答完一次也正常 done
+  const onlyProbes = Array.from({length: 3}, (_, i) => word3(`独${i}`, 'pW')).flat();
+  const pOnly = Core.buildPlan(onlyProbes, [], D1, {newPerDay: 4, reviewCap: 40, share: {vocab: 0.5, listening: 0}, engine: {placement: true, placePerDay: 5}}, 0);
+  assert.deepEqual(pOnly.probes, ['独0-p', '独1-p']);
+  const sOnly = Core.sessionState(pOnly, [rx(D1, '独0-p', false, {t: 1, place: 1, dk: 1}), rx(D1, '独1-p', false, {t: 2, place: 1})], D1, {placement: true, placePerDay: 5});
+  assert.equal(sOnly.done, true); assert.equal(sOnly.cleared, 2);
+  assert.equal(sOnly.distinct, 0); assert.equal(sOnly.firstOk, 0); assert.deepEqual(sOnly.wrongItems, []);
+  assert.equal(sOnly.placeKnown, 0); assert.equal(sOnly.placeUnknown, 2);
+});
+
+test('placePerDay 稳定性与全开关联动：答过几题、点再来一组、改分钟数后已排进摸底阶段的题不换不变多；与 newFirst、oneWord、probeWait 连跑 14 天自洽', () => {
+  // 构造：猫-m 在 D1 当普通题做过（D2 到期排在复习靠后位置），猫-p 未做过；开启 oneWord 时 猫-p 在任何分钟数下都不应混进摸底，避免改分钟数时换题
+  const probeWords = [word3('猫', 'pW0'), ...Array.from({length: 25}, (_, i) => word3(`詞${i}`, `pW${(i % 3) + 1}`))].flat();
+  const revPool = Array.from({length: 120}, (_, i) => mk(`rv${i}`, 'pR'));
+  const regVocab4 = Array.from({length: 4}, (_, i) => wq(`v${i + 1}`, `普${i}`, 'pV'));
+  const pool = [...revPool, ...regVocab4, ...many('g', 'pG', 40, 'grammar'), ...probeWords];
+  const initLog = [...revPool.map((it, i) => rx(D1, it.id, true, {t: i + 1})), rx(D1, '猫-m', false, {t: 500})];
+  const cf = {newPerDay: 20, reviewCap: 200, share: {vocab: 0.5, listening: 0.2},
+    engine: {weak: true, drill: 'schedule', placement: true, firstGap: 3, oneWord: true, probeWait: true, newFirst: 6, placePerDay: 15}};
+
+  // 全部（minutes=0）：want.vocab=10，普通单词 4 道 -> 补 6 道摸底（跳过已在到期复习里的 猫，取 詞0-p..詞5-p）
+  const p0 = Core.buildPlan(pool, initLog, D2, cf, 0, 0);
+  assert.deepEqual(p0.probes, ['詞0-p', '詞1-p', '詞2-p', '詞3-p', '詞4-p', '詞5-p']);
+  assert.ok(!p0.probes.includes('猫-p'), 'oneWord 开着时，今天到期复习里已有的词不进摸底');
+
+  // 点「再来一组」（extra=20, 40）：摸底题不换、不变多（保持 6 道，不会涨到 15 道）
+  for (const ex of [20, 40]) {
+    const px = Core.buildPlan(pool, initLog, D2, cf, ex, 0);
+    assert.deepEqual(px.probes, p0.probes, `extra=${ex} 摸底阶段不能变多或换题`);
+  }
+
+  // 不同分钟数（15/30/45/60）：摸底题始终是 p0.probes 的前缀（不换词、不超出 p0 也不超出 placePerDay）
+  for (const m of [15, 30, 45, 60]) {
+    const pm = Core.buildPlan(pool, initLog, D2, cf, 0, m);
+    assert.deepEqual(pm.probes, p0.probes.slice(0, pm.probes.length), `m=${m} 摸底题顺序或选词变了`);
+    assert.ok(pm.probes.length <= p0.probes.length && pm.probes.length <= 15);
+    const pmEx = Core.buildPlan(pool, initLog, D2, cf, 20, m);
+    assert.deepEqual(pmEx.probes, pm.probes, `m=${m} 点再来一组摸底不变`);
+  }
+
+  // 在「全部」里答完 first 和全部 6 道摸底，再中途改短到 15 分钟、改长到 30 / 60 分钟：已答的 6 道摸底一道不丢、不换、不变多
+  let log = initLog.slice(), t = 5000;
+  for (const it of p0.phases[0].items) log.push(rx(D2, it.id, true, {t: t++}));
+  for (let i = 0; i < p0.probes.length; i++) log.push(rx(D2, p0.probes[i], i % 2 === 0, {t: t++, place: 1}));
+  for (const m of [0, 15, 30, 45, 60]) {
+    const pm = Core.buildPlan(pool, log, D2, cf, 0, m);
+    assert.deepEqual(pm.probes, p0.probes, `答完摸底后改 m=${m}，摸底题应当原样保留`);
+  }
+
+  // 连跑 14 天（仓库配置全开：newFirst:10 + oneWord + probeWait + firstGap:3 + placePerDay:4）
+  const simPool = [...many('g', 'pG', 10, 'grammar'), ...Array.from({length: 30}, (_, i) => word3(`連${i}`, `pW${i % 3}`)).flat()];
+  const simCfg = {newPerDay: 8, reviewCap: 100, share: {vocab: 0.5, listening: 0.2},
+    engine: {weak: true, drill: 'schedule', placement: true, firstGap: 3, oneWord: true, probeWait: true, newFirst: 4, placePerDay: 4}};
+  const R = rng(20261128), simLog = [];
+  let ts = 1e12, totalProbed = 0, totalReturned = 0;
+  for (let dayIdx = 0; dayIdx < 14; dayIdx++) {
+    const d = Core.addDays(D1, dayIdx);
+    const morning = Core.buildPlan(simPool, simLog, d, simCfg, 0);
+    assert.ok(morning.probes.length <= 4);
+    // oneWord 检查：整份课表所有阶段里，同一个词最多出现一次
+    const vocabItems = morning.phases.flatMap(p => p.items).filter(i => i.skill === 'vocab');
+    const wordsToday = vocabItems.map(Core.wordKey);
+    assert.equal(new Set(wordsToday).size, wordsToday.length, `${d} 同一个词一天出了多道`);
+    // probeWait 检查：还在等的摸底题绝不进复习；等兄弟题学过到期的回到复习
+    const waitMap = pwOracle(simPool, simLog, d);
+    const rvIds = ids((morning.phases.find(p => p.key === 'review') || {items: []}).items);
+    for (const [pid, due] of waitMap) {
+      if (due === null) assert.ok(!rvIds.includes(pid), `${d} 等着的 ${pid} 进了复习`);
+      else if (due <= d && rvIds.includes(pid)) totalReturned++;
+    }
+    const pSet = new Set(morning.probes);
+    for (let guard = 0; guard < 200; guard++) {
+      const s = Core.sessionState(morning, simLog, d, simCfg.engine);
+      if (s.cur < 0) break;
+      const it = s.phases[s.cur].queue[0];
+      if (pSet.has(it.id)) {
+        simLog.push(rx(d, it.id, R() < 0.5, {t: ts += 1000, place: 1}));
+        totalProbed++;
+      } else {
+        const ok = R() < 0.8;
+        simLog.push(rx(d, it.id, ok, {t: ts += 1000}));
+      }
+      const checkP = Core.buildPlan(simPool, simLog, d, simCfg, 0);
+      assert.deepEqual(planIds(checkP), planIds(morning), `${d} 作答中途课表变了`);
+      assert.deepEqual(checkP.probes, morning.probes, `${d} 作答中途 probes 变了`);
+    }
+    assert.equal(Core.sessionState(morning, simLog, d, simCfg.engine).done, true, `${d} 课表应当顺利做完`);
+  }
+  assert.ok(totalProbed >= 20 && totalReturned > 0, `摸底了 ${totalProbed} 题，学过词后回到复习 ${totalReturned} 题`);
 });

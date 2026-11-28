@@ -195,14 +195,14 @@
      第一次答对隔几天（firstGap，规整以后的数）、一个词一天一道开没开（oneWord；它不改重算，放进来只是为了换开关时一定重算）。
      比一遍是几千、几万次引用比较，比重算便宜得多。只记最近的一份。
      记住的结果只读：拿到的人只查不改（step 会原地改状态，所以「现在的状态」照旧每次整份重放，不从这里接着放）。 */
-  // 摸底答错的等这个词学过再回来（probeWait，只在摸底开着时算数，规整成 true/false）、先出几道新题（newFirst，规整成非负整数）也在键里。
-  function memoKey(items, recs, today, eng) { return {items: items.slice(), recs, today, sched: drillMode(eng), pon: placeOn(eng), fg: firstGapOf(eng), ow: oneWordOn(eng), pw: probeWaitOn(eng), nf: newFirstOf(eng)}; }
+  // 摸底答错的等这个词学过再回来（probeWait，只在摸底开着时算数，规整成 true/false）、先出几道新题（newFirst，规整成非负整数）、课表每天补几道摸底（placePerDay，规整成非负整数）也在键里。
+  function memoKey(items, recs, today, eng) { return {items: items.slice(), recs, today, sched: drillMode(eng), pon: placeOn(eng), fg: firstGapOf(eng), ow: oneWordOn(eng), pw: probeWaitOn(eng), nf: newFirstOf(eng), ppd: placePerDayOf(eng)}; }
   function sameArr(a, b) {
     if (a.length !== b.length) return false;
     for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
     return true;
   }
-  const sameKey = (a, b) => a.today === b.today && a.sched === b.sched && a.pon === b.pon && a.fg === b.fg && a.ow === b.ow && a.pw === b.pw && a.nf === b.nf && sameArr(a.items, b.items) && sameArr(a.recs, b.recs);
+  const sameKey = (a, b) => a.today === b.today && a.sched === b.sched && a.pon === b.pon && a.fg === b.fg && a.ow === b.ow && a.pw === b.pw && a.nf === b.nf && a.ppd === b.ppd && sameArr(a.items, b.items) && sameArr(a.recs, b.recs);
   // 今天开始时：今天以前的记录（按原来的先后）和重放出来的状态。buildPlan 和弱项分（weakBefore）用。
   // 弱项分用到时才算，记在同一份上（weak）。
   let startMemo = null;
@@ -236,6 +236,8 @@
   const isPlace = r => !!(r && r.place);
   const placeOn = eng => !!(eng && eng.placement);
   const probeWaitOn = eng => placeOn(eng) && eng.probeWait === true;
+  // 课表里每天最多补几道摸底题（cfg.engine.placePerDay，2026-11-28 加的）：摸底开着而且是 1 以上的整数才算开，别的当没开返回 0。
+  const placePerDayOf = eng => (placeOn(eng) && Number.isInteger(eng.placePerDay) && eng.placePerDay >= 1 ? eng.placePerDay : 0);
   // 同一个 id 永远同一个数，几百道题分散到 15 天里到期
   function placeGap(id) {
     let h = 2166136261; for (const c of String(id)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); }
@@ -411,9 +413,14 @@
   //   今天已经正式答过的题一律留在课表里（和 oneWord 同一条规矩），不占也不受这个时间的限制，所以中途改短，答过的照样在。
   //   没轮到的复习照样到期，明天再出。moreNew 是「再来一组」在同样的时间里还能加进几道（新题放不下了就是 0）。
   function buildPlan(items, log, today, cfg, extra, minutes) {
-    const eng = cfg.engine || null;
+    const eng = cfg.engine || null, ppd = placePerDayOf(eng);
     const before = startOf(items, log, today, eng).state, pl = before.place || null;   // 今天开始时的状态（记住的，只读不改）；pl：摸底开着时的摸底情况
-    const tried = new Set(); for (const r of log) if (r.d === today && !isDrill(r) && !(pl && isPlace(r))) tried.add(r.item);
+    const tried = new Set(), triedPlace = ppd ? new Set() : null;
+    for (const r of log) {
+      if (r.d !== today || isDrill(r)) continue;
+      if (pl && isPlace(r)) { if (triedPlace && pl.pc.probeIds.has(r.item) && !before.has(r.item)) triedPlace.add(r.item); }
+      else tried.add(r.item);
+    }
     const pri = priorities(items, log, today, eng);   // 开关都关着、或者还没有能用的依据时是 null
 
     const due = items.filter(i => { const s = before.get(i.id); return s && s.due <= today; });
@@ -437,6 +444,8 @@
     const cutReview = n => { const r = dueList.slice(0, n); for (const i of dueList.slice(n)) if (tried.has(i.id)) r.push(i); return r; };
     let review = cutReview(cfg.reviewCap);
 
+    const dueWords = ppd && ow ? new Set(due.filter(isV).map(wordKey)) : null;
+    const probePool = ppd && pl ? items.filter(i => pl.pc.probeIds.has(i.id) && !before.has(i.id) && (!dueWords || !dueWords.has(pl.pc.word.get(i.id)))) : [];
     const unseen = items.filter(i => !before.has(i.id) && (!pl || placeOpen(pl, i, today)));
     const target = Math.max(0, cfg.newPerDay + (extra || 0));
     const width = cfg.focus || 3;
@@ -448,25 +457,36 @@
       if (head.length) pools0.vocab = head.concat(pools0.vocab.filter(i => fr(i) === undefined));
     }
     const share = Object.assign({vocab: 0.3, listening: 0.25}, cfg.share || {});
-    // 按名额 n 和各技能池子长度，算每个技能各取几道（不够的让给别的技能）
-    const allocNew = (pools, n) => {
+    // 按名额 n 和各技能池子长度，算每个技能各取几道（不够的让给别的技能）。
+    // placePerDay 开着时，只有新单词自身的基础名额（不含 extra、不含别的技能让出来的）填不满时才用未摸词的摸底题补缺口，最多 ppd 道。
+    const allocBoth = (pools, n) => {
       const want = {vocab: Math.round(n * share.vocab), listening: Math.round(n * share.listening)};
       want.grammar = Math.max(0, n - want.vocab - want.listening);
       const take = {}; let left = 0;
       for (const k of SKILLS) { take[k] = Math.min(pools[k].length, want[k]); left += want[k] - take[k]; }
+      let pTake = 0;
+      if (ppd && probePool.length) {
+        const baseN = Math.min(n, Math.max(0, cfg.newPerDay));
+        const ownVocab = Math.min(want.vocab, Math.round(baseN * share.vocab));
+        pTake = Math.min(Math.max(0, ownVocab - take.vocab), probePool.length, ppd);
+        left -= pTake;
+      }
       for (const k of ['grammar', 'vocab', 'listening']) { const add = Math.max(0, Math.min(left, pools[k].length - take[k])); take[k] += add; left -= add; }
-      return take;
+      return {take, pTake};
     };
-    // 给 n 个新题名额、复习是 rev 时的新题。sec 是按名额取的新题一共几秒（今天答过、排在名额外的不算）
+    const allocNew = (pools, n) => allocBoth(pools, n).take;
+    // 给 n 个新题名额、复习是 rev 时的新题。sec 是按名额取的新题（含课表内摸底）一共几秒（今天答过、排在名额外的不算）
     const pickNew = (n, rev) => {
       const pools = Object.assign({}, pools0);
       // oneWord：单词那一池排好先后以后，去掉「它的词今天的复习里已经有了」和「它的词在这一池里前面已经出现过」的题，再算名额。
       // 今天已经答过的题照样留在原位（它们的词先算占了），不然名额往后挪，课表做到一半会多出一题。被去掉的仍是没学过的题，之后的日子会出。
       if (ow) pools.vocab = oneEach(pools.vocab, new Set([...triedWords, ...rev.filter(isV).map(wordKey)]));
-      const take = allocNew(pools, n);
+      const {take, pTake} = allocBoth(pools, n);
       const fresh = {}, have = new Set();
       for (const k of SKILLS) { fresh[k] = pools[k].slice(0, take[k]); for (const i of fresh[k]) have.add(i.id); }
-      return {pools, fresh, have, n, got: SKILLS.reduce((s, k) => s + take[k], 0), sec: SKILLS.reduce((s, k) => s + take[k] * secOf(k), 0)};
+      const probes = pTake ? probePool.slice(0, pTake) : [];
+      const regGot = SKILLS.reduce((s, k) => s + take[k], 0);
+      return {pools, fresh, have, probes, n, got: regGot + pTake, regGot, sec: SKILLS.reduce((s, k) => s + take[k] * secOf(k), 0) + pTake * secOf('vocab')};
     };
     const budget = typeof minutes === 'number' && Number.isFinite(minutes) && minutes > 0 ? minutes * 60 : 0;
     let res, fitMore = 0;
@@ -485,16 +505,31 @@
       res = fit(review, first.n);   // 复习变短以后，oneWord 去掉的单词可能变少，按新的复习再分一次（名额不变或更少）
       while (c > 0 && res.sec + s > budget) { s -= secOf(dueList[--c].skill); review = cutReview(c); byTime = true; }   // 万一新题多了几秒，复习让出来
       // 名额从 r 往上加，一道一道试，加到放不下、题没了或者到 cap 为止
-      const grow = (rev, r, cap, max) => { while (r.n < cap) { const u = pickNew(r.n + 1, rev); if (u.sec > max || u.got === r.got) break; r = u; } return r; };
+      const grow = (rev, r, cap, max) => {
+        for (let k = r.n + 1; k <= cap; k++) {
+          const u = pickNew(k, rev);
+          if (u.sec > max) break;
+          if (u.got > r.got) r = u;
+          else if (!ppd) break;
+        }
+        return r;
+      };
       // 复习不够、时间没用完：剩下的秒数也给新题，新题数仍不超过目标（含 extra），技能照 share
       const room = byTime ? newMax : budget - s;
       if (!byTime) res = grow(review, res, target, room);
-      fitMore = Math.max(0, grow(review, res, res.n + cfg.newPerDay, room).got - res.got);   // 同样的时间里「再来一组」还放得下几道
+      fitMore = Math.max(0, grow(review, res, res.n + cfg.newPerDay, room).regGot - res.regGot);   // 同样的时间里「再来一组」还放得下几道
     }
     const {pools, fresh, have} = res;
     for (const i of unseen) if (tried.has(i.id) && !have.has(i.id) && fresh[i.skill]) fresh[i.skill].push(i);
+    const placeItems = res.probes.slice();
+    if (ppd && triedPlace.size) {
+      const fullProbes = !budget && !(extra > 0) ? res.probes : pickNew(Math.max(0, cfg.newPerDay), cutReview(cfg.reviewCap)).probes;
+      const inP = new Set(placeItems.map(i => i.id));
+      for (const i of fullProbes) if (triedPlace.has(i.id) && !inP.has(i.id) && placeItems.length < ppd) placeItems.push(i);
+    }
 
     // 没有复习题时不拆（和关着时一样）；有复习题时把先出的新题合成一个阶段 first「新的」，再复习，再出剩下的各技能新题。
+    // 课表内补的摸底题单独作 place「摸底」阶段，排在 first 后面、review 前面；没有 first 时排在最前。
     const nf = review.length ? newFirstOf(eng) : 0;
     let phases;
     if (nf) {
@@ -523,6 +558,7 @@
       for (const k of SKILLS) tail[k] = fresh[k].slice(at[k]);
       phases = [
         {key: 'first', name: '新的', items: first},
+        {key: 'place', name: '摸底', items: placeItems},
         {key: 'review', name: '热身', items: review},
         {key: 'vocab', name: '单词', items: tail.vocab},
         {key: 'grammar', name: '文法', items: tail.grammar},
@@ -530,6 +566,7 @@
       ].filter(p => p.items.length);
     } else {
       phases = [
+        {key: 'place', name: '摸底', items: placeItems},
         {key: 'review', name: '热身', items: review},
         {key: 'vocab', name: '单词', items: fresh.vocab},
         {key: 'grammar', name: '文法', items: fresh.grammar},
@@ -540,22 +577,29 @@
     // moreNew：「再来一组」还能加进几道新题。oneWord 开着时，可能还有没学过的题，但它们的词今天已经有题了，加不进来，这些不算。
     let moreNew = ow ? SKILLS.reduce((n, k) => n + pools[k].filter(i => !have.has(i.id) && !tried.has(i.id)).length, 0) : unseen.length - picked;
     if (budget) moreNew = Math.max(0, Math.min(moreNew, fitMore));
-    return {phases, total: phases.reduce((n, p) => n + p.items.length, 0), moreNew};
+    const out = {phases, total: phases.reduce((n, p) => n + p.items.length, 0), moreNew};
+    if (ppd) out.probes = placeItems.map(i => i.id);
+    return out;
   }
   const NEW_SHARE = 0.3;   // 给了 minutes 时，新题占的时间
 
   // 课表加上今天的作答记录，得到现在做到哪里。答错的题排到本阶段最后，答对一次才算过。
   // 加练的记录不算进正式课表的进度；加练自己的进度用 drillState。
-  // eng 给了而且摸底开着时，摸底的记录也不算（摸底自己的进度用 placeState）。
+  // eng 给了而且摸底开着时，课表外的摸底记录也不算（摸底自己的进度用 placeState）；
+  // plan.probes 里的课表内摸底题只问一次（答过就算过，不进重问），不进 distinct、firstOk、wrongItems，另算 placeKnown、placeUnknown。
   function sessionState(plan, log, today, eng) {
-    const pon = placeOn(eng);
-    return sessionOf(plan, log.filter(r => r.d === today && !isDrill(r) && !(pon && isPlace(r))));
+    const pon = placeOn(eng), ppd = placePerDayOf(eng);
+    const hasProbes = Array.isArray(plan && plan.probes);
+    const probeSet = hasProbes && plan.probes.length ? new Set(plan.probes) : null;
+    return sessionOf(plan, log.filter(r => r.d === today && !isDrill(r) && (!(pon && isPlace(r)) || (probeSet && probeSet.has(r.item)))), ppd > 0 || hasProbes);
   }
-  function sessionOf(plan, todays) {
+  function sessionOf(plan, todays, withPlace) {
+    const hasProbes = Array.isArray(plan && plan.probes);
+    const probeSet = hasProbes && plan.probes.length ? new Set(plan.probes) : null;
     const seen = new Map();
     todays.forEach((r, idx) => {
       const p = seen.get(r.item) || {cleared: false, lastIdx: -1};
-      p.lastIdx = idx; if (r.ok) p.cleared = true; seen.set(r.item, p);
+      p.lastIdx = idx; if (r.ok || (probeSet && probeSet.has(r.item))) p.cleared = true; seen.set(r.item, p);
     });
     const phases = plan.phases.map(ph => {
       const fresh = [], retry = []; let cleared = 0;
@@ -568,15 +612,26 @@
     });
     const cur = phases.findIndex(p => p.queue.length);
     let combo = 0; for (let i = todays.length - 1; i >= 0 && todays[i].ok; i--) combo++;
-    const firstTry = new Map(); for (const r of todays) if (!firstTry.has(r.item)) firstTry.set(r.item, r.ok);
+    const firstTry = new Map(), firstProbe = probeSet ? new Map() : null;
+    for (const r of todays) {
+      if (probeSet && probeSet.has(r.item)) { if (!firstProbe.has(r.item)) firstProbe.set(r.item, !!r.ok); }
+      else if (!firstTry.has(r.item)) firstTry.set(r.item, r.ok);
+    }
     const firstOk = [...firstTry.values()].filter(Boolean).length;
-    return {
+    const out = {
       phases, cur,
       total: plan.total, cleared: phases.reduce((n, p) => n + p.cleared, 0),
       combo, answered: todays.length, distinct: firstTry.size, firstOk,
       wrongItems: [...firstTry].filter(([, ok]) => !ok).map(([id]) => id),
       done: plan.total > 0 && cur === -1,
     };
+    if (withPlace || hasProbes) {
+      let placeKnown = 0, placeUnknown = 0;
+      if (firstProbe) for (const ok of firstProbe.values()) { if (ok) placeKnown++; else placeUnknown++; }
+      out.placeKnown = placeKnown;
+      out.placeUnknown = placeUnknown;
+    }
+    return out;
   }
 
   // 连续天数：到今天为止（今天还没做就到昨天为止）连续有作答记录的天数。
@@ -919,7 +974,8 @@
        engine.drillSize  加练一组几题，默认 10
        engine.firstGap   1 以上的整数：第一次见就答对的题隔这么多天再来（不写是明天），见 firstGapOf
        engine.oneWord    true：今天的课表里同一个词只出一道单词题，见 oneWordOn 和 buildPlan
-       engine.newFirst   1 以上的整数：有复习题时先出这么多道新题合成 first「新的」（单词、文法、听力轮流取），再复习，再出剩下的新题，见 newFirstOf 和 buildPlan */
+       engine.newFirst   1 以上的整数：有复习题时先出这么多道新题合成 first「新的」（单词、文法、听力轮流取），再复习，再出剩下的新题，见 newFirstOf 和 buildPlan
+       engine.placePerDay 1 以上的整数（摸底开着时）：新单词自身名额不够时用未摸词的摸底题补缺口，每天最多这么多道，排成 place「摸底」，见 placePerDayOf 和 buildPlan */
   const HALF_LIFE = 14;               // 14 天前的作答，分量减半
   const FRESH_WEIGHT = 0.5;           // 第一次见就答错，多半是还没学，分量减半
   const LAPSE_COST = 1.3;             // 答对过又答错，比一般的错更说明没记牢
@@ -1325,6 +1381,6 @@
           tidyLog, pickLog, INTERVALS, MATURE, LEVELS, localDay, addDays, dayDiff, nextInterval, replay, itemMastery, levelOf, levelProgress,
           pointStats, focusOrder, buildPlan, sessionState, streak, norm, checkAnswer, seededShuffle, mergePacks, validateContent, checkLearn, LEARN,
           ENGINE, isDrill, drillMode, weakness, activeLessons, buildDrill, drillState, leeches, retention, forecast, dailyStats,
-          isPlace, placeOn, placeGap, buildPlacement, placeState, placementStats,
+          isPlace, placeOn, placePerDayOf, placeGap, buildPlacement, placeState, placementStats,
           newFirstOf, SEC, minutesOf, itemsIn, minutesFor};
 });
