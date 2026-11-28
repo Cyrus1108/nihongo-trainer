@@ -1,0 +1,3041 @@
+{
+  "pack": "open-n4-grammar",
+  "order": 30,
+  "title": "N4 文法（OpenJLPT 文法表）",
+  "source": "OpenJLPT N4 文法表（CC BY-SA 4.0，来源只有英文说明，中文讲解、译文与自造句均照英文或日语译编，详见各知识点与题目的 prov）。",
+  "added": "2026-11-28",
+  "license": "CC BY-SA 4.0（https://creativecommons.org/licenses/by-sa/4.0/）",
+  "attribution": "Contains data from OpenJLPT (https://github.com/evanclan/OpenJLPT, CC BY-SA 4.0). 中文讲解、译文与自造句为本项目照英文译编，同样按 CC BY-SA 4.0 提供。",
+  "points": [
+    {
+      "id": "x4-n-desu",
+      "name": "〜んです / 〜のです",
+      "group": "N4 文法",
+      "level": "N4",
+      "note": "OpenJLPT N4 n-desu-no-desu",
+      "learn": {
+        "what": [
+          "用于解释情况、说明理由，或追问原因，如「どうしたんですか」（怎么了）。",
+          "日常口语常说「〜んです」，朋友间常缩成「〜んだ」或「〜の」（是…呀）。"
+        ],
+        "rule": {
+          "title": "前面怎么接",
+          "big": 0,
+          "head": [
+            "前接词类",
+            "接法",
+            "例句"
+          ],
+          "rows": [
+            [
+              "动词・「い」形容词",
+              "普通形直接加「んです」",
+              [
+                [
+                  "電車が止まっていたんです",
+                  "是因为电车停运了"
+                ],
+                [
+                  "日本語で手紙を書きたいんですが、手伝ってくれませんか",
+                  "我想用日语写封信，能帮帮我吗"
+                ]
+              ]
+            ],
+            [
+              "「な」形容词",
+              "加「な」，再接「んです」",
+              [
+                [
+                  "この駅は便利なんです",
+                  "因为这个车站很方便"
+                ]
+              ]
+            ],
+            [
+              "名词",
+              "加「な」，再接「んです」",
+              [
+                [
+                  "明日は休みなんです",
+                  "因为明天休息"
+                ]
+              ]
+            ]
+          ]
+        },
+        "warn": [
+          "名词和「な」形容词后面要先加「な」，如「休みなんです」（因为休息）。",
+          "用得太多会让人觉得在强加解释或追问得太紧，普通陈述事实不用每句都加。"
+        ],
+        "see": [
+          "x4-kedo",
+          "x4-node"
+        ],
+        "prov": {
+          "what": [
+            "照 n-desu-no-desu 的 meaning「it's that ...; (explaining or asking for an explanation)」、notes 第一句及 examples 第一句「どうしたんですか。」编写；中文是照英文译的，不是来源原有的。",
+            "照 n-desu-no-desu 的 pattern「〜んです / 〜のです」与 notes「Casual forms are 〜んだ and 〜の.」编写；中文是照英文译的，不是来源原有的。"
+          ],
+          "rule": "三行照 n-desu-no-desu 的 formation「Verb-plain / i-Adj + んです / na-Adj + な + んです / Noun + な + んです」列出；第一行两句取自 examples 第二、三句，第二行「この駅は便利なんです」与第三行「明日は休みなんです」因来源未给这两类例句，为用 N5 常用词编写的自造句；中文是照英文译的（自造句为配套译文），不是来源原有的。",
+          "warn": [
+            "照 n-desu-no-desu 的 formation「na-Adj + な + んです / Noun + な + んです」编写，例子「休みなんです」为用 N5 常用词编写的自造句；中文是照英文译的（自造句中文照日语译），不是来源原有的。",
+            "照 n-desu-no-desu 的 notes「Overusing it can sound pushy.」编写；中文是照英文译的，不是来源原有的。"
+          ]
+        }
+      }
+    },
+    {
+      "id": "x4-kedo",
+      "name": "〜けど / 〜けれども",
+      "group": "N4 文法",
+      "level": "N4",
+      "note": "OpenJLPT N4 kedo-keredomo",
+      "learn": {
+        "what": [
+          "接在句子后面表示转折「虽然…但是…」，比「が」更常用于口语。",
+          "也常放在提问或请求前作柔和铺垫，如「行きたいんですけど」（我想去…）。"
+        ],
+        "rule": {
+          "title": "两种常见用法",
+          "big": 0,
+          "head": [
+            "用法",
+            "说明",
+            "例句"
+          ],
+          "rows": [
+            [
+              "前后转折",
+              "连接两个对比或转折的句子",
+              [
+                [
+                  "この店は高いけど、おいしい",
+                  "这家店虽然贵，但很好吃"
+                ],
+                [
+                  "何度も電話したけれども、誰も出なかった",
+                  "打了好几次电话，但没人接"
+                ]
+              ]
+            ],
+            [
+              "柔和引出下文",
+              "提问或拜托别人前先铺垫情况",
+              [
+                [
+                  "すみません、駅に行きたいんですけど、どう行けばいいですか",
+                  "不好意思，我想去车站，该怎么走呢"
+                ]
+              ]
+            ]
+          ]
+        },
+        "warn": [
+          "「けれども」比「けど」稍微正式一点，日常口语里两者都比「が」自然。"
+        ],
+        "see": [
+          "x4-n-desu"
+        ],
+        "prov": {
+          "what": [
+            "照 kedo-keredomo 的 meaning「but; although」、formation「Sentence + けど / けれども」和 notes「More conversational than が」编写；中文是照英文译的，不是来源原有的。",
+            "照 kedo-keredomo 的 meaning「(soft lead-in)」、notes 第二句及 examples 第二句的「行きたいんですけど」编写；中文是照英文译的，不是来源原有的。"
+          ],
+          "rule": "两行照 kedo-keredomo 的 meaning 与 notes 拆分，三句例句原样取自 examples 第一、三、二句（去掉句末句号）；中文是照英文译的，不是来源原有的。",
+          "warn": [
+            "照 kedo-keredomo 的 notes「More conversational than が; けれども is a little more formal than けど.」编写；中文是照英文译的，不是来源原有的。"
+          ]
+        }
+      }
+    },
+    {
+      "id": "x4-node",
+      "name": "〜ので",
+      "group": "N4 文法",
+      "level": "N4",
+      "note": "OpenJLPT N4 node",
+      "learn": {
+        "what": [
+          "表示原因「因为…所以…」，语气比「から」更柔和、更客观。",
+          "礼貌说明理由或道歉时常用，如「道がこんでいたので」（因为路上堵）。"
+        ],
+        "rule": {
+          "title": "不同词类怎么接",
+          "big": 0,
+          "head": [
+            "前接词类",
+            "接法",
+            "例句"
+          ],
+          "rows": [
+            [
+              "动词・「い」形容词",
+              "普通形直接加「ので」",
+              [
+                [
+                  "頭が痛いので、今日は早く帰ります",
+                  "因为头疼，今天早点回去"
+                ],
+                [
+                  "道がこんでいたので、少し遅れました",
+                  "因为路上堵车，稍微迟到了"
+                ]
+              ]
+            ],
+            [
+              "「な」形容词",
+              "加「な」，再接「ので」",
+              [
+                [
+                  "図書館は静かなので、よく行きます",
+                  "因为图书馆很安静，我常去"
+                ]
+              ]
+            ],
+            [
+              "名词",
+              "加「な」，再接「ので」",
+              [
+                [
+                  "明日はテストなので、今夜は勉強します",
+                  "因为明天有考试，今晚要学习"
+                ]
+              ]
+            ]
+          ]
+        },
+        "warn": [
+          "名词和「な」形容词后面要加「な」，如「テストなので」（因为有考试），不能加「だ」。"
+        ],
+        "see": [
+          "x4-n-desu"
+        ],
+        "prov": {
+          "what": [
+            "照 node 的 meaning「because; since」和 notes 前半句「Sounds softer and more objective than から」编写；中文是照英文译的，不是来源原有的。",
+            "照 node 的 notes 后半句「so it is preferred when giving reasons politely or apologizing」及 examples 第三句前半句编写；中文是照英文译的，不是来源原有的。"
+          ],
+          "rule": "三行照 node 的 formation「Verb-plain / i-Adj + ので / na-Adj + な + ので / Noun + な + ので」列出；第一、三行例句取自 examples 第一、三、二句，第二行「図書館は静かなので、よく行きます」因来源未给な形容词例句，为用 N5 常用词编写的自造句；中文是照英文译的（自造句为配套译文），不是来源原有的。",
+          "warn": [
+            "照 node 的 formation「na-Adj + な + ので / Noun + な + ので」和 examples 第二句「テストなので」编写；中文是照英文译的，不是来源原有的。"
+          ]
+        }
+      }
+    },
+    {
+      "id": "x4-made-ni",
+      "name": "〜までに",
+      "group": "N4 文法",
+      "level": "N4",
+      "note": "OpenJLPT N4 made-ni",
+      "learn": {
+        "what": [
+          "接在名词或动词辞书形后面，表示在某个期限之前把事情做完。",
+          "如「六時までに」（在六点之前），说的是一次性动作最晚完成的时间。"
+        ],
+        "rule": {
+          "title": "前面怎么接",
+          "big": 0,
+          "head": [
+            "前接词类",
+            "接法",
+            "例句"
+          ],
+          "rows": [
+            [
+              "名词",
+              "直接加「までに」",
+              [
+                [
+                  "レポートは金曜日までに出してください",
+                  "请在星期五之前交报告"
+                ],
+                [
+                  "六時までに家に帰らなければならない",
+                  "必须在六点之前回家"
+                ]
+              ]
+            ],
+            [
+              "动词",
+              "辞书形加「までに」",
+              [
+                [
+                  "暗くなるまでに山を下りよう",
+                  "在天黑之前下山吧"
+                ]
+              ]
+            ]
+          ]
+        },
+        "warn": [
+          "「までに」说截止期限，用于一次性动作，如「六時までに帰る」（六点前回家）。",
+          "「まで」说持续到何时，用于一直做的动作，如「六時まで働く」（工作到六点）。"
+        ],
+        "prov": {
+          "what": [
+            "照 made-ni 的 formation「Noun / Verb-dict + までに」和 meaning「by (a deadline); before」编写；中文是照英文译的，不是来源原有的。",
+            "例子「六時までに」取自 made-ni 的 examples 第二句，后半句照 notes「までに marks a deadline for a one-time action」编写；中文是照英文译的，不是来源原有的。"
+          ],
+          "rule": "两行照 made-ni 的 formation「Noun / Verb-dict + までに」拆分，例句原样取自 examples 第一、二、三句（去掉句末句号）；中文是照英文译的，不是来源原有的。",
+          "warn": [
+            "照 made-ni 的 notes 前半句「までに marks a deadline for a one-time action」编写，例子将 examples 第二句简化为「六時までに帰る」；中文是照英文译的，不是来源原有的。",
+            "照 made-ni 的 notes 后半句「まで marks how long something continues (六時まで働く).」编写，例子原样采用 notes 中的「六時まで働く」；中文是照英文译的，不是来源原有的。"
+          ]
+        }
+      }
+    },
+    {
+      "id": "x4-tara",
+      "name": "〜たら",
+      "group": "N4 文法",
+      "level": "N4",
+      "note": "OpenJLPT N4 tara",
+      "learn": {
+        "what": [
+          "口语里最通用的条件句，表示「如果…的话」，如「暑かったら」（如果热的话）。",
+          "接确定会发生的事时表示「等…之后」，如「駅に着いたら」（到了车站后）。"
+        ],
+        "rule": {
+          "title": "不同词类怎么变",
+          "big": 0,
+          "head": [
+            "词类",
+            "变法",
+            "例句"
+          ],
+          "rows": [
+            [
+              "动词",
+              "「た」形加「ら」",
+              [
+                [
+                  "駅に着いたら、電話してください",
+                  "到了车站请给我打电话"
+                ]
+              ]
+            ],
+            [
+              "「い」形容词",
+              "去掉「い」，加「かったら」",
+              [
+                [
+                  "暑かったら、窓を開けてもいいですよ",
+                  "如果热的话，开窗也可以哦"
+                ]
+              ]
+            ],
+            [
+              "「な」形容词・名词",
+              "直接加「だったら」",
+              [
+                [
+                  "もし明日雨だったら、家で映画を見よう",
+                  "要是明天下雨，就在家看电影吧"
+                ],
+                [
+                  "暇だったら、遊びに来てください",
+                  "如果有空的话，请来玩"
+                ]
+              ]
+            ]
+          ]
+        },
+        "warn": [
+          "用法最广，后句不管是请求「電話してください」（请打电话）还是邀约都能自然搭配。"
+        ],
+        "see": [
+          "x4-ba"
+        ],
+        "prov": {
+          "what": [
+            "照 tara 的 meaning「if」、notes 第一句「The most versatile conditional and very common in speech」及 examples 第三句「暑かったら」编写；中文是照英文译的，不是来源原有的。",
+            "照 tara 的 meaning「when; after」、notes 第二句「With events certain to happen it means 'when/after'.」及 examples 第一句「駅に着いたら」编写；中文是照英文译的，不是来源原有的。"
+          ],
+          "rule": "三行照 tara 的 formation「Verb-ta + ら / i-Adj stem + かったら / na-Adj + だったら / Noun + だったら」列出；前三句取自 examples 第一、三、二句，「暇だったら、遊びに来てください」因来源未给な形容词例句，为用 N5 常用词编写的自造句；中文是照英文译的（自造句为配套译文），不是来源原有的。",
+          "warn": [
+            "照 tara 的 notes「The most versatile conditional」及 examples 第一句（请求）、第二句（邀约）归纳编写；中文是照英文译的，不是来源原有的。"
+          ]
+        }
+      }
+    },
+    {
+      "id": "x4-ba",
+      "name": "〜ば",
+      "group": "N4 文法",
+      "level": "N4",
+      "note": "OpenJLPT N4 ba",
+      "learn": {
+        "what": [
+          "表示如果满足某个条件，就会出现后面的结果，如「安ければ」（如果便宜）。"
+        ],
+        "rule": {
+          "title": "不同词类怎么接",
+          "big": 0,
+          "head": [
+            "词类",
+            "变法",
+            "例句"
+          ],
+          "rows": [
+            [
+              "动词",
+              "变成「ば」形",
+              [
+                [
+                  "この道をまっすぐ行けば、駅に着きます",
+                  "沿着这条路直走，就能到车站"
+                ]
+              ]
+            ],
+            [
+              "「い」形容词",
+              "去掉词尾「い」，加「ければ」",
+              [
+                [
+                  "安ければ、買いたいです",
+                  "如果便宜的话，我想买"
+                ]
+              ]
+            ],
+            [
+              "「な」形容词",
+              "直接加「なら」",
+              [
+                [
+                  "静かなら、ここで勉強します",
+                  "如果安静的话，就在这里学习"
+                ]
+              ]
+            ],
+            [
+              "名词",
+              "直接加「なら」",
+              [
+                [
+                  "雨なら、家にいます",
+                  "如果下雨的话，就待在家里"
+                ]
+              ]
+            ]
+          ]
+        },
+        "warn": [
+          "后句是请求或邀请时：前句若是动作动词，一般用「たら」更自然。",
+          "前句是「ある」（有）、「いる」（在）或形容词等状态时，后句可提请求，如「あれば聞いてください」（有就问）。"
+        ],
+        "see": [
+          "x4-tara"
+        ],
+        "prov": {
+          "what": [
+            "照 ba 的 meaning「if」和 notes 第一句「Focuses on the condition needed for a result.」编写，例子取自 examples 第二句的「安ければ」；中文是照英文译的，不是来源原有的。"
+          ],
+          "rule": "四行严格照 ba 的 formation「Verb-ba / i-Adj stem + ければ / na-Adj + なら / Noun + なら」列出；前两行例句取自 examples 第一、二句（去掉句末句号），后两行因来源未给例句，照该接法用 N5 常用词「静か」「雨」造句；中文是照英文译的，不是来源原有的。",
+          "warn": [
+            "照 ba 的 notes 第二句前半部分「When the main clause is a request or invitation, たら is usually more natural」编写；中文是照英文译的，不是来源原有的。",
+            "照 ba 的 notes 第二句后半部分「unless the ば-clause is a state (ある, いる, adjectives)」编写，例子将 examples 第三句简化为「あれば聞いてください」；中文是照英文译的，不是来源原有的。"
+          ]
+        }
+      }
+    },
+    {
+      "id": "x4-te-miru",
+      "name": "〜てみる",
+      "group": "N4 文法",
+      "level": "N4",
+      "note": "OpenJLPT N4 te-miru",
+      "learn": {
+        "what": [
+          "动词「て」形加「みる」，表示试着做某事，看看结果怎么样。",
+          "句尾的「みる」可继续变形，如「作ってみたいです」（想试着做）。"
+        ],
+        "rule": {
+          "title": "常见变法与例句",
+          "big": 0,
+          "head": [
+            "句尾形式",
+            "表达的意思",
+            "例句"
+          ],
+          "rows": [
+            [
+              [
+                "〜てみてもいいですか"
+              ],
+              "请求允许试一下",
+              [
+                [
+                  "このシャツ、着てみてもいいですか",
+                  "这件衬衫可以试穿一下吗"
+                ]
+              ]
+            ],
+            [
+              [
+                "〜てみた"
+              ],
+              "过去试着做了某事",
+              [
+                [
+                  "新しくできたラーメン屋に行ってみた",
+                  "去看了看新开的拉面店"
+                ]
+              ]
+            ],
+            [
+              [
+                "〜てみたいです"
+              ],
+              "想试着做某事",
+              [
+                [
+                  "日本の料理を自分で作ってみたいです",
+                  "想自己试着做日本菜"
+                ]
+              ]
+            ]
+          ]
+        },
+        "warn": [
+          "重点：它表示先试一试看结果如何，不是费力挑战难事，如「着てみる」（试穿）。"
+        ],
+        "prov": {
+          "what": [
+            "照 te-miru 的 formation「Verb-te + みる」和 meaning「try doing (to see what it is like)」编写；中文是照英文译的，不是来源原有的。",
+            "归纳自 te-miru 的 examples 三句里「みる」的变形（着てみてもいいですか、行ってみた、作ってみたいです），例子取自第三句；中文是照英文译的，不是来源原有的。"
+          ],
+          "rule": "三行分别取自 te-miru 的 examples 第一、二、三句原句（去掉句末句号），展示「みる」在例句里的三种变形；中文是照英文译的，不是来源原有的。",
+          "warn": [
+            "照 te-miru 的 notes「Means trying something out to see the result, not making an effort to do something difficult.」编写，例子取自 examples 第一句的「着てみる」；中文是照英文译的，不是来源原有的。"
+          ]
+        }
+      }
+    },
+    {
+      "id": "x4-te-oku",
+      "name": "〜ておく",
+      "group": "N4 文法",
+      "level": "N4",
+      "note": "OpenJLPT N4 te-oku",
+      "learn": {
+        "what": [
+          "动词「て」形加「おく」，表示提前做好准备，如「予約しておく」（提前订好）。",
+          "也表示做完动作后先保持原样，如「つけておいてください」（请继续开着）。"
+        ],
+        "rule": {
+          "title": "两种意思与口语缩略",
+          "big": 0,
+          "head": [
+            "用法",
+            "形式",
+            "例句"
+          ],
+          "rows": [
+            [
+              "事先准备",
+              "〜ておく",
+              [
+                [
+                  "旅行の前に、ホテルを予約しておきます",
+                  "旅行前先把酒店订好"
+                ],
+                [
+                  "パーティーのために、飲み物を冷やしておいた",
+                  "为了聚会提前把饮料冰好了"
+                ]
+              ]
+            ],
+            [
+              "保持原状",
+              "〜ておく",
+              [
+                [
+                  "エアコンはつけておいてください",
+                  "空调请就这样继续开着吧"
+                ]
+              ]
+            ],
+            [
+              "口语缩略",
+              "〜とく・〜どく",
+              [
+                [
+                  "パンを買っとくね",
+                  "我先把面包买好哦"
+                ],
+                [
+                  "この本を読んどいて",
+                  "先把这本书读一下"
+                ]
+              ]
+            ]
+          ]
+        },
+        "warn": [
+          "口语里「ておく」常缩成「とく」，「でおく」缩成「どく」，如「読んどく」（先读好）。"
+        ],
+        "see": [
+          "x4-te-shimau",
+          "x4-te-miru"
+        ],
+        "prov": {
+          "what": [
+            "照 te-oku 的 formation「Verb-te + おく」、meaning 前半「do in advance (to prepare)」及 examples 第一句编写；中文是照英文译的，不是来源原有的。",
+            "照 te-oku 的 meaning 后半「do and leave as is」及 examples 第三句编写；中文是照英文译的，不是来源原有的。"
+          ],
+          "rule": "第一、二行例句原样取自 te-oku 的 examples 第一、二、三句；第三行照 notes 里的「買っとく」「読んどく」用 N5 常用词扩成完整自造句；中文是照英文译的（自造句为配套译文），不是来源原有的。",
+          "warn": [
+            "照 te-oku 的 notes「In casual speech 〜ておく often becomes 〜とく (買っとく), and 〜でおく becomes 〜どく (読んどく).」编写；中文是照英文译的，不是来源原有的。"
+          ]
+        }
+      }
+    },
+    {
+      "id": "x4-te-shimau",
+      "name": "〜てしまう / 〜ちゃう",
+      "group": "N4 文法",
+      "level": "N4",
+      "note": "OpenJLPT N4 te-shimau-chau",
+      "learn": {
+        "what": [
+          "动词「て」形加「しまう」，表示彻底做完，或不小心做了后悔的事。",
+          "口语里「てしまう」常缩成「ちゃう」，如「食べちゃった」（全吃掉了）。"
+        ],
+        "rule": {
+          "title": "两种意思与口语缩略",
+          "big": 0,
+          "head": [
+            "用法",
+            "形式",
+            "例句"
+          ],
+          "rows": [
+            [
+              "不小心做（带懊悔）",
+              "〜てしまう",
+              [
+                [
+                  "電車に傘を忘れてしまいました",
+                  "不小心把伞忘在电车上了"
+                ]
+              ]
+            ],
+            [
+              "彻底做完",
+              "〜てしまう",
+              [
+                [
+                  "この本はおもしろくて、一晩で読んでしまった",
+                  "这本书很有趣，一晚上就全读完了"
+                ]
+              ]
+            ],
+            [
+              "口语缩略",
+              "〜ちゃう・〜じゃう",
+              [
+                [
+                  "あ、ケーキを全部食べちゃった",
+                  "啊，不小心把蛋糕全吃掉了"
+                ],
+                [
+                  "ジュースを全部飲んじゃった",
+                  "把果汁全喝掉了"
+                ]
+              ]
+            ]
+          ]
+        },
+        "warn": [
+          "「で」结尾时缩成「じゃう」，如「飲んでしまう」（喝完）缩成「飲んじゃう」（喝完）。"
+        ],
+        "see": [
+          "x4-te-oku",
+          "x4-te-miru"
+        ],
+        "prov": {
+          "what": [
+            "照 te-shimau-chau 的 formation「Verb-te + しまう」和 meaning「finish completely; do by accident; end up doing (with regret)」编写；中文是照英文译的，不是来源原有的。",
+            "照 te-shimau-chau 的 notes「In speech 〜てしまう contracts to 〜ちゃう」及 examples 第三句「食べちゃった」编写；中文是照英文译的，不是来源原有的。"
+          ],
+          "rule": "前三句原样取自 te-shimau-chau 的 examples 第一、二、三句；第四句「ジュースを全部飲んじゃった」照 notes 给出的「飲んじゃう」用 N5 常用词扩成完整自造句；中文是照英文译的（自造句为配套译文），不是来源原有的。",
+          "warn": [
+            "照 te-shimau-chau 的 notes「and 〜でしまう to 〜じゃう (飲んじゃう).」编写；中文是照英文译的，不是来源原有的。"
+          ]
+        }
+      }
+    },
+    {
+      "id": "x4-te-kureru",
+      "name": "〜てくれる",
+      "group": "N4 文法",
+      "level": "N4",
+      "note": "OpenJLPT N4 te-kureru",
+      "learn": {
+        "what": [
+          "动词「て」形加「くれる」，表示别人为我或我身边的人做某事。",
+          "出手帮忙的人作主语，如「友達が手伝ってくれた」（朋友帮了我）。"
+        ],
+        "rule": {
+          "title": "句子的排法",
+          "big": 0,
+          "head": [
+            "位置",
+            "放什么",
+            "例句"
+          ],
+          "rows": [
+            [
+              "主语「が」",
+              "出手帮忙的那个人",
+              [
+                [
+                  "友達が引っ越しを手伝ってくれた",
+                  "朋友帮我搬了家"
+                ],
+                [
+                  "父が駅まで車で送ってくれました",
+                  "爸爸开车送我到了车站"
+                ]
+              ]
+            ],
+            [
+              "句尾动词",
+              "「て」形加「くれる」",
+              [
+                [
+                  "母が毎朝お弁当を作ってくれます",
+                  "妈妈每天早上给我做便当"
+                ]
+              ]
+            ]
+          ]
+        },
+        "warn": [
+          "受益者必须是说话人自己或亲近的人；帮忙的人作主语，如「父が送ってくれた」（爸爸送了我）。"
+        ],
+        "see": [
+          "x4-te-morau"
+        ],
+        "prov": {
+          "what": [
+            "照 te-kureru 的 formation「Verb-te + くれる」和 meaning「someone does something for me (or my group)」编写；中文是照英文译的，不是来源原有的。",
+            "照 te-kureru 的 notes「The subject is the person doing the favor」编写，例子「友達が手伝ってくれた」由 examples 第一句简化改写（自造句）；中文是照英文译的，不是来源原有的。"
+          ],
+          "rule": "两行照 te-kureru 的 formation 与 notes 整理，三句例句原样取自 examples 第一、二、三句（去掉句末句号）；中文是照英文译的，不是来源原有的。",
+          "warn": [
+            "照 te-kureru 的 notes「The subject is the person doing the favor; the one who benefits is the speaker or someone close to them.」编写，例子「父が送ってくれた」由 examples 第二句简化改写（自造句）；中文是照英文译的，不是来源原有的。"
+          ]
+        }
+      }
+    },
+    {
+      "id": "x4-te-morau",
+      "name": "〜てもらう",
+      "group": "N4 文法",
+      "level": "N4",
+      "note": "OpenJLPT N4 te-morau",
+      "learn": {
+        "what": [
+          "动词「て」形加「もらう」，表示请别人为自己做某事、得到别人帮助。",
+          "接受帮助的人作主语，实际动手帮忙的人后面加「に」。"
+        ],
+        "rule": {
+          "title": "谁加哪个助词",
+          "big": 0,
+          "head": [
+            "成分",
+            "接法",
+            "例句"
+          ],
+          "rows": [
+            [
+              "帮忙做事的人",
+              "名词加「に」",
+              [
+                [
+                  "先輩にレポートを見てもらった",
+                  "请前辈帮我看了报告"
+                ],
+                [
+                  "友達に写真を撮ってもらった",
+                  "请朋友帮我拍了照"
+                ]
+              ]
+            ],
+            [
+              "句尾动词",
+              "「て」形加「もらう」",
+              [
+                [
+                  "分からないところを先生に説明してもらいました",
+                  "请老师给我讲解了不懂的地方"
+                ]
+              ]
+            ]
+          ]
+        },
+        "warn": [
+          "和「〜てくれる」主语相反：这里受益者是主语，帮忙的人标「に」，如「友達に撮ってもらう」（请朋友拍）。"
+        ],
+        "see": [
+          "x4-te-kureru"
+        ],
+        "prov": {
+          "what": [
+            "照 te-morau 的 formation「Verb-te + もらう」和 meaning「have someone do something (for me); get someone to do」编写；中文是照英文译的，不是来源原有的。",
+            "照 te-morau 的 notes「The receiver of the favor is the subject, and the person who does the action is marked with に.」编写；中文是照英文译的，不是来源原有的。"
+          ],
+          "rule": "两行照 te-morau 的 notes 与 formation 整理，三句例句原样取自 examples 第一、二、三句（去掉句末句号）；中文是照英文译的，不是来源原有的。",
+          "warn": [
+            "照 te-morau 的 notes 与本批 te-kureru 的主语差异归纳，例子「友達に撮ってもらう」由 examples 第二句简化改写（自造句）；中文是照英文译的，不是来源原有的。"
+          ]
+        }
+      }
+    },
+    {
+      "id": "x4-tsumori",
+      "name": "〜つもり",
+      "group": "N4 文法",
+      "level": "N4",
+      "note": "OpenJLPT N4 tsumori",
+      "learn": {
+        "what": [
+          "接在动词辞书形或「ない」形后面，表示自己明确的个人打算。",
+          "如「旅行するつもりです」（打算去旅行），常用来谈未来的计划。"
+        ],
+        "rule": {
+          "title": "肯定与否定的说法",
+          "big": 0,
+          "head": [
+            "意思",
+            "接法",
+            "例句"
+          ],
+          "rows": [
+            [
+              "打算做某事",
+              "动词辞书形加「つもり」",
+              [
+                [
+                  "夏休みは北海道を旅行するつもりです",
+                  "暑假打算去北海道旅行"
+                ],
+                [
+                  "大学を出たら、どうするつもりですか",
+                  "大学毕业后打算怎么做呢"
+                ]
+              ]
+            ],
+            [
+              "打算不做某事",
+              "动词「ない」形加「つもり」",
+              [
+                [
+                  "今日はお酒を飲まないつもりです",
+                  "今天打算不喝酒"
+                ]
+              ]
+            ],
+            [
+              "根本没那个打算",
+              "动词辞书形加「つもりはない」",
+              [
+                [
+                  "新しい車は買うつもりはありません",
+                  "我根本没打算买新车"
+                ]
+              ]
+            ]
+          ]
+        },
+        "warn": [
+          "对老师或上司问「どうするつもりですか」（你打算怎样）容易显得生硬失礼，不宜对尊长这样问。"
+        ],
+        "see": [
+          "x4-koto-ni-suru"
+        ],
+        "prov": {
+          "what": [
+            "照 tsumori 的 formation「Verb-dict / Verb-nai + つもり」、meaning「intend to; plan to」和 notes 第一句「States a firm personal intention.」编写；中文是照英文译的，不是来源原有的。",
+            "照 tsumori 的 examples 第一句「旅行するつもりです」编写；中文是照英文译的，不是来源原有的。"
+          ],
+          "rule": "前两行照 tsumori 的 formation 列出，例句原样取自 examples 第一、三、二句；第三行照 notes「〜つもりはない means 'have no intention of'.」用 N5 常用词编写自造句「新しい車は買うつもりはありません」；中文是照英文译的（自造句为配套译文），不是来源原有的。",
+          "warn": [
+            "照 tsumori 的 notes 第三句「Asking a superior 〜つもりですか can sound blunt.」及 examples 第三句编写；中文是照英文译的，不是来源原有的。"
+          ]
+        }
+      }
+    },
+    {
+      "id": "x4-koto-ni-suru",
+      "name": "〜ことにする",
+      "group": "N4 文法",
+      "level": "N4",
+      "note": "OpenJLPT N4 koto-ni-suru",
+      "learn": {
+        "what": [
+          "动词辞书形或「ない」形加「ことにする」，表示自己拿定主意做出决定。",
+          "如「毎朝歩くことにした」（决定每天早上散步），强调说话人自己拍板。"
+        ],
+        "rule": {
+          "title": "常见说法",
+          "big": 0,
+          "head": [
+            "意思",
+            "接法",
+            "例句"
+          ],
+          "rows": [
+            [
+              "决定做某事",
+              "辞书形加「ことにした」",
+              [
+                [
+                  "健康のために、毎朝歩くことにした",
+                  "为了健康，我决定每天早上走路"
+                ]
+              ]
+            ],
+            [
+              "决定不做某事",
+              "「ない」形加「ことにした」",
+              [
+                [
+                  "高かったので、買わないことにしました",
+                  "因为太贵，决定不买了"
+                ]
+              ]
+            ],
+            [
+              "当场商定一起做",
+              "辞书形加「ことにしよう」",
+              [
+                [
+                  "もう遅いから、タクシーで帰ることにしよう",
+                  "已经很晚了，我们打车回去吧"
+                ]
+              ]
+            ]
+          ]
+        },
+        "warn": [
+          "「ことにする」是自己主动做决定，比如「買わないことにした」（我决定不买），不是别人定下的安排。"
+        ],
+        "see": [
+          "x4-tsumori"
+        ],
+        "prov": {
+          "what": [
+            "照 koto-ni-suru 的 formation「Verb-dict / Verb-nai + ことにする」、meaning「decide to」和 notes「A decision made by the speaker」编写；中文是照英文译的，不是来源原有的。",
+            "照 koto-ni-suru 的 examples 第一句与 notes 第一句编写；中文是照英文译的，不是来源原有的。"
+          ],
+          "rule": "三行分别取自 koto-ni-suru 的 examples 第一、二、三句原句（去掉句末句号）；中文是照英文译的，不是来源原有的。",
+          "warn": [
+            "照 koto-ni-suru 的 notes「A decision made by the speaker; compare 〜ことになる.」及 examples 第二句简化编写；中文是照英文译的，不是来源原有的。"
+          ]
+        }
+      }
+    },
+    {
+      "id": "x4-sou-da-appearance",
+      "name": "〜そうだ（看起来…）",
+      "group": "N4 文法",
+      "level": "N4",
+      "note": "OpenJLPT N4 sou-da-appearance",
+      "learn": {
+        "what": [
+          "凭眼前看到的样子下判断，表示「看起来…」「眼看快要…了」。",
+          "接动词或形容词词干，如「雨が降りそうです」（看起来快下雨了）。"
+        ],
+        "rule": {
+          "title": "不同词类怎么接",
+          "big": 0,
+          "head": [
+            "词类",
+            "接法",
+            "例句"
+          ],
+          "rows": [
+            [
+              "动词",
+              "去掉「ます」加「そうだ」",
+              [
+                [
+                  "空が暗いですね。雨が降りそうです",
+                  "天好暗啊，看起来快下雨了"
+                ]
+              ]
+            ],
+            [
+              "「い」形容词",
+              "去掉词尾「い」加「そうだ」",
+              [
+                [
+                  "そのカレー、辛そうだね",
+                  "那份咖喱看起来很辣呢"
+                ]
+              ]
+            ],
+            [
+              "「な」形容词",
+              "直接加「そうだ」",
+              [
+                [
+                  "久しぶりに会った祖父は元気そうだった",
+                  "好久没见的爷爷看起来很有精神"
+                ]
+              ]
+            ],
+            [
+              "特殊变化",
+              "「いい」变「よさそう」，「ない」变「なさそう」",
+              [
+                [
+                  "この本は絵が多くて、よさそうですね",
+                  "这本书插图很多，看起来挺不错呢"
+                ],
+                [
+                  "今日は特に問題はなさそうです",
+                  "今天看起来没什么问题"
+                ]
+              ]
+            ]
+          ]
+        },
+        "warn": [
+          "「いい」（好）变「よさそう」（看起来好），「ない」（没有）变「なさそう」（看起来没有）。",
+          "一眼直接看出的「赤い」（红）、「かわいい」（可爱）不这样接；「かわいそう」意思是「可怜」。"
+        ],
+        "see": [
+          "x4-kamo-shirenai"
+        ],
+        "prov": {
+          "what": [
+            "照 sou-da-appearance 的 meaning「looks like; seems; looks about to」和 notes 第一句「A judgment from what you see.」编写；中文是照英文译的，不是来源原有的。",
+            "照 sou-da-appearance 的 formation「Verb-stem / i-Adj stem / na-Adj + そうだ」和 examples 第二句编写；中文是照英文译的，不是来源原有的。"
+          ],
+          "rule": "前三行照 sou-da-appearance 的 formation 列出，例句原样取自 examples 第二、一、三句；第四行照 notes「いい → よさそう, ない → なさそう」列出，两句例句「この本は絵が多くて、よさそうですね」「今日は特に問題はなさそうです」为用 N5 常用词编写的自造句；中文是照英文译的（自造句中文照日语译），不是来源原有的。",
+          "warn": [
+            "照 sou-da-appearance 的 notes「いい → よさそう, ない → なさそう.」编写；中文是照英文译的，不是来源原有的。",
+            "照 sou-da-appearance 的 notes「Not used with adjectives for plainly visible traits (赤い, かわいい); かわいそう means 'pitiful'.」编写；中文是照英文译的，不是来源原有的。"
+          ]
+        }
+      }
+    },
+    {
+      "id": "x4-kamo-shirenai",
+      "name": "〜かもしれない",
+      "group": "N4 文法",
+      "level": "N4",
+      "note": "OpenJLPT N4 kamo-shirenai",
+      "learn": {
+        "what": [
+          "表示不太确定的推测「也许…」「说不定…」，把握大约在一半以下。",
+          "口语常缩成「〜かも」，如「雨が降るかも」（说不定会下雨）。"
+        ],
+        "rule": {
+          "title": "前面怎么接",
+          "big": 0,
+          "head": [
+            "前接词类",
+            "接法",
+            "例句"
+          ],
+          "rows": [
+            [
+              "动词・「い」形容词",
+              "普通形直接加「かもしれない」",
+              [
+                [
+                  "午後から雨が降るかもしれません",
+                  "下午起可能会下雨"
+                ],
+                [
+                  "かぎがない。電車の中で落としたかもしれない",
+                  "钥匙不见了，说不定掉在电车里了"
+                ]
+              ]
+            ],
+            [
+              "「な」形容词・名词",
+              "不加「だ」，直接加「かもしれない」",
+              [
+                [
+                  "その話は本当かもしれない",
+                  "那件事也许是真的"
+                ],
+                [
+                  "あの人は先生かもしれない",
+                  "那个人也许是老师"
+                ]
+              ]
+            ]
+          ]
+        },
+        "warn": [
+          "名词和「な」形容词后面不加「だ」也不加「な」，如「本当かもしれない」（也许是真的）。"
+        ],
+        "see": [
+          "x4-sou-da-appearance"
+        ],
+        "prov": {
+          "what": [
+            "照 kamo-shirenai 的 meaning「might; may; possibly」和 notes 第一句「About 50% certainty or less.」编写；中文是照英文译的，不是来源原有的。",
+            "照 kamo-shirenai 的 notes 第二句「In casual speech it is often shortened to かも.」编写，例子「雨が降るかも」由 examples 第一句简化改写（自造句）；中文是照英文译的，不是来源原有的。"
+          ],
+          "rule": "两行照 kamo-shirenai 的 formation「Verb-plain / i-Adj / na-Adj / Noun + かもしれない」列出；前三句取自 examples 第一、二、三句，「あの人は先生かもしれない」为用 N5 常用词编写的自造句；中文是照英文译的（自造句为配套译文），不是来源原有的。",
+          "warn": [
+            "照 kamo-shirenai 的 formation（名词和な形容词直接接「かもしれない」）及 examples 第三句编写；中文是照英文译的，不是来源原有的。"
+          ]
+        }
+      }
+    }
+  ],
+  "items": [
+    {
+      "id": "x4-nd-01",
+      "points": [
+        "x4-n-desu"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "Ａ：「顔色が悪いですよ。（　）。」Ｂ：「ええ、朝から頭が痛いんです。」",
+      "hint": "A：你脸色不太好，怎么了？ B：嗯，从早上起就头疼。",
+      "options": [
+        "どうしたんですか",
+        "どうしますか",
+        "どうだったですか"
+      ],
+      "answer": "どうしたんですか",
+      "why": "看到对方脸色不好、追问背后的原因时，用「どうしたんですか」（怎么了）；「どうしますか」是问接下来打算怎么做，接不上Ｂ解释原因的回答。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "Ａ句照 n-desu-no-desu 的 examples 第一句「どうしたんですか。顔色が悪いですよ。」调换前后分句，Ｂ句用 N5 常用词「朝」「頭が痛い」补足对话语境（自造句）；中文是照英文译的（自造句中文照日语译），不是来源原有的。 学习页上的读音（qShow）：顔色（かおいろ）照OpenJLPT n-desu-no-desu 例句1 furigana；悪（わる）照OpenJLPT n-desu-no-desu 例句1 furigana；朝（あさ）照JMdict 1428280（朝＝あさ）；頭（あたま）照OpenJLPT node 例句1 furigana；痛（いた）照OpenJLPT node 例句1 furigana。",
+      "qShow": "Ａ：「{顔色|かおいろ}が{悪|わる}いですよ。（　）。」Ｂ：「ええ、{朝|あさ}から{頭|あたま}が{痛|いた}いんです。」"
+    },
+    {
+      "id": "x4-nd-02",
+      "points": [
+        "x4-n-desu"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "すみません、今日は早く帰ります。子どもが（　）んです。",
+      "hint": "不好意思今天早点回去，因为孩子生病了",
+      "options": [
+        "病気な",
+        "病気だ",
+        "病気の"
+      ],
+      "answer": "病気な",
+      "why": "名词「病気（びょうき）」接「んです」说明原因时，中间必须加「な」，不能用「だ」或「の」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 n-desu-no-desu 的 formation「Noun + な + んです」和 meaning（说明理由），用 N5 常用词「今日」「早く」「帰る」「子ども」「病気」编写自造句；中文是照英文译的（自造句中文照日语译），不是来源原有的。 学习页上的读音（qShow、aShow）：今日（きょう）照OpenJLPT node 例句1 furigana；早（はや）照OpenJLPT node 例句1 furigana；帰（かえ）照OpenJLPT node 例句1 furigana；子（こ）照JMdict 1307850（子ども＝こども）；病気（びょうき）照本批 x4-nd-02.why（病気＝びょうき）；JMdict 1490230。",
+      "qShow": "すみません、{今日|きょう}は{早|はや}く{帰|かえ}ります。{子|こ}どもが（　）んです。",
+      "aShow": "{病気|びょうき}な"
+    },
+    {
+      "id": "x4-nd-03",
+      "points": [
+        "x4-n-desu"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "迟到后说「すみません、遅れました。電車が止まっていたんです」，句尾加「んです」起什么作用？",
+      "qz": true,
+      "hint": "",
+      "options": [
+        "向对方解释自己迟到背后的原因和情况",
+        "表示只是道听途说，自己没坐那趟电车",
+        "表示只是客观报一下电车停运的时间，不带解释迟到的意思"
+      ],
+      "oz": true,
+      "answer": "向对方解释自己迟到背后的原因和情况",
+      "why": "「〜んです」在这里用来补充说明刚才那件事的背景和原因，让对方理解为什么会迟到。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 n-desu-no-desu 的 examples 第二句「すみません、遅れました。電車が止まっていたんです。」及 notes「Adds a sense of explaining a situation or asking for the background.」出题；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow）：遅（おく）照OpenJLPT n-desu-no-desu 例句2 furigana；電車（でんしゃ）照OpenJLPT n-desu-no-desu 例句2 furigana；止（と）照OpenJLPT n-desu-no-desu 例句2 furigana。",
+      "qShow": "迟到后说「すみません、{遅|おく}れました。{電車|でんしゃ}が{止|と}まっていたんです」，句尾加「んです」起什么作用？"
+    },
+    {
+      "id": "x4-nd-04",
+      "points": [
+        "x4-n-desu"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "日本語で手紙を（　）が、手伝ってくれませんか。",
+      "hint": "我想用日语写封信，能帮帮我吗？",
+      "options": [
+        "書きたいんです",
+        "書きたいなんです",
+        "書きますんです"
+      ],
+      "answer": "書きたいんです",
+      "why": "「書（か）きたい」变化同「い」形容词，直接加「んです」，不加「な」；敬体「ます」后面也不能直接加「んです」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 n-desu-no-desu 的 formation「Verb-plain / i-Adj + んです」和 examples 第三句「日本語で手紙を書きたいんですが、手伝ってくれませんか。」挖空出题；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow、aShow）：日本語（にほんご）照OpenJLPT n-desu-no-desu 例句3 furigana；手紙（てがみ）照OpenJLPT n-desu-no-desu 例句3 furigana；手伝（てつだ）照OpenJLPT n-desu-no-desu 例句3 furigana；書（か）照OpenJLPT n-desu-no-desu 例句3 furigana。",
+      "qShow": "{日本語|にほんご}で{手紙|てがみ}を（　）が、{手伝|てつだ}ってくれませんか。",
+      "aShow": "{書|か}きたいんです"
+    },
+    {
+      "id": "x4-nd-05",
+      "points": [
+        "x4-n-desu"
+      ],
+      "skill": "grammar",
+      "mode": "prod",
+      "type": "input",
+      "q": "この町は夜も（　）。",
+      "hint": "用「静か」接「んです」填空（说明情况：这座城镇晚上也很安静）",
+      "answer": "静かなんです",
+      "accept": [
+        "静かなんです",
+        "しずかなんです",
+        "静かなのです",
+        "しずかなのです"
+      ],
+      "why": "「な」形容词「静（しず）か」接「んです」时要先加「な」，写成「静（しず）かなんです」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 n-desu-no-desu 的 formation「na-Adj + な + んです」，用 N5 常用词「町」「夜」「静か」编写自造句；中文是照英文译的（自造句中文照日语译），不是来源原有的。 学习页上的读音（qShow、aShow）：町（まち）照JMdict 1603990（町＝まち）；夜（よる）照JMdict 1536350（夜＝よる）；静（しず）照本批 x4-nd-05.why（静か＝しずか）；JMdict 1381820。",
+      "qShow": "この{町|まち}は{夜|よる}も（　）。",
+      "aShow": "{静|しず}かなんです"
+    },
+    {
+      "id": "x4-nd-06",
+      "points": [
+        "x4-n-desu"
+      ],
+      "skill": "grammar",
+      "mode": "prod",
+      "type": "input",
+      "q": "バスが来なくて、駅まで歩いた（　）。",
+      "hint": "填入「んです」在朋友间常用的两假名非正式句尾（解释原因：因为公交车没来，我走到了车站）",
+      "answer": "んだ",
+      "accept": [
+        "んだ"
+      ],
+      "why": "动词普通形「歩（ある）いた」后面接「んだ」，是「んです」在日常朋友间的非正式说法。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 n-desu-no-desu 的 formation「Verb-plain + んです」和 notes「Casual forms are 〜んだ and 〜の.」，用 N5 常用词「バス」「来る」「駅」「歩く」编写自造句；中文是照英文译的（自造句中文照日语译），不是来源原有的。 学习页上的读音（qShow）：来（こ）照JMdict 1547720（来る＝くる，ない形活用为こない）；駅（えき）照OpenJLPT kedo-keredomo 例句2 furigana；歩（ある）照OpenJLPT koto-ni-suru 例句1 furigana。",
+      "qShow": "バスが{来|こ}なくて、{駅|えき}まで{歩|ある}いた（　）。"
+    },
+    {
+      "id": "x4-kd-01",
+      "points": [
+        "x4-kedo"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "この部屋は少し狭い（　）、駅から近くて便利です。",
+      "hint": "这间屋子虽然有点窄，但离车站近很方便",
+      "options": [
+        "けど",
+        "ので",
+        "から"
+      ],
+      "answer": "けど",
+      "why": "前半句说屋子窄，后半句夸离车站近又方便，前后是转折关系，用「けど」，不用表原因的「ので」或「から」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 kedo-keredomo 的 meaning「but; although」和 formation「Sentence + けど / けれども」，用 N5 常用词「部屋」「狭い」「駅」「近い」「便利」编写自造句；中文是照英文译的（自造句中文照日语译），不是来源原有的。 学习页上的读音（qShow）：部屋（へや）照JMdict 1499320（部屋＝へや）；少（すこ）照OpenJLPT node 例句3 furigana；狭（せま）照JMdict 1237680（狭い＝せまい）；駅（えき）照OpenJLPT kedo-keredomo 例句2 furigana；近（ちか）照JMdict 1242130（近い＝ちかい）；便利（べんり）照JMdict 1512610（便利＝べんり）。",
+      "qShow": "この{部屋|へや}は{少|すこ}し{狭|せま}い（　）、{駅|えき}から{近|ちか}くて{便利|べんり}です。"
+    },
+    {
+      "id": "x4-kd-02",
+      "points": [
+        "x4-kedo"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "问路时说「すみません、駅に行きたいんですけど、どう行けばいいですか」，这里的「けど」起什么作用？",
+      "qz": true,
+      "hint": "",
+      "options": [
+        "在提问前先柔和地铺垫情况，听起来不唐突",
+        "表示虽然想去车站，但临时改变主意不去了",
+        "表示责怪对方没有提前告诉自己去车站的路"
+      ],
+      "oz": true,
+      "answer": "在提问前先柔和地铺垫情况，听起来不唐突",
+      "why": "「けど」常放在提问或请求的前半句作柔和的开场铺垫，并不是真的转折。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 kedo-keredomo 的 examples 第二句及 notes「Often used as a soft lead-in before a question or request.」出题；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow）：駅（えき）照OpenJLPT kedo-keredomo 例句2 furigana；行（い）照OpenJLPT kedo-keredomo 例句2 furigana。",
+      "qShow": "问路时说「すみません、{駅|えき}に{行|い}きたいんですけど、どう{行|い}けばいいですか」，这里的「けど」起什么作用？"
+    },
+    {
+      "id": "x4-kd-03",
+      "points": [
+        "x4-kedo"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "关于「けど」「けれども」和「が」，下面哪一项说法对？",
+      "qz": true,
+      "hint": "",
+      "options": [
+        "「けど」和「けれども」比「が」更口语化，「けれども」比「けど」稍正式",
+        "「けど」只能写在正式信件里，日常聊天只能说「けれども」",
+        "「けど」只能接在动词后面，形容词后面不能接「けど」"
+      ],
+      "oz": true,
+      "answer": "「けど」和「けれども」比「が」更口语化，「けれども」比「けど」稍正式",
+      "why": "日常对话里「けど」和「けれども」比「が」更口语化，其中「けれども」比「けど」稍微正式一些。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 kedo-keredomo 的 notes「More conversational than が; けれども is a little more formal than けど.」及 examples 第一句（形容词接けど）出题；中文是照英文译的，不是来源原有的。"
+    },
+    {
+      "id": "x4-kd-04",
+      "points": [
+        "x4-kedo"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "すみません、少し聞きたいことが（　）、今いいですか。",
+      "hint": "不好意思，我有点事想问一下，现在方便吗？",
+      "options": [
+        "あるんですけど",
+        "あるけどです",
+        "あるんですか"
+      ],
+      "answer": "あるんですけど",
+      "why": "向人搭话提问前，常在「〜んです」后面加「けど」柔和地铺垫情况；「けど」后面不能再加「です」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 kedo-keredomo 的 notes「Often used as a soft lead-in before a question or request.」和 examples 第二句的「〜んですけど」结构，用 N5 常用词编写自造句；中文是照英文译的（自造句中文照日语译），不是来源原有的。 学习页上的读音（qShow）：少（すこ）照OpenJLPT node 例句3 furigana；聞（き）照OpenJLPT ba 例句3 furigana；今（いま）照JMdict 1288850（今＝いま）。",
+      "qShow": "すみません、{少|すこ}し{聞|き}きたいことが（　）、{今|いま}いいですか。"
+    },
+    {
+      "id": "x4-kd-05",
+      "points": [
+        "x4-kedo"
+      ],
+      "skill": "grammar",
+      "mode": "prod",
+      "type": "input",
+      "q": "この店は（　）、おいしい。",
+      "hint": "用「高い」接「けど」填空（这家店虽然贵，但很好吃）",
+      "answer": "高いけど",
+      "accept": [
+        "高いけど",
+        "たかいけど"
+      ],
+      "why": "「高（たか）い」后面直接接「けど」，连接前后相反的两个评价。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 kedo-keredomo 的 examples 第一句「この店は高いけど、おいしい。」挖空「高いけど」出题；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow、aShow）：店（みせ）照OpenJLPT kedo-keredomo 例句1 furigana；高（たか）照OpenJLPT kedo-keredomo 例句1 furigana。",
+      "qShow": "この{店|みせ}は（　）、おいしい。",
+      "aShow": "{高|たか}いけど"
+    },
+    {
+      "id": "x4-kd-06",
+      "points": [
+        "x4-kedo"
+      ],
+      "skill": "grammar",
+      "mode": "prod",
+      "type": "input",
+      "q": "何度も電話した（　）、誰も出なかった。",
+      "hint": "填入比「けど」稍正式一点的四假名转折词（打了好几次电话，但没人接）",
+      "answer": "けれども",
+      "accept": [
+        "けれども"
+      ],
+      "why": "「けれども」意思和「けど」相同，接在完整小句后面表示转折，语气比「けど」稍正式。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 kedo-keredomo 的 examples 第三句「何度も電話したけれども、誰も出なかった。」和 notes 挖空出题；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow）：何（なん）照OpenJLPT kedo-keredomo 例句3 furigana；度（ど）照OpenJLPT kedo-keredomo 例句3 furigana；電話（でんわ）照OpenJLPT kedo-keredomo 例句3 furigana；誰（だれ）照OpenJLPT kedo-keredomo 例句3 furigana；出（で）照OpenJLPT kedo-keredomo 例句3 furigana。",
+      "qShow": "{何|なん}{度|ど}も{電話|でんわ}した（　）、{誰|だれ}も{出|で}なかった。"
+    },
+    {
+      "id": "x4-no-01",
+      "points": [
+        "x4-node"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "明日は（　）、今夜は勉強します。",
+      "hint": "因为明天有考试，今晚要学习",
+      "options": [
+        "テストなので",
+        "テストだので",
+        "テストのので"
+      ],
+      "answer": "テストなので",
+      "why": "名词「テスト」接「ので」表示原因时，中间要加「な」，不能用「だ」或「の」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 node 的 formation「Noun + な + ので」和 examples 第二句「明日はテストなので、今夜は勉強します。」挖空出题；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow）：明日（あした）照OpenJLPT node 例句2 furigana；今夜（こんや）照OpenJLPT node 例句2 furigana；勉強（べんきょう）照OpenJLPT node 例句2 furigana。",
+      "qShow": "{明日|あした}は（　）、{今夜|こんや}は{勉強|べんきょう}します。"
+    },
+    {
+      "id": "x4-no-02",
+      "points": [
+        "x4-node"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "道が（　）ので、少し遅れました。",
+      "hint": "因为路上堵车了，稍微迟到了一点",
+      "options": [
+        "こんでいた",
+        "こんでいて",
+        "こんでいたな"
+      ],
+      "answer": "こんでいた",
+      "why": "动词接「ので」时用普通形「こんでいた」；「て」形不能接「ので」，动词后面也不加「な」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 node 的 formation「Verb-plain + ので」和 examples 第三句「道がこんでいたので、少し遅れました。」挖空出题；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow）：道（みち）照OpenJLPT node 例句3 furigana；少（すこ）照OpenJLPT node 例句3 furigana；遅（おく）照OpenJLPT node 例句3 furigana。",
+      "qShow": "{道|みち}が（　）ので、{少|すこ}し{遅|おく}れました。"
+    },
+    {
+      "id": "x4-no-03",
+      "points": [
+        "x4-node"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "礼貌地向别人说明理由或道歉时，为什么常优先选用「〜ので」？",
+      "qz": true,
+      "hint": "",
+      "options": [
+        "「〜ので」听起来比「から」更柔和、更客观",
+        "「〜ので」语气比「から」更强硬、更强调个人主张",
+        "「〜ので」只能用在和熟人随便聊天时，不适合礼貌场合"
+      ],
+      "oz": true,
+      "answer": "「〜ので」听起来比「から」更柔和、更客观",
+      "why": "「〜ので」语气比「から」柔和客观，所以在礼貌解释原因或道歉时更合适。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 node 的 notes「Sounds softer and more objective than から, so it is preferred when giving reasons politely or apologizing.」出题；中文是照英文译的，不是来源原有的。"
+    },
+    {
+      "id": "x4-no-04",
+      "points": [
+        "x4-node"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "頭が痛い（　）、今日は早く帰ります。",
+      "hint": "因为头疼，今天早点回家",
+      "options": [
+        "ので",
+        "けど",
+        "までに"
+      ],
+      "answer": "ので",
+      "why": "「头疼」是「今天早点回家」的原因，「い」形容词「痛（いた）い」后面直接接「ので」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 node 的 formation「i-Adj + ので」和 examples 第一句「頭が痛いので、今日は早く帰ります。」挖空出题；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow）：頭（あたま）照OpenJLPT node 例句1 furigana；痛（いた）照OpenJLPT node 例句1 furigana；今日（きょう）照OpenJLPT node 例句1 furigana；早（はや）照OpenJLPT node 例句1 furigana；帰（かえ）照OpenJLPT node 例句1 furigana。",
+      "qShow": "{頭|あたま}が{痛|いた}い（　）、{今日|きょう}は{早|はや}く{帰|かえ}ります。"
+    },
+    {
+      "id": "x4-no-05",
+      "points": [
+        "x4-node"
+      ],
+      "skill": "grammar",
+      "mode": "prod",
+      "type": "input",
+      "q": "この図書館は（　）、よくここで勉強します。",
+      "hint": "用「静か」接「ので」填空（因为这家图书馆很安静，我常在这里学习）",
+      "answer": "静かなので",
+      "accept": [
+        "静かなので",
+        "しずかなので"
+      ],
+      "why": "「な」形容词「静（しず）か」接「ので」时要先加「な」，写成「静（しず）かなので」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 node 的 formation「na-Adj + な + ので」，用 N5 常用词「図書館」「静か」「勉強する」编写自造句；中文是照英文译的（自造句中文照日语译），不是来源原有的。 学习页上的读音（qShow、aShow）：図書館（としょかん）照JMdict 1370420（図書館＝としょかん）；勉強（べんきょう）照OpenJLPT node 例句2 furigana；静（しず）照本批 x4-nd-05.why（静か＝しずか）；JMdict 1381820。",
+      "qShow": "この{図書館|としょかん}は（　）、よくここで{勉強|べんきょう}します。",
+      "aShow": "{静|しず}かなので"
+    },
+    {
+      "id": "x4-no-06",
+      "points": [
+        "x4-node"
+      ],
+      "skill": "grammar",
+      "mode": "prod",
+      "type": "input",
+      "q": "今日は時間が（　）、タクシーで行きましょう。",
+      "hint": "用「ない」接「ので」填空（因为今天没时间，我们打车去吧）",
+      "answer": "ないので",
+      "accept": [
+        "ないので"
+      ],
+      "why": "「ない」变化同「い」形容词，直接加「ので」变成「ないので」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 node 的 formation「i-Adj + ので」，用 N5 常用词「今日」「時間」「ない」「タクシー」「行く」编写自造句；中文是照英文译的（自造句中文照日语译），不是来源原有的。 学习页上的读音（qShow）：今日（きょう）照OpenJLPT node 例句1 furigana；時間（じかん）照JMdict 1315920（時間＝じかん）；行（い）照OpenJLPT kedo-keredomo 例句2 furigana。",
+      "qShow": "{今日|きょう}は{時間|じかん}が（　）、タクシーで{行|い}きましょう。"
+    },
+    {
+      "id": "x4-mn-01",
+      "points": [
+        "x4-made-ni"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "レポートは金曜日（　）出してください。",
+      "hint": "请在星期五之前交报告",
+      "options": [
+        "までに",
+        "まで",
+        "までで"
+      ],
+      "answer": "までに",
+      "why": "「出（だ）す」（提交）是一次性动作，表示在截止期限之前完成用「までに」，不用表示持续的「まで」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 made-ni 的 examples 第一句「レポートは金曜日までに出してください。」（Please hand in the report by Friday.）及 notes 中「までに」与「まで」的对比出题；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow）：金曜日（きんようび）照OpenJLPT made-ni 例句1 furigana；出（だ）照OpenJLPT made-ni 例句1 furigana。",
+      "qShow": "レポートは{金曜日|きんようび}（　）{出|だ}してください。"
+    },
+    {
+      "id": "x4-mn-02",
+      "points": [
+        "x4-made-ni"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "（　）までに山を下りよう。",
+      "hint": "在天黑之前下山吧",
+      "options": [
+        "暗くなる",
+        "暗くなって",
+        "暗くなった"
+      ],
+      "answer": "暗くなる",
+      "why": "「までに」前面接动词时要用辞书形，「暗（くら）くなる」是辞书形。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 made-ni 的 formation「Verb-dict + までに」和 examples 第三句「暗くなるまでに山を下りよう。」（Let's get down the mountain before it gets dark.）挖空「暗くなる」出题；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow、aShow）：山（やま）照OpenJLPT made-ni 例句3 furigana；下（お）照OpenJLPT made-ni 例句3 furigana；暗（くら）照OpenJLPT made-ni 例句3 furigana。",
+      "qShow": "（　）までに{山|やま}を{下|お}りよう。",
+      "aShow": "{暗|くら}くなる"
+    },
+    {
+      "id": "x4-mn-03",
+      "points": [
+        "x4-made-ni"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "「六時までに帰る」里的「までに」表示什么？",
+      "qz": true,
+      "hint": "",
+      "options": [
+        "最晚在六点这个期限之前回家",
+        "回家这个动作一直持续到六点",
+        "从六点整才开始动身回家"
+      ],
+      "oz": true,
+      "answer": "最晚在六点这个期限之前回家",
+      "why": "「までに」表示一次性动作的截止时间；「まで」才表示动作一直持续到某个时间。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 made-ni 的 meaning「by (a deadline); before」、examples 第二句「六時までに家に帰らなければならない。」和 notes「までに marks a deadline for a one-time action; まで marks how long something continues (六時まで働く).」出题；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow）：六（ろく）照OpenJLPT made-ni 例句2 furigana；時（じ）照OpenJLPT made-ni 例句2 furigana；帰（かえ）照OpenJLPT made-ni 例句2 furigana。",
+      "qShow": "「{六|ろく}{時|じ}までに{帰|かえ}る」里的「までに」表示什么？"
+    },
+    {
+      "id": "x4-mn-04",
+      "points": [
+        "x4-made-ni"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "毎日六時（　）働きます。",
+      "hint": "每天工作到六点",
+      "options": [
+        "まで",
+        "までに",
+        "までで"
+      ],
+      "answer": "まで",
+      "why": "「働（はたら）く」（工作）是一直持续的动作，说持续到几点用「まで」；一次性动作说截止期限才用「までに」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 made-ni 的 notes「までに marks a deadline for a one-time action; まで marks how long something continues (六時まで働く).」将「六時まで働く」加上「毎日」改为礼貌体出题；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow）：毎日（まいにち）照JMdict 1524720（毎日＝まいにち）；六（ろく）照OpenJLPT made-ni 例句2 furigana；時（じ）照OpenJLPT made-ni 例句2 furigana；働（はたら）照本批 x4-mn-04.why（働く＝はたらく）；JMdict 1451150。",
+      "qShow": "{毎日|まいにち}{六|ろく}{時|じ}（　）{働|はたら}きます。"
+    },
+    {
+      "id": "x4-mn-05",
+      "points": [
+        "x4-made-ni"
+      ],
+      "skill": "grammar",
+      "mode": "prod",
+      "type": "input",
+      "q": "六時（　）家に帰らなければならない。",
+      "hint": "填入表示截止期限的助词（必须在六点之前回家）",
+      "answer": "までに",
+      "accept": [
+        "までに"
+      ],
+      "why": "时间名词「六時（ろくじ）」后面直接加「までに」，表示在六点这个期限之前回家。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 made-ni 的 formation「Noun / Verb-dict + までに」和 examples 第二句「六時までに家に帰らなければならない。」（I have to be home by six.）挖空「までに」；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow）：六（ろく）照OpenJLPT made-ni 例句2 furigana；時（じ）照OpenJLPT made-ni 例句2 furigana；家（いえ）照OpenJLPT made-ni 例句2 furigana；帰（かえ）照OpenJLPT made-ni 例句2 furigana。",
+      "qShow": "{六|ろく}{時|じ}（　）{家|いえ}に{帰|かえ}らなければならない。"
+    },
+    {
+      "id": "x4-mn-06",
+      "points": [
+        "x4-made-ni"
+      ],
+      "skill": "grammar",
+      "mode": "prod",
+      "type": "input",
+      "q": "電車が（　）切符を買おう。",
+      "hint": "把「来ます」变成合适的形再加「までに」填空（在电车来之前买票吧）",
+      "answer": "来るまでに",
+      "accept": [
+        "来るまでに",
+        "くるまでに"
+      ],
+      "why": "「までに」前接动词辞书形，「来（き）ます」的辞书形是「来（く）る」，合起来是「来（く）るまでに」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 made-ni 的 formation「Verb-dict + までに」和 examples 第三句结构，用 N5 常用词「電車」「来る」「切符」「買う」编写自造句（替换原与 x4-mn-02 重复的例句）；中文是照英文译的（自造句中文照日语译），不是来源原有的。 学习页上的读音（qShow、aShow）：電車（でんしゃ）照OpenJLPT n-desu-no-desu 例句2 furigana；切符（きっぷ）照JMdict 1385170（切符＝きっぷ）；買（か）照OpenJLPT ba 例句2 furigana；来（く）照本批 x4-mn-06.why（来る＝くる）；JMdict 1547720。",
+      "qShow": "{電車|でんしゃ}が（　）{切符|きっぷ}を{買|か}おう。",
+      "aShow": "{来|く}るまでに"
+    },
+    {
+      "id": "x4-tr-01",
+      "points": [
+        "x4-tara"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "「駅に着いたら、電話してください」在这句话里是什么意思？",
+      "qz": true,
+      "hint": "",
+      "options": [
+        "等你到了车站之后，请给我打电话",
+        "在到达车站之前，请一直打着电话",
+        "因为已经到了车站，所以不用打电话了"
+      ],
+      "oz": true,
+      "answer": "等你到了车站之后，请给我打电话",
+      "why": "「〜たら」接确定会发生的事时，表示「等那个动作完成之后再做后一件事」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 tara 的 examples 第一句「駅に着いたら、電話してください。」和 notes「With events certain to happen it means 'when/after'.」出题；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow）：駅（えき）照OpenJLPT tara 例句1 furigana；着（つ）照OpenJLPT tara 例句1 furigana；電話（でんわ）照OpenJLPT tara 例句1 furigana。",
+      "qShow": "「{駅|えき}に{着|つ}いたら、{電話|でんわ}してください」在这句话里是什么意思？"
+    },
+    {
+      "id": "x4-tr-02",
+      "points": [
+        "x4-tara"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "部屋が（　）、窓を開けてもいいですよ。",
+      "hint": "如果房间热的话，打开窗户也可以哦",
+      "options": [
+        "暑かったら",
+        "暑いだったら",
+        "暑いら"
+      ],
+      "answer": "暑かったら",
+      "why": "「い」形容词「暑（あつ）い」变「〜たら」时，去掉词尾「い」加「かったら」，变成「暑（あつ）かったら」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 tara 的 formation「i-Adj stem + かったら」和 examples 第三句「暑かったら、窓を開けてもいいですよ。」添上 N5 词「部屋が」改写（自造句）；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow、aShow）：部屋（へや）照JMdict 1499320（部屋＝へや）；窓（まど）照OpenJLPT tara 例句3 furigana；開（あ）照OpenJLPT tara 例句3 furigana；暑（あつ）照OpenJLPT tara 例句3 furigana。",
+      "qShow": "{部屋|へや}が（　）、{窓|まど}を{開|あ}けてもいいですよ。",
+      "aShow": "{暑|あつ}かったら"
+    },
+    {
+      "id": "x4-tr-03",
+      "points": [
+        "x4-tara"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "もし明日（　）、家で映画を見よう。",
+      "hint": "要是明天下雨的话，我们就在家看电影吧",
+      "options": [
+        "雨だったら",
+        "雨たら",
+        "雨かったら"
+      ],
+      "answer": "雨だったら",
+      "why": "名词「雨（あめ）」变「〜たら」条件形时直接加「だったら」，写成「雨（あめ）だったら」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 tara 的 formation「Noun + だったら」和 examples 第二句「もし明日雨だったら、家で映画を見よう。」挖空出题；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow、aShow）：明日（あした）照OpenJLPT tara 例句2 furigana；家（いえ）照OpenJLPT tara 例句2 furigana；映画（えいが）照OpenJLPT tara 例句2 furigana；見（み）照OpenJLPT tara 例句2 furigana；雨（あめ）照OpenJLPT tara 例句2 furigana。",
+      "qShow": "もし{明日|あした}（　）、{家|いえ}で{映画|えいが}を{見|み}よう。",
+      "aShow": "{雨|あめ}だったら"
+    },
+    {
+      "id": "x4-tr-04",
+      "points": [
+        "x4-tara"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "もし分からない言葉が（　）、先生に聞いてください。",
+      "hint": "如果遇到不懂的词，请去问老师",
+      "options": [
+        "あったら",
+        "あるので",
+        "あるけど"
+      ],
+      "answer": "あったら",
+      "why": "句首有「もし」（如果），后句又是请求，要用条件形「あったら」；「もし」不能搭配表原因的「ので」或转折的「けど」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 tara 的 meaning「if」、formation「Verb-ta + ら」及 examples 第一、二句（「もし」与请求句搭配），用 N5 常用词「分かる」「言葉」「ある」「先生」「聞く」编写自造句；中文是照英文译的（自造句中文照日语译），不是来源原有的。 学习页上的读音（qShow）：分（わ）照OpenJLPT ba 例句3 furigana；言葉（ことば）照JMdict 1264540（言葉＝ことば）；先生（せんせい）照OpenJLPT te-morau 例句3 furigana；聞（き）照OpenJLPT ba 例句3 furigana。",
+      "qShow": "もし{分|わ}からない{言葉|ことば}が（　）、{先生|せんせい}に{聞|き}いてください。"
+    },
+    {
+      "id": "x4-tr-05",
+      "points": [
+        "x4-tara"
+      ],
+      "skill": "grammar",
+      "mode": "prod",
+      "type": "input",
+      "q": "家に（　）、すぐ手を洗ってください。",
+      "hint": "用「帰る」的「〜たら」形式填空（回到家之后，请马上洗手）",
+      "answer": "帰ったら",
+      "accept": [
+        "帰ったら",
+        "かえったら"
+      ],
+      "why": "一类动词「帰（かえ）る」的「た」形是促音变「帰（かえ）った」，加「ら」变成「帰（かえ）ったら」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 tara 的 formation「Verb-ta + ら」，用 N5 常用词「家」「帰る」「すぐ」「手」「洗う」编写自造句；中文是照英文译的（自造句中文照日语译），不是来源原有的。 学习页上的读音（qShow、aShow）：家（いえ）照OpenJLPT tara 例句2 furigana；手（て）照JMdict 1327190（手＝て）；洗（あら）照JMdict 1390930（洗う＝あらう，活用形借辞书形）；帰（かえ）照OpenJLPT node 例句1 furigana。",
+      "qShow": "{家|いえ}に（　）、すぐ{手|て}を{洗|あら}ってください。",
+      "aShow": "{帰|かえ}ったら"
+    },
+    {
+      "id": "x4-tr-06",
+      "points": [
+        "x4-tara"
+      ],
+      "skill": "grammar",
+      "mode": "prod",
+      "type": "input",
+      "q": "日曜日、もし（　）、一緒に買い物に行きませんか。",
+      "hint": "用「暇」的「〜たら」形式填空（星期天要是有空的话，一起去买东西吗？）",
+      "answer": "暇だったら",
+      "accept": [
+        "暇だったら",
+        "ひまだったら"
+      ],
+      "why": "「な」形容词「暇（ひま）」变「〜たら」条件形时直接加「だったら」，写成「暇（ひま）だったら」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 tara 的 formation「na-Adj + だったら」，用 N5 常用词「日曜日」「暇」「一緒に」「買い物」编写自造句；中文是照英文译的（自造句中文照日语译），不是来源原有的。 学习页上的读音（qShow、aShow）：日曜日（にちようび）照JMdict 1464900（日曜日＝にちようび）；一緒（いっしょ）照JMdict 1163400（一緒＝いっしょ）；買（か）照OpenJLPT ba 例句2 furigana；物（もの）照OpenJLPT te-oku 例句2 furigana；行（い）照OpenJLPT kedo-keredomo 例句2 furigana；暇（ひま）照本批 x4-tr-06.why（暇＝ひま）；JMdict 1577280。",
+      "qShow": "{日曜日|にちようび}、もし（　）、{一緒|いっしょ}に{買|か}い{物|もの}に{行|い}きませんか。",
+      "aShow": "{暇|ひま}だったら"
+    },
+    {
+      "id": "x4-ba-01",
+      "points": [
+        "x4-ba"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "この道をまっすぐ（　）、駅に着きます。",
+      "hint": "沿着这条路直走，就能到车站",
+      "options": [
+        "行けば",
+        "行くば",
+        "行きば"
+      ],
+      "answer": "行けば",
+      "why": "一类动词「行（い）く」变假定形时，词尾「く」改成え段「け」再加「ば」，是「行（い）けば」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 ba 的 formation「Verb-ba」和 examples 第一句「この道をまっすぐ行けば、駅に着きます。」（If you go straight along this road, you'll reach the station.）挖空「行けば」出题；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow、aShow）：道（みち）照OpenJLPT ba 例句1 furigana；駅（えき）照OpenJLPT ba 例句1 furigana；着（つ）照OpenJLPT ba 例句1 furigana；行（い）照OpenJLPT ba 例句1 furigana。",
+      "qShow": "この{道|みち}をまっすぐ（　）、{駅|えき}に{着|つ}きます。",
+      "aShow": "{行|い}けば"
+    },
+    {
+      "id": "x4-ba-02",
+      "points": [
+        "x4-ba"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "このかばんが（　）、買いたいです。",
+      "hint": "如果这个包便宜的话，我想买",
+      "options": [
+        "安ければ",
+        "安いば",
+        "安けば"
+      ],
+      "answer": "安ければ",
+      "why": "「い」形容词「安（やす）い」去掉词尾的「い」再加「ければ」，变成「安（やす）ければ」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 ba 的 formation「i-Adj stem + ければ」和 examples 第二句「安ければ、買いたいです。」（If it's cheap, I'd like to buy it.）补上主语「このかばんが」出题；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow、aShow）：買（か）照OpenJLPT ba 例句2 furigana；安（やす）照OpenJLPT ba 例句2 furigana。",
+      "qShow": "このかばんが（　）、{買|か}いたいです。",
+      "aShow": "{安|やす}ければ"
+    },
+    {
+      "id": "x4-ba-03",
+      "points": [
+        "x4-ba"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "明日は（　）、家にいます。",
+      "hint": "如果明天是雨天的话，就待在家里",
+      "options": [
+        "雨なら",
+        "雨ば",
+        "雨ければ"
+      ],
+      "answer": "雨なら",
+      "why": "名词「雨（あめ）」表示假设条件时直接加「なら」，不能直接加「ば」或「ければ」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 ba 的 formation「Noun + なら」和 meaning「if」，用 N5 常用词「明日」「雨」「家にいます」造句；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow、aShow）：明日（あした）照OpenJLPT node 例句2 furigana；家（いえ）照OpenJLPT made-ni 例句2 furigana；雨（あめ）照OpenJLPT tara 例句2 furigana。",
+      "qShow": "{明日|あした}は（　）、{家|いえ}にいます。",
+      "aShow": "{雨|あめ}なら"
+    },
+    {
+      "id": "x4-ba-04",
+      "points": [
+        "x4-ba"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "下面哪一句用「〜ば」接请求句是自然的？",
+      "qz": true,
+      "hint": "注意前半句是状态还是动作",
+      "options": [
+        "分からないことがあれば、いつでも聞いてください。",
+        "駅に着けば、すぐ電話してください。",
+        "この手紙を読めば、返事を書いてください。"
+      ],
+      "answer": "分からないことがあれば、いつでも聞いてください。",
+      "why": "后句是请求时，动作动词一般用「たら」更自然；前句是「ある」这类表示状态的词时，可以用「〜ば」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 ba 的 examples 第三句「分からないことがあれば、いつでも聞いてください。」和 notes「When the main clause is a request or invitation, たら is usually more natural unless the ば-clause is a state (ある, いる, adjectives).」出题，用动作动词「着く」「読む」造两个不自然句做干扰项；中文是照英文译的，不是来源原有的。 学习页上的读音（aShow）：分（わ）照OpenJLPT ba 例句3 furigana；聞（き）照OpenJLPT ba 例句3 furigana。",
+      "aShow": "{分|わ}からないことがあれば、いつでも{聞|き}いてください。"
+    },
+    {
+      "id": "x4-ba-05",
+      "points": [
+        "x4-ba"
+      ],
+      "skill": "grammar",
+      "mode": "prod",
+      "type": "input",
+      "q": "静か",
+      "hint": "按「な」形容词在本课的接法变成条件形（如果安静的话）",
+      "answer": "静かなら",
+      "accept": [
+        "静かなら",
+        "しずかなら"
+      ],
+      "why": "「な」形容词「静（しず）か」在本课表示「如果」时，直接加「なら」，变成「静（しず）かなら」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 ba 的 formation「na-Adj + なら」和 meaning「if」，用 N5 常用词「静か」出题；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow、aShow）：静（しず）照本批 x4-nd-05.why（静か＝しずか）；JMdict 1381820。",
+      "qShow": "{静|しず}か",
+      "aShow": "{静|しず}かなら"
+    },
+    {
+      "id": "x4-ba-06",
+      "points": [
+        "x4-ba"
+      ],
+      "skill": "grammar",
+      "mode": "prod",
+      "type": "input",
+      "q": "買う",
+      "hint": "写出假定形（ば形）",
+      "answer": "買えば",
+      "accept": [
+        "買えば",
+        "かえば"
+      ],
+      "why": "一类动词「買（か）う」词尾「う」改成え段「え」再加「ば」，是「買（か）えば」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 ba 的 formation「Verb-ba」以及 examples 第二句「安ければ、買いたいです。」里的动词「買う」出题；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow、aShow）：買（か）照OpenJLPT ba 例句2 furigana。",
+      "qShow": "{買|か}う",
+      "aShow": "{買|か}えば"
+    },
+    {
+      "id": "x4-tm-01",
+      "points": [
+        "x4-te-miru"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "このシャツ、（　）もいいですか。",
+      "hint": "这件衬衫可以试穿一下吗？",
+      "options": [
+        "着てみて",
+        "着るみて",
+        "着いたみて"
+      ],
+      "answer": "着てみて",
+      "why": "「〜てみる」前面接动词て形，「着（き）る」的て形是「着（き）て」，再接「みてもいいですか」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 te-miru 的 formation「Verb-te + みる」和 examples 第一句「このシャツ、着てみてもいいですか。」（May I try this shirt on?）挖空「着てみて」出题；中文是照英文译的，不是来源原有的。 学习页上的读音（aShow）：着（き）照OpenJLPT te-miru 例句1 furigana。",
+      "aShow": "{着|き}てみて"
+    },
+    {
+      "id": "x4-tm-02",
+      "points": [
+        "x4-te-miru"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "买鞋之前，想委婉问店员“可以试穿一下吗”，下面哪一句最合适？",
+      "hint": "",
+      "options": [
+        "この靴、履いてみてもいいですか。",
+        "この靴、履いてしまってもいいですか。",
+        "この靴、履くまでにいいですか。"
+      ],
+      "answer": "この靴、履いてみてもいいですか。",
+      "why": "表示试着做一下看合不合适用「〜てみる」，请求允许试穿就是「履（は）いてみてもいいですか」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 te-miru 的 meaning「try doing (to see what it is like)」和 examples 第一句「〜てみてもいいですか」结构，用 N5 常用词「靴」「履く」编写自造句及对比干扰项（替换原与 x4-tm-06 近似重句的旧题）；中文是照英文译的（自造句中文照日语译），不是来源原有的。 学习页上的读音（aShow）：靴（くつ）照JMdict 1246700（靴＝くつ）；履（は）照本批 x4-tm-02.why（履いてみてもいいですか）；JMdict 1607260（履く＝はく，活用形借辞书形）。",
+      "qz": true,
+      "aShow": "この{靴|くつ}、{履|は}いてみてもいいですか。"
+    },
+    {
+      "id": "x4-tm-03",
+      "points": [
+        "x4-te-miru"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "「日本の料理を自分で作ってみたいです」里的「〜てみる」表示什么意思？",
+      "qz": true,
+      "hint": "",
+      "options": [
+        "试着做某事，看看结果怎么样",
+        "拼命努力去挑战一件很难的事",
+        "必须在截止期限之前把事做完"
+      ],
+      "oz": true,
+      "answer": "试着做某事，看看结果怎么样",
+      "why": "「〜てみる」表示先试着做做看结果如何，不是费力去挑战难事。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 te-miru 的 examples 第三句「日本の料理を自分で作ってみたいです。」及 meaning「try doing (to see what it is like)」、notes「Means trying something out to see the result, not making an effort to do something difficult.」出题；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow）：日本（にほん）照OpenJLPT te-miru 例句3 furigana；料理（りょうり）照OpenJLPT te-miru 例句3 furigana；自分（じぶん）照OpenJLPT te-miru 例句3 furigana；作（つく）照OpenJLPT te-miru 例句3 furigana。",
+      "qShow": "「{日本|にほん}の{料理|りょうり}を{自分|じぶん}で{作|つく}ってみたいです」里的「〜てみる」表示什么意思？"
+    },
+    {
+      "id": "x4-tm-04",
+      "points": [
+        "x4-te-miru"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "このお茶を（　）。",
+      "hint": "想试着喝喝看这种茶",
+      "options": [
+        "飲んでみたいです",
+        "飲んてみたいです",
+        "飲みみるたいです"
+      ],
+      "answer": "飲んでみたいです",
+      "why": "「飲（の）む」的て形是「飲（の）んで」，接「みる」再变「たいです」，就是「飲（の）んでみたいです」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 te-miru 的 formation「Verb-te + みる」和 examples 第三句「日本の料理を自分で作ってみたいです。」里的「〜てみたいです」，换用 N5 常用词「お茶」「飲む」造句；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow、aShow）：茶（ちゃ）照JMdict 1002430（お茶＝おちゃ）；飲（の）照OpenJLPT te-oku 例句2 furigana。",
+      "qShow": "このお{茶|ちゃ}を（　）。",
+      "aShow": "{飲|の}んでみたいです"
+    },
+    {
+      "id": "x4-tm-05",
+      "points": [
+        "x4-te-miru"
+      ],
+      "skill": "grammar",
+      "mode": "prod",
+      "type": "input",
+      "q": "作る",
+      "hint": "变成「〜てみる」的基本形（试着做）",
+      "answer": "作ってみる",
+      "accept": [
+        "作ってみる",
+        "つくってみる"
+      ],
+      "why": "一类动词「作（つく）る」的て形是「作（つく）って」，加「みる」就是「作（つく）ってみる」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 te-miru 的 formation「Verb-te + みる」和 examples 第三句里的动词「作る」（{作|つく}ってみたいです）出题；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow、aShow）：作（つく）照OpenJLPT te-miru 例句3 furigana。",
+      "qShow": "{作|つく}る",
+      "aShow": "{作|つく}ってみる"
+    },
+    {
+      "id": "x4-tm-06",
+      "points": [
+        "x4-te-miru"
+      ],
+      "skill": "grammar",
+      "mode": "prod",
+      "type": "input",
+      "q": "新しくできたラーメン屋に（　）。",
+      "hint": "用「行く」的「〜てみた」形式填空（去看了看新开的拉面店）",
+      "answer": "行ってみた",
+      "accept": [
+        "行ってみた",
+        "いってみた"
+      ],
+      "why": "「行（い）く」的て形是「行（い）って」，加上过去式「みた」变成「行（い）ってみた」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 te-miru 的 examples 第二句「新しくできたラーメン屋に行ってみた。」（I went to check out the new ramen shop.）挖空「行ってみた」做输入题；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow、aShow）：新（あたら）照OpenJLPT te-miru 例句2 furigana；屋（や）照OpenJLPT te-miru 例句2 furigana；行（い）照OpenJLPT te-miru 例句2 furigana。",
+      "qShow": "{新|あたら}しくできたラーメン{屋|や}に（　）。",
+      "aShow": "{行|い}ってみた"
+    },
+    {
+      "id": "x4-to-01",
+      "points": [
+        "x4-te-oku"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "旅行の前に、ホテルを（　）。",
+      "hint": "在旅行之前，先把酒店预约好",
+      "options": [
+        "予約しておきます",
+        "予約するおきます",
+        "予約しおきます"
+      ],
+      "answer": "予約しておきます",
+      "why": "为了旅行提前做好准备，用动词「て」形加「おきます」，即「予約（よやく）しておきます」，不能接辞书形或去「ます」形。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 te-oku 的 formation「Verb-te + おく」、meaning「do in advance (to prepare)」和 examples 第一句「旅行の前に、ホテルを予約しておきます。」挖空出题；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow、aShow）：旅行（りょこう）照OpenJLPT te-oku 例句1 furigana；前（まえ）照OpenJLPT te-oku 例句1 furigana；予約（よやく）照OpenJLPT te-oku 例句1 furigana。",
+      "qShow": "{旅行|りょこう}の{前|まえ}に、ホテルを（　）。",
+      "aShow": "{予約|よやく}しておきます"
+    },
+    {
+      "id": "x4-to-02",
+      "points": [
+        "x4-te-oku"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "夏天屋里很热，主人说「エアコンはつけておいてください」，意思是什么？",
+      "qz": true,
+      "hint": "",
+      "options": [
+        "空调请别关，就这样继续开着吧",
+        "不小心把空调打开了，觉得很后悔",
+        "请试着按一下开关看空调坏没坏"
+      ],
+      "oz": true,
+      "answer": "空调请别关，就这样继续开着吧",
+      "why": "「〜ておく」除了提前准备，还表示做完动作后保持原样不动，「つけておいてください」就是请让它继续开着。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 te-oku 的 meaning「do and leave as is」和 examples 第三句「エアコンはつけておいてください。」出题；中文是照英文译的，不是来源原有的。"
+    },
+    {
+      "id": "x4-to-03",
+      "points": [
+        "x4-te-oku"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "授業の前に、このページを（　）ね。",
+      "hint": "上课前我先把这一页读好哦（口语缩略说法）",
+      "options": [
+        "読んどく",
+        "読んとく",
+        "読むとく"
+      ],
+      "answer": "読んどく",
+      "why": "「読（よ）んでおく」在口语里「でおく」缩成浊音「どく」，变成「読（よ）んどく」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 te-oku 的 notes「and 〜でおく becomes 〜どく (読んどく).」，用 N5 常用词「授業」「前」「ページ」「読む」编写自造句；中文是照英文译的（自造句中文照日语译），不是来源原有的。 学习页上的读音（qShow、aShow）：授業（じゅぎょう）照JMdict 1330290（授業＝じゅぎょう）；前（まえ）照OpenJLPT te-oku 例句1 furigana；読（よ）照OpenJLPT te-shimau-chau 例句2 furigana。",
+      "qShow": "{授業|じゅぎょう}の{前|まえ}に、このページを（　）ね。",
+      "aShow": "{読|よ}んどく"
+    },
+    {
+      "id": "x4-to-04",
+      "points": [
+        "x4-te-oku"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "朋友明天要来家里玩，你想说“我提前把房间打扫好了”，应该用哪一句？",
+      "qz": true,
+      "hint": "",
+      "options": [
+        "部屋を掃除しておきました。",
+        "部屋を掃除してみました。",
+        "部屋を掃除してくれました。"
+      ],
+      "answer": "部屋を掃除しておきました。",
+      "why": "为接下来的事提前做好准备用「〜ておく」；「〜てみる」是试着做，「〜てくれる」是别人为我做。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 te-oku 的 meaning「do in advance (to prepare)」，与本批 te-miru、te-kureru 对比，用 N5 常用词「部屋」「掃除する」编写自造句选项；中文是照英文译的（自造句中文照日语译），不是来源原有的。 学习页上的读音（aShow）：部屋（へや）照JMdict 1499320（部屋＝へや）；掃除（そうじ）照JMdict 1399790（掃除＝そうじ）。",
+      "aShow": "{部屋|へや}を{掃除|そうじ}しておきました。"
+    },
+    {
+      "id": "x4-to-05",
+      "points": [
+        "x4-te-oku"
+      ],
+      "skill": "grammar",
+      "mode": "prod",
+      "type": "input",
+      "q": "パーティーのために、飲み物を（　）。",
+      "hint": "用「冷やす」的过去式「〜ておいた」填空（为了聚会，提前把饮料冰好了）",
+      "answer": "冷やしておいた",
+      "accept": [
+        "冷やしておいた",
+        "ひやしておいた"
+      ],
+      "why": "一类动词「冷（ひ）やす」的「て」形是「冷（ひ）やして」，加「おいた」表示事先冰好了。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 te-oku 的 examples 第二句「パーティーのために、飲み物を冷やしておいた。」挖空出题；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow、aShow）：飲（の）照OpenJLPT te-oku 例句2 furigana；物（もの）照OpenJLPT te-oku 例句2 furigana；冷（ひ）照OpenJLPT te-oku 例句2 furigana。",
+      "qShow": "パーティーのために、{飲|の}み{物|もの}を（　）。",
+      "aShow": "{冷|ひ}やしておいた"
+    },
+    {
+      "id": "x4-to-06",
+      "points": [
+        "x4-te-oku"
+      ],
+      "skill": "grammar",
+      "mode": "prod",
+      "type": "input",
+      "q": "まだ暑いから、窓は（　）ください。",
+      "hint": "用「開ける」的「〜ておいて」形式填空（还很热，窗户请先这样开着）",
+      "answer": "開けておいて",
+      "accept": [
+        "開けておいて",
+        "あけておいて"
+      ],
+      "why": "二类动词「開（あ）ける」的「て」形是「開（あ）けて」，加「おいてください」表示让窗户保持开着。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 te-oku 的 meaning「do and leave as is」和 examples 第三句「〜ておいてください」结构，用 N5 常用词「暑い」「窓」「開ける」编写自造句；中文是照英文译的（自造句中文照日语译），不是来源原有的。 学习页上的读音（qShow、aShow）：暑（あつ）照OpenJLPT tara 例句3 furigana；窓（まど）照OpenJLPT tara 例句3 furigana；開（あ）照OpenJLPT tara 例句3 furigana。",
+      "qShow": "まだ{暑|あつ}いから、{窓|まど}は（　）ください。",
+      "aShow": "{開|あ}けておいて"
+    },
+    {
+      "id": "x4-ts-01",
+      "points": [
+        "x4-te-shimau"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "電車に傘を（　）。どうしよう。",
+      "hint": "糟糕，不小心把伞忘在电车上了，怎么办",
+      "options": [
+        "忘れてしまいました",
+        "忘れておきました",
+        "忘れてみました"
+      ],
+      "answer": "忘れてしまいました",
+      "why": "不小心做了懊悔的事用「〜てしまう」；「〜ておく」是提前准备，「〜てみる」是试着做。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 te-shimau-chau 的 meaning「do by accident; end up doing (with regret)」和 examples 第一句「電車に傘を忘れてしまいました。」添上 N5 口语「どうしよう」改写（自造句）；中文是照英文译的（自造句中文照日语译），不是来源原有的。 学习页上的读音（qShow、aShow）：電車（でんしゃ）照OpenJLPT te-shimau-chau 例句1 furigana；傘（かさ）照OpenJLPT te-shimau-chau 例句1 furigana；忘（わす）照OpenJLPT te-shimau-chau 例句1 furigana。",
+      "qShow": "{電車|でんしゃ}に{傘|かさ}を（　）。どうしよう。",
+      "aShow": "{忘|わす}れてしまいました"
+    },
+    {
+      "id": "x4-ts-02",
+      "points": [
+        "x4-te-shimau"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "「この本はおもしろくて、一晩で読んでしまった」里的「〜てしまった」表示什么？",
+      "qz": true,
+      "hint": "",
+      "options": [
+        "一口气把整本书彻底读完了",
+        "很后悔不该读这本无聊的书",
+        "为了明天的课先把书放在桌上"
+      ],
+      "oz": true,
+      "answer": "一口气把整本书彻底读完了",
+      "why": "前半句说「这本书很有趣」，这里的「読（よ）んでしまった」表示动作彻底完成，一晚上全读完了。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 te-shimau-chau 的 meaning「finish completely」和 examples 第二句「この本はおもしろくて、一晩で読んでしまった。」出题；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow）：本（ほん）照OpenJLPT te-shimau-chau 例句2 furigana；一晩（ひとばん）照OpenJLPT te-shimau-chau 例句2 furigana；読（よ）照OpenJLPT te-shimau-chau 例句2 furigana。",
+      "qShow": "「この{本|ほん}はおもしろくて、{一晩|ひとばん}で{読|よ}んでしまった」里的「〜てしまった」表示什么？"
+    },
+    {
+      "id": "x4-ts-03",
+      "points": [
+        "x4-te-shimau"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "のどが渇いていたので、水を全部（　）。",
+      "hint": "因为口渴，把水全喝光了（口语缩略说法）",
+      "options": [
+        "飲んじゃった",
+        "飲んちゃった",
+        "飲むちゃった"
+      ],
+      "answer": "飲んじゃった",
+      "why": "「飲（の）む」的「て」形是「飲（の）んで」，口语里「んでしまう」要浊化成「んじゃう」，过去式是「飲（の）んじゃった」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 te-shimau-chau 的 notes「and 〜でしまう to 〜じゃう (飲んじゃう).」，用 N5 常用词「のどが渇く」「水」「全部」「飲む」编写自造句；中文是照英文译的（自造句中文照日语译），不是来源原有的。 学习页上的读音（qShow、aShow）：渇（かわ）照JMdict 1208520（渇く＝かわく，活用形借辞书形）；水（みず）照JMdict 1371260（水＝みず）；全部（ぜんぶ）照OpenJLPT te-shimau-chau 例句3 furigana；飲（の）照OpenJLPT te-oku 例句2 furigana。",
+      "qShow": "のどが{渇|かわ}いていたので、{水|みず}を{全部|ぜんぶ}（　）。",
+      "aShow": "{飲|の}んじゃった"
+    },
+    {
+      "id": "x4-ts-04",
+      "points": [
+        "x4-te-shimau"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "口语「あ、ケーキを全部食べちゃった」如果还原成不缩略的普通形，应该是哪一个？",
+      "qz": true,
+      "hint": "",
+      "options": [
+        "食べてしまった",
+        "食べでしまった",
+        "食べておいた"
+      ],
+      "answer": "食べてしまった",
+      "why": "口语里的「〜ちゃった」是由「〜てしまった」缩略来的，所以还原后是「食（た）べてしまった」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 te-shimau-chau 的 examples 第三句「あ、ケーキを全部食べちゃった。」和 notes「In speech 〜てしまう contracts to 〜ちゃう」还原出「食べてしまった」（选项为自造句变形词组）；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow、aShow）：全部（ぜんぶ）照OpenJLPT te-shimau-chau 例句3 furigana；食（た）照OpenJLPT te-shimau-chau 例句3 furigana。",
+      "qShow": "口语「あ、ケーキを{全部|ぜんぶ}{食|た}べちゃった」如果还原成不缩略的普通形，应该是哪一个？",
+      "aShow": "{食|た}べてしまった"
+    },
+    {
+      "id": "x4-ts-05",
+      "points": [
+        "x4-te-shimau"
+      ],
+      "skill": "grammar",
+      "mode": "prod",
+      "type": "input",
+      "q": "道で財布を（　）。",
+      "hint": "用「落とす」的礼貌过去式「〜てしまいました」填空（不小心在路上把钱包弄丢了）",
+      "answer": "落としてしまいました",
+      "accept": [
+        "落としてしまいました",
+        "おとしてしまいました"
+      ],
+      "why": "一类动词「落（お）とす」的「て」形是「落（お）として」，加「しまいました」表示不小心弄丢了。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 te-shimau-chau 的 formation「Verb-te + しまう」和 meaning（不小心做某事），用 N5/N4 常用词「道」「財布」「落とす」编写自造句；中文是照英文译的（自造句中文照日语译），不是来源原有的。 学习页上的读音（qShow、aShow）：道（みち）照OpenJLPT node 例句3 furigana；財布（さいふ）照JMdict 1296970（財布＝さいふ）；落（お）照OpenJLPT kamo-shirenai 例句2 furigana。",
+      "qShow": "{道|みち}で{財布|さいふ}を（　）。",
+      "aShow": "{落|お}としてしまいました"
+    },
+    {
+      "id": "x4-ts-06",
+      "points": [
+        "x4-te-shimau"
+      ],
+      "skill": "grammar",
+      "mode": "prod",
+      "type": "input",
+      "q": "昨日は疲れて、九時に（　）。",
+      "hint": "把「寝てしまった」缩成口语「〜ちゃった」填空（昨天太累，九点就睡着了）",
+      "answer": "寝ちゃった",
+      "accept": [
+        "寝ちゃった",
+        "ねちゃった"
+      ],
+      "why": "「寝（ね）てしまった」在日常口语里把「てしまっ」缩成「ちゃっ」，就是「寝（ね）ちゃった」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 te-shimau-chau 的 notes「In speech 〜てしまう contracts to 〜ちゃう」，用 N5 常用词「昨日」「疲れる」「九時」「寝る」编写自造句；中文是照英文译的（自造句中文照日语译），不是来源原有的。 学习页上的读音（qShow、aShow）：昨日（きのう）照JMdict 1579260（昨日＝きのう）；疲（つか）照JMdict 1483740（疲れる＝つかれる，活用形借辞书形）；九時（くじ）照JMdict 2845349（九時＝くじ）；寝（ね）照本批 x4-ts-06.why（寝てしまった＝ねてしまった）；JMdict 1360010（寝る＝ねる，活用形借辞书形）。",
+      "qShow": "{昨日|きのう}は{疲|つか}れて、{九時|くじ}に（　）。",
+      "aShow": "{寝|ね}ちゃった"
+    },
+    {
+      "id": "x4-tk-01",
+      "points": [
+        "x4-te-kureru"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "友達（　）引っ越しを手伝ってくれた。",
+      "hint": "朋友帮我搬了家",
+      "options": [
+        "が",
+        "に",
+        "を"
+      ],
+      "answer": "が",
+      "why": "「〜てくれる」句中出手帮忙的那个人作主语，后面用「が」，不用「に」或「を」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 te-kureru 的 examples 第一句「友達が引っ越しを手伝ってくれた。」和 notes「The subject is the person doing the favor」挖空助词出题；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow）：友達（ともだち）照OpenJLPT te-kureru 例句1 furigana；引（ひ）照OpenJLPT te-kureru 例句1 furigana；越（こ）照OpenJLPT te-kureru 例句1 furigana；手伝（てつだ）照OpenJLPT te-kureru 例句1 furigana。",
+      "qShow": "{友達|ともだち}（　）{引|ひ}っ{越|こ}しを{手伝|てつだ}ってくれた。"
+    },
+    {
+      "id": "x4-tk-02",
+      "points": [
+        "x4-te-kureru"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "雨の日、父が私を駅まで車で（　）ので、「ありがとう」と言いました。",
+      "hint": "下雨天，因为爸爸开车送我到了车站，我说了声谢谢",
+      "options": [
+        "送ってくれた",
+        "送ってもらった",
+        "送りくれた"
+      ],
+      "answer": "送ってくれた",
+      "why": "分句主语是帮忙开车的「父（ちち）が」，宾语是「私（わたし）を」，表示爸爸为我送行，要用「送（おく）ってくれた」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 te-kureru 的 examples 第二句「父が駅まで車で送ってくれました。」改写扩充，添上 N5 词「雨の日」「私を」「ありがとうと言いました」锁定主宾关系（自造句）；中文是照英文译的（自造句中文照日语译），不是来源原有的。 学习页上的读音（qShow、aShow）：雨（あめ）照OpenJLPT tara 例句2 furigana；日（ひ）照JMdict 1463770（日＝ひ）；父（ちち）照OpenJLPT te-kureru 例句2 furigana；私（わたし）照本批 x4-tk-02.why（私＝わたし）；JMdict 1311110；駅（えき）照OpenJLPT te-kureru 例句2 furigana；車（くるま）照OpenJLPT te-kureru 例句2 furigana；言（い）照JMdict 1587040（言う＝いう，活用形借辞书形）；送（おく）照OpenJLPT te-kureru 例句2 furigana。",
+      "qShow": "{雨|あめ}の{日|ひ}、{父|ちち}が{私|わたし}を{駅|えき}まで{車|くるま}で（　）ので、「ありがとう」と{言|い}いました。",
+      "aShow": "{送|おく}ってくれた"
+    },
+    {
+      "id": "x4-tk-03",
+      "points": [
+        "x4-te-kureru"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "「母が毎朝お弁当を作ってくれます」里的「〜てくれます」表达了什么意思？",
+      "qz": true,
+      "hint": "",
+      "options": [
+        "妈妈是为了我（或自家人）做便当，说话人是受益的一方",
+        "妈妈只是试着做一次便当，看看自己会不会做",
+        "妈妈不小心把便当做多了，心里觉得很懊悔"
+      ],
+      "oz": true,
+      "answer": "妈妈是为了我（或自家人）做便当，说话人是受益的一方",
+      "why": "「〜てくれる」专门用来表示别人为说话人（或说话人亲近的人）做某事。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 te-kureru 的 examples 第三句「母が毎朝お弁当を作ってくれます。」和 notes「the one who benefits is the speaker or someone close to them.」出题；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow）：母（はは）照OpenJLPT te-kureru 例句3 furigana；毎朝（まいあさ）照OpenJLPT te-kureru 例句3 furigana；弁当（べんとう）照OpenJLPT te-kureru 例句3 furigana；作（つく）照OpenJLPT te-kureru 例句3 furigana。",
+      "qShow": "「{母|はは}が{毎朝|まいあさ}お{弁当|べんとう}を{作|つく}ってくれます」里的「〜てくれます」表达了什么意思？"
+    },
+    {
+      "id": "x4-tk-04",
+      "points": [
+        "x4-te-kureru"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "想自然地表达“姐姐借给了我一把伞”，下面哪一句用「〜てくれる」是对的？",
+      "qz": true,
+      "hint": "",
+      "options": [
+        "姉が私に傘を貸してくれました。",
+        "私が姉に傘を貸してくれました。",
+        "姉が私に傘を貸すくれました。"
+      ],
+      "answer": "姉が私に傘を貸してくれました。",
+      "why": "「〜てくれる」必须由给帮助的「姉（あね）」作主语，动词「貸（か）す」用「て」形「貸（か）して」接「くれました」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 te-kureru 的 formation「Verb-te + くれる」和 notes，用 N5 常用词「姉」「私」「傘」「貸す」编写自造句及错句干扰项；中文是照英文译的（自造句中文照日语译），不是来源原有的。 学习页上的读音（aShow）：姉（あね）照本批 x4-tk-04.why（姉＝あね）；JMdict 1307630；私（わたし）照本批 x4-tk-02.why（私＝わたし）；JMdict 1311110；傘（かさ）照OpenJLPT te-shimau-chau 例句1 furigana；貸（か）照本批 x4-tk-04.why（貸す＝かす）；JMdict 1411160（活用形借辞书形）。",
+      "aShow": "{姉|あね}が{私|わたし}に{傘|かさ}を{貸|か}してくれました。"
+    },
+    {
+      "id": "x4-tk-05",
+      "points": [
+        "x4-te-kureru"
+      ],
+      "skill": "grammar",
+      "mode": "prod",
+      "type": "input",
+      "q": "誕生日に、兄が時計を（　）。",
+      "hint": "用「買う」的礼貌过去式「〜てくれました」填空（生日那天，哥哥给我买了手表）",
+      "answer": "買ってくれました",
+      "accept": [
+        "買ってくれました",
+        "かってくれました"
+      ],
+      "why": "一类动词「買（か）う」的「て」形是「買（か）って」，加「くれました」表示哥哥为我买了手表。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 te-kureru 的 formation「Verb-te + くれる」，用 N5 常用词「誕生日」「兄」「時計」「買う」编写自造句；中文是照英文译的（自造句中文照日语译），不是来源原有的。 学习页上的读音（qShow、aShow）：誕生日（たんじょうび）照JMdict 1419110（誕生日＝たんじょうび）；兄（あに）照JMdict 1249900（兄＝あに）；時計（とけい）照JMdict 1316140（時計＝とけい）；買（か）照OpenJLPT ba 例句2 furigana。",
+      "qShow": "{誕生日|たんじょうび}に、{兄|あに}が{時計|とけい}を（　）。",
+      "aShow": "{買|か}ってくれました"
+    },
+    {
+      "id": "x4-tk-06",
+      "points": [
+        "x4-te-kureru"
+      ],
+      "skill": "grammar",
+      "mode": "prod",
+      "type": "input",
+      "q": "道が分からなかったとき、店の人が（　）。",
+      "hint": "用「教える」的过去式「〜てくれた」填空（不认识路时，店里的人告诉了我）",
+      "answer": "教えてくれた",
+      "accept": [
+        "教えてくれた",
+        "おしえてくれた"
+      ],
+      "why": "二类动词「教（おし）える」的「て」形是「教（おし）えて」，加「くれた」表示店员帮我指了路。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 te-kureru 的 formation「Verb-te + くれる」，用 N5 常用词「道」「分かる」「店」「人」「教える」编写自造句；中文是照英文译的（自造句中文照日语译），不是来源原有的。 学习页上的读音（qShow、aShow）：道（みち）照OpenJLPT node 例句3 furigana；分（わ）照OpenJLPT ba 例句3 furigana；店（みせ）照OpenJLPT kedo-keredomo 例句1 furigana；人（ひと）照JMdict 1580640（人＝ひと）；教（おし）照本批 x4-tk-06.why（教える＝おしえる）；JMdict 1236900（活用形借辞书形）。",
+      "qShow": "{道|みち}が{分|わ}からなかったとき、{店|みせ}の{人|ひと}が（　）。",
+      "aShow": "{教|おし}えてくれた"
+    },
+    {
+      "id": "x4-tmr-01",
+      "points": [
+        "x4-te-morau"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "私は友達（　）写真を撮ってもらった。",
+      "hint": "我请朋友帮我拍了照片",
+      "options": [
+        "に",
+        "が",
+        "を"
+      ],
+      "answer": "に",
+      "why": "「〜てもらう」以接受帮助的「私（わたし）」为主语，实际拍照的朋友后面要用助词「に」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 te-morau 的 examples 第二句「友達に写真を撮ってもらった。」添上「私は」改写（自造句），并照 notes「the person who does the action is marked with に」出题；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow）：私（わたし）照本批 x4-tk-02.why（私＝わたし）；JMdict 1311110；友達（ともだち）照OpenJLPT te-morau 例句2 furigana；写真（しゃしん）照OpenJLPT te-morau 例句2 furigana；撮（と）照OpenJLPT te-morau 例句2 furigana。",
+      "qShow": "{私|わたし}は{友達|ともだち}（　）{写真|しゃしん}を{撮|と}ってもらった。"
+    },
+    {
+      "id": "x4-tmr-02",
+      "points": [
+        "x4-te-morau"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "私は分からないところを先生に（　）。",
+      "hint": "我请老师给我讲解了不懂的地方",
+      "options": [
+        "説明してもらいました",
+        "説明してくれました",
+        "説明するもらいました"
+      ],
+      "answer": "説明してもらいました",
+      "why": "句子以「私（わたし）は」为主语、用「先生（せんせい）に」标出讲课的人，句尾要用「説明（せつめい）してもらいました」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 te-morau 的 examples 第三句「分からないところを先生に説明してもらいました。」添上「私は」改写（自造句）；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow、aShow）：私（わたし）照本批 x4-tk-02.why（私＝わたし）；JMdict 1311110；分（わ）照OpenJLPT te-morau 例句3 furigana；先生（せんせい）照OpenJLPT te-morau 例句3 furigana；説明（せつめい）照OpenJLPT te-morau 例句3 furigana。",
+      "qShow": "{私|わたし}は{分|わ}からないところを{先生|せんせい}に（　）。",
+      "aShow": "{説明|せつめい}してもらいました"
+    },
+    {
+      "id": "x4-tmr-03",
+      "points": [
+        "x4-te-morau"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "「先輩にレポートを見てもらった」这句话里，实际检查报告的人是谁？",
+      "qz": true,
+      "hint": "",
+      "options": [
+        "前辈（我请前辈帮我看的）",
+        "说话人自己（我帮前辈看的）",
+        "既不是前辈也不是我，还没人看过"
+      ],
+      "oz": true,
+      "answer": "前辈（我请前辈帮我看的）",
+      "why": "「先輩（せんぱい）に」后面的「に」标出实际做动作的人，所以是前辈帮我看了报告。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 te-morau 的 examples 第一句「先輩にレポートを見てもらった。」和 notes 出题；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow）：先輩（せんぱい）照OpenJLPT te-morau 例句1 furigana；見（み）照OpenJLPT te-morau 例句1 furigana。",
+      "qShow": "「{先輩|せんぱい}にレポートを{見|み}てもらった」这句话里，实际检查报告的人是谁？"
+    },
+    {
+      "id": "x4-tmr-04",
+      "points": [
+        "x4-te-morau"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "日本語の作文を日本人の友達に（　）。",
+      "hint": "请日本朋友帮我修改了日语作文",
+      "options": [
+        "直してもらいました",
+        "直いてもらいました",
+        "直ってもらいました"
+      ],
+      "answer": "直してもらいました",
+      "why": "修改作文用他动词「直（なお）す」，它的「て」形是「直（なお）して」，接「もらいました」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 te-morau 的 formation「Verb-te + もらう」，用 N5/N4 常用词「日本語」「作文」「日本人」「友達」「直す」编写自造句；中文是照英文译的（自造句中文照日语译），不是来源原有的。 学习页上的读音（qShow、aShow）：日本語（にほんご）照OpenJLPT n-desu-no-desu 例句3 furigana；作文（さくぶん）照JMdict 1297960（作文＝さくぶん）；日本人（にほんじん）照JMdict 1464700（日本人＝にほんじん）；友達（ともだち）照OpenJLPT te-morau 例句2 furigana；直（なお）照本批 x4-tmr-04.why（直す＝なおす）；JMdict 1599390（活用形借辞书形）。",
+      "qShow": "{日本語|にほんご}の{作文|さくぶん}を{日本人|にほんじん}の{友達|ともだち}に（　）。",
+      "aShow": "{直|なお}してもらいました"
+    },
+    {
+      "id": "x4-tmr-05",
+      "points": [
+        "x4-te-morau"
+      ],
+      "skill": "grammar",
+      "mode": "prod",
+      "type": "input",
+      "q": "母に朝六時に（　）。",
+      "hint": "用「起こす」的过去式「〜てもらった」填空（请妈妈早上六点叫醒了我）",
+      "answer": "起こしてもらった",
+      "accept": [
+        "起こしてもらった",
+        "おこしてもらった"
+      ],
+      "why": "「起（お）こす」的「て」形是「起（お）こして」，加「もらった」表示请妈妈把我叫醒了。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 te-morau 的 formation「Verb-te + もらう」和 notes，用 N5 常用词「母」「朝」「六時」「起こす」编写自造句；中文是照英文译的（自造句中文照日语译），不是来源原有的。 学习页上的读音（qShow、aShow）：母（はは）照OpenJLPT te-kureru 例句3 furigana；朝（あさ）照JMdict 1428280（朝＝あさ）；六（ろく）照OpenJLPT made-ni 例句2 furigana；時（じ）照OpenJLPT made-ni 例句2 furigana；起（お）照本批 x4-tmr-05.why（起こす＝おこす）；JMdict 1223660（活用形借辞书形）。",
+      "qShow": "{母|はは}に{朝|あさ}{六|ろく}{時|じ}に（　）。",
+      "aShow": "{起|お}こしてもらった"
+    },
+    {
+      "id": "x4-tmr-06",
+      "points": [
+        "x4-te-morau"
+      ],
+      "skill": "grammar",
+      "mode": "prod",
+      "type": "input",
+      "q": "姉に宿題を（　）。",
+      "hint": "用「手伝う」的礼貌过去式「〜てもらいました」填空（请姐姐帮我辅导了作业）",
+      "answer": "手伝ってもらいました",
+      "accept": [
+        "手伝ってもらいました",
+        "てつだってもらいました"
+      ],
+      "why": "一类动词「手伝（てつだ）う」的「て」形是「手伝（てつだ）って」，接「もらいました」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 te-morau 的 formation「Verb-te + もらう」，用 N5 常用词「姉」「宿題」「手伝う」编写自造句；中文是照英文译的（自造句中文照日语译），不是来源原有的。 学习页上的读音（qShow、aShow）：姉（あね）照本批 x4-tk-04.why（姉＝あね）；JMdict 1307630；宿題（しゅくだい）照JMdict 1337270（宿題＝しゅくだい）；手伝（てつだ）照OpenJLPT n-desu-no-desu 例句3 furigana。",
+      "qShow": "{姉|あね}に{宿題|しゅくだい}を（　）。",
+      "aShow": "{手伝|てつだ}ってもらいました"
+    },
+    {
+      "id": "x4-tsm-01",
+      "points": [
+        "x4-tsumori"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "夏休みは北海道を（　）つもりです。",
+      "hint": "暑假我打算去北海道旅行",
+      "options": [
+        "旅行する",
+        "旅行して",
+        "旅行します"
+      ],
+      "answer": "旅行する",
+      "why": "表示打算做某事时，「つもり」前面接动词辞书形「旅行（りょこう）する」，不能接「て」形或「ます」形。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 tsumori 的 formation「Verb-dict / Verb-nai + つもり」和 examples 第一句「夏休みは北海道を旅行するつもりです。」挖空出题；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow、aShow）：夏休（なつやす）照OpenJLPT tsumori 例句1 furigana；北海道（ほっかいどう）照OpenJLPT tsumori 例句1 furigana；旅行（りょこう）照OpenJLPT tsumori 例句1 furigana。",
+      "qShow": "{夏休|なつやす}みは{北海道|ほっかいどう}を（　）つもりです。",
+      "aShow": "{旅行|りょこう}する"
+    },
+    {
+      "id": "x4-tsm-02",
+      "points": [
+        "x4-tsumori"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "今日はお酒を（　）つもりです。",
+      "hint": "今天我打算不喝酒",
+      "options": [
+        "飲まない",
+        "飲みません",
+        "飲まなくて"
+      ],
+      "answer": "飲まない",
+      "why": "表示「打算不做某事」时，用动词「ない」形「飲（の）まない」接「つもりです」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 tsumori 的 formation「Verb-nai + つもり」和 examples 第二句「今日はお酒を飲まないつもりです。」挖空出题；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow、aShow）：今日（きょう）照OpenJLPT tsumori 例句2 furigana；酒（さけ）照OpenJLPT tsumori 例句2 furigana；飲（の）照OpenJLPT tsumori 例句2 furigana。",
+      "qShow": "{今日|きょう}はお{酒|さけ}を（　）つもりです。",
+      "aShow": "{飲|の}まない"
+    },
+    {
+      "id": "x4-tsm-03",
+      "points": [
+        "x4-tsumori"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "关于用「〜つもりですか」问别人的打算，下面哪一项说法对？",
+      "qz": true,
+      "hint": "",
+      "options": [
+        "直接问上司或老师「どうするつもりですか」会显得生硬不礼貌",
+        "「〜つもりですか」是敬语表达，最适合用来客气地问上司的安排",
+        "「〜つもり」只能说自己不打算做的事，不能用来表达肯定计划"
+      ],
+      "oz": true,
+      "answer": "直接问上司或老师「どうするつもりですか」会显得生硬不礼貌",
+      "why": "对尊长直接追问「〜つもりですか」听起来生硬逼人，日常不要对老师或上司这样发问。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 tsumori 的 notes「Asking a superior 〜つもりですか can sound blunt.」和 examples 第三句出题；中文是照英文译的，不是来源原有的。"
+    },
+    {
+      "id": "x4-tsm-04",
+      "points": [
+        "x4-tsumori"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "今の仕事が好きなので、会社を（　）。",
+      "hint": "我很喜欢现在的工作，根本没有辞职的打算",
+      "options": [
+        "やめるつもりはありません",
+        "やめるつもりです",
+        "やめつもりはありません"
+      ],
+      "answer": "やめるつもりはありません",
+      "why": "前半句说喜欢现在的工作，后半句用动词辞书形「やめる」接「つもりはない」表示完全没有辞职的打算。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 tsumori 的 notes「〜つもりはない means 'have no intention of'.」和 formation，用 N5/N4 常用词「今」「仕事」「好き」「会社」「やめる」编写自造句；中文是照英文译的（自造句中文照日语译），不是来源原有的。 学习页上的读音（qShow）：今（いま）照JMdict 1288850（今＝いま）；仕事（しごと）照JMdict 1304970（仕事＝しごと）；好（す）照JMdict 1277450（好き＝すき）；会社（かいしゃ）照JMdict 1198550（会社＝かいしゃ）。",
+      "qShow": "{今|いま}の{仕事|しごと}が{好|す}きなので、{会社|かいしゃ}を（　）。"
+    },
+    {
+      "id": "x4-tsm-05",
+      "points": [
+        "x4-tsumori"
+      ],
+      "skill": "grammar",
+      "mode": "prod",
+      "type": "input",
+      "q": "週末は家でゆっくり（　）。",
+      "hint": "用「休む」接「つもりです」填空（周末打算在家里好好休息）",
+      "answer": "休むつもりです",
+      "accept": [
+        "休むつもりです",
+        "やすむつもりです"
+      ],
+      "why": "动词辞书形「休（やす）む」直接加「つもりです」，表示自己的计划和打算。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 tsumori 的 formation「Verb-dict + つもり」，用 N5 常用词「週末」「家」「ゆっくり」「休む」编写自造句；中文是照英文译的（自造句中文照日语译），不是来源原有的。 学习页上的读音（qShow、aShow）：週末（しゅうまつ）照JMdict 1333520（週末＝しゅうまつ）；家（いえ）照OpenJLPT made-ni 例句2 furigana；休（やす）照本批 x4-tsm-05.why（休む＝やすむ）；JMdict 1227560。",
+      "qShow": "{週末|しゅうまつ}は{家|いえ}でゆっくり（　）。",
+      "aShow": "{休|やす}むつもりです"
+    },
+    {
+      "id": "x4-tsm-06",
+      "points": [
+        "x4-tsumori"
+      ],
+      "skill": "grammar",
+      "mode": "prod",
+      "type": "input",
+      "q": "夜遅いから、甘いものは（　）。",
+      "hint": "用「食べる」的否定形接「つもりです」填空（夜里很晚了，我打算不吃甜食了）",
+      "answer": "食べないつもりです",
+      "accept": [
+        "食べないつもりです",
+        "たべないつもりです"
+      ],
+      "why": "「食（た）べる」的「ない」形是「食（た）べない」，加「つもりです」表示打算不吃。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 tsumori 的 formation「Verb-nai + つもり」，用 N5 常用词「夜」「遅い」「甘い」「食べる」编写自造句；中文是照英文译的（自造句中文照日语译），不是来源原有的。 学习页上的读音（qShow、aShow）：夜（よる）照JMdict 1536350（夜＝よる）；遅（おそ）照OpenJLPT koto-ni-suru 例句3 furigana；甘（あま）照JMdict 1213400（甘い＝あまい）；食（た）照OpenJLPT te-shimau-chau 例句3 furigana。",
+      "qShow": "{夜|よる}{遅|おそ}いから、{甘|あま}いものは（　）。",
+      "aShow": "{食|た}べないつもりです"
+    },
+    {
+      "id": "x4-ks-01",
+      "points": [
+        "x4-koto-ni-suru"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "健康のために、毎朝（　）ことにした。",
+      "hint": "为了健康，我决定每天早上走路",
+      "options": [
+        "歩く",
+        "歩いて",
+        "歩きます"
+      ],
+      "answer": "歩く",
+      "why": "「ことにする」前面接动词辞书形「歩（ある）く」或「ない」形，不接「て」形或「ます」形。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 koto-ni-suru 的 formation「Verb-dict / Verb-nai + ことにする」和 examples 第一句「健康のために、毎朝歩くことにした。」挖空出题；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow、aShow）：健康（けんこう）照OpenJLPT koto-ni-suru 例句1 furigana；毎朝（まいあさ）照OpenJLPT koto-ni-suru 例句1 furigana；歩（ある）照OpenJLPT koto-ni-suru 例句1 furigana。",
+      "qShow": "{健康|けんこう}のために、{毎朝|まいあさ}（　）ことにした。",
+      "aShow": "{歩|ある}く"
+    },
+    {
+      "id": "x4-ks-02",
+      "points": [
+        "x4-koto-ni-suru"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "その時計は高かったので、（　）。",
+      "hint": "因为那块表太贵了，我决定不买了",
+      "options": [
+        "買わないことにしました",
+        "買わないにしました",
+        "買わなくてことにしました"
+      ],
+      "answer": "買わないことにしました",
+      "why": "决定不做某事用动词「ない」形接「ことにする」，中间的「こと」不能漏掉，即「買（か）わないことにしました」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 koto-ni-suru 的 formation「Verb-nai + ことにする」和 examples 第二句「高かったので、買わないことにしました。」添上 N5 词「その時計は」改写（自造句）；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow、aShow）：時計（とけい）照JMdict 1316140（時計＝とけい）；高（たか）照OpenJLPT koto-ni-suru 例句2 furigana；買（か）照OpenJLPT koto-ni-suru 例句2 furigana。",
+      "qShow": "その{時計|とけい}は{高|たか}かったので、（　）。",
+      "aShow": "{買|か}わないことにしました"
+    },
+    {
+      "id": "x4-ks-03",
+      "points": [
+        "x4-koto-ni-suru"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "下面哪种情况最适合用「〜ことにする」来表达？",
+      "qz": true,
+      "hint": "",
+      "options": [
+        "想了想之后，自己拿定主意明天早起去跑步",
+        "公司人事部发来通知，定下调我去大阪上班",
+        "抬头看见乌云密布，觉得眼看快要下雨了"
+      ],
+      "oz": true,
+      "answer": "想了想之后，自己拿定主意明天早起去跑步",
+      "why": "「〜ことにする」专门表示说话人自己主观做出的决定；公司或外部定下的安排用「〜ことになる」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 koto-ni-suru 的 meaning「decide to」和 notes「A decision made by the speaker; compare 〜ことになる.」出题；中文是照英文译的，不是来源原有的。"
+    },
+    {
+      "id": "x4-ks-04",
+      "points": [
+        "x4-koto-ni-suru"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "朋友对你说「もう遅いから、タクシーで帰ることにしよう」，这句话是在说什么？",
+      "qz": true,
+      "hint": "",
+      "options": [
+        "已经很晚了，提议当场决定「我们就打车回去吧」",
+        "必须在出租车开走这个截止期限之前赶回家",
+        "很后悔刚才不该坐出租车回家"
+      ],
+      "oz": true,
+      "answer": "已经很晚了，提议当场决定「我们就打车回去吧」",
+      "why": "「帰（かえ）ることにしよう」是「ことにする」的意志形，用于和同伴当场拍板决定「我们就这么办吧」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 koto-ni-suru 的 examples 第三句「もう遅いから、タクシーで帰ることにしよう。」和 meaning「decide to」出题；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow）：遅（おそ）照OpenJLPT koto-ni-suru 例句3 furigana；帰（かえ）照OpenJLPT koto-ni-suru 例句3 furigana。",
+      "qShow": "朋友对你说「もう{遅|おそ}いから、タクシーで{帰|かえ}ることにしよう」，这句话是在说什么？"
+    },
+    {
+      "id": "x4-ks-05",
+      "points": [
+        "x4-koto-ni-suru"
+      ],
+      "skill": "grammar",
+      "mode": "prod",
+      "type": "input",
+      "q": "来月、友達と京都へ（　）。",
+      "hint": "用「行く」加「ことにしました」填空（我决定下个月和朋友去京都）",
+      "answer": "行くことにしました",
+      "accept": [
+        "行くことにしました",
+        "いくことにしました"
+      ],
+      "why": "动词辞书形「行（い）く」加「ことにしました」，表示自己已经决定去京都。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 koto-ni-suru 的 formation「Verb-dict + ことにする」，用 N5 常用词「来月」「友達」「京都」「行く」编写自造句；中文是照英文译的（自造句中文照日语译），不是来源原有的。 学习页上的读音（qShow、aShow）：来月（らいげつ）照JMdict 1547900（来月＝らいげつ）；友達（ともだち）照OpenJLPT te-kureru 例句1 furigana；京都（きょうと）照JMdict 1652350（京都＝きょうと）；行（い）照OpenJLPT kedo-keredomo 例句2 furigana。",
+      "qShow": "{来月|らいげつ}、{友達|ともだち}と{京都|きょうと}へ（　）。",
+      "aShow": "{行|い}くことにしました"
+    },
+    {
+      "id": "x4-ks-06",
+      "points": [
+        "x4-koto-ni-suru"
+      ],
+      "skill": "grammar",
+      "mode": "prod",
+      "type": "input",
+      "q": "おなかが痛いので、冷たい水は（　）。",
+      "hint": "用「飲む」的否定形加「ことにした」填空（因为肚子疼，我决定不喝凉水了）",
+      "answer": "飲まないことにした",
+      "accept": [
+        "飲まないことにした",
+        "のまないことにした"
+      ],
+      "why": "「飲（の）む」的「ない」形是「飲（の）まない」，接「ことにした」表示自己决定不喝。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 koto-ni-suru 的 formation「Verb-nai + ことにする」，用 N5 常用词「おなか」「痛い」「冷たい」「水」「飲む」编写自造句；中文是照英文译的（自造句中文照日语译），不是来源原有的。 学习页上的读音（qShow、aShow）：痛（いた）照OpenJLPT node 例句1 furigana；冷（つめ）照JMdict 1556730（冷たい＝つめたい）；水（みず）照JMdict 1371260（水＝みず）；飲（の）照OpenJLPT te-oku 例句2 furigana。",
+      "qShow": "おなかが{痛|いた}いので、{冷|つめ}たい{水|みず}は（　）。",
+      "aShow": "{飲|の}まないことにした"
+    },
+    {
+      "id": "x4-sa-01",
+      "points": [
+        "x4-sou-da-appearance"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "空が暗いですね。雨が（　）。",
+      "hint": "天好暗啊，看起来快要下雨了",
+      "options": [
+        "降りそうです",
+        "降りますそうです",
+        "降りなそうです"
+      ],
+      "answer": "降りそうです",
+      "why": "看眼前天色判断快要下雨，用动词「降（ふ）ります」去掉「ます」加「そうです」，不能保留「ます」或加「な」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 sou-da-appearance 的 formation「Verb-stem + そうだ」和 examples 第二句「空が暗いですね。雨が降りそうです。」挖空出题；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow、aShow）：空（そら）照OpenJLPT sou-da-appearance 例句2 furigana；暗（くら）照OpenJLPT sou-da-appearance 例句2 furigana；雨（あめ）照OpenJLPT sou-da-appearance 例句2 furigana；降（ふ）照OpenJLPT sou-da-appearance 例句2 furigana。",
+      "qShow": "{空|そら}が{暗|くら}いですね。{雨|あめ}が（　）。",
+      "aShow": "{降|ふ}りそうです"
+    },
+    {
+      "id": "x4-sa-02",
+      "points": [
+        "x4-sou-da-appearance"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "写真を見ると、このかばんは軽くて（　）ですね。",
+      "hint": "看照片，这个包又轻，看起来挺不错呢",
+      "options": [
+        "よさそう",
+        "いさそう",
+        "よくそう"
+      ],
+      "answer": "よさそう",
+      "why": "「いい」表示「看起来不错」时是特殊变化，必须变成「よさそう」，不能说「いさそう」或「よくそう」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 sou-da-appearance 的 notes「いい → よさそう」，用 N5 常用词「写真」「見る」「かばん」「軽い」「いい」编写自造句；中文是照英文译的（自造句中文照日语译），不是来源原有的。 学习页上的读音（qShow）：写真（しゃしん）照OpenJLPT te-morau 例句2 furigana；見（み）照OpenJLPT tara 例句2 furigana；軽（かる）照JMdict 1252560（軽い＝かるい）。",
+      "qShow": "{写真|しゃしん}を{見|み}ると、このかばんは{軽|かる}くて（　）ですね。"
+    },
+    {
+      "id": "x4-sa-03",
+      "points": [
+        "x4-sou-da-appearance"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "日语里的「かわいそう」是什么意思？",
+      "qz": true,
+      "hint": "",
+      "options": [
+        "可怜、令人同情（不是夸人或东西看起来可爱）",
+        "看起来非常可爱（由「かわいい」去掉「い」变来）",
+        "看起来非常可怕（由「怖い」变形而来）"
+      ],
+      "oz": true,
+      "answer": "可怜、令人同情（不是夸人或东西看起来可爱）",
+      "why": "一眼看出的「かわいい」不用「〜そうだ」；固定词「かわいそう」是「可怜」的意思，千万别当成「好可爱」夸人。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 sou-da-appearance 的 notes「Not used with adjectives for plainly visible traits (赤い, かわいい); かわいそう means 'pitiful'.」出题；中文是照英文译的，不是来源原有的。"
+    },
+    {
+      "id": "x4-sa-04",
+      "points": [
+        "x4-sou-da-appearance"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "久しぶりに会った祖父は（　）だった。",
+      "hint": "好久没见的爷爷看起来很有精神",
+      "options": [
+        "元気そう",
+        "元気なそう",
+        "元気だそう"
+      ],
+      "answer": "元気そう",
+      "why": "「な」形容词「元気（げんき）」表示「看起来…」时直接加「そう」，中间不加「な」或「だ」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 sou-da-appearance 的 formation「na-Adj + そうだ」和 examples 第三句「久しぶりに会った祖父は元気そうだった。」挖空出题；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow、aShow）：久（ひさ）照OpenJLPT sou-da-appearance 例句3 furigana；会（あ）照OpenJLPT sou-da-appearance 例句3 furigana；祖父（そふ）照OpenJLPT sou-da-appearance 例句3 furigana；元気（げんき）照OpenJLPT sou-da-appearance 例句3 furigana。",
+      "qShow": "{久|ひさ}しぶりに{会|あ}った{祖父|そふ}は（　）だった。",
+      "aShow": "{元気|げんき}そう"
+    },
+    {
+      "id": "x4-sa-05",
+      "points": [
+        "x4-sou-da-appearance"
+      ],
+      "skill": "grammar",
+      "mode": "prod",
+      "type": "input",
+      "q": "そのカレー、（　）だね。",
+      "hint": "用「辛い」接「そう」填空（那份咖喱看起来好辣呢）",
+      "answer": "辛そう",
+      "accept": [
+        "辛そう",
+        "からそう"
+      ],
+      "why": "「い」形容词「辛（から）い」去掉词尾的「い」再加「そう」，变成「辛（から）そう」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 sou-da-appearance 的 formation「i-Adj stem + そうだ」和 examples 第一句「そのカレー、辛そうだね。」挖空出题；中文是照英文译的，不是来源原有的。 学习页上的读音（aShow）：辛（から）照OpenJLPT sou-da-appearance 例句1 furigana。",
+      "aShow": "{辛|から}そう"
+    },
+    {
+      "id": "x4-sa-06",
+      "points": [
+        "x4-sou-da-appearance"
+      ],
+      "skill": "grammar",
+      "mode": "prod",
+      "type": "input",
+      "q": "みんな笑っているから、問題は（　）ですね。",
+      "hint": "把「ない」变成表示「看起来没有」的「〜そう」形式填空（大家都在笑，看起来没什么问题呢）",
+      "answer": "なさそう",
+      "accept": [
+        "なさそう"
+      ],
+      "why": "「ない」表示「看起来没有」时是特殊变化，要插入「さ」变成「なさそう」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 sou-da-appearance 的 notes「ない → なさそう」，用 N5 常用词「みんな」「笑う」「問題」「ない」编写自造句；中文是照英文译的（自造句中文照日语译），不是来源原有的。 学习页上的读音（qShow）：笑（わら）照JMdict 1351360（笑う＝わらう，活用形借辞书形）；問題（もんだい）照JMdict 1536010（問題＝もんだい）。",
+      "qShow": "みんな{笑|わら}っているから、{問題|もんだい}は（　）ですね。"
+    },
+    {
+      "id": "x4-km-01",
+      "points": [
+        "x4-kamo-shirenai"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "その話は（　）かもしれない。",
+      "hint": "那件事也许是真的",
+      "options": [
+        "本当",
+        "本当だ",
+        "本当な"
+      ],
+      "answer": "本当",
+      "why": "名词或「な」形容词「本当（ほんとう）」接「かもしれない」时直接接，后面不加「だ」或「な」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 kamo-shirenai 的 formation「na-Adj / Noun + かもしれない」和 examples 第三句「その話は本当かもしれない。」挖空出题；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow、aShow）：話（はなし）照OpenJLPT kamo-shirenai 例句3 furigana；本当（ほんとう）照OpenJLPT kamo-shirenai 例句3 furigana。",
+      "qShow": "その{話|はなし}は（　）かもしれない。",
+      "aShow": "{本当|ほんとう}"
+    },
+    {
+      "id": "x4-km-02",
+      "points": [
+        "x4-kamo-shirenai"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "说话人说「かぎがない。電車の中で落としたかもしれない」时，把握有多大？",
+      "qz": true,
+      "hint": "",
+      "options": [
+        "并不确定，只是猜测有这种可能（把握约一半或更低）",
+        "有充足证据，几乎百分之百断定就在电车上",
+        "完全不可能掉在电车上，已经排除了电车"
+      ],
+      "oz": true,
+      "answer": "并不确定，只是猜测有这种可能（把握约一半或更低）",
+      "why": "「〜かもしれない」表示把握不大的推测（大约五成或更低），只是觉得「说不定是这样」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 kamo-shirenai 的 examples 第二句和 notes「About 50% certainty or less.」出题；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow）：電車（でんしゃ）照OpenJLPT kamo-shirenai 例句2 furigana；中（なか）照OpenJLPT kamo-shirenai 例句2 furigana；落（お）照OpenJLPT kamo-shirenai 例句2 furigana。",
+      "qShow": "说话人说「かぎがない。{電車|でんしゃ}の{中|なか}で{落|お}としたかもしれない」时，把握有多大？"
+    },
+    {
+      "id": "x4-km-03",
+      "points": [
+        "x4-kamo-shirenai"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "午後から雨が（　）かもしれません。",
+      "hint": "下午起说不定会下雨",
+      "options": [
+        "降る",
+        "降ります",
+        "降って"
+      ],
+      "answer": "降る",
+      "why": "「かもしれません」前面接动词普通形「降（ふ）る」，不能接「ます」形或「て」形。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 kamo-shirenai 的 formation「Verb-plain + かもしれない」和 examples 第一句「午後から雨が降るかもしれません。」挖空出题；中文是照英文译的，不是来源原有的。 学习页上的读音（qShow、aShow）：午後（ごご）照OpenJLPT kamo-shirenai 例句1 furigana；雨（あめ）照OpenJLPT kamo-shirenai 例句1 furigana；降（ふ）照OpenJLPT kamo-shirenai 例句1 furigana。",
+      "qShow": "{午後|ごご}から{雨|あめ}が（　）かもしれません。",
+      "aShow": "{降|ふ}る"
+    },
+    {
+      "id": "x4-km-04",
+      "points": [
+        "x4-kamo-shirenai"
+      ],
+      "skill": "grammar",
+      "mode": "recog",
+      "type": "choice",
+      "q": "朋友找东西时说「机の上にあるかも」，这里的「かも」是什么？",
+      "qz": true,
+      "hint": "",
+      "options": [
+        "「かもしれない」的口语简略说法，意思是「说不定在桌子上」",
+        "表示「连桌子上也完全没有」的否定说法",
+        "表示「请把东西放到桌子上」的请求说法"
+      ],
+      "oz": true,
+      "answer": "「かもしれない」的口语简略说法，意思是「说不定在桌子上」",
+      "why": "日常口语里常把「〜かもしれない」直接缩成「〜かも」，表示「也许、说不定」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 kamo-shirenai 的 notes「In casual speech it is often shortened to かも.」，用 N5 常用词「机」「上」「ある」编写自造句出题；中文是照英文译的（自造句中文照日语译），不是来源原有的。 学习页上的读音（qShow）：机（つくえ）照JMdict 1220210（机＝つくえ）；上（うえ）照JMdict 1352130（上＝うえ）。",
+      "qShow": "朋友找东西时说「{机|つくえ}の{上|うえ}にあるかも」，这里的「かも」是什么？"
+    },
+    {
+      "id": "x4-km-05",
+      "points": [
+        "x4-kamo-shirenai"
+      ],
+      "skill": "grammar",
+      "mode": "prod",
+      "type": "input",
+      "q": "財布がない。店に（　）。",
+      "hint": "用「忘れる」的过去式接「かもしれない」填空（钱包不见了，说不定忘在店里了）",
+      "answer": "忘れたかもしれない",
+      "accept": [
+        "忘れたかもしれない",
+        "わすれたかもしれない",
+        "忘れたかも知れない",
+        "わすれたかも知れない"
+      ],
+      "why": "「忘（わす）れる」的普通体过去式是「忘（わす）れた」，直接加「かもしれない」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 kamo-shirenai 的 formation「Verb-plain + かもしれない」和 examples 第二句结构，用 N5 常用词「財布」「店」「忘れる」编写自造句；中文是照英文译的（自造句中文照日语译），不是来源原有的。 学习页上的读音（qShow、aShow）：財布（さいふ）照JMdict 1296970（財布＝さいふ）；店（みせ）照OpenJLPT kedo-keredomo 例句1 furigana；忘（わす）照OpenJLPT te-shimau-chau 例句1 furigana。",
+      "qShow": "{財布|さいふ}がない。{店|みせ}に（　）。",
+      "aShow": "{忘|わす}れたかもしれない"
+    },
+    {
+      "id": "x4-km-06",
+      "points": [
+        "x4-kamo-shirenai"
+      ],
+      "skill": "grammar",
+      "mode": "prod",
+      "type": "input",
+      "q": "この問題は子どもには少し（　）。",
+      "hint": "用「難しい」接礼貌体「かもしれません」填空（这道题对小孩子来说也许有点难）",
+      "answer": "難しいかもしれません",
+      "accept": [
+        "難しいかもしれません",
+        "むずかしいかもしれません",
+        "難しいかも知れません",
+        "むずかしいかも知れません"
+      ],
+      "why": "「い」形容词「難（むずか）しい」直接加礼貌体「かもしれません」，不用去掉「い」。",
+      "src": "OpenJLPT N4 文法",
+      "prov": "照 kamo-shirenai 的 formation「i-Adj + かもしれない」，用 N5 常用词「問題」「子ども」「少し」「難しい」编写自造句；中文是照英文译的（自造句中文照日语译），不是来源原有的。 学习页上的读音（qShow、aShow）：問題（もんだい）照JMdict 1536010（問題＝もんだい）；子（こ）照JMdict 1307850（子ども＝こども）；少（すこ）照OpenJLPT node 例句3 furigana；難（むずか）照本批 x4-km-06.why（難しい＝むずかしい）；JMdict 1460850。",
+      "qShow": "この{問題|もんだい}は{子|こ}どもには{少|すこ}し（　）。",
+      "aShow": "{難|むずか}しいかもしれません"
+    }
+  ]
+}
