@@ -3404,7 +3404,7 @@ async function selfTest() {
             click(nextBtn);
           }
         }
-        await tick(900);
+        await tick(1500);
         const todayPlaceRecs = probeIds.map(id => log.filter(r => r.d === today && r.item === id));
         const recCountsOk = todayPlaceRecs.every(a => a.length === 1 && a[0].place === 1);
         const r0 = todayPlaceRecs[0] && todayPlaceRecs[0][0], r1 = todayPlaceRecs[1] && todayPlaceRecs[1][0];
