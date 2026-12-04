@@ -32,7 +32,7 @@ const vDone = $('vDone'), barDone = $('barDone'), vCombo = $('vCombo'), vStreak 
       pStrip = $('pStrip'), wkChart = $('wkChart'), wordTotal = $('wordTotal'), wordFunnel = $('wordFunnel'), wordPlaced = $('wordPlaced'),
       gramTotal = $('gramTotal'), gramStack = $('gramStack'), gramCards = $('gramCards'),
       endProg = $('endProg'), cbList = $('cbList'), longRow = $('longRow'),
-      sNo = $('sNo'), sName = $('sName'), picks = $('picks'), lockin = $('lockin'), lkBg = $('lkBg'), lkTitle = $('lkTitle'), lkMin = $('lkMin'),
+      sNo = $('sNo'), sName = $('sName'), picks = $('picks'), fpicks = $('fpicks'), lockin = $('lockin'), lkKind = $('lkKind'), lkBg = $('lkBg'), lkTitle = $('lkTitle'), lkMin = $('lkMin'),
       launchEl = $('launch'), lVeil = $('lVeil'), lPlate = $('lPlate'), lFlash = $('lFlash'), lStripe = $('lStripe'), lTitle = $('lTitle'), lNums = $('lNums'), lChips = $('lChips');
 
 /* ---------- 台词 ----------
@@ -511,10 +511,12 @@ let pickRecs = log;
 function addRec(rec) { log.push(rec); if (pickRecs !== log) pickRecs.push(rec); }
 let state = new Map(), stats = new Map(), plan = {phases: [], total: 0, moreNew: 0}, sess = null, extra = 0;
 // mode：'day' 今天的课表；'place' 摸底的一组；'drill' 加练的一组；'custom' 自选练习的一组（就是按他选的范围和技能来的加练，记录同样带 drill: 1）；
-// 'focus' 学习页「练这 N 题」的一组（也是加练，记录带 drill: 1）。是不是加练一律问 inDrill()，别在各处写 mode === 。
+// 'focus' 学习页「练这 N 题」的一组（也是加练，记录带 drill: 1）；'focusPick' 专注范围的一组（按这一组开始时的档位逐题决定普通、drill: 1 或 place: 1）。
+// 是不是加练一律问 inDrill()（不含 focusPick，专注范围逐题问 focusKind(it)）。
 // 做一组时 plan 和 sess 换成这一组的，今天课表的留在 dayPlan、daySess。
 let mode = 'day', group = null, dayPlan = plan, daySess = null, drillRound = 0, groupFired = false;
 const inDrill = () => mode === 'drill' || mode === 'custom' || mode === 'focus';
+const focusKind = it => (mode === 'focusPick' && group && group.kinds && it ? group.kinds[it.id] || 'normal' : null);
 const inPlanPlace = it => !!(mode === 'day' && it && Array.isArray(dayPlan.probes) && dayPlan.probes.includes(it.id));
 // view：现在在哪一屏，'home' 主界面、'steps' 自选练习的三步、'map' 知识点地图、'play' 做题页
 let autoAdv = false;   // 答对以后正在等自动跳到下一题
@@ -550,6 +552,7 @@ function recompute() {
   dayPlan = Core.buildPlan(pool(), pickRecs, today, pcfg, extra, dayMin);   // 挑题：不看今天晚到的；dayMin 是 0 时和不给一样
   daySess = Core.sessionState(dayPlan, log, today, pcfg.engine);   // 课表外的摸底和加练记录不算进今天课表的进度
   if (mode === 'place') { plan = group; sess = Core.placeState(group, log, today); }
+  else if (mode === 'focusPick') { plan = group; sess = Core.focusState(group, log, today); }
   else if (inDrill()) { plan = group; sess = Core.drillState(group, log, today); }
   else { plan = dayPlan; sess = daySess; }
 }
@@ -576,14 +579,75 @@ function placeLeft() { return Core.placeOn(cfg.engine) && !Core.placePerDayOf(cf
 // 加练和自选练习只在今天课表一题都没答时和做完以后给（做到一半答错的题还排在今天的队尾，不该先拿去加练）
 const drillOpen = () => daySess.answered === 0 || daySess.done || !dayPlan.total;
 
-/* ---------- 自选练习：按他选的范围和技能来的加练 ----------
-   只从学过的题里出，作答带 drill: 1，照 engine.drill 的规矩算进排程；不出新题、不占新题名额、不动今天课表的进度。挑题在 Core.buildDrill。 */
-const SCOPES = {weak: {name: '弱项', desc: '答错过、还没稳住的题'}, week: {name: '本周课堂', desc: '这周课上讲到的知识点'}, all: {name: '全部', desc: '学过的所有题'}};
+/* ---------- 自选练习：按他选的范围和技能来的加练；另含专注范围（开关 engine.focusPick） ----------
+   原有三项只从学过的题里出，作答带 drill: 1；专注范围（focus）按四档挑题，逐题决定普通、drill: 1 或 place: 1，挑题在 Core.buildFocus。 */
+const SCOPES = {weak: {name: '弱项', desc: '答错过、还没稳住的题'}, week: {name: '本周课堂', desc: '这周课上讲到的知识点'}, all: {name: '全部', desc: '学过的所有题'}, focus: {name: '专注范围', desc: '自己挑课、级别或知识点'}};
 const SKILL_OPTS = [{v: 'vocab', name: '单词', desc: '读音、意思、写法'}, {v: 'grammar', name: '文法', desc: '助词、活用、句型'}, {v: 'listening', name: '听力', desc: '听一句，选意思'}];
 const LEN_OPTS = [{v: '10', name: '10 题'}, {v: '20', name: '20 题'}, {v: '5m', name: '5 分钟'}];
 const SKILL_NAME = {vocab: '单词', grammar: '文法', listening: '听力'};
 let sel = {scope: 'weak', skill: 'vocab', len: '10'}, selSaved = false;   // 第一次的默认；之后停在上次选的（存在这个浏览器里）
 try { const x = JSON.parse(localStorage.getItem('customSel') || 'null'); if (x && SCOPES[x.scope] && SKILL_NAME[x.skill] && LEN_OPTS.some(o => o.v === x.len)) { sel = x; selSaved = true; } } catch (e) {}
+// 专注范围上次勾了什么，存在这个浏览器的 localStorage（focusSel）；题库里已经没有的知识点自动去掉
+let focusSel = {lessons: [], levels: [], groups: [], points: []};
+const normFocusSel = x => ({
+  lessons: Array.isArray(x && x.lessons) ? [...new Set(x.lessons.filter(v => typeof v === 'string'))] : [],
+  levels: Array.isArray(x && x.levels) ? [...new Set(x.levels.filter(v => typeof v === 'string'))] : [],
+  groups: Array.isArray(x && x.groups) ? [...new Set(x.groups.filter(v => typeof v === 'string'))] : [],
+  points: Array.isArray(x && x.points) ? [...new Set(x.points.filter(v => typeof v === 'string'))] : [],
+});
+try { const x = JSON.parse(localStorage.getItem('focusSel') || 'null'); if (x && typeof x === 'object') focusSel = normFocusSel(x); } catch (e) {}
+const saveFocusSel = () => { try { localStorage.setItem('focusSel', JSON.stringify(focusSel)); } catch (e) {} };
+let focusExpanded = new Set(), lastFocusRun = null, focusCatMemo = {items: null, cat: null};
+const focusOn = () => Core.focusPickOn(cfg && cfg.engine);
+function focusCat() {
+  if (focusCatMemo.items !== content.items) focusCatMemo = {items: content.items, cat: Core.focusCatalog(content.points, content.items)};
+  return focusCatMemo.cat;
+}
+function cleanFocusSel(fs = focusSel) {
+  const cat = focusCat();
+  const lSet = new Set(cat.lessons.map(l => l.name));
+  const vSet = new Set(cat.levels.map(l => l.name));
+  const gSet = new Set(cat.groups.map(g => g.name));
+  const pSet = new Set(cat.pointIds);
+  fs.lessons = fs.lessons.filter(x => lSet.has(x));
+  fs.levels = fs.levels.filter(x => vSet.has(x));
+  fs.groups = fs.groups.filter(x => gSet.has(x));
+  const gChecked = new Set(fs.groups);
+  const ptGrp = new Map();
+  for (const g of cat.groups) for (const p of g.points) ptGrp.set(p.id, g.name);
+  fs.points = fs.points.filter(id => pSet.has(id) && !gChecked.has(ptGrp.get(id)));
+  return fs;
+}
+function focusPointIds(fs = focusSel) {
+  const cat = focusCat(), out = new Set();
+  const lSet = new Set(fs.lessons), vSet = new Set(fs.levels), gSet = new Set(fs.groups), pSet = new Set(cat.pointIds);
+  for (const l of cat.lessons) if (lSet.has(l.name)) for (const id of l.points) out.add(id);
+  for (const l of cat.levels) if (vSet.has(l.name)) for (const id of l.points) out.add(id);
+  for (const g of cat.groups) if (gSet.has(g.name)) for (const p of g.points) out.add(p.id);
+  for (const id of fs.points) if (pSet.has(id)) out.add(id);
+  return [...out];
+}
+const focusCountOf = pts => (pts && pts.length ? Core.buildFocus(pool(), pickRecs, today, cfg, {points: pts, size: Infinity}).total : 0);
+const focusAllCount = () => focusCountOf(focusCat().pointIds);
+const focusScopeReady = () => focusOn() && accepts.has('drill') && (!Core.placeOn(cfg.engine) || accepts.has('place')) && focusAllCount() > 0;
+function focusPlanFor(fs = focusSel, len = sel.len) {
+  const pts = focusPointIds(fs);
+  return len === '5m'
+    ? Core.buildFocus(pool(), pickRecs, today, cfg, {points: pts, minutes: 5})
+    : Core.buildFocus(pool(), pickRecs, today, cfg, {points: pts, size: +len || 10});
+}
+function focusScopeLabel(fs = focusSel) {
+  const cat = focusCat(), labels = [];
+  const lSet = new Set(fs.lessons), vSet = new Set(fs.levels), gSet = new Set(fs.groups), pSet = new Set(fs.points);
+  for (const l of cat.lessons) if (lSet.has(l.name)) labels.push(l.name);
+  for (const l of cat.levels) if (vSet.has(l.name)) labels.push(l.name);
+  for (const g of cat.groups) {
+    if (gSet.has(g.name)) labels.push(g.name);
+    else for (const p of g.points) if (pSet.has(p.id)) labels.push(p.name);
+  }
+  if (!labels.length) return '';
+  return labels.length === 1 ? labels[0] : `${labels[0]} 等 ${labels.length} 项`;
+}
 // 每个范围里每种技能有几道能练的题。和真正开始时挑题用的是同一个函数；记录条数没变就用上一次的结果
 let poolMemo = {n: -1, by: {}};
 function scopePool(scope) {
@@ -596,22 +660,43 @@ function scopePool(scope) {
   }
   return poolMemo.by[scope];
 }
-const scopeKeys = () => ['weak'].concat(Core.activeLessons(cfg.engine, today).size ? ['week'] : [], ['all']);   // 本周课堂只在有正在生效的课时出现
+const drillScopeKeys = () => ['weak'].concat(Core.activeLessons(cfg.engine, today).size ? ['week'] : [], ['all']);   // 本周课堂只在有正在生效的课时出现
+const scopeKeys = () => drillScopeKeys().concat(focusOn() ? ['focus'] : []);
+const isFocusSel = (s = sel) => s.scope === 'focus' && focusOn();
 const poolOf = (scope, skill) => scopePool(scope)[skill];
 const wantOf = s => (s.len === '5m' ? Core.itemsIn(5, s.skill) : +s.len);   // 这个长度要几题
-const short = s => poolOf(s.scope, s.skill) < wantOf(s);                    // 这个范围里的题不够
-const customTotal = (s = sel) => Math.min(wantOf(s), poolOf(s.scope, s.skill));
-const byTime = s => s.len === '5m' && !short(s);                            // 按时间选、题也够：主说时间，副说题数；其余情况主说题数，副说时间
-const lenText = (s = sel) => (byTime(s) ? '5 分钟' : `${customTotal(s)} 题`);
-const minText = (s = sel) => (byTime(s) ? `约 ${customTotal(s)} 题` : `约 ${Core.minutesOf(customTotal(s), s.skill)} 分钟`);
-const selText = (s = sel) => `${SCOPES[s.scope].name} · ${SKILL_NAME[s.skill]} · ${lenText(s)}`;
+const short = s => (isFocusSel(s) ? focusPlanFor(focusSel, s.len).short : poolOf(s.scope, s.skill) < wantOf(s));                    // 这个范围里的题不够
+const customTotal = (s = sel) => (isFocusSel(s) ? focusPlanFor(focusSel, s.len).total : Math.min(wantOf(s), poolOf(s.scope, s.skill)));
+const byTime = s => s.len === '5m' && !short(s) && customTotal(s) > 0;      // 按时间选、题也够：主说时间，副说题数；其余情况主说题数，副说时间
+const lenText = (s = sel) => {
+  if (isFocusSel(s) && !customTotal(s)) return (LEN_OPTS.find(o => o.v === s.len) || LEN_OPTS[0]).name;
+  return byTime(s) ? '5 分钟' : `${customTotal(s)} 题`;
+};
+const minText = (s = sel) => {
+  if (isFocusSel(s)) {
+    const fp = focusPlanFor(focusSel, s.len);
+    if (!fp.total) return '一共 0 题';
+    return byTime(s) ? `约 ${fp.total} 题` : `约 ${Core.minutesFor(fp.phases.flatMap(p => p.items))} 分钟`;
+  }
+  return byTime(s) ? `约 ${customTotal(s)} 题` : `约 ${Core.minutesOf(customTotal(s), s.skill)} 分钟`;
+};
+const selText = (s = sel) => {
+  if (isFocusSel(s)) {
+    const lb = focusScopeLabel();
+    return lb ? `专注范围 · ${lb} · ${lenText(s)}` : `专注范围 · ${lenText(s)}`;
+  }
+  return `${SCOPES[s.scope].name} · ${SKILL_NAME[s.skill]} · ${lenText(s)}`;
+};
 // 选的东西在这个范围里没题了（比如上次选的听力，今天弱项里没有听力题），换成第一个有题的
 function fixSel() {
+  if (focusOn()) cleanFocusSel();
   const ks = scopeKeys();
-  if (!ks.includes(sel.scope) || !scopePool(sel.scope).total) sel.scope = ks.find(k => scopePool(k).total) || ks[0];
-  if (!poolOf(sel.scope, sel.skill)) sel.skill = (SKILL_OPTS.find(o => poolOf(sel.scope, o.v)) || SKILL_OPTS[0]).v;
+  const avail = k => (k === 'focus' ? (focusScopeReady() ? focusAllCount() : 0) : (drillOpen() ? scopePool(k).total : 0));
+  if (!ks.includes(sel.scope) || !avail(sel.scope)) sel.scope = ks.find(k => avail(k) > 0) || ks[0];
+  if (sel.scope !== 'focus' && !poolOf(sel.scope, sel.skill)) sel.skill = (SKILL_OPTS.find(o => poolOf(sel.scope, o.v)) || SKILL_OPTS[0]).v;
 }
-const customOpen = () => accepts.has('drill') && drillOpen() && scopeKeys().some(k => scopePool(k).total > 0);   // 旧服务不认得 drill，会把字段丢掉
+const drillPartOpen = () => accepts.has('drill') && drillOpen() && drillScopeKeys().some(k => scopePool(k).total > 0);   // 旧服务不认得 drill，会把字段丢掉
+const customOpen = () => drillPartOpen() || focusScopeReady();
 const customPlan = s => Core.buildDrill(pool(), pickRecs, today, cfg, {scope: s.scope, skill: s.skill, size: customTotal(s)});
 
 /* ---------- 开始一组：今天的课表、摸底、加练、自选练习都先放启动画面 ---------- */
@@ -651,9 +736,17 @@ function startGroup(kind) {
     drillRound = dr.round; g = dr.plan;
     try { sessionStorage.setItem('drill', JSON.stringify({d: today, n: drillRound})); } catch (e) {}
   } else if (kind === 'custom') {
-    if (!customOpen()) return;
+    if (!drillPartOpen()) return;
     g = customPlan(sel);
     try { localStorage.setItem('customSel', JSON.stringify(sel)); selSaved = true; } catch (e) {}
+  } else if (kind === 'focusPick') {
+    if (!focusScopeReady()) return;
+    cleanFocusSel();
+    const run = mode === 'focusPick' && lastFocusRun ? lastFocusRun : {sel: normFocusSel(focusSel), len: sel.len, label: focusScopeLabel()};
+    g = focusPlanFor(run.sel, run.len);
+    if (!g || !g.total) return;
+    lastFocusRun = run;
+    try { localStorage.setItem('customSel', JSON.stringify(sel)); saveFocusSel(); selSaved = true; } catch (e) {}
   } else g = Core.buildPlacement(pool(), pickRecs, today, cfg);
   if (!g || !g.total) return;
   group = g; mode = kind; lastPhase = null; groupFired = false;
@@ -665,6 +758,13 @@ function startGroup(kind) {
     nums = byTime(s) && n === g.total ? [[5, '分钟'], [n, '题左右']] : [[n, '题'], [Core.minutesFor(q), '分钟左右']];
     chips = [{name: SCOPES[s.scope].name}, {key: s.skill, name: SKILL_NAME[s.skill], n}];
     line = s.scope === 'weak' ? pickLine('group.drill', LINES.group.drill) : pickLine('group.custom', LINES.start);   // 全部、本周课堂不是练弱项，用开局那几句
+  } else if (kind === 'focusPick') {
+    const run = lastFocusRun, n = q.length;
+    const isByTime = run && run.len === '5m' && !g.short && n === g.total;
+    title = '专注范围';
+    nums = isByTime ? [[5, '分钟'], [n, '题左右']] : [[n, '题'], [Core.minutesFor(q), '分钟左右']];
+    chips = (run && run.label ? [{name: run.label}] : []).concat(g.phases.map(p => ({key: p.key, name: p.name, n: p.items.length})));
+    line = pickLine('group.custom', LINES.start);
   } else {
     const isPlace = kind === 'place';
     title = isPlace ? '摸底' : '加练';
@@ -672,7 +772,7 @@ function startGroup(kind) {
     chips = isPlace ? [{key: 'place', name: '摸底', n: q.length}] : SKILL_OPTS.map(o => ({key: o.v, name: o.name, n: q.filter(i => i.skill === o.v).length})).filter(c => c.n);
     line = pickLine(`group.${kind}`, LINES.group[kind]);
   }
-  startPlay({title, nums, chips, banner: {t: kind === 'custom' ? '自选练习' : line.t, ja: line.ja, zh: line.zh, acc: 'hot', tag: `${q.length} 题`, short: true}});
+  startPlay({title, nums, chips, banner: {t: kind === 'custom' ? '自选练习' : kind === 'focusPick' ? '专注范围' : line.t, ja: line.ja, zh: line.zh, acc: 'hot', tag: `${q.length} 题`, short: true}});
 }
 // 做到一半回主界面：作答都已经存了，进度不丢；再进来时今天的课表接着做，摸底、加练接着那一组，自选练习挑没做过的
 function goHome() {
@@ -978,8 +1078,9 @@ function answer(given, dk = false) {
   if (dk && accepts.has('dk')) rec.dk = 1;
   lastAns = {id: it.id, ans: rec.ans, ok, dk: !!dk};   // 换到下一题时，字幕条上显示它
   if (it.skill === 'listening') { rec.plays = cur.plays; rec.slow = cur.slow; }
-  const isPl = mode === 'place' || inPlanPlace(it);
-  if (isPl) rec.place = 1; else if (inDrill()) rec.drill = 1;   // 课表内摸底题同单独摸底一样写 place: 1；自选练习、学习页「练这 N 题」写 drill: 1
+  const fk = focusKind(it);
+  const isPl = mode === 'place' || inPlanPlace(it) || fk === 'place';
+  if (isPl) rec.place = 1; else if (inDrill() || fk === 'drill') rec.drill = 1;   // 课表内摸底题与专注摸底题写 place: 1；加练和专注没到期的题写 drill: 1
   if (mode === 'day') answeredThisVisit = true;
   addRec(rec); save(rec);
   recompute(); renderTop(true);
@@ -1066,7 +1167,8 @@ function answerAfterMidnight(given, nowDay, dk = false) {
   const rec = {t: Date.now(), d: nowDay, item: it.id, ok, ans: dk ? '不知道' : String(given).slice(0, 200), ms: Date.now() - cur.shownAt};
   if (dk && accepts.has('dk')) rec.dk = 1;
   if (it.skill === 'listening') { rec.plays = cur.plays; rec.slow = cur.slow; }
-  if (mode === 'place' || inPlanPlace(it)) rec.place = 1; else if (inDrill()) rec.drill = 1;
+  const fk = focusKind(it);
+  if (mode === 'place' || inPlanPlace(it) || fk === 'place') rec.place = 1; else if (inDrill() || fk === 'drill') rec.drill = 1;
   for (const b of $$('.opt')) b.disabled = true;
   inBox.readOnly = true; $('inGo').hidden = true; nextBtn.hidden = true;
   showAlert('过了半夜。这一题记在新的一天，存上以后换成今天的课表。');
@@ -1177,9 +1279,11 @@ function showGroupSummary() {
     more = left > 0;
   } else {
     const pct = sess.distinct ? Math.round(100 * sess.firstOk / sess.distinct) : 0;
-    qText.textContent = mode === 'custom' ? '这一组自选练习做完了' : '这一组加练做完了';
-    rows = [[sess.distinct, '道题做完', ''], [`${pct}%`, '第一次就答对', pct >= 80 ? 'good' : 'bad']];
-    more = mode === 'custom' ? customOpen() && poolOf(sel.scope, sel.skill) > 0 : mode === 'focus' ? false : !!nextDrill();   // 练这 N 题：这一页能练的都练过了，没有下一组
+    qText.textContent = mode === 'focusPick' ? '这一组专注范围做完了' : mode === 'custom' ? '这一组自选练习做完了' : '这一组加练做完了';
+    rows = [[sess.distinct, '道题做完', ''], [sess.distinct ? `${pct}%` : '–', '第一次就答对', sess.distinct ? (pct >= 80 ? 'good' : 'bad') : '']];
+    more = mode === 'focusPick' ? !!(lastFocusRun && focusCountOf(focusPointIds(lastFocusRun.sel)) > 0)
+      : mode === 'custom' ? drillPartOpen() && poolOf(sel.scope, sel.skill) > 0
+      : mode === 'focus' ? false : !!nextDrill();   // 练这 N 题：这一页能练的都练过了，没有下一组
   }
   sumEl.innerHTML = rows.map(([n, t, c]) => `<li><span class="n ${c || ''}">${n}</span><span>${t}</span></li>`).join('');
   sumEl.hidden = false;
@@ -1668,7 +1772,12 @@ function chrome() {
     const p = pracOf(learnTop());
     goTxt.textContent = `练这 ${p.n} 题`; go.disabled = !ready || !p.n;
     goWhy.textContent = p.n ? '' : p.why;   // 灰着时左下角写一句为什么
-  } else { goTxt.textContent = step < 2 ? '下一步' : '开始'; go.disabled = false; }
+  } else {
+    goTxt.textContent = step < 2 ? '下一步' : '开始';
+    if (view === 'steps' && isFocusSel() && step === 1) go.disabled = !focusCountOf(focusPointIds());
+    else if (view === 'steps' && isFocusSel() && step === 2) go.disabled = !focusPlanFor(focusSel, sel.len).total;
+    else go.disabled = false;
+  }
   goWhy.hidden = view !== 'learn' || !goWhy.textContent;
   sum3.hidden = sumMin.hidden = view !== 'steps';
   if (view === 'steps') renderSum();
@@ -1740,13 +1849,14 @@ function renderHome() {
   // 自选练习、地图、摸底、加练
   const open = customOpen();
   eCustom.disabled = !open;
-  if (!accepts.has('drill')) { $('eCustomA').textContent = '要先重启服务'; $('eCustomB').textContent = ''; }
-  else if (!drillOpen()) { $('eCustomA').textContent = '今天的课表做完后可以练'; $('eCustomB').textContent = ''; }
-  else if (!open) { $('eCustomA').textContent = state.size ? '学过的题今天都到期了，先做今天的课表' : '还没有学过的题'; $('eCustomB').textContent = ''; }   // 今天到期还没做的题留给课表
+  if (!accepts.has('drill') || (focusOn() && Core.placeOn(cfg.engine) && !accepts.has('place'))) { $('eCustomA').textContent = '要先重启服务'; $('eCustomB').textContent = ''; }
+  else if (!focusOn() && !drillOpen()) { $('eCustomA').textContent = '今天的课表做完后可以练'; $('eCustomB').textContent = ''; }
+  else if (!open) { $('eCustomA').textContent = focusOn() ? '今天没有能练的题' : (state.size ? '学过的题今天都到期了，先做今天的课表' : '还没有学过的题'); $('eCustomB').textContent = ''; }   // 今天到期还没做的题留给课表
   else {
     fixSel();
     $('eCustomA').textContent = selSaved ? `上次 ${selText()}` : selText();
-    $('eCustomB').textContent = scopeKeys().map(k => `${SCOPES[k].name} ${scopePool(k).total} 题`).join(' · ');
+    if (focusOn() && !drillOpen()) $('eCustomB').textContent = `专注范围 ${focusAllCount()} 题`;
+    else $('eCustomB').textContent = scopeKeys().map(k => `${SCOPES[k].name} ${k === 'focus' ? focusAllCount() : scopePool(k).total} 题`).join(' · ');
   }
   const taught = content.points.filter(p => !pageOnly(p.id)), mastered = taught.filter(p => stats.get(p.id).level >= 4).length;
   $('eMapA').textContent = `${taught.length} 个知识点 · ${mastered} 个到了 L4`;
@@ -1996,22 +2106,113 @@ syncNow.addEventListener('click', async () => {
   finally { syncGo.disabled = syncNow.disabled = false; }
 });
 
-/* ---------- 自选练习的三步 ---------- */
+/* ---------- 自选练习的三步（含专注范围：选范围 -> 挑范围 -> 选长度） ---------- */
 const STEPS = () => [
   {key: 'scope', name: '选范围', opts: scopeKeys().map(k => ({v: k, name: SCOPES[k].name, desc: SCOPES[k].desc}))},
-  {key: 'skill', name: '选技能', opts: SKILL_OPTS},
+  isFocusSel() ? {key: 'focus', name: '挑范围', opts: []} : {key: 'skill', name: '选技能', opts: SKILL_OPTS},
   {key: 'len', name: '选长度', opts: LEN_OPTS},
 ];
-const optOff = (key, v) => (key === 'scope' ? !scopePool(v).total : key === 'skill' ? !poolOf(sel.scope, v) : false);
+const optOff = (key, v) => (key === 'scope' ? (v === 'focus' ? !focusScopeReady() : (!drillOpen() || !scopePool(v).total)) : key === 'skill' ? !poolOf(sel.scope, v) : key === 'len' && isFocusSel() ? !focusPlanFor(focusSel, v).total : false);
 function stepDesc(key, o) {
-  if (key === 'scope') return [o.desc, scopePool(o.v).total ? `${scopePool(o.v).total} 题` : '还没有学过的题'];
+  if (key === 'scope') {
+    if (o.v === 'focus') return [o.desc, focusAllCount() ? `${focusAllCount()} 题` : '今天没有能练的题'];
+    if (!drillOpen()) return [o.desc, '今天的课表做完后可以练'];
+    return [o.desc, scopePool(o.v).total ? `${scopePool(o.v).total} 题` : '还没有学过的题'];
+  }
   if (key === 'skill') return [o.desc, poolOf(sel.scope, o.v) ? `${poolOf(sel.scope, o.v)} 题` : '这个范围里没有学过的题'];
   const s = {...sel, len: o.v};   // 卡片上写的和选中后左下角写的是同一句；题不够时两处都改说实际有几题
   return ['', short(s) ? `只有 ${customTotal(s)} 题，${minText(s)}` : minText(s)];
 }
+function renderFocusPicker() {
+  cleanFocusSel();
+  const cat = focusCat();
+  const lSet = new Set(focusSel.lessons), vSet = new Set(focusSel.levels), gSet = new Set(focusSel.groups), pSet = new Set(focusSel.points);
+  const chipHTML = (type, name, pts, on) => {
+    const n = focusCountOf(pts), off = n === 0;
+    return `<button class="fp-chip${on ? ' on' : ''}${off ? ' off' : ''}" type="button" data-ftype="${type}" data-fv="${esc(name)}" aria-pressed="${on}"${lockedIn || (off && !on) ? ' disabled' : ''}><span>${esc(name)}</span><span class="read">${n} 题</span></button>`;
+  };
+  const parts = [];
+  if (cat.lessons.length) {
+    parts.push(`<section class="fp-sec in"><h2>课</h2><div class="fp-chips">${cat.lessons.map(l => chipHTML('lesson', l.name, l.points, lSet.has(l.name))).join('')}</div></section>`);
+  }
+  if (cat.levels.length) {
+    parts.push(`<section class="fp-sec in"><h2>级别</h2><div class="fp-chips">${cat.levels.map(l => chipHTML('level', l.name, l.points, vSet.has(l.name))).join('')}</div></section>`);
+  }
+  if (cat.groups.length) {
+    const rows = cat.groups.map(g => {
+      const gPts = g.points.map(p => p.id), n = focusCountOf(gPts), off = n === 0;
+      const gOn = gSet.has(g.name);
+      const subChecked = gOn ? g.points.length : g.points.filter(p => pSet.has(p.id)).length;
+      const part = !gOn && subChecked > 0;
+      const exp = focusExpanded.has(g.name);
+      const ptsHTML = g.points.map(p => {
+        const pn = focusCountOf([p.id]), pOff = pn === 0, pOn = gOn || pSet.has(p.id);
+        return `<button class="fp-pt${pOn ? ' on' : ''}${pOff ? ' off' : ''}" type="button" data-ftype="point" data-fv="${esc(p.id)}" data-fg="${esc(g.name)}" aria-pressed="${pOn}"${lockedIn || (pOff && !pOn) ? ' disabled' : ''}><span class="fp-pt-nm">${esc(p.name)}</span><span class="fp-pt-m">${p.level ? `<span class="read">${esc(p.level)}</span>` : ''}<span class="read">${pn} 题</span></span></button>`;
+      }).join('');
+      return `<div class="fp-grp${gOn ? ' on' : ''}${part ? ' part' : ''}">` +
+        `<div class="fp-ghd">` +
+          `<button class="fp-gtog${off ? ' off' : ''}" type="button" data-ftype="group" data-fv="${esc(g.name)}" aria-pressed="${gOn}"${lockedIn || (off && !gOn && !part) ? ' disabled' : ''}>` +
+            `<span class="fp-gnm">${esc(g.name)}</span>` +
+            `<span class="fp-gmeta">${part ? `<span class="read">已选 ${subChecked}/${g.points.length}</span>` : ''}<span class="read">${n} 题</span></span>` +
+          `</button>` +
+          `<button class="fp-gexp" type="button" data-fexp="${esc(g.name)}" aria-expanded="${exp}">${exp ? '收起' : '展开'}</button>` +
+        `</div>` +
+        `<div class="fp-pts"${exp ? '' : ' hidden'}>${ptsHTML}</div>` +
+      `</div>`;
+    }).join('');
+    parts.push(`<section class="fp-sec in"><h2>分组</h2><div class="fp-groups">${rows}</div></section>`);
+  }
+  fpicks.innerHTML = parts.join('');
+}
+function toggleFocusItem(type, val, grpName) {
+  if (lockedIn || view !== 'steps' || shown !== 'steps' || step !== 1 || !isFocusSel()) return;
+  cleanFocusSel();
+  const cat = focusCat();
+  const tog = (arr, v) => { const i = arr.indexOf(v); if (i >= 0) arr.splice(i, 1); else arr.push(v); };
+  if (type === 'lesson') tog(focusSel.lessons, val);
+  else if (type === 'level') tog(focusSel.levels, val);
+  else if (type === 'group') {
+    const g = cat.groups.find(x => x.name === val);
+    if (!g) return;
+    const gIds = new Set(g.points.map(p => p.id));
+    const idx = focusSel.groups.indexOf(val);
+    if (idx >= 0) {
+      focusSel.groups.splice(idx, 1);
+      focusSel.points = focusSel.points.filter(id => !gIds.has(id));
+    } else {
+      focusSel.groups.push(val);
+      focusSel.points = focusSel.points.filter(id => !gIds.has(id));
+    }
+  } else if (type === 'point') {
+    const g = cat.groups.find(x => x.name === grpName);
+    if (!g) return;
+    const gIdx = focusSel.groups.indexOf(grpName);
+    if (gIdx >= 0) {
+      focusSel.groups.splice(gIdx, 1);
+      for (const p of g.points) if (p.id !== val && focusCountOf([p.id]) > 0 && !focusSel.points.includes(p.id)) focusSel.points.push(p.id);
+    } else {
+      tog(focusSel.points, val);
+      const selectable = g.points.filter(p => focusCountOf([p.id]) > 0);
+      if (selectable.length && g.points.every(p => focusSel.points.includes(p.id) || focusCountOf([p.id]) === 0)) {
+        const gIds = new Set(g.points.map(p => p.id));
+        focusSel.points = focusSel.points.filter(id => !gIds.has(id));
+        if (!focusSel.groups.includes(grpName)) focusSel.groups.push(grpName);
+      }
+    }
+  }
+  saveFocusSel();
+  sfx.tick();
+  renderFocusPicker();
+  chrome();
+  footOver();
+}
 function renderSteps() {
-  const s = STEPS()[step];
+  const s = STEPS()[step], isFP = s.key === 'focus';
+  VIEWS.steps.classList.toggle('focus-step', isFP);
+  picks.hidden = isFP; fpicks.hidden = !isFP;
+  if (isFP) { renderFocusPicker(); return; }
   picks.classList.toggle('two', s.opts.length === 2);
+  picks.classList.toggle('four', s.opts.length === 4);
   picks.innerHTML = s.opts.map((o, i) => {
     const [d, n] = stepDesc(s.key, o), off = optOff(s.key, o.v);
     return `<button class="pick in${sel[s.key] === o.v ? ' on' : ''}${off ? ' off' : ''}" data-i="${i}" type="button"${lockedIn || off ? ' disabled' : ''}><span class="read p-key">${i + 1}</span><span class="p-name">${esc(o.name)}</span>${d ? `<span class="p-desc">${esc(d)}</span>` : ''}<span class="read p-n">${esc(n)}</span></button>`;
@@ -2019,6 +2220,17 @@ function renderSteps() {
 }
 function renderSum() {
   fixSel();
+  if (isFocusSel()) {
+    const pts = focusPointIds(), avail = focusCountOf(pts), lb = focusScopeLabel();
+    const lenLbl = step < 2 ? (LEN_OPTS.find(o => o.v === sel.len) || LEN_OPTS[0]).name : lenText();
+    const vals = {scope: SCOPES.focus.name, skill: lb || '未选', len: lenLbl};
+    $$('.n', sum3).forEach((n, i) => {
+      setNum(n, vals[n.dataset.s]);
+      n.classList.toggle('cur', i === step && !lockedIn); n.classList.toggle('later', i > step && !lockedIn);
+    });
+    sumMin.textContent = step === 1 ? (pts.length ? `一共 ${avail} 题` : '还没选范围') : step === 0 ? `${focusAllCount()} 题` : minText();
+    return;
+  }
   const vals = {scope: SCOPES[sel.scope].name, skill: SKILL_NAME[sel.skill], len: lenText()};
   $$('.n', sum3).forEach((n, i) => {
     setNum(n, vals[n.dataset.s]);
@@ -2031,7 +2243,7 @@ function pick(i) {
   const s = STEPS()[step], o = s.opts[i]; if (!o || optOff(s.key, o.v)) return;
   sel[s.key] = o.v;
   $$('.pick', picks).forEach((b, k) => b.classList.toggle('on', k === i));
-  sfx.tick(); renderSum();
+  sfx.tick(); chrome();
 }
 function toStep(i, dir) {
   step = i; setNum(sNo, i + 1); setNum(sName, STEPS()[i].name);
@@ -2044,7 +2256,9 @@ function openCustom() {
 // 最后一步按下开始：选择区被盖住，左上角的返回变成取消；确认键里的线走满（1.2 秒）就开始，再按一次立刻开始
 function lockIn() {
   if (midnight()) return;
+  if (isFocusSel() && !focusPlanFor(focusSel, sel.len).total) return;
   lockedIn = true; chrome();
+  lkKind.textContent = isFocusSel() ? '专注范围' : '自选练习';
   lkTitle.textContent = selText(); lkMin.textContent = minText();
   lockin.hidden = false; $$('.pick', picks).forEach(b => { b.disabled = true; });
   if (!RM) {
@@ -2061,8 +2275,9 @@ function unlock() {
 }
 function startCustom() {
   if (!lockedIn) return;
+  const kind = isFocusSel() ? 'focusPick' : 'custom';
   unlock();
-  startGroup('custom');
+  startGroup(kind);
 }
 
 /* ---------- 启动画面 ----------
@@ -2139,6 +2354,7 @@ function primary() {
   if (view === 'home') return startDay();
   if (view === 'learn') return startPractice();
   if (view === 'steps') {
+    if (go.disabled) return;
     if (lockedIn) { clearTimeout(lockT); return startCustom(); }
     if (step < 2) return toStep(step + 1, 1);
     return lockIn();
@@ -2169,6 +2385,16 @@ hTimeList.addEventListener('click', e => { const b = e.target.closest('[data-m]'
 ePlace.addEventListener('click', () => { if (view === 'home') startGroup('place'); });
 eDrill.addEventListener('click', () => { if (view === 'home') startGroup('drill'); });
 picks.addEventListener('click', e => { const b = e.target.closest('.pick'); if (b) pick(+b.dataset.i); });
+fpicks.addEventListener('click', e => {
+  const exp = e.target.closest('[data-fexp]');
+  if (exp) {
+    const g = exp.dataset.fexp;
+    if (focusExpanded.has(g)) focusExpanded.delete(g); else focusExpanded.add(g);
+    sfx.tick(); renderFocusPicker(); footOver(); return;
+  }
+  const b = e.target.closest('[data-ftype]');
+  if (b && !b.disabled) toggleFocusItem(b.dataset.ftype, b.dataset.fv, b.dataset.fg);
+});
 opts.addEventListener('click', e => { const b = e.target.closest('.opt'); if (b && !b.disabled) answer(b.dataset.v); });
 let composing = false;
 inBox.addEventListener('compositionstart', () => { composing = true; disarmDk(); });
@@ -2234,7 +2460,7 @@ addEventListener('keydown', e => {
     } else if ((e.key === 'r' || e.key === 'R') && cur && cur.item.skill === 'listening') speakQ(1);   // 再听一次
   } else if (view === 'home' || view === 'steps') {
     if (typing) return;                                         // 在同步的登录框里打字：回车、空格不开始今天的课表
-    if (view === 'steps' && /^[1-3]$/.test(e.key)) return pick(+e.key - 1);
+    if (view === 'steps' && !(step === 1 && isFocusSel()) && /^[1-4]$/.test(e.key)) return pick(+e.key - 1);
     if ((e.key === 'Enter' || e.key === ' ') && !onBtn) { e.preventDefault(); primary(); }
   }
 }, true);
@@ -2291,6 +2517,7 @@ async function boot() {
     const v = parseInt(params.get('placeday'), 10);
     cfg.engine = Object.assign({}, cfg.engine, {placement: true, placePerDay: v >= 1 ? v : 15});
   }
+  if (data.testMode && params.has('focus')) cfg.engine = Object.assign({}, cfg.engine, {focusPick: true});
   await voicesReady;
   stubVoice = !!data.testMode && (params.has('selftest') || params.has('fakevoice'));   // 测试用的浏览器没有语音，假装有一个
   if (stubVoice) window.__sfx = sfx;   // 只在测试进度上：让测试脚本能单独触发每一种音效，看它放的是哪个文件
@@ -2470,7 +2697,7 @@ async function selfTest() {
       const q = queueOf(daySess), fresh = daySess.phases.filter(p => p.key !== 'review').reduce((k, p) => k + p.queue.length, 0);
       ck('home-nums', tNums().join() === [fresh, q.length - fresh, Core.minutesFor(q)].join(), tNums().join());
       ck('home-chips', tCard.querySelectorAll('.chip').length === dayPlan.phases.length);
-      ck('home-custom-off', eCustom.disabled, $('eCustomA').textContent);   // 测试进度是空的：还没有学过的题
+      ck('home-custom-off', focusOn() ? !eCustom.disabled : eCustom.disabled, $('eCustomA').textContent);   // 测试进度是空的：专注范围开着时可进，关着时还没有学过的题
       ck('home-no-split', !tCard.querySelector('.t-prog') && !tCard.textContent.includes('还剩'));   // 没做时的数照旧
     }
     // 今天能做多少分钟：主界面那一块底下一行五个按钮，排成一行、一样宽，默认「全部」；不横向溢出
@@ -2583,7 +2810,7 @@ async function selfTest() {
       const before = dayNow();
       await toHome(back);
       await checkStreak();
-      ck('half-home', dayState() === 'half' && goTxt.textContent === '继续' && tCard.textContent.includes('做到一半') && eDrill.hidden && eCustom.disabled && dayNow() === before, goTxt.textContent);
+      ck('half-home', dayState() === 'half' && goTxt.textContent === '继续' && tCard.textContent.includes('做到一半') && eDrill.hidden && (focusOn() ? !eCustom.disabled : eCustom.disabled) && dayNow() === before, goTxt.textContent);
       {   // 做到一半时的数：复习和新题分开写（没有题的那一类不写），各还剩几题；底下一条整份的进度
         const rv = daySess.phases.filter(p => p.key === 'review'), nw = daySess.phases.filter(p => p.key !== 'review');
         const sum = (ps, f) => ps.reduce((k, p) => k + p[f], 0), q = queueOf(daySess);
@@ -3464,6 +3691,124 @@ async function selfTest() {
         window.fetch = keep.fetch;
         log = keep.log; pickRecs = keep.pickRecs; extra = keep.extra; dayMin = keep.dayMin;
         summaryFired = keep.summaryFired; answeredThisVisit = keep.answeredThisVisit; mode = keep.mode; group = keep.group;
+        recompute(); renderHome();
+      }
+    }
+    // 专注范围（&focus，2026-12-05）：种昨日记录让「TRY N3 第7课 + N5 单词」前 10 题正好覆盖三类记录（3 到期普通 + 2 没到期错过 drill + 2 课表内新题普通 + 3 未摸底词 place），
+    // 走完进自选练习 -> 选专注范围 -> 挑范围（勾一课加一分组） -> 选 10 题 -> 做完 -> 核对磁盘记录标记、今天课表题目集合与先后不变、半程课表可进专注且回来仍是继续。
+    if (focusOn()) {
+      const keep = {log, pickRecs, extra, dayMin, summaryFired, answeredThisVisit, mode, group, sel: {...sel}, focusSel: normFocusSel(focusSel), lastFocusRun,
+        lsCustom: localStorage.getItem('customSel'), lsFocus: localStorage.getItem('focusSel')};
+      const planSig = p => p.phases.map(ph => `${ph.key}:${ph.items.map(i => i.id).join(',')}`).join('|');
+      const allPool = pool();
+      const tryItems = allPool.filter(i => i.points.some(pid => (pointById.get(pid) || {}).lesson === 'TRY N3 第7课'));
+      const d1 = Core.addDays(today, -1), d2 = Core.addDays(today, -2), d3 = Core.addDays(today, -3);
+      let t0 = Date.now() - 4 * 864e5;
+      const seed = [];
+      // 3 道昨日答错（今天到期 -> 第一档 normal）
+      for (const it of tryItems.slice(0, 3)) seed.push({t: t0 += 1000, d: d1, item: it.id, ok: false, ans: 'x', ms: 3000});
+      // 2 道前几日错过、昨日升到 3 天间隔（今天没到期但有 lapse -> 第二档 drill: 1）
+      for (const it of tryItems.slice(3, 5)) {
+        seed.push({t: t0 += 1000, d: d3, item: it.id, ok: false, ans: 'x', ms: 3000});
+        seed.push({t: t0 += 1000, d: d2, item: it.id, ok: true, ans: it.answer, ms: 3000});
+        seed.push({t: t0 += 1000, d: d1, item: it.id, ok: true, ans: it.answer, ms: 3000});
+      }
+      // tryItems[5..6] 保持没学过（都在今天课表内 -> 第三档 normal）
+      // 其余 40 道昨日答对（firstGap=3 -> 没到期没错过 -> 第四档），让第 8~10 题落到 N5 单词的 3 道未摸底摸底题（第三档 place: 1）
+      for (const it of tryItems.slice(7)) seed.push({t: t0 += 1000, d: d1, item: it.id, ok: true, ans: it.answer, ms: 3000});
+      try {
+        await settle();
+        const diskBefore = (await (await fetch('/api/state')).json()).log.length;
+        log = seed.slice(); pickRecs = log; extra = 0; dayMin = 0; summaryFired = false; answeredThisVisit = false; mode = 'day'; group = null;
+        focusSel = {lessons: [], levels: [], groups: [], points: []}; saveFocusSel(); focusExpanded.clear(); lastFocusRun = null;
+        recompute(); renderHome();
+        const daySig0 = planSig(dayPlan);
+        const expected = Core.buildFocus(allPool, pickRecs, today, cfg, {points: focusCat().lessons.find(l => l.name === 'TRY N3 第7课').points.concat(focusCat().groups.find(g => g.name === 'N5 单词').points.map(p => p.id)), size: 10});
+        const expKinds = expected.kinds;
+        ck('fp-setup', expected.total === 10 && Object.values(expKinds).filter(k => k === 'normal').length === 5 &&
+          Object.values(expKinds).filter(k => k === 'drill').length === 2 && Object.values(expKinds).filter(k => k === 'place').length === 3,
+          JSON.stringify(expected.tiers) + ' ' + JSON.stringify(expKinds));
+        // 进自选练习 -> 选专注范围
+        ck('fp-entry', !eCustom.disabled, $('eCustomA').textContent);
+        click(eCustom); await tick(OUT_MS + 60);
+        const fIdx = scopeKeys().indexOf('focus');
+        const fCard = $$('.pick', picks)[fIdx];
+        ck('fp-card', fIdx >= 0 && !!fCard && fCard.textContent.includes('专注范围') && !fCard.disabled, fCard && fCard.textContent);
+        click(fCard); await tick(20);
+        click(go); await tick(OUT_MS + 60);
+        // 挑范围：未勾时确认键灰着；展开一组再收起；勾一课加一个分组
+        ck('fp-step2-empty', shown === 'steps' && sNo._v === '2' && sName._v === '挑范围' && !fpicks.hidden && go.disabled && sumMin.textContent === '还没选范围', `${sNo._v} ${sName._v} ${go.disabled} ${sumMin.textContent}`);
+        const expBtn = fpicks.querySelector('[data-fexp="动词变化"]');
+        if (expBtn) { click(expBtn); await tick(20); }
+        const ptsBox = expBtn && fpicks.querySelector('[data-fexp="动词变化"]').closest('.fp-grp').querySelector('.fp-pts');
+        ck('fp-expand', !!ptsBox && !ptsBox.hidden && ptsBox.querySelectorAll('.fp-pt').length > 0, ptsBox && ptsBox.querySelectorAll('.fp-pt').length);
+        click(fpicks.querySelector('[data-ftype="lesson"][data-fv="TRY N3 第7课"]')); await tick(20);
+        click(fpicks.querySelector('[data-ftype="group"][data-fv="N5 单词"]')); await tick(20);
+        const unionTotal = focusCountOf(focusPointIds());
+        ck('fp-checked', !go.disabled && sumMin.textContent === `一共 ${unionTotal} 题` && focusScopeLabel() === 'TRY N3 第7课 等 2 项' &&
+          !fpicks.querySelector('[data-fv="k-date"]'), `${go.disabled} ${sumMin.textContent} ${focusScopeLabel()}`);
+        // 下一步 -> 选长度 10 题 -> 确认 -> 跳过启动画面
+        click(go); await tick(OUT_MS + 60);
+        ck('fp-step3', sNo._v === '3' && sName._v === '选长度' && !picks.hidden && fpicks.hidden, `${sNo._v} ${sName._v}`);
+        click($$('.pick', picks)[0]); await tick(20);   // 10 题
+        click(go); await tick(AUTO_MS + 80);
+        ck('fp-launch', launching && lTitle.textContent === '专注范围' && lChips.textContent.includes('TRY N3 第7课 等 2 项'), `${launching} ${lTitle.textContent} ${lChips.textContent}`);
+        press('Enter'); await tick(80);
+        ck('fp-play', mode === 'focusPick' && plan.total === 10 && barList() === '单词,文法,结算', `${mode} ${plan.total} ${barList()}`);
+        // 逐题作答：第一道摸底题故意答错（不重问），第一道普通题故意答错（重问且重做仍是普通）
+        let wrongProbeDone = false, wrongNormalDone = false;
+        const fromLog = log.length;
+        for (let k = 0; cur && k < 50; k++) {
+          const it = cur.item, kind = focusKind(it);
+          const wrong = (!wrongProbeDone && kind === 'place') || (!wrongNormalDone && kind === 'normal');
+          if (wrong && kind === 'place') wrongProbeDone = true;
+          if (wrong && kind === 'normal') wrongNormalDone = true;
+          if (it.skill === 'listening') click(playBtn);
+          if (it.type === 'choice') click($$('.opt').find(b => (b.dataset.v === it.answer) !== wrong));
+          else { inBox.value = wrong ? 'まちがい' : it.accept[0]; inForm.requestSubmit(); }
+          click(nextBtn);
+        }
+        await tick(900);
+        await settle();
+        const runRecs = log.slice(fromLog);
+        const diskAfter = (await (await fetch('/api/state')).json()).log.slice(diskBefore);
+        const markOk = recs => recs.length === 11 && recs.every(r => {
+          const k = expKinds[r.item];
+          if (k === 'normal') return r.drill === undefined && r.place === undefined;
+          if (k === 'drill') return r.drill === 1 && r.place === undefined;
+          if (k === 'place') return r.place === 1 && r.drill === undefined;
+          return false;
+        });
+        ck('fp-done', sess.done && sess.cleared === 10 && sess.distinct === 10 && sess.firstOk === 8 &&
+          qText.textContent === '这一组专注范围做完了' && !sumEl.hidden && !moreBtn.hidden && !wList.hidden,
+          `${sess.cleared}/${sess.total} ${qText.textContent} more=${!moreBtn.hidden}`);
+        ck('fp-marks-mem', markOk(runRecs), JSON.stringify(runRecs.map(r => [r.item, expKinds[r.item], r.drill, r.place])));
+        ck('fp-marks-disk', markOk(diskAfter), `disk=${diskAfter.length}`);
+        await toHome(toHomeBtn);
+        const daySig1 = planSig(dayPlan);
+        const normalIds = Object.keys(expKinds).filter(id => expKinds[id] === 'normal');
+        const clearedInDay = normalIds.every(id => !queueOf(daySess).some(x => x.id === id));
+        ck('fp-day-kept', daySig1 === daySig0 && clearedInDay && dayState() === 'half' && goTxt.textContent === '继续',
+          `same=${daySig1 === daySig0} cleared=${clearedInDay} state=${dayState()} go=${goTxt.textContent}`);
+        // 半程课表时入口照常可进，进第一步后旧卡片灰着、专注范围可点
+        ck('fp-half-open', !eCustom.disabled);
+        click(eCustom); await tick(OUT_MS + 60);
+        const s1Btns = $$('.pick', picks);
+        ck('fp-half-step1', s1Btns[0].disabled && !s1Btns[scopeKeys().indexOf('focus')].disabled, s1Btns.map(b => b.disabled).join());
+        click(back); await tick(OUT_MS + 60);
+        // localStorage 记住勾选，且过期知识点会被自动清掉
+        const savedFs = JSON.parse(localStorage.getItem('focusSel') || 'null');
+        const dirty = normFocusSel({lessons: ['TRY N3 第7课', '不存在的课'], levels: ['N9'], groups: ['N5 单词'], points: ['不存在的点']});
+        cleanFocusSel(dirty);
+        ck('fp-storage', !!savedFs && savedFs.lessons.includes('TRY N3 第7课') && savedFs.groups.includes('N5 单词') &&
+          dirty.lessons.length === 1 && dirty.levels.length === 0 && dirty.points.length === 0, JSON.stringify({savedFs, dirty}));
+        out.focusPick = {ok: true, recs: diskAfter.length, normal: 5, drill: 2, place: 3, daySame: daySig1 === daySig0};
+      } finally {
+        log = keep.log; pickRecs = keep.pickRecs; extra = keep.extra; dayMin = keep.dayMin;
+        summaryFired = keep.summaryFired; answeredThisVisit = keep.answeredThisVisit; mode = keep.mode; group = keep.group;
+        sel = keep.sel; focusSel = keep.focusSel; lastFocusRun = keep.lastFocusRun;
+        if (keep.lsCustom === null) localStorage.removeItem('customSel'); else localStorage.setItem('customSel', keep.lsCustom);
+        if (keep.lsFocus === null) localStorage.removeItem('focusSel'); else localStorage.setItem('focusSel', keep.lsFocus);
         recompute(); renderHome();
       }
     }

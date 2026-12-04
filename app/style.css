@@ -607,7 +607,7 @@ b.a{font-weight:700;color:var(--hot2)}
 #vSteps{display:grid;align-items:center}
 .picks-box{position:relative}
 .picks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
-.picks.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.picks.two,.picks.four{grid-template-columns:repeat(2,minmax(0,1fr))}
 .pick{position:relative;overflow:hidden;display:grid;gap:6px;align-content:start;min-height:190px;padding:20px 22px;background:var(--panel);border:2px solid var(--line);
   text-align:left;cursor:pointer;transition:transform .12s var(--ease)}
 .pick::before{content:"";position:absolute;inset:0;background:var(--hot);transform:scaleX(0);transform-origin:left;transition:transform .28s var(--ease)}
@@ -629,7 +629,51 @@ b.a{font-weight:700;color:var(--hot2)}
 .lockin>:not(.lk-bg){position:relative}
 .lk-title{font:900 var(--fs-title)/1.3 var(--zh)}
 .lockin .read,.lockin .k{color:inherit}
-@media (max-width:760px){.picks,.picks.two{grid-template-columns:minmax(0,1fr);gap:12px}.pick{min-height:0;padding:14px 18px}}
+@media (max-width:760px){.picks,.picks.two,.picks.four{grid-template-columns:minmax(0,1fr);gap:12px}.pick{min-height:0;padding:14px 18px}}
+/* 专注范围：挑范围（课、级别、分组与单个知识点）。只用现有三档字号、现有色块与边框，不加新动效关键帧 */
+#vSteps.focus-step{align-items:start}
+.fpicks{display:grid;gap:20px;align-content:start;min-width:0}
+.fp-sec{display:grid;gap:10px;min-width:0}
+.fp-sec h2{font:700 var(--fs-body)/1.5 var(--zh)}
+.fp-chips{display:flex;flex-wrap:wrap;gap:10px;min-width:0}
+.fp-chip{display:inline-flex;align-items:baseline;gap:10px;padding:9px 16px;background:var(--panel);border:2px solid var(--line);font:700 var(--fs-body)/1.5 var(--zh);color:var(--ink);cursor:pointer;text-align:left;max-width:100%;transition:transform .12s var(--ease)}
+.fp-chip:hover{transform:translateY(-1px);border-color:var(--ink)}
+.fp-chip:active{transform:scale(.97)}
+.fp-chip.on{background:var(--hot);border-color:var(--hot);color:var(--on-fill)}
+.fp-chip.on .read{color:inherit}
+.fp-chip.off{border-style:dashed;color:var(--dim)}
+.fp-chip.off:hover{border-color:var(--line);transform:none}
+.fp-chip:disabled{cursor:default;transform:none}
+.fp-groups{display:grid;gap:8px;min-width:0}
+.fp-grp{background:var(--panel);border:1px solid var(--line);min-width:0}
+.fp-grp.on{border-color:var(--hot)}
+.fp-grp.part{border-left:4px solid var(--hot)}
+.fp-ghd{display:flex;align-items:stretch;min-width:0}
+.fp-gtog{flex:1;min-width:0;display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:10px 16px;background:transparent;border:0;text-align:left;cursor:pointer;font:700 var(--fs-body)/1.5 var(--zh);color:var(--ink);transition:transform .12s var(--ease)}
+.fp-gtog:hover{background:var(--panel2)}
+.fp-gtog:active{transform:scale(.99)}
+.fp-grp.on .fp-gtog{background:var(--hot);color:var(--on-fill)}
+.fp-grp.on .fp-gtog .read{color:inherit}
+.fp-gtog.off{color:var(--dim)}
+.fp-gtog.off:hover{background:transparent}
+.fp-gtog:disabled{cursor:default;transform:none}
+.fp-gnm{min-width:0;overflow-wrap:anywhere}
+.fp-gmeta{display:inline-flex;align-items:baseline;gap:10px;flex:none;white-space:nowrap}
+.fp-gexp{flex:none;border:0;border-left:1px solid var(--line);background:transparent;padding:0 16px;font:var(--fs-read)/1.4 var(--zh);color:var(--dim);cursor:pointer;white-space:nowrap;transition:transform .12s var(--ease)}
+.fp-gexp:hover{color:var(--ink);background:var(--panel2)}
+.fp-gexp:active{transform:scale(.96)}
+.fp-pts{border-top:1px solid var(--line);background:var(--panel2);padding:10px 12px;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:8px}
+.fp-pt{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:8px 12px;background:var(--panel);border:2px solid var(--line);text-align:left;cursor:pointer;font:var(--fs-body)/1.5 var(--zh);color:var(--ink);min-width:0;transition:transform .12s var(--ease)}
+.fp-pt:hover{transform:translateY(-1px);border-color:var(--ink)}
+.fp-pt:active{transform:scale(.97)}
+.fp-pt.on{background:var(--hot);border-color:var(--hot);color:var(--on-fill)}
+.fp-pt.on .read{color:inherit}
+.fp-pt.off{border-style:dashed;color:var(--dim)}
+.fp-pt.off:hover{border-color:var(--line);transform:none}
+.fp-pt:disabled{cursor:default;transform:none}
+.fp-pt-nm{min-width:0;overflow-wrap:anywhere}
+.fp-pt-m{display:inline-flex;align-items:baseline;gap:6px;flex:none;white-space:nowrap}
+@media (max-width:520px){.fp-gtog{padding:10px 12px;gap:8px}.fp-gexp{padding:0 12px}.fp-pts{padding:8px;grid-template-columns:minmax(0,1fr)}}
 
 /* 启动画面：从点了开始到开始做题之间的短过场，任何点击或按键都让它立刻结束 */
 .launch{position:fixed;inset:0;z-index:30;overflow:hidden}
