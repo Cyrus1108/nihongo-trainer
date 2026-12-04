@@ -1312,7 +1312,7 @@ const SYN_CFGS = [
 ];
 const realCfg = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'config.json'), 'utf8'));
 // 和旧版核心比的测试用：仓库里的配置去掉旧版不认的开关（2026-11-17 起 config.json 打开了 firstGap、oneWord，旧版当没开，比出来就不一样了）
-const realCfgOld = () => { const c = realCfg(); if (c.engine) { c.engine = Object.assign({}, c.engine); for (const k of ['firstGap', 'oneWord', 'cover', 'probeWait', 'newFirst', 'placePerDay']) delete c.engine[k]; } return c; };
+const realCfgOld = () => { const c = realCfg(); if (c.engine) { c.engine = Object.assign({}, c.engine); for (const k of ['firstGap', 'oneWord', 'cover', 'probeWait', 'newFirst', 'placePerDay', 'focusPick']) delete c.engine[k]; } return c; };
 
 test('晚到：认出来的就是「今天第一条后面、日期更早的」；不分正式、加练、摸底；坏的、重复的、日期比今天晚的不算', () => {
   const T = D3, Y = D2;

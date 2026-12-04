@@ -45,6 +45,8 @@
   // 今天的课表先出几道新题，再复习，再出剩下的新题（cfg.engine.newFirst，2026-11-28 加的）：1 以上的整数才算数，别的当没开，返回 0。
   // 没有复习题时不拆；有复习题时把先出的新题合成一个阶段（first「新的」，按单词、文法、听力轮着取），不改重放、到期日、总题数和 moreNew。
   const newFirstOf = eng => (eng && Number.isInteger(eng.newFirst) && eng.newFirst >= 1 ? eng.newFirst : 0);
+  // 专注范围入口开关（cfg.engine.focusPick，2026-12-05 加的）：写 true 才算开。核心的新函数不看这个开关，只有页面的入口看。
+  const focusPickOn = eng => !!(eng && eng.focusPick === true);
 
   /* ---------- 整理作答记录 ----------
      所有读记录的地方都先过它（页面开机、教练周报、模拟）。排程只看记录的先后，不读 t，所以先后要在这里定好。
@@ -593,7 +595,8 @@
     const probeSet = hasProbes && plan.probes.length ? new Set(plan.probes) : null;
     return sessionOf(plan, log.filter(r => r.d === today && !isDrill(r) && (!(pon && isPlace(r)) || (probeSet && probeSet.has(r.item)))), ppd > 0 || hasProbes);
   }
-  function sessionOf(plan, todays, withPlace) {
+  function sessionOf(plan, todays, withPlace, opts) {
+    const countProbes = !!(opts && opts.countProbes);
     const hasProbes = Array.isArray(plan && plan.probes);
     const probeSet = hasProbes && plan.probes.length ? new Set(plan.probes) : null;
     const seen = new Map();
@@ -614,8 +617,10 @@
     let combo = 0; for (let i = todays.length - 1; i >= 0 && todays[i].ok; i--) combo++;
     const firstTry = new Map(), firstProbe = probeSet ? new Map() : null;
     for (const r of todays) {
-      if (probeSet && probeSet.has(r.item)) { if (!firstProbe.has(r.item)) firstProbe.set(r.item, !!r.ok); }
-      else if (!firstTry.has(r.item)) firstTry.set(r.item, r.ok);
+      if (probeSet && probeSet.has(r.item)) {
+        if (!firstProbe.has(r.item)) firstProbe.set(r.item, !!r.ok);
+        if (countProbes && !firstTry.has(r.item)) firstTry.set(r.item, r.ok);
+      } else if (!firstTry.has(r.item)) firstTry.set(r.item, r.ok);
     }
     const firstOk = [...firstTry.values()].filter(Boolean).length;
     const out = {
@@ -845,6 +850,7 @@
       if (!str(p.pack)) errs.push(`${where}：缺少 pack`);
       for (const pt of p.points || []) {
         if (!str(pt.id) || !str(pt.name) || !str(pt.group)) errs.push(`${where}：知识点缺少 id、name 或 group（${JSON.stringify(pt)}）`);
+        if (pt.lesson !== undefined && !str(pt.lesson)) errs.push(`${where}：知识点 ${pt.id || ''} 的 lesson 要是非空字符串`);
         if (pointIds.has(pt.id)) errs.push(`${where}：知识点 id 重复 ${pt.id}`);
         pointIds.add(pt.id);
       }
@@ -1228,6 +1234,150 @@
   function minutesFor(list) { return Math.max(1, Math.round(list.reduce((a, it) => a + secOf(it.skill), 0) / 60)); }   // 几种题混在一起
   function drillState(drill, log, today) { return sessionOf(drill, log.filter(r => r.d === today && isDrill(r))); }
 
+  /* ---------- 专注范围（2026-12-05）：按课、级别、分组或单个知识点挑一组题 ----------
+     不看 engine.focusPick 开关，只有页面的入口看。
+     四档先后：
+       1. 今天到期的复习（上次答错的、难题、弱项排前，其次到期日早的、lapses 多的）-> 普通作答（不带 drill/place）
+       2. 学过、今天没到期、答错过的（lapses > 0、难题名单或历史上答错过；难题、弱项、lapses、错次、间隔短的排前）-> drill: 1
+       3. 没学过的新题，按题库先后 -> 普通作答；摸底开着且这个词没摸过底时只出它的摸底题 -> place: 1，其余题这一组不出
+       4. 学过、今天没到期、没错过的（弱项、间隔短的排前），凑数用 -> drill: 1
+     不出的：今天已经答过的题（不管正式、加练还是摸底）；probeWait 开着时还在等的摸底题（due === null 或 due > today）；
+     摸底认得的词带 covered 的题；没摸过底的词的非摸底题。
+     截取：四档排成一列，取前 N 道（或按分钟数），再按 SKILLS（vocab、grammar、listening）分阶段，阶段内保持档的先后。 */
+  const LEVEL_ORDER = ['N5', 'N4', 'N3', 'N2', 'N1'];
+  // 列出可供勾选的课、级别、分组（和分组里的知识点）。只讲不出题的知识点（items 里一道题都没有的，比如 k-date）不列。
+  function focusCatalog(points, items) {
+    const has = new Set();
+    for (const it of items || []) for (const pid of it.points || []) has.add(pid);
+    const lessons = [], lessonBy = new Map();
+    const levels = [], levelBy = new Map();
+    const groups = [], groupBy = new Map();
+    const pointIds = [];
+    for (const pt of points || []) {
+      if (!has.has(pt.id)) continue;
+      pointIds.push(pt.id);
+      if (typeof pt.lesson === 'string' && pt.lesson.trim()) {
+        const ls = pt.lesson.trim();
+        let o = lessonBy.get(ls);
+        if (!o) { o = {name: ls, points: []}; lessonBy.set(ls, o); lessons.push(o); }
+        o.points.push(pt.id);
+      }
+      if (typeof pt.level === 'string' && pt.level.trim()) {
+        const lv = pt.level.trim();
+        let o = levelBy.get(lv);
+        if (!o) { o = {name: lv, points: []}; levelBy.set(lv, o); levels.push(o); }
+        o.points.push(pt.id);
+      }
+      const gp = pt.group || '其他';
+      let g = groupBy.get(gp);
+      if (!g) { g = {name: gp, points: []}; groupBy.set(gp, g); groups.push(g); }
+      g.points.push({id: pt.id, name: pt.name, level: pt.level || '', lesson: pt.lesson || ''});
+    }
+    const lvRank = name => { const i = LEVEL_ORDER.indexOf(name); return i >= 0 ? i : LEVEL_ORDER.length; };
+    levels.sort((a, b) => lvRank(a.name) - lvRank(b.name));
+    return {lessons, levels, groups, pointIds};
+  }
+  let focusMemo = null;
+  // 不出的：未摸底词的非摸底题、covered、当天已答、等待中的摸底题。摸底认得的词，其余题在专注里可以提前出，是故意的：他明确勾了这个范围。
+  function focusBase(items, log, today, eng) {
+    const base = log.filter(r => r.d <= today);
+    const key = memoKey(items, base, today, eng);
+    if (focusMemo && sameKey(focusMemo.key, key)) return focusMemo.val;
+    const st = replay(base, undefined, eng, items), pl = st.place || null;
+    const held = pl && pl.wait ? pl.wait : null, hidden = pl && pl.hidden ? pl.hidden : null;
+    const answeredToday = new Set(), wrongs = new Map();
+    for (const r of base) {
+      if (r.d === today) answeredToday.add(r.item);
+      if (!r.ok) wrongs.set(r.item, (wrongs.get(r.item) || 0) + 1);
+    }
+    const events = scan(base, null, today, items, eng).events;
+    const weakMap = new Map();
+    for (const w of weaknessOf(items, events, today)) {
+      if (w.status === 'weak' || w.status === 'watch') weakMap.set(w.id, {rank: w.status === 'weak' ? 2 : 1, score: w.score});
+    }
+    const hard = new Set(leechesOf(items, events, null).map(x => x.id));
+    const lastEvOk = new Map();
+    for (const e of events) lastEvOk.set(e.item, e.ok);
+    const t1 = [], t2 = [], t3 = [], t4 = [];
+    for (let idx = 0; idx < items.length; idx++) {
+      const it = items[idx];
+      if (answeredToday.has(it.id)) continue;
+      if (hidden && hidden.has(it.id)) continue;
+      const s = st.get(it.id);
+      if (held && held.has(it.id) && !(s && s.due && s.due <= today)) continue;
+      const w = pl ? pl.pc.word.get(it.id) : undefined;
+      const unprobed = !!(pl && w !== undefined && !pl.words.has(w));
+      if (unprobed && !pl.pc.probeIds.has(it.id)) continue;
+      let wRank = 0, wScore = -1;
+      for (const pid of it.points) {
+        const wm = weakMap.get(pid);
+        if (wm && (wm.rank > wRank || (wm.rank === wRank && wm.score > wScore))) { wRank = wm.rank; wScore = wm.score; }
+      }
+      const isHard = hard.has(it.id) ? 1 : 0, wr = wrongs.get(it.id) || 0;
+      if (!s) {
+        t3.push({it, tier: 3, kind: unprobed ? 'place' : 'normal', idx});
+      } else if (s.due && s.due <= today) {
+        const lastWrong = (s.interval === 0 || lastEvOk.get(it.id) === false) ? 1 : 0;
+        t1.push({it, tier: 1, kind: 'normal', lastWrong, isHard, wRank, wScore, due: s.due, lapses: s.lapses, idx});
+      } else {
+        if (s.lapses > 0 || isHard || wr > 0) {
+          t2.push({it, tier: 2, kind: 'drill', isHard, wRank, wScore, lapses: s.lapses, wrongs: wr, interval: s.interval, idx});
+        } else {
+          t4.push({it, tier: 4, kind: 'drill', wRank, wScore, interval: s.interval, idx});
+        }
+      }
+    }
+    t1.sort((a, b) => b.lastWrong - a.lastWrong || b.isHard - a.isHard || b.wRank - a.wRank || b.wScore - a.wScore || cmpStr(a.due, b.due) || b.lapses - a.lapses || a.idx - b.idx);
+    t2.sort((a, b) => b.isHard - a.isHard || b.wRank - a.wRank || b.wScore - a.wScore || b.lapses - a.lapses || b.wrongs - a.wrongs || a.interval - b.interval || a.idx - b.idx);
+    t4.sort((a, b) => b.wRank - a.wRank || b.wScore - a.wScore || a.interval - b.interval || a.idx - b.idx);
+    const val = {list: t1.concat(t2, t3, t4)};
+    focusMemo = {key, val};
+    return val;
+  }
+  function buildFocus(items, log, today, cfg, opts) {
+    const o = opts || {}, eng = (cfg && cfg.engine) || null;
+    const pts = o.points ? new Set(o.points) : null;
+    if (!pts || !pts.size) return {phases: [], total: 0, kinds: {}, tiers: [0, 0, 0, 0], avail: 0, availTiers: [0, 0, 0, 0], probes: [], short: false};
+    const {list} = focusBase(items, log, today, eng);
+    const cand = list.filter(x => x.it.points.some(p => pts.has(p)));
+    // avail、availTiers、tiers 仅供测试与排错，不供页面展示。
+    const availTiers = [0, 0, 0, 0];
+    for (const x of cand) availTiers[x.tier - 1]++;
+    let picked, short = false;
+    if (typeof o.minutes === 'number' && Number.isFinite(o.minutes) && o.minutes > 0) {
+      const budget = o.minutes * 60;
+      let sec = 0; picked = [];
+      for (const x of cand) {
+        const s = secOf(x.it.skill);
+        if (picked.length && sec + s > budget) break;
+        picked.push(x); sec += s;
+      }
+      const totalSec = cand.reduce((a, x) => a + secOf(x.it.skill), 0);
+      short = totalSec < budget;
+    } else {
+      const size = o.size === undefined ? Math.max(1, (eng && eng.drillSize) || 10) : Math.max(0, o.size);
+      picked = cand.slice(0, size);
+      short = Number.isFinite(size) && cand.length < size;
+    }
+    const kinds = {}, probes = [], tiers = [0, 0, 0, 0];
+    for (const x of picked) {
+      kinds[x.it.id] = x.kind;
+      tiers[x.tier - 1]++;
+      if (x.kind === 'place') probes.push(x.it.id);
+    }
+    const phases = SKILLS.map(k => ({key: k, name: SKILL_NAME[k], items: picked.filter(x => x.it.skill === k).map(x => x.it)})).filter(p => p.items.length);
+    return {phases, total: picked.length, kinds, tiers, avail: cand.length, availTiers, probes, short};
+  }
+  // 专注一组做到哪里：这一组里可以混着普通、加练（drill: 1）和摸底（place: 1）三种记录；
+  // 摸底题只问一次（答过就算过，不重问），其余答错排到本阶段队尾；所有题都计入这一组的 distinct / firstOk / wrongItems。
+  function focusState(group, log, today) {
+    const inGroup = new Set();
+    for (const ph of (group && group.phases) || []) for (const it of ph.items) inGroup.add(it.id);
+    const probeSet = new Set(Array.isArray(group && group.probes) ? group.probes : []);
+    const todays = log.filter(r => r.d === today && inGroup.has(r.item));
+    return sessionOf(group || {phases: [], total: 0, probes: []}, todays, true, {countProbes: true});
+  }
+
   /* 反复答错的题：答对过又答错至少 3 次；或者往日第一次作答错了至少 3 次、而且错的占四成以上。
      （门槛定在 3 次：一道平时九成能答对的题，一个月里碰巧忘两次并不少见，2 次会把正常的题也列进来。）
      最近连续 3 天第一次就答对，算已经记住，默认不列（opts.all 时也列，带 recovered: true，排在最后）。只找出来，不动排程。
@@ -1609,5 +1759,5 @@
           pointStats, focusOrder, buildPlan, sessionState, streak, norm, checkAnswer, seededShuffle, mergePacks, validateContent, checkLearn, LEARN,
           ENGINE, isDrill, drillMode, weakness, activeLessons, buildDrill, drillState, leeches, retention, forecast, dailyStats, progress,
           isPlace, placeOn, placePerDayOf, placeGap, buildPlacement, placeState, placementStats,
-          newFirstOf, SEC, minutesOf, itemsIn, minutesFor};
+          newFirstOf, focusPickOn, focusCatalog, buildFocus, focusState, SEC, minutesOf, itemsIn, minutesFor};
 });
