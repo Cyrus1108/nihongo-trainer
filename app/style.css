@@ -710,3 +710,28 @@ b.a{font-weight:700;color:var(--hot2)}
   .b-line{grid-template-columns:42px minmax(0,1fr) 48px;gap:6px}
   .cb-row{grid-template-columns:minmax(0,1fr);gap:2px}}
 @media (prefers-reduced-motion:reduce){.bg::after{animation:none}.phases li,.phases li.cur::after{transition:none}}
+/* 动词变化表：沿用讲解表的边框和文字档；窄屏只让表格容器滚动，首列固定。 */
+#viewTables,#tablesStage{min-width:0;max-width:100%}
+.vt-tools{display:grid;gap:12px;min-width:0}
+.vt-options{display:flex;flex-wrap:wrap;gap:8px 16px;min-width:0;border:0;border-top:1px solid var(--line);padding:8px 0 0;margin:0}
+.vt-options legend{padding:0 8px 0 0;font:var(--fs-read)/1.4 var(--zh);color:var(--dim)}
+.vt-options label,.vt-actions label{display:inline-flex;align-items:center;gap:6px;font:var(--fs-body)/1.5 var(--zh)}
+.vt-options input{accent-color:var(--ok-ink)}
+.vt-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;min-width:0}
+.vt-actions select{font:var(--fs-body)/1.5 var(--zh);padding:6px 10px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+.vt-scroll{width:100%;max-width:100%;overflow:auto;overscroll-behavior-x:contain;border:1px solid var(--line);background:var(--panel)}
+.vt-table{width:max-content;min-width:100%;border-collapse:separate;border-spacing:0}
+.vt-table th,.vt-table td{min-width:94px;padding:8px 10px;border-bottom:1px solid var(--line);background:var(--panel);vertical-align:middle}
+.vt-table thead th{position:sticky;top:0;z-index:2;background:var(--panel2)}
+.vt-table .vt-dict{position:sticky;left:0;z-index:1;min-width:190px;text-align:left;box-shadow:1px 0 var(--line)}
+.vt-table thead th:first-child{left:0;z-index:3}
+.vt-word{display:block;font:700 var(--fs-body)/1.5 var(--ja);white-space:nowrap}
+.vt-dict .read{display:block;max-width:190px;white-space:normal}
+.vt-input{width:8em;max-width:100%;min-width:5em;padding:5px 7px;border:2px solid var(--line);background:var(--panel2);color:var(--ink);font:var(--fs-body)/1.5 var(--ja)}
+.vt-input:focus{outline:none;border-color:var(--ink)}
+.vt-cell{display:grid;gap:3px;justify-items:start;min-height:34px}
+.vt-answer{font:var(--fs-read)/1.4 var(--ja);white-space:nowrap}
+.vt-ok{font:700 var(--fs-body)/1.5 var(--ja);color:var(--ok-ink)}
+.vt-cell.is-no .vt-input,.vt-cell.is-no .vt-answer{color:var(--no)}
+.vt-skip{color:var(--dim)}
+@media(max-width:520px){.vt-table .vt-dict{min-width:132px}.vt-table th,.vt-table td{min-width:78px;padding:7px 8px}.vt-dict .read{max-width:124px}.vt-input{min-width:4.5em;width:6em}}

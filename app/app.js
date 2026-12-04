@@ -24,7 +24,7 @@ const vDone = $('vDone'), barDone = $('barDone'), vCombo = $('vCombo'), vStreak 
       flagBox = $('flagBox'), flagBtn = $('flag'), flagDone = $('flagDone'),
       // 主界面、自选练习、启动画面（照主界面样张 style-sample/home.html）
       back = $('back'), backTxt = $('backTxt'), go = $('go'), goTxt = $('goTxt'), goFill = $('goFill'), foot = $('foot'), screenEl = $('screen'),
-      sum3 = $('sum3'), sumMin = $('sumMin'), tCard = $('tCard'), entriesEl = $('entries'), eCustom = $('eCustom'), eMap = $('eMap'),
+      sum3 = $('sum3'), sumMin = $('sumMin'), tCard = $('tCard'), entriesEl = $('entries'), eCustom = $('eCustom'), eMap = $('eMap'), eTables = $('eTables'),
       ePlace = $('ePlace'), eDrill = $('eDrill'), hStreak = $('hStreak'), dStreak = $('dStreak'), vPlan = $('vPlan'),
       syncBox = $('syncBox'), syncLine = $('syncLine'), syncForm = $('syncForm'), syncEmail = $('syncEmail'), syncPass = $('syncPass'),
       syncGo = $('syncGo'), syncNow = $('syncNow'), syncMsg = $('syncMsg'),
@@ -503,13 +503,71 @@ function shake() {
 }
 
 /* ---------- 数据 ---------- */
-let cfg = null, content = {points: [], items: [], groups: []}, pointById = new Map(), log = [], today = '';
+let cfg = null, content = {points: [], items: [], groups: []}, verbPool = [], pointById = new Map(), log = [], today = '';
 // 两份记录（见 Core.tidyLog）：log 是全部，报告现状和统计用；pickRecs 是给今天挑题用的（去掉今天晚到的，多半是同步进来的更早的记录），
 // 今天的课表、加练、自选、学习页的「练这 N 题」、摸底都只看它，所以今天的课表不会做到一半被换掉。没有晚到的时候两个是同一个数组。
 // 开机以后新答的题两份都要进，一律经过 addRec。
 let pickRecs = log;
 function addRec(rec) { log.push(rec); if (pickRecs !== log) pickRecs.push(rec); }
 let state = new Map(), stats = new Map(), plan = {phases: [], total: 0, moreNew: 0}, sess = null, extra = 0;
+let tablesPage = 'list', verbTableNow = null, verbAttempts = new Map(), verbReveal = false;
+const tablesTitle = $('tablesTitle'), tablesStage = $('tablesStage');
+const VERB_FORMS = Core.FORMS.filter(f => f.key !== 'dict');
+function getVerbOptions() {
+  const defaults = {forms: ['masu', 'te', 'ta', 'nai', 'pot'], classes: ['u', 'ru', 'suru', 'kuru'], gaps: 'half'};
+  try { const x = JSON.parse(localStorage.getItem('verbTableOptions') || 'null'); if (x && Array.isArray(x.forms) && Array.isArray(x.classes) && ['few','half','all'].includes(x.gaps)) return x; } catch (_) {}
+  return defaults;
+}
+let verbOptions = getVerbOptions();
+function saveVerbOptions() { localStorage.setItem('verbTableOptions', JSON.stringify(verbOptions)); }
+function verbProgress() {
+  const cells = verbTableNow?.rows.flatMap((r, ri) => r.cells.map((c, ci) => [c, ri * verbTableNow.forms.length + ci]).filter(([c]) => c.blank)) || [];
+  let filled = 0, correct = 0;
+  cells.forEach(([, i]) => { const a = verbAttempts.get(i); if (a?.value.trim()) filled++; if (a?.ok) correct++; });
+  return {filled, correct, total: cells.length};
+}
+function verbTableNext() {
+  verbTableNow = Core.makeConjTable(verbPool, {forms: verbOptions.forms, classes: verbOptions.classes, gaps: verbOptions.gaps, rows: 8});
+  verbAttempts = new Map(); verbReveal = false; renderVerbTable();
+}
+function verbCellHTML(cell, index) {
+  if (cell.skip) return '<span class="vt-skip">—</span>';
+  if (!cell.blank) return `<span class="vt-given">${esc(cell.w[0])}</span>`;
+  const a = verbAttempts.get(index), correction = a?.ok ? '' : a?.checked || verbReveal ? `<span class="vt-answer">${esc(cell.w.join('／'))}</span>` : '';
+  const inp = a?.ok ? `<span class="vt-ok">${esc(a.value)}</span>` : `<input class="vt-input" data-vcell="${index}" aria-label="${esc(cell.form)}" value="${esc(a?.value || '')}" autocomplete="off" autocapitalize="off">`;
+  return `<span class="vt-cell ${a?.ok ? 'is-ok' : a?.checked || verbReveal ? 'is-no' : ''}">${inp}${correction}</span>`;
+}
+function renderVerbTable() {
+  if (!verbTableNow) return;
+  const progress = verbProgress();
+  const forms = verbTableNow.forms, blanks = verbTableNow.rows.reduce((n,r)=>n+r.cells.filter(c=>c.blank).length,0);
+  tablesTitle.textContent = '动词变化表';
+  tablesStage.innerHTML = `<section class="vt-tools sub-card in">
+    <fieldset class="vt-options"><legend>练习的形</legend>${VERB_FORMS.map(f=>`<label><input type="checkbox" data-vform="${f.key}" ${verbOptions.forms.includes(f.key)?'checked':''}><span>${f.name}</span></label>`).join('')}</fieldset>
+    <fieldset class="vt-options"><legend>动词类别</legend>${[['u','一类'],['ru','二类'],[['suru','kuru'],'三类']].map(([v,n])=>`<label><input type="checkbox" data-vclass="${Array.isArray(v)?v.join(','):v}" ${((Array.isArray(v)?v:[v]).some(x=>verbOptions.classes.includes(x)))?'checked':''}><span>${n}</span></label>`).join('')}</fieldset>
+    <div class="vt-actions"><label>空格 <select id="vtGaps"><option value="few" ${verbOptions.gaps==='few'?'selected':''}>少</option><option value="half" ${verbOptions.gaps==='half'?'selected':''}>一半</option><option value="all" ${verbOptions.gaps==='all'?'selected':''}>全空</option></select></label><button class="btn" id="vtNew" type="button">换一张</button><button class="btn" id="vtReveal" type="button">对答案</button><span class="read" id="vtCount">填了 ${progress.filled} 格 · 对了 ${progress.correct} 格</span></div>
+  </section>
+  <div class="vt-scroll"><table class="rule vt-table"><thead><tr><th>辞书形</th>${forms.map(k=>`<th>${VERB_FORMS.find(f=>f.key===k)?.name || k}</th>`).join('')}</tr></thead><tbody>${verbTableNow.rows.map((row,ri)=>`<tr><th scope="row" class="vt-dict"><span class="vt-word">${esc(row.verb.w)}</span><span class="read">${esc(row.verb.r)} · ${esc(row.verb.zh)}</span></th>${row.cells.map(cell=>`<td>${verbCellHTML(cell,ri*forms.length+forms.indexOf(cell.form))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  tablesStage.querySelectorAll('[data-vform]').forEach(el=>el.addEventListener('change',()=>{const k=el.dataset.vform;if(el.checked&&!verbOptions.forms.includes(k))verbOptions.forms.push(k);if(!el.checked)verbOptions.forms=verbOptions.forms.filter(x=>x!==k);if(!verbOptions.forms.length){verbOptions.forms=[k];el.checked=true;}saveVerbOptions();verbTableNext();}));
+  tablesStage.querySelectorAll('[data-vclass]').forEach(el=>el.addEventListener('change',()=>{const group=el.dataset.vclass.split(',');verbOptions.classes=el.checked?[...new Set([...verbOptions.classes,...group])]:verbOptions.classes.filter(x=>!group.includes(x));if(!verbOptions.classes.length){verbOptions.classes=group;el.checked=true;}saveVerbOptions();verbTableNext();}));
+  $('vtGaps').addEventListener('change',e=>{verbOptions.gaps=e.target.value;saveVerbOptions();verbTableNext();});
+  $('vtNew').addEventListener('click',()=>{sfx.tick();verbTableNext();});
+  $('vtReveal').addEventListener('click',()=>{sfx.tick();verbReveal=true;renderVerbTable();});
+  tablesStage.querySelectorAll('[data-vcell]').forEach(el=>{el.addEventListener('compositionstart',()=>{el.dataset.composing='1';});el.addEventListener('compositionend',()=>{el.dataset.composing='';});el.addEventListener('keydown',e=>{if(e.key==='Enter'){if(e.isComposing||el.dataset.composing==='1')return;e.preventDefault();gradeVerbCell(el);}});el.addEventListener('blur',()=>gradeVerbCell(el));});
+}
+function gradeVerbCell(el) {
+  if (!el.isConnected) return;
+  const i=Number(el.dataset.vcell), row=Math.floor(i/verbTableNow.forms.length), col=i%verbTableNow.forms.length, cell=verbTableNow.rows[row]?.cells[col]; if(!cell)return;
+  const value=el.value, ok=Core.checkConj(cell,value); verbAttempts.set(i,{value,ok,checked:true});
+  const box=el.closest('.vt-cell'); box.classList.toggle('is-ok',ok); box.classList.toggle('is-no',!ok&&!!value.trim());
+  const answer=box.querySelector('.vt-answer'); if(!ok&&value.trim()&&!answer){const a=document.createElement('span');a.className='vt-answer';a.textContent=cell.w.join('／');box.append(a);}
+  if(ok){const s=document.createElement('span');s.className='vt-ok';s.textContent=value;el.replaceWith(s);}
+  const p=verbProgress();const count=$('vtCount');if(count)count.textContent=`填了 ${p.filled} 格 · 对了 ${p.correct} 格`;
+}
+function renderTables() {
+  if(tablesPage==='list') {tablesTitle.textContent='对照表';tablesStage.innerHTML='<div class="picks two"><button class="pick" id="pickVerbTable" type="button"><span class="p-name">动词变化表</span><span class="p-desc">动词变化</span></button></div>';tablesStage.querySelector('#pickVerbTable').addEventListener('click',()=>{sfx.tick();tablesPage='verb';verbTableNext();});}
+  else renderVerbTable();
+}
 // mode：'day' 今天的课表；'place' 摸底的一组；'drill' 加练的一组；'custom' 自选练习的一组（就是按他选的范围和技能来的加练，记录同样带 drill: 1）；
 // 'focus' 学习页「练这 N 题」的一组（也是加练，记录带 drill: 1）；'focusPick' 专注范围的一组（按这一组开始时的档位逐题决定普通、drill: 1 或 place: 1）。
 // 是不是加练一律问 inDrill()（不含 focusPick，专注范围逐题问 focusKind(it)）。
@@ -1709,7 +1767,7 @@ const LAUNCH_MS = 1500;   // 启动画面（照小过场）
 const OUT_MS = 160;       // 换屏时旧内容退场
 const SHIFT = 24;         // 换步时内容横移的距离（px）
 const AUTO_MS = 1200;     // 最后一步确认后，自动开始前可以取消的时间
-const VIEWS = {home: $('vHome'), steps: $('vSteps'), map: $('viewMap'), progress: $('viewProg'), play: $('viewTrain'), learn: $('viewLearn')};
+const VIEWS = {home: $('vHome'), steps: $('vSteps'), map: $('viewMap'), tables: $('viewTables'), progress: $('viewProg'), play: $('viewTrain'), learn: $('viewLearn')};
 let shown = null, navSeq = 0, navT = 0, step = 0, lockedIn = false, lockT = 0, fillAnim = null;
 const footOver = () => foot.classList.toggle('over', document.documentElement.scrollHeight > innerHeight + 2);
 new ResizeObserver(footOver).observe(screenEl); addEventListener('resize', footOver);
@@ -1735,6 +1793,7 @@ function showView(v) {
   if (v === 'home') renderHome();
   if (v === 'steps') renderSteps();
   if (v === 'map') renderMap();
+  if (v === 'tables') renderTables();
   if (v === 'progress') renderProgress();
   footOver();
 }
@@ -2368,6 +2427,7 @@ function backAct() {
     sfx.tick(); return nav('home', {dir: -1});
   }
   if (view === 'map') { sfx.tick(); return nav('home', {dir: -1}); }
+  if (view === 'tables') { sfx.tick(); return tablesPage === 'verb' ? (tablesPage = 'list', renderTables()) : nav('home', {dir: -1}); }
   if (view === 'progress') { sfx.tick(); return leaveProgress(); }
   if (view === 'learn') { sfx.tick(); return learnBack(); }
   if (view === 'play') { sfx.tick(); return goHome(); }
@@ -2379,6 +2439,7 @@ back.addEventListener('click', backAct);
 tCard.addEventListener('click', () => { if (view === 'home') startDay(); });
 eCustom.addEventListener('click', () => { if (view === 'home') openCustom(); });
 eMap.addEventListener('click', () => { if (view === 'home') { sfx.tick(); nav('map'); } });
+eTables.addEventListener('click', () => { if (view === 'home') { sfx.tick(); tablesPage = 'list'; nav('tables'); } });
 pStrip.addEventListener('click', openProgress);
 hWeakList.addEventListener('click', e => { const b = e.target.closest('.hw'); if (b && view === 'home') openPage({kind: 'p', id: b.dataset.p}); });
 hTimeList.addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b && view === 'home' && ready) { sfx.tick(); setDayMin(+b.dataset.m); } });
@@ -2483,6 +2544,7 @@ async function boot() {
   cfg = data.config;
   const errs = (data.errors || []).concat(Core.validateContent(data.packs));
   const merged = Core.mergePacks(data.packs), ids = new Set(merged.points.map(p => p.id));
+  verbPool = (data.packs || []).flatMap(p => p.verbTable && Array.isArray(p.verbTable.verbs) ? p.verbTable.verbs : []);
   merged.items = merged.items.filter(it => usable(it, ids));
   content = merged; pointById = new Map(content.points.map(p => [p.id, p])); itemById = new Map(content.items.map(i => [i.id, i]));
   // 记录先过整理：坏的丢掉、重复的只算一次、日期比今天还晚的先不算，再按 (日期, 时间) 排好。排程只看先后
@@ -2665,6 +2727,27 @@ async function selfTest() {
     const box = el => { const b = el.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom].map(Math.round).join(','); };
     const goBoxes = {}, backBoxes = {}, fails = [];
     const ck = (name, ok, got) => { if (!ok) { fails.push(got === undefined ? name : `${name}(${got})`); out.fails = fails; } };   // 中途抛错时也看得到前面哪几项没过
+    {
+      const before = (await (await fetch('/api/state')).json()).log.length, saved = localStorage.getItem('verbTableOptions');
+      click(eTables); await tick(OUT_MS + 60); ck('tables-entry', view === 'tables' && tablesPage === 'list');
+      click($('pickVerbTable')); await tick(20); ck('tables-verb', tablesPage === 'verb' && !!verbTableNow?.rows.length);
+      const inputs = tablesStage.querySelectorAll('.vt-input');
+      if (inputs.length >= 2) {
+        const first = inputs[0], id = Number(first.dataset.vcell), cell = verbTableNow.rows[Math.floor(id / verbTableNow.forms.length)].cells[id % verbTableNow.forms.length];
+        first.value = cell.w[0]; first.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter',bubbles:true,cancelable:true}));
+        const second = tablesStage.querySelector('.vt-input');
+        if (second) { second.value = 'まちがい'; second.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter',bubbles:true,cancelable:true})); }
+        ck('tables-grade', !!tablesStage.querySelector('.vt-ok') && tablesStage.querySelectorAll('.vt-answer').length > 0 && verbProgress().filled === 2 && verbProgress().correct === 1, JSON.stringify(verbProgress()));
+      } else ck('tables-grade', false, `inputs=${inputs.length}`);
+      click($('vtReveal')); await tick(10); ck('tables-reveal', verbReveal);
+      click($('vtNew')); await tick(10); ck('tables-new', !verbReveal && !!verbTableNow);
+      press('Escape'); await tick(20); press('Escape'); await tick(OUT_MS + 60);
+      const after=(await (await fetch('/api/state')).json()).log.length;
+      ck('tables-no-record', before===after, `${before}→${after}`);
+      if(saved===null)localStorage.removeItem('verbTableOptions');else localStorage.setItem('verbTableOptions',saved);
+      verbOptions=getVerbOptions();
+      out.tables={before,after,inputs:inputs.length};
+    }
     ck('sync-hidden', !syncSt && !syncBox.getClientRects().length && !syncLine.offsetHeight, `${syncBox.getClientRects().length} ${JSON.stringify(syncSt)}`);   // 测试进度里没有 sync.json：同步那一行实际上没显示出来
     const curLi = () => phasesEl.querySelector('li.cur');
     const curText = () => (curLi() ? curLi().textContent : '');
@@ -2686,7 +2769,7 @@ async function selfTest() {
       if (streakChecked) return;
       streakChecked = true;
       ck('streak-old', hStreak.textContent === '0', hStreak.textContent);
-      await tick(1100);
+      for (let i = 0; i < 30 && hStreak.textContent !== String(Core.streak(log, today)); i++) await tick(100);
       ck('streak-roll', hStreak.textContent === String(Core.streak(log, today)) && dStreak.textContent === '+1' && !dStreak.hidden, hStreak.textContent + dStreak.textContent);
     };
 

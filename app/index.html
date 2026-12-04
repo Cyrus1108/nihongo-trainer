@@ -25,6 +25,7 @@
     </div>
 
     <div class="hd" data-v="map" hidden><p class="stepno"><b class="s-name">知识点地图</b></p></div>
+    <div class="hd" data-v="tables" hidden><p class="stepno"><b class="s-name" id="tablesTitle">对照表</b></p></div>
     <div class="hd" data-v="learn" hidden><p class="stepno"><b class="s-name" id="lName">知识点</b><span class="read" id="lHdr"></span></p></div>
     <div class="hd" data-v="progress" hidden><p class="stepno"><b class="s-name">我的进步</b></p></div>
 
@@ -56,6 +57,7 @@
         <div class="entries" id="entries">
           <button class="entry in" id="eCustom" type="button"><span class="e-name">自选练习</span><span class="e-meta"><span class="read" id="eCustomA"></span><span class="read" id="eCustomB"></span></span></button>
           <button class="entry in" id="eMap" type="button"><span class="e-name">知识点地图</span><span class="e-meta"><span class="read" id="eMapA"></span><span class="read" id="eMapB"></span></span></button>
+          <button class="entry in" id="eTables" type="button"><span class="e-name">对照表</span><span class="e-meta"><span class="read">动词变化</span></span></button>
           <button class="entry in x" id="ePlace" type="button" hidden><span class="e-name">摸底</span><span class="e-meta"><span class="read" id="ePlaceA"></span><span class="read" id="ePlaceB"></span></span></button>
           <button class="entry in x" id="eDrill" type="button" hidden><span class="e-name">加练</span><span class="e-meta"><span class="read" id="eDrillA"></span><span class="read" id="eDrillB"></span></span></button>
         </div>
@@ -100,6 +102,10 @@
         <section class="mapsum in"><ul class="sum" id="mapSum"></ul></section>
         <div class="stage" id="mapGroups"></div>
       </div>
+    </section>
+
+    <section class="view" id="viewTables" hidden>
+      <div class="stage" id="tablesStage"></div>
     </section>
 
     <section class="view" id="viewLearn" hidden><div class="learn" id="learn"></div></section>
