@@ -85,6 +85,44 @@
   function appliesTo(verb, key) { return !(verb.skip && verb.skip.includes(key)); }
 
 
+  const DEFAULT_CONJ_FORMS = ['masu', 'te', 'ta', 'nai', 'pot'];
+  function makeConjTable(pool, opts = {}) {
+    const forms = [...new Set(opts.forms || DEFAULT_CONJ_FORMS)].filter(k => k !== 'dict');
+    if (!forms.length || forms.some(k => !FORM_KEYS.includes(k))) throw new Error('要练的形不对');
+    const classes = opts.classes || ['u', 'ru', 'suru', 'kuru'];
+    const count = Math.max(0, Math.min(8, Number.isInteger(opts.rows) ? opts.rows : 8));
+    const rand = typeof opts.random === 'function' ? opts.random : Math.random;
+    const density = opts.gaps === 'few' ? 0.25 : opts.gaps === 'all' ? 1 : opts.gaps === 'half' || opts.gaps == null ? 0.5 : NaN;
+    if (!Number.isFinite(density)) throw new Error('空格档位不对');
+    const candidates = (pool || []).filter(v => classes.includes(v.cls) && forms.some(k => appliesTo(v, k)));
+    for (let i = candidates.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [candidates[i], candidates[j]] = [candidates[j], candidates[i]]; }
+    const picked = candidates.slice(0, count);
+    const rows = picked.map(verb => {
+      const cells = forms.map(form => {
+        const skip = !appliesTo(verb, form), result = skip ? {w: [], r: []} : conj(verb, form);
+        return {form, w: result.w, r: result.r, skip, blank: false};
+      });
+      const playable = cells.filter(c => !c.skip);
+      const target = density === 1 ? playable.length : Math.min(Math.max(1, Math.round(playable.length * density)), Math.max(0, playable.length - 1));
+      const order = playable.slice();
+      for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+      for (const cell of order.slice(0, target)) cell.blank = true;
+      return {verb, cells};
+    });
+    const blankCount = rows.reduce((n, row) => n + row.cells.filter(c => c.blank).length, 0);
+    return {forms, rows, blankCount};
+  }
+  function normalizeConjAnswer(value) {
+    return String(value == null ? '' : value).trim().normalize('NFKC')
+      .replace(/[\s\u3000]+/g, '')
+      .replace(/[\u30a1-\u30f6]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60));
+  }
+  function checkConj(cell, value) {
+    const answer = normalizeConjAnswer(value);
+    if (!answer || cell.skip) return false;
+    return [...(cell.w || []), ...(cell.r || [])].some(s => normalizeConjAnswer(s) === answer);
+  }
+
   const INTERVALS = [1, 3, 7, 16, 35, 80, 180];   // 答对后下一次复习隔几天
   const MATURE = 21;                               // 间隔到这个天数算完全熟
   const LEVELS = [0, 0.1, 0.3, 0.75];              // L1 到 L4 的熟练度下限
@@ -1863,10 +1901,12 @@
   return {LEARNED_AT, wordStats, wordKey, wordGroups, planValue, planDayFor, planStatus, planReport, rubyParts, rubySplit, furiPlain, showParts, showPlain,
           tidyLog, pickLog, INTERVALS, MATURE, LEVELS, localDay, addDays, dayDiff, nextInterval, replay, itemMastery, levelOf, levelProgress,
           pointStats, focusOrder, buildPlan, sessionState, streak, norm, checkAnswer, seededShuffle, mergePacks, validateContent, checkLearn, LEARN,
-          FORMS, FORM_KEYS, conj, ENGINE, isDrill, drillMode, weakness, activeLessons, buildDrill, drillState, leeches, retention, forecast, dailyStats, progress,
+          FORMS, FORM_KEYS, conj, makeConjTable, checkConj, normalizeConjAnswer, ENGINE, isDrill, drillMode, weakness, activeLessons, buildDrill, drillState, leeches, retention, forecast, dailyStats, progress,
           isPlace, placeOn, placePerDayOf, placeGap, buildPlacement, placeState, placementStats,
           newFirstOf, focusPickOn, focusCatalog, buildFocus, focusState, SEC, minutesOf, itemsIn, minutesFor};
 });
+
+
 
 
 
