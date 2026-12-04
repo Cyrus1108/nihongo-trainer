@@ -597,7 +597,7 @@ const normFocusSel = x => ({
 });
 try { const x = JSON.parse(localStorage.getItem('focusSel') || 'null'); if (x && typeof x === 'object') focusSel = normFocusSel(x); } catch (e) {}
 const saveFocusSel = () => { try { localStorage.setItem('focusSel', JSON.stringify(focusSel)); } catch (e) {} };
-let focusExpanded = new Set(), lastFocusRun = null, focusCatMemo = {items: null, cat: null};
+let focusExpanded = new Set(), lastFocusRun = null, focusCatMemo = {items: null, cat: null}, focusPlanMemo = null;
 const focusOn = () => Core.focusPickOn(cfg && cfg.engine);
 function focusCat() {
   if (focusCatMemo.items !== content.items) focusCatMemo = {items: content.items, cat: Core.focusCatalog(content.points, content.items)};
@@ -632,9 +632,13 @@ const focusAllCount = () => focusCountOf(focusCat().pointIds);
 const focusScopeReady = () => focusOn() && accepts.has('drill') && (!Core.placeOn(cfg.engine) || accepts.has('place')) && focusAllCount() > 0;
 function focusPlanFor(fs = focusSel, len = sel.len) {
   const pts = focusPointIds(fs);
-  return len === '5m'
-    ? Core.buildFocus(pool(), pickRecs, today, cfg, {points: pts, minutes: 5})
-    : Core.buildFocus(pool(), pickRecs, today, cfg, {points: pts, size: +len || 10});
+  const parsed = parseLen(len, sel.skill);
+  const last = pickRecs[pickRecs.length - 1];
+  const key = `${pts.slice().sort().join(',')}|${len}|${today}|${pickRecs.length}|${last?.t || 0}|${last?.item || ''}|${last?.ok ?? ''}`;
+  if (focusPlanMemo?.records === pickRecs && focusPlanMemo.key === key) return focusPlanMemo.value;
+  const value = Core.buildFocus(pool(), pickRecs, today, cfg, {points: pts, ...(parsed.minutes ? {minutes: parsed.minutes} : {size: parsed.size})});
+  focusPlanMemo = {records: pickRecs, key, value};
+  return value;
 }
 function focusScopeLabel(fs = focusSel) {
   const cat = focusCat(), labels = [];
@@ -664,7 +668,8 @@ const drillScopeKeys = () => ['weak'].concat(Core.activeLessons(cfg.engine, toda
 const scopeKeys = () => drillScopeKeys().concat(focusOn() ? ['focus'] : []);
 const isFocusSel = (s = sel) => s.scope === 'focus' && focusOn();
 const poolOf = (scope, skill) => scopePool(scope)[skill];
-const wantOf = s => (s.len === '5m' ? Core.itemsIn(5, s.skill) : +s.len);   // 这个长度要几题
+function parseLen(len, skill) { return len === '5m' ? {minutes: 5, size: Core.itemsIn(5, skill)} : {minutes: 0, size: +len || 10}; }
+const wantOf = s => parseLen(s.len, s.skill).size;   // 这个长度要几题
 const short = s => (isFocusSel(s) ? focusPlanFor(focusSel, s.len).short : poolOf(s.scope, s.skill) < wantOf(s));                    // 这个范围里的题不够
 const customTotal = (s = sel) => (isFocusSel(s) ? focusPlanFor(focusSel, s.len).total : Math.min(wantOf(s), poolOf(s.scope, s.skill)));
 const byTime = s => s.len === '5m' && !short(s) && (!isFocusSel(s) || customTotal(s) > 0);      // 专注范围需有题；旧范围保持原规则
@@ -693,7 +698,7 @@ function fixSel() {
   const ks = scopeKeys();
   const avail = k => (focusOn()
     ? (k === 'focus' ? (focusScopeReady() ? focusAllCount() : 0) : scopePool(k).total)
-    : (drillOpen() ? scopePool(k).total : 0));
+    : scopePool(k).total);
   if (!ks.includes(sel.scope) || !avail(sel.scope)) sel.scope = ks.find(k => avail(k) > 0) || ks[0];
   if (sel.scope !== 'focus' && !poolOf(sel.scope, sel.skill)) sel.skill = (SKILL_OPTS.find(o => poolOf(sel.scope, o.v)) || SKILL_OPTS[0]).v;
 }
@@ -2166,6 +2171,11 @@ function renderFocusPicker() {
   }
   fpicks.innerHTML = parts.join('');
 }
+function restoreFocusPick(type, value) {
+  const b = [...fpicks.querySelectorAll('[data-ftype], [data-fexp]')].find(x =>
+    type === 'expand' ? x.dataset.fexp === value : x.dataset.ftype === type && x.dataset.fv === value);
+  if (b && !b.disabled) b.focus();
+}
 function toggleFocusItem(type, val, grpName) {
   if (lockedIn || view !== 'steps' || shown !== 'steps' || step !== 1 || !isFocusSel()) return;
   cleanFocusSel();
@@ -2392,10 +2402,15 @@ fpicks.addEventListener('click', e => {
   if (exp) {
     const g = exp.dataset.fexp;
     if (focusExpanded.has(g)) focusExpanded.delete(g); else focusExpanded.add(g);
-    sfx.tick(); renderFocusPicker(); footOver(); return;
+    const restore = e.detail === 0;
+    sfx.tick(); renderFocusPicker(); if (restore) restoreFocusPick('expand', g); footOver(); return;
   }
   const b = e.target.closest('[data-ftype]');
-  if (b && !b.disabled) toggleFocusItem(b.dataset.ftype, b.dataset.fv, b.dataset.fg);
+  if (b && !b.disabled) {
+    const {ftype, fv} = b.dataset, restore = e.detail === 0;
+    toggleFocusItem(ftype, fv, b.dataset.fg);
+    if (restore) restoreFocusPick(ftype, fv);
+  }
 });
 opts.addEventListener('click', e => { const b = e.target.closest('.opt'); if (b && !b.disabled) answer(b.dataset.v); });
 let composing = false;
@@ -3740,6 +3755,17 @@ async function selfTest() {
         click(go); await tick(OUT_MS + 60);
         // 挑范围：未勾时确认键灰着；展开一组再收起；勾一课加一个分组
         ck('fp-step2-empty', shown === 'steps' && sNo._v === '2' && sName._v === '挑范围' && !fpicks.hidden && go.disabled && sumMin.textContent === '还没选范围', `${sNo._v} ${sName._v} ${go.disabled} ${sumMin.textContent}`);
+        const keyActivate = b => { b.focus(); b.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true})); b.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, detail: 0})); };
+        let keyA = fpicks.querySelector('[data-ftype="lesson"][data-fv="TRY N3 第7课"]');
+        keyActivate(keyA);
+        let keyB = fpicks.querySelector('[data-ftype="level"][data-fv="N5"]');
+        keyActivate(keyB);
+        ck('fp-keyboard-multiselect', sNo._v === '2' && sName._v === '挑范围' &&
+          fpicks.querySelector('[data-ftype="lesson"][data-fv="TRY N3 第7课"]')?.getAttribute('aria-pressed') === 'true' &&
+          fpicks.querySelector('[data-ftype="level"][data-fv="N5"]')?.getAttribute('aria-pressed') === 'true' &&
+          document.activeElement === fpicks.querySelector('[data-ftype="level"][data-fv="N5"]'), `${sNo._v} ${sName._v} ${document.activeElement?.dataset?.fv}`);
+        keyActivate(fpicks.querySelector('[data-ftype="lesson"][data-fv="TRY N3 第7课"]'));
+        keyActivate(fpicks.querySelector('[data-ftype="level"][data-fv="N5"]'));
         const expBtn = fpicks.querySelector('[data-fexp="动词变化"]');
         if (expBtn) { click(expBtn); await tick(20); }
         const ptsBox = expBtn && fpicks.querySelector('[data-fexp="动词变化"]').closest('.fp-grp').querySelector('.fp-pts');
