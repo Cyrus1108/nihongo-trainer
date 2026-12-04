@@ -691,7 +691,9 @@ const selText = (s = sel) => {
 function fixSel() {
   if (focusOn()) cleanFocusSel();
   const ks = scopeKeys();
-  const avail = k => (k === 'focus' ? (focusScopeReady() ? focusAllCount() : 0) : scopePool(k).total);
+  const avail = k => (focusOn()
+    ? (k === 'focus' ? (focusScopeReady() ? focusAllCount() : 0) : scopePool(k).total)
+    : (drillOpen() ? scopePool(k).total : 0));
   if (!ks.includes(sel.scope) || !avail(sel.scope)) sel.scope = ks.find(k => avail(k) > 0) || ks[0];
   if (sel.scope !== 'focus' && !poolOf(sel.scope, sel.skill)) sel.skill = (SKILL_OPTS.find(o => poolOf(sel.scope, o.v)) || SKILL_OPTS[0]).v;
 }

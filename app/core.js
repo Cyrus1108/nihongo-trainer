@@ -595,7 +595,8 @@
     const probeSet = hasProbes && plan.probes.length ? new Set(plan.probes) : null;
     return sessionOf(plan, log.filter(r => r.d === today && !isDrill(r) && (!(pon && isPlace(r)) || (probeSet && probeSet.has(r.item)))), ppd > 0 || hasProbes);
   }
-  function sessionOf(plan, todays, withPlace) {
+  function sessionOf(plan, todays, withPlace, opts) {
+    const countProbes = !!(opts && opts.countProbes);
     const hasProbes = Array.isArray(plan && plan.probes);
     const probeSet = hasProbes && plan.probes.length ? new Set(plan.probes) : null;
     const seen = new Map();
@@ -616,8 +617,10 @@
     let combo = 0; for (let i = todays.length - 1; i >= 0 && todays[i].ok; i--) combo++;
     const firstTry = new Map(), firstProbe = probeSet ? new Map() : null;
     for (const r of todays) {
-      if (probeSet && probeSet.has(r.item)) { if (!firstProbe.has(r.item)) firstProbe.set(r.item, !!r.ok); }
-      else if (!firstTry.has(r.item)) firstTry.set(r.item, r.ok);
+      if (probeSet && probeSet.has(r.item)) {
+        if (!firstProbe.has(r.item)) firstProbe.set(r.item, !!r.ok);
+        if (countProbes && !firstTry.has(r.item)) firstTry.set(r.item, r.ok);
+      } else if (!firstTry.has(r.item)) firstTry.set(r.item, r.ok);
     }
     const firstOk = [...firstTry.values()].filter(Boolean).length;
     const out = {
@@ -1372,39 +1375,7 @@
     for (const ph of (group && group.phases) || []) for (const it of ph.items) inGroup.add(it.id);
     const probeSet = new Set(Array.isArray(group && group.probes) ? group.probes : []);
     const todays = log.filter(r => r.d === today && inGroup.has(r.item));
-    const seen = new Map();
-    todays.forEach((r, idx) => {
-      const p = seen.get(r.item) || {cleared: false, lastIdx: -1};
-      p.lastIdx = idx; if (r.ok || probeSet.has(r.item)) p.cleared = true; seen.set(r.item, p);
-    });
-    const phases = ((group && group.phases) || []).map(ph => {
-      const fresh = [], retry = []; let cleared = 0;
-      for (const it of ph.items) {
-        const p = seen.get(it.id);
-        if (!p) fresh.push(it); else if (p.cleared) cleared++; else retry.push([p.lastIdx, it]);
-      }
-      retry.sort((a, b) => a[0] - b[0]);
-      return {key: ph.key, name: ph.name, total: ph.items.length, cleared, queue: fresh.concat(retry.map(x => x[1]))};
-    });
-    const cur = phases.findIndex(p => p.queue.length);
-    let combo = 0; for (let i = todays.length - 1; i >= 0 && todays[i].ok; i--) combo++;
-    const firstTry = new Map();
-    let placeKnown = 0, placeUnknown = 0;
-    for (const r of todays) {
-      if (!firstTry.has(r.item)) {
-        firstTry.set(r.item, !!r.ok);
-        if (probeSet.has(r.item)) { if (r.ok) placeKnown++; else placeUnknown++; }
-      }
-    }
-    const firstOk = [...firstTry.values()].filter(Boolean).length;
-    return {
-      phases, cur,
-      total: (group && group.total) || 0, cleared: phases.reduce((n, p) => n + p.cleared, 0),
-      combo, answered: todays.length, distinct: firstTry.size, firstOk,
-      wrongItems: [...firstTry].filter(([, ok]) => !ok).map(([id]) => id),
-      done: ((group && group.total) || 0) > 0 && cur === -1,
-      placeKnown, placeUnknown,
-    };
+    return sessionOf(group || {phases: [], total: 0, probes: []}, todays, true, {countProbes: true});
   }
 
   /* 反复答错的题：答对过又答错至少 3 次；或者往日第一次作答错了至少 3 次、而且错的占四成以上。
