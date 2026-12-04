@@ -123,6 +123,49 @@
     return [...(cell.w || []), ...(cell.r || [])].some(s => normalizeConjAnswer(s) === answer);
   }
 
+  const kanaCell = (id, hira, romaji, alt = []) => ({id, hira, kata: [...hira].map(ch => String.fromCharCode(ch.charCodeAt(0) + 0x60)).join(''), romaji: [romaji, ...alt]});
+  const kanaRow = (name, hira, roman) => ({name, cells: [...hira].map((h, i) => h !== ' ' && h ? kanaCell(`${name}-${i}`, h, roman[i][0], roman[i].slice(1)) : {id: `${name}-${i}`, empty: true})});
+  const KANA = {
+    seion: [
+      kanaRow('あ行','あいうえお',[['a'],['i'],['u'],['e'],['o']]),
+      kanaRow('か行','かきくけこ',[['ka'],['ki'],['ku'],['ke'],['ko']]),
+      kanaRow('さ行','さしすせそ',[['sa'],['shi','si'],['su'],['se'],['so']]),
+      kanaRow('た行','たちつてと',[['ta'],['chi','ti'],['tsu','tu'],['te'],['to']]),
+      kanaRow('な行','なにぬねの',[['na'],['ni'],['nu'],['ne'],['no']]),
+      kanaRow('は行','はひふへほ',[['ha'],['hi'],['fu','hu'],['he'],['ho']]),
+      kanaRow('ま行','まみむめも',[['ma'],['mi'],['mu'],['me'],['mo']]),
+      kanaRow('や行','や ゆ よ',[['ya'],[],['yu'],[],['yo']]),
+      kanaRow('ら行','らりるれろ',[['ra'],['ri'],['ru'],['re'],['ro']]),
+      kanaRow('わ行','わ   を',[['wa'],[],[],[],['wo','o']]),
+      {name:'ん',cells:[{id:'ん',hira:'ん',kata:'ン',romaji:['n','nn']}]},
+    ],
+    dakuon: [
+      kanaRow('が行','がぎぐげご',[['ga'],['gi'],['gu'],['ge'],['go']]),
+      kanaRow('ざ行','ざじずぜぞ',[['za'],['ji','zi'],['zu'],['ze'],['zo']]),
+      kanaRow('だ行','だぢづでど',[['da'],['ji','di'],['zu','du'],['de'],['do']]),
+      kanaRow('ば行','ばびぶべぼ',[['ba'],['bi'],['bu'],['be'],['bo']]),
+      kanaRow('ぱ行','ぱぴぷぺぽ',[['pa'],['pi'],['pu'],['pe'],['po']]),
+    ],
+    yoon: [
+      [['きゃ','きゅ','きょ'],['kya','kyu','kyo']], [['しゃ','しゅ','しょ'],['sha','shu','sho'],['sya','syu','syo']],
+      [['ちゃ','ちゅ','ちょ'],['cha','chu','cho'],['tya','tyu','tyo']], [['にゃ','にゅ','にょ'],['nya','nyu','nyo']],
+      [['ひゃ','ひゅ','ひょ'],['hya','hyu','hyo']], [['みゃ','みゅ','みょ'],['mya','myu','myo']],
+      [['りゃ','りゅ','りょ'],['rya','ryu','ryo']], [['ぎゃ','ぎゅ','ぎょ'],['gya','gyu','gyo']],
+      [['じゃ','じゅ','じょ'],['ja','ju','jo'],['zya','zyu','zyo']], [['びゃ','びゅ','びょ'],['bya','byu','byo']],
+      [['ぴゃ','ぴゅ','ぴょ'],['pya','pyu','pyo']],
+    ].map(([chars, roman, alt=[]]) => ({name:chars[0][0]+'行', cells:chars.map((h,i)=>kanaCell(h,h,roman[i],alt.length?[alt[i]]:[]))})),
+  };
+  const KANA_CELLS = [...KANA.seion,...KANA.dakuon,...KANA.yoon].flatMap(r=>r.cells).filter(c=>!c.empty);
+  function pickKana(cells, amount='half', random=Math.random) {
+    const pool=(cells||[]).filter(c=>c&&!c.empty), n=pool.length;
+    if(!['few','half','all'].includes(amount))throw new Error('假名数量档位不对');
+    if(typeof random!=='function')throw new Error('随机数来源必须是函数');
+    const count=amount==='all'?n:amount==='few'?Math.min(n,Math.max(1,Math.round(n*.25))):Math.min(n,Math.max(1,Math.round(n*.5)));
+    const shuffled=pool.slice();for(let i=shuffled.length-1;i>0;i--){const j=Math.floor(random()*(i+1));[shuffled[i],shuffled[j]]=[shuffled[j],shuffled[i]];}
+    return shuffled.slice(0,count).map(c=>c.id);
+  }
+  function checkKana(cell,value){const a=String(value==null?'':value).trim().toLowerCase();return !!a&&!!cell&&(cell.romaji||[]).some(r=>r.toLowerCase()===a);}
+
   const INTERVALS = [1, 3, 7, 16, 35, 80, 180];   // 答对后下一次复习隔几天
   const MATURE = 21;                               // 间隔到这个天数算完全熟
   const LEVELS = [0, 0.1, 0.3, 0.75];              // L1 到 L4 的熟练度下限
@@ -1901,7 +1944,7 @@
   return {LEARNED_AT, wordStats, wordKey, wordGroups, planValue, planDayFor, planStatus, planReport, rubyParts, rubySplit, furiPlain, showParts, showPlain,
           tidyLog, pickLog, INTERVALS, MATURE, LEVELS, localDay, addDays, dayDiff, nextInterval, replay, itemMastery, levelOf, levelProgress,
           pointStats, focusOrder, buildPlan, sessionState, streak, norm, checkAnswer, seededShuffle, mergePacks, validateContent, checkLearn, LEARN,
-          FORMS, FORM_KEYS, conj, makeConjTable, checkConj, normalizeConjAnswer, ENGINE, isDrill, drillMode, weakness, activeLessons, buildDrill, drillState, leeches, retention, forecast, dailyStats, progress,
+          FORMS, FORM_KEYS, conj, makeConjTable, checkConj, normalizeConjAnswer, KANA, KANA_CELLS, pickKana, checkKana, ENGINE, isDrill, drillMode, weakness, activeLessons, buildDrill, drillState, leeches, retention, forecast, dailyStats, progress,
           isPlace, placeOn, placePerDayOf, placeGap, buildPlacement, placeState, placementStats,
           newFirstOf, focusPickOn, focusCatalog, buildFocus, focusState, SEC, minutesOf, itemsIn, minutesFor};
 });
