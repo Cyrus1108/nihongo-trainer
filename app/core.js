@@ -1275,6 +1275,7 @@
     return {lessons, levels, groups, pointIds};
   }
   let focusMemo = null;
+  // 不出的：未摸底词的非摸底题、covered、当天已答、等待中的摸底题。摸底认得的词，其余题在专注里可以提前出，是故意的：他明确勾了这个范围。
   function focusBase(items, log, today, eng) {
     const base = log.filter(r => r.d <= today);
     const key = memoKey(items, base, today, eng);
@@ -1333,9 +1334,10 @@
   function buildFocus(items, log, today, cfg, opts) {
     const o = opts || {}, eng = (cfg && cfg.engine) || null;
     const pts = o.points ? new Set(o.points) : null;
-    if (!pts || !pts.size) return {phases: [], total: 0, moreNew: 0, kinds: {}, tiers: [0, 0, 0, 0], avail: 0, availTiers: [0, 0, 0, 0], probes: [], short: false};
+    if (!pts || !pts.size) return {phases: [], total: 0, kinds: {}, tiers: [0, 0, 0, 0], avail: 0, availTiers: [0, 0, 0, 0], probes: [], short: false};
     const {list} = focusBase(items, log, today, eng);
     const cand = list.filter(x => x.it.points.some(p => pts.has(p)));
+    // avail、availTiers、tiers 仅供测试与排错，不供页面展示。
     const availTiers = [0, 0, 0, 0];
     for (const x of cand) availTiers[x.tier - 1]++;
     let picked, short = false;
@@ -1361,7 +1363,7 @@
       if (x.kind === 'place') probes.push(x.it.id);
     }
     const phases = SKILLS.map(k => ({key: k, name: SKILL_NAME[k], items: picked.filter(x => x.it.skill === k).map(x => x.it)})).filter(p => p.items.length);
-    return {phases, total: picked.length, moreNew: Math.max(0, cand.length - picked.length), kinds, tiers, avail: cand.length, availTiers, probes, short};
+    return {phases, total: picked.length, kinds, tiers, avail: cand.length, availTiers, probes, short};
   }
   // 专注一组做到哪里：这一组里可以混着普通、加练（drill: 1）和摸底（place: 1）三种记录；
   // 摸底题只问一次（答过就算过，不重问），其余答错排到本阶段队尾；所有题都计入这一组的 distinct / firstOk / wrongItems。

@@ -667,7 +667,7 @@ const poolOf = (scope, skill) => scopePool(scope)[skill];
 const wantOf = s => (s.len === '5m' ? Core.itemsIn(5, s.skill) : +s.len);   // 这个长度要几题
 const short = s => (isFocusSel(s) ? focusPlanFor(focusSel, s.len).short : poolOf(s.scope, s.skill) < wantOf(s));                    // 这个范围里的题不够
 const customTotal = (s = sel) => (isFocusSel(s) ? focusPlanFor(focusSel, s.len).total : Math.min(wantOf(s), poolOf(s.scope, s.skill)));
-const byTime = s => s.len === '5m' && !short(s) && customTotal(s) > 0;      // 按时间选、题也够：主说时间，副说题数；其余情况主说题数，副说时间
+const byTime = s => s.len === '5m' && !short(s) && (!isFocusSel(s) || customTotal(s) > 0);      // 专注范围需有题；旧范围保持原规则
 const lenText = (s = sel) => {
   if (isFocusSel(s) && !customTotal(s)) return (LEN_OPTS.find(o => o.v === s.len) || LEN_OPTS[0]).name;
   return byTime(s) ? '5 分钟' : `${customTotal(s)} 题`;
@@ -691,7 +691,7 @@ const selText = (s = sel) => {
 function fixSel() {
   if (focusOn()) cleanFocusSel();
   const ks = scopeKeys();
-  const avail = k => (k === 'focus' ? (focusScopeReady() ? focusAllCount() : 0) : (drillOpen() ? scopePool(k).total : 0));
+  const avail = k => (k === 'focus' ? (focusScopeReady() ? focusAllCount() : 0) : scopePool(k).total);
   if (!ks.includes(sel.scope) || !avail(sel.scope)) sel.scope = ks.find(k => avail(k) > 0) || ks[0];
   if (sel.scope !== 'focus' && !poolOf(sel.scope, sel.skill)) sel.skill = (SKILL_OPTS.find(o => poolOf(sel.scope, o.v)) || SKILL_OPTS[0]).v;
 }
@@ -1237,7 +1237,7 @@ function showSummary() {
   const pct = sess.distinct ? Math.round(100 * sess.firstOk / sess.distinct) : 0;
   const rows = [
     [sess.distinct, '道题做完', ''],
-    [sess.distinct ? `${pct}%` : '–', '第一次就答对', sess.distinct ? (pct >= 80 ? 'good' : 'bad') : ''],
+    [mode === 'focusPick' && !sess.distinct ? '–' : `${pct}%`, '第一次就答对', sess.distinct ? (pct >= 80 ? 'good' : 'bad') : ''],
     [promoted, '个知识点晋升', promoted ? 'good' : ''],
     [dueTomorrow, '道题明天到期', ''],
   ];
@@ -1280,7 +1280,7 @@ function showGroupSummary() {
   } else {
     const pct = sess.distinct ? Math.round(100 * sess.firstOk / sess.distinct) : 0;
     qText.textContent = mode === 'focusPick' ? '这一组专注范围做完了' : mode === 'custom' ? '这一组自选练习做完了' : '这一组加练做完了';
-    rows = [[sess.distinct, '道题做完', ''], [sess.distinct ? `${pct}%` : '–', '第一次就答对', sess.distinct ? (pct >= 80 ? 'good' : 'bad') : '']];
+    rows = [[sess.distinct, '道题做完', ''], [mode === 'focusPick' && !sess.distinct ? '–' : `${pct}%`, '第一次就答对', sess.distinct ? (pct >= 80 ? 'good' : 'bad') : '']];
     more = mode === 'focusPick' ? !!(lastFocusRun && focusCountOf(focusPointIds(lastFocusRun.sel)) > 0)
       : mode === 'custom' ? drillPartOpen() && poolOf(sel.scope, sel.skill) > 0
       : mode === 'focus' ? false : !!nextDrill();   // 练这 N 题：这一页能练的都练过了，没有下一组

@@ -156,7 +156,7 @@ test('四档先后、每一档的记录标记、档内排序（上次错/弱项/
   // 截取前 3 道：先按四档截，只拿到 t1-ng, t1-ok, t2-hi
   const g3 = Core.buildFocus(items, log2, D7, baseCfg(), {points: ['pS', 'pW'], size: 3});
   assert.deepEqual(ids(g3), ['t1-ng', 't1-ok', 't2-hi']);
-  assert.equal(g3.moreNew, 5);
+  assert.equal(g3.total, 3);
 });
 
 test('截取后再按技能分阶段（vocab -> grammar -> listening），阶段内保持档的先后', () => {
@@ -220,6 +220,15 @@ test('摸底规则：没摸底的词只出摸底题且记 place；认得的词 c
   assert.equal(g.kinds['魚-m'], 'drill');
   // 魚-p 在 Tier 1，排在 Tier 3 的 猫-p 前面
   assert.ok(got.indexOf('魚-p') < got.indexOf('猫-p'));
+});
+
+test('摸底认得词的其余题在 placeOpen 日期前可作为专注新题提前出', () => {
+  const items = word3('犬', 'pV');
+  const log = [rx(D1, '犬-p', true, {place: 1})];
+  const g = Core.buildFocus(items, log, D2, baseCfg({placement: true}), {points: ['pV'], size: 10});
+  assert.ok(ids(g).includes('犬-m'));
+  assert.equal(g.kinds['犬-m'], 'normal');
+  assert.ok(!ids(g).includes('犬-c'));
 });
 
 test('今天已经答过的题（普通、加练、摸底）一律不再出', () => {
