@@ -716,7 +716,10 @@ b.a{font-weight:700;color:var(--hot2)}
 .vt-options{display:flex;flex-wrap:wrap;gap:8px 16px;min-width:0;border:0;border-top:1px solid var(--line);padding:8px 0 0;margin:0}
 .vt-options legend{padding:0 8px 0 0;font:var(--fs-read)/1.4 var(--zh);color:var(--dim)}
 .vt-options label,.vt-actions label{display:inline-flex;align-items:center;gap:6px;font:var(--fs-body)/1.5 var(--zh)}
-.vt-options input{accent-color:var(--ok-ink)}
+.vt-options .vt-toggle{padding:5px 10px}
+.vt-actions .vt-toggle{padding:5px 10px}
+.vt-readout{font:var(--fs-body)/1.5 var(--zh);color:var(--dim)}
+.vt-readout b{font:var(--fs-read)/1.4 var(--mono);font-variant-numeric:tabular-nums;color:var(--dim)}
 .vt-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;min-width:0}
 .vt-actions select{font:var(--fs-body)/1.5 var(--zh);padding:6px 10px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
 .vt-scroll{width:100%;max-width:100%;overflow:auto;overscroll-behavior-x:contain;border:1px solid var(--line);background:var(--panel)}
@@ -726,7 +729,7 @@ b.a{font-weight:700;color:var(--hot2)}
 .vt-table .vt-dict{position:sticky;left:0;z-index:1;min-width:190px;text-align:left;box-shadow:1px 0 var(--line)}
 .vt-table thead th:first-child{left:0;z-index:3}
 .vt-word{display:block;font:700 var(--fs-body)/1.5 var(--ja);white-space:nowrap}
-.vt-dict .read{display:block;max-width:190px;white-space:normal}
+.vt-zhread{display:block;max-width:190px;font:var(--fs-body)/1.5 var(--zh);color:var(--dim);white-space:normal}
 .vt-input{width:8em;max-width:100%;min-width:5em;padding:5px 7px;border:2px solid var(--line);background:var(--panel2);color:var(--ink);font:var(--fs-body)/1.5 var(--ja)}
 .vt-input:focus{outline:none;border-color:var(--ink)}
 .vt-cell{display:grid;gap:3px;justify-items:start;min-height:34px}
@@ -734,4 +737,4 @@ b.a{font-weight:700;color:var(--hot2)}
 .vt-ok{font:700 var(--fs-body)/1.5 var(--ja);color:var(--ok-ink)}
 .vt-cell.is-no .vt-input,.vt-cell.is-no .vt-answer{color:var(--no)}
 .vt-skip{color:var(--dim)}
-@media(max-width:520px){.vt-table .vt-dict{min-width:132px}.vt-table th,.vt-table td{min-width:78px;padding:7px 8px}.vt-dict .read{max-width:124px}.vt-input{min-width:4.5em;width:6em}}
+@media(max-width:520px){.vt-table .vt-dict{min-width:132px}.vt-table th,.vt-table td{min-width:78px;padding:7px 8px}.vt-zhread{max-width:124px}.vt-input{min-width:4.5em;width:6em}}

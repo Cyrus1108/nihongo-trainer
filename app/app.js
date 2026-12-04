@@ -512,7 +512,9 @@ function addRec(rec) { log.push(rec); if (pickRecs !== log) pickRecs.push(rec); 
 let state = new Map(), stats = new Map(), plan = {phases: [], total: 0, moreNew: 0}, sess = null, extra = 0;
 let tablesPage = 'list', verbTableNow = null, verbAttempts = new Map(), verbReveal = false;
 const tablesTitle = $('tablesTitle'), tablesStage = $('tablesStage');
-const VERB_FORMS = Core.FORMS.filter(f => f.key !== 'dict');
+const VERB_FORM_ORDER = ['masu','te','ta','nai','pot','vol','ba','imp','pass','caus','cpass'];
+const VERB_FORMS = VERB_FORM_ORDER.map(k => Core.FORMS.find(f => f.key === k));
+const VERB_FORM_NAMES = {pass:'被动形',caus:'使役形',cpass:'使役被动形'};
 function getVerbOptions() {
   const defaults = {forms: ['masu', 'te', 'ta', 'nai', 'pot'], classes: ['u', 'ru', 'suru', 'kuru'], gaps: 'half'};
   try { const x = JSON.parse(localStorage.getItem('verbTableOptions') || 'null'); if (x && Array.isArray(x.forms) && Array.isArray(x.classes) && ['few','half','all'].includes(x.gaps)) return x; } catch (_) {}
@@ -535,7 +537,7 @@ function verbCellHTML(cell, index) {
   if (!cell.blank) return `<span class="vt-given">${esc(cell.w[0])}</span>`;
   const a = verbAttempts.get(index), correction = a?.ok ? '' : a?.checked || verbReveal ? `<span class="vt-answer">${esc(cell.w.join('／'))}</span>` : '';
   const inp = a?.ok ? `<span class="vt-ok">${esc(a.value)}</span>` : `<input class="vt-input" data-vcell="${index}" aria-label="${esc(cell.form)}" value="${esc(a?.value || '')}" autocomplete="off" autocapitalize="off">`;
-  return `<span class="vt-cell ${a?.ok ? 'is-ok' : a?.checked || verbReveal ? 'is-no' : ''}">${inp}${correction}</span>`;
+  return `<span class="vt-cell ${a?.ok ? 'is-ok' : a?.checked ? 'is-no' : ''}">${inp}${correction}</span>`;
 }
 function renderVerbTable() {
   if (!verbTableNow) return;
@@ -543,14 +545,14 @@ function renderVerbTable() {
   const forms = verbTableNow.forms, blanks = verbTableNow.rows.reduce((n,r)=>n+r.cells.filter(c=>c.blank).length,0);
   tablesTitle.textContent = '动词变化表';
   tablesStage.innerHTML = `<section class="vt-tools sub-card in">
-    <fieldset class="vt-options"><legend>练习的形</legend>${VERB_FORMS.map(f=>`<label><input type="checkbox" data-vform="${f.key}" ${verbOptions.forms.includes(f.key)?'checked':''}><span>${f.name}</span></label>`).join('')}</fieldset>
-    <fieldset class="vt-options"><legend>动词类别</legend>${[['u','一类'],['ru','二类'],[['suru','kuru'],'三类']].map(([v,n])=>`<label><input type="checkbox" data-vclass="${Array.isArray(v)?v.join(','):v}" ${((Array.isArray(v)?v:[v]).some(x=>verbOptions.classes.includes(x)))?'checked':''}><span>${n}</span></label>`).join('')}</fieldset>
-    <div class="vt-actions"><label>空格 <select id="vtGaps"><option value="few" ${verbOptions.gaps==='few'?'selected':''}>少</option><option value="half" ${verbOptions.gaps==='half'?'selected':''}>一半</option><option value="all" ${verbOptions.gaps==='all'?'selected':''}>全空</option></select></label><button class="btn" id="vtNew" type="button">换一张</button><button class="btn" id="vtReveal" type="button">对答案</button><span class="read" id="vtCount">填了 ${progress.filled} 格 · 对了 ${progress.correct} 格</span></div>
+    <fieldset class="vt-options"><legend>练习的形</legend>${VERB_FORMS.map(f=>`<button class="btn vt-toggle" type="button" data-vform="${f.key}" aria-pressed="${verbOptions.forms.includes(f.key)}">${VERB_FORM_NAMES[f.key]||f.name}</button>`).join('')}</fieldset>
+    <fieldset class="vt-options"><legend>动词类别</legend>${[['u','一类'],['ru','二类'],[['suru','kuru'],'三类']].map(([v,n])=>`<button class="btn vt-toggle" type="button" data-vclass="${Array.isArray(v)?v.join(','):v}" aria-pressed="${((Array.isArray(v)?v:[v]).some(x=>verbOptions.classes.includes(x)))}">${n}</button>`).join('')}</fieldset>
+    <div class="vt-actions"><span>空格</span>${[['few','少'],['half','一半'],['all','全空']].map(([v,n])=>`<button class="btn vt-toggle" type="button" data-vgap="${v}" aria-pressed="${verbOptions.gaps===v}">${n}</button>`).join('')}<button class="btn" id="vtNew" type="button">换一张</button><button class="btn" id="vtReveal" type="button">对答案</button><span class="vt-readout" id="vtCount">填了 <b>${progress.filled}</b> 格 · 对了 <b>${progress.correct}</b> 格</span></div>
   </section>
-  <div class="vt-scroll"><table class="rule vt-table"><thead><tr><th>辞书形</th>${forms.map(k=>`<th>${VERB_FORMS.find(f=>f.key===k)?.name || k}</th>`).join('')}</tr></thead><tbody>${verbTableNow.rows.map((row,ri)=>`<tr><th scope="row" class="vt-dict"><span class="vt-word">${esc(row.verb.w)}</span><span class="read">${esc(row.verb.r)} · ${esc(row.verb.zh)}</span></th>${row.cells.map(cell=>`<td>${verbCellHTML(cell,ri*forms.length+forms.indexOf(cell.form))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
-  tablesStage.querySelectorAll('[data-vform]').forEach(el=>el.addEventListener('change',()=>{const k=el.dataset.vform;if(el.checked&&!verbOptions.forms.includes(k))verbOptions.forms.push(k);if(!el.checked)verbOptions.forms=verbOptions.forms.filter(x=>x!==k);if(!verbOptions.forms.length){verbOptions.forms=[k];el.checked=true;}saveVerbOptions();verbTableNext();}));
-  tablesStage.querySelectorAll('[data-vclass]').forEach(el=>el.addEventListener('change',()=>{const group=el.dataset.vclass.split(',');verbOptions.classes=el.checked?[...new Set([...verbOptions.classes,...group])]:verbOptions.classes.filter(x=>!group.includes(x));if(!verbOptions.classes.length){verbOptions.classes=group;el.checked=true;}saveVerbOptions();verbTableNext();}));
-  $('vtGaps').addEventListener('change',e=>{verbOptions.gaps=e.target.value;saveVerbOptions();verbTableNext();});
+  <div class="vt-scroll"><table class="rule vt-table"><thead><tr><th>辞书形</th>${forms.map(k=>`<th>${VERB_FORM_NAMES[k]||VERB_FORMS.find(f=>f.key===k)?.name || k}</th>`).join('')}</tr></thead><tbody>${verbTableNow.rows.map((row,ri)=>`<tr><th scope="row" class="vt-dict"><span class="vt-word">${esc(row.verb.w)}</span><span class="vt-zhread">${esc(row.verb.r)} · ${esc(row.verb.zh)}</span></th>${row.cells.map(cell=>`<td>${verbCellHTML(cell,ri*forms.length+forms.indexOf(cell.form))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  tablesStage.querySelectorAll('[data-vform]').forEach(el=>el.addEventListener('click',()=>{const k=el.dataset.vform;if(verbOptions.forms.includes(k)){if(verbOptions.forms.length===1)return;verbOptions.forms=verbOptions.forms.filter(x=>x!==k);}else verbOptions.forms.push(k);sfx.tick();saveVerbOptions();verbTableNext();}));
+  tablesStage.querySelectorAll('[data-vclass]').forEach(el=>el.addEventListener('click',()=>{const group=el.dataset.vclass.split(',');if(group.every(x=>verbOptions.classes.includes(x))){if(verbOptions.classes.length===group.length)return;verbOptions.classes=verbOptions.classes.filter(x=>!group.includes(x));}else verbOptions.classes=[...new Set([...verbOptions.classes,...group])];sfx.tick();saveVerbOptions();verbTableNext();}));
+  tablesStage.querySelectorAll('[data-vgap]').forEach(el=>el.addEventListener('click',()=>{verbOptions.gaps=el.dataset.vgap;sfx.tick();saveVerbOptions();verbTableNext();}));
   $('vtNew').addEventListener('click',()=>{sfx.tick();verbTableNext();});
   $('vtReveal').addEventListener('click',()=>{sfx.tick();verbReveal=true;renderVerbTable();});
   tablesStage.querySelectorAll('[data-vcell]').forEach(el=>{el.addEventListener('compositionstart',()=>{el.dataset.composing='1';});el.addEventListener('compositionend',()=>{el.dataset.composing='';});el.addEventListener('keydown',e=>{if(e.key==='Enter'){if(e.isComposing||el.dataset.composing==='1')return;e.preventDefault();gradeVerbCell(el);}});el.addEventListener('blur',()=>gradeVerbCell(el));});
@@ -562,7 +564,7 @@ function gradeVerbCell(el) {
   const box=el.closest('.vt-cell'); box.classList.toggle('is-ok',ok); box.classList.toggle('is-no',!ok&&!!value.trim());
   const answer=box.querySelector('.vt-answer'); if(!ok&&value.trim()&&!answer){const a=document.createElement('span');a.className='vt-answer';a.textContent=cell.w.join('／');box.append(a);}
   if(ok){const s=document.createElement('span');s.className='vt-ok';s.textContent=value;el.replaceWith(s);}
-  const p=verbProgress();const count=$('vtCount');if(count)count.textContent=`填了 ${p.filled} 格 · 对了 ${p.correct} 格`;
+  const p=verbProgress(), count=$('vtCount');if(count)count.innerHTML=`填了 <b>${p.filled}</b> 格 · 对了 <b>${p.correct}</b> 格`;
 }
 function renderTables() {
   if(tablesPage==='list') {tablesTitle.textContent='对照表';tablesStage.innerHTML='<div class="picks two"><button class="pick" id="pickVerbTable" type="button"><span class="p-name">动词变化表</span><span class="p-desc">动词变化</span></button></div>';tablesStage.querySelector('#pickVerbTable').addEventListener('click',()=>{sfx.tick();tablesPage='verb';verbTableNext();});}
