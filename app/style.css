@@ -713,14 +713,16 @@ b.a{font-weight:700;color:var(--hot2)}
 /* 动词变化表：沿用讲解表的边框和文字档；窄屏只让表格容器滚动，首列固定。 */
 #viewTables,#tablesStage{min-width:0;max-width:100%}
 .vt-tools{display:grid;gap:12px;min-width:0}
-.vt-options{display:flex;flex-wrap:wrap;gap:8px 16px;min-width:0;border:0;border-top:1px solid var(--line);padding:8px 0 0;margin:0}
-.vt-options legend{padding:0 8px 0 0;font:var(--fs-read)/1.4 var(--zh);color:var(--dim)}
+.vt-options{display:grid;grid-template-columns:max-content minmax(0,1fr);align-items:start;gap:8px 12px;min-width:0;border:0;border-top:1px solid var(--line);padding:8px 0 0;margin:0}
+.vt-label{font:var(--fs-read)/1.4 var(--zh);color:var(--dim);white-space:nowrap;padding-top:5px}
+.vt-choice-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
 .vt-options label,.vt-actions label{display:inline-flex;align-items:center;gap:6px;font:var(--fs-body)/1.5 var(--zh)}
 .vt-options .vt-toggle{padding:5px 10px}
 .vt-actions .vt-toggle{padding:5px 10px}
 .vt-readout{font:var(--fs-body)/1.5 var(--zh);color:var(--dim)}
 .vt-readout b{font:var(--fs-read)/1.4 var(--mono);font-variant-numeric:tabular-nums;color:var(--dim)}
-.vt-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;min-width:0}
+.vt-actions{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px 12px;align-items:start;min-width:0}
+.vt-action-buttons{grid-column:2;display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-width:0}
 .vt-actions select{font:var(--fs-body)/1.5 var(--zh);padding:6px 10px;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
 .vt-scroll{width:100%;max-width:100%;overflow:auto;overscroll-behavior-x:contain;border:1px solid var(--line);background:var(--panel)}
 .vt-table{width:max-content;min-width:100%;border-collapse:separate;border-spacing:0}
@@ -739,7 +741,11 @@ b.a{font-weight:700;color:var(--hot2)}
 .vt-skip{color:var(--dim)}
 @media(max-width:520px){.vt-table .vt-dict{min-width:132px}.vt-table th,.vt-table td{min-width:78px;padding:7px 8px}.vt-zhread{max-width:124px}.vt-input{min-width:4.5em;width:6em}}
 .kt-tools{min-width:0}
-.kt-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.kt-controls{display:grid;gap:8px;min-width:0}
+.kt-control-group{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px 12px;align-items:start;min-width:0}
+.kt-label{font:var(--fs-read)/1.4 var(--zh);color:var(--dim);white-space:nowrap;padding-top:5px}
+.kt-choice-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+.kt-readout{grid-column:2}
 .kt-controls>.btn{padding:5px 10px}
 .kt-section{display:grid;gap:8px;min-width:0}
 .kt-section h2{font:700 var(--fs-body)/1.5 var(--zh)}

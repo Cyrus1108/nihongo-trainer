@@ -137,7 +137,7 @@
       kanaRow('や行','や ゆ よ',[['ya'],[],['yu'],[],['yo']]),
       kanaRow('ら行','らりるれろ',[['ra'],['ri'],['ru'],['re'],['ro']]),
       kanaRow('わ行','わ   を',[['wa'],[],[],[],['wo','o']]),
-      {name:'ん',cells:[{id:'ん',hira:'ん',kata:'ン',romaji:['n','nn']}]},
+      kanaRow('ん','ん    ',[['n','nn'],[],[],[],[]]),
     ],
     dakuon: [
       kanaRow('が行','がぎぐげご',[['ga'],['gi'],['gu'],['ge'],['go']]),
@@ -153,7 +153,7 @@
       [['りゃ','りゅ','りょ'],['rya','ryu','ryo']], [['ぎゃ','ぎゅ','ぎょ'],['gya','gyu','gyo']],
       [['じゃ','じゅ','じょ'],['ja','ju','jo'],['zya','zyu','zyo']], [['びゃ','びゅ','びょ'],['bya','byu','byo']],
       [['ぴゃ','ぴゅ','ぴょ'],['pya','pyu','pyo']],
-    ].map(([chars, roman, alt=[]]) => ({name:chars[0][0]+'行', cells:chars.map((h,i)=>kanaCell(h,h,roman[i],alt.length?[alt[i]]:[]))})),
+    ].map(([chars, roman, alt=[]],i) => ({name:['か行','さ行','た行','な行','は行','ま行','ら行','が行','ざ行','ば行','ぱ行'][i], cells:chars.map((h,i)=>kanaCell(h,h,roman[i],alt.length?[alt[i]]:[]))})),
   };
   const KANA_CELLS = [...KANA.seion,...KANA.dakuon,...KANA.yoon].flatMap(r=>r.cells).filter(c=>!c.empty);
   function pickKana(cells, amount='half', random=Math.random) {
