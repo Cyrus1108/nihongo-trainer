@@ -6,6 +6,85 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
+  const FORMS = [
+    {key: 'dict', name: '辞書形'}, {key: 'masu', name: 'ます形'}, {key: 'nai', name: 'ない形'},
+    {key: 'te', name: 'て形'}, {key: 'ta', name: 'た形'}, {key: 'pot', name: '可能形'},
+    {key: 'vol', name: '意志形'}, {key: 'ba', name: '假定形'}, {key: 'imp', name: '命令形'},
+    {key: 'pass', name: '被动'}, {key: 'caus', name: '使役'}, {key: 'cpass', name: '使役被动'},
+  ];
+  const FORM_KEYS = FORMS.map(f => f.key);
+  // 预设：只练一部分形。课堂笔记里最先要背的、可能形相关的、全部。
+  const PRESETS = {
+    core: ['masu', 'nai', 'te', 'ta'],
+    more: ['pot', 'vol', 'ba', 'imp'],
+    voice: ['pass', 'caus', 'cpass'],
+    all: FORM_KEYS.slice(1),
+  };
+
+  // 一类动词词尾所在行：[あ, い, う, え, お]。て、た 另算。
+  const ROW = {
+    う: ['わ', 'い', 'う', 'え', 'お'], く: ['か', 'き', 'く', 'け', 'こ'], ぐ: ['が', 'ぎ', 'ぐ', 'げ', 'ご'],
+    す: ['さ', 'し', 'す', 'せ', 'そ'], つ: ['た', 'ち', 'つ', 'て', 'と'], ぬ: ['な', 'に', 'ぬ', 'ね', 'の'],
+    ぶ: ['ば', 'び', 'ぶ', 'べ', 'ぼ'], む: ['ま', 'み', 'む', 'め', 'も'], る: ['ら', 'り', 'る', 'れ', 'ろ'],
+  };
+  const TE = {う: 'って', つ: 'って', る: 'って', ぬ: 'んで', ぶ: 'んで', む: 'んで', く: 'いて', ぐ: 'いで', す: 'して'};
+  const ENDINGS = Object.keys(ROW);
+
+  // 类别：u 一类（五段），ru 二类（一段），suru、kuru 三类。
+  const CLASS_NAME = {u: '一类', ru: '二类', suru: '三类', kuru: '三类'};
+  const CLASS_GROUP = {u: 'u', ru: 'ru', suru: 'irr', kuru: 'irr'};   // 筛选时三类算一组
+
+  const last = s => s.slice(-1), init = s => s.slice(0, -1);
+
+  // 一个词的某一种形。word 是写法（書く），read 是读音（かく），cls 是 u / ru / suru / kuru。
+  // 返回 {w: [写法…], r: [读音…]}，两个数组一一对应；有两种说法的形（使役被动）数组里有两项。没有这种形返回 null。
+  function conj(verb, key) {
+    const {w, r, cls} = verb;
+    if (!FORM_KEYS.includes(key)) throw new Error(`没有这种形：${key}`);
+    if (key === 'dict') return {w: [w], r: [r]};
+    const out = f => { const a = [], b = []; for (const s of (Array.isArray(f) ? f : [f])) { a.push(s(w, 'w')); b.push(s(r, 'r')); } return {w: a, r: b}; };
+    if (cls === 'suru') {
+      // する、勉強する：词尾「する」换掉，前面的字原样
+      const base = s => s.slice(0, -2), t = {masu: 'します', nai: 'しない', te: 'して', ta: 'した', pot: 'できる', vol: 'しよう', ba: 'すれば', imp: 'しろ', pass: 'される', caus: 'させる', cpass: 'させられる'}[key];
+      return out(s => base(s) + t);
+    }
+    if (cls === 'kuru') {
+      // 来る：写法是「来」加送假名；读音 き、こ、く 三种
+      const t = {masu: ['来', 'き', 'ます'], nai: ['来', 'こ', 'ない'], te: ['来', 'き', 'て'], ta: ['来', 'き', 'た'], pot: ['来', 'こ', 'られる'], vol: ['来', 'こ', 'よう'], ba: ['来', 'く', 'れば'], imp: ['来', 'こ', 'い'], pass: ['来', 'こ', 'られる'], caus: ['来', 'こ', 'させる'], cpass: ['来', 'こ', 'させられる']}[key];
+      return {w: [t[0] + t[2]], r: [t[1] + t[2]]};
+    }
+    if (cls === 'ru') {
+      const t = {masu: 'ます', nai: 'ない', te: 'て', ta: 'た', pot: 'られる', vol: 'よう', ba: 'れば', imp: 'ろ', pass: 'られる', caus: 'させる', cpass: 'させられる'}[key];
+      return out(s => init(s) + t);
+    }
+    if (cls === 'u') {
+      const e = last(w), row = ROW[e];
+      if (!row) throw new Error(`一类动词的词尾不对：${w}`);
+      const [a, i, , ee, o] = row;
+      const stem = s => init(s);
+      switch (key) {
+        case 'masu': return out(s => stem(s) + i + 'ます');
+        case 'nai': return out(s => s === 'ある' || s === '有る' ? 'ない' : stem(s) + a + 'ない');
+        case 'te': return out(s => (s === '行く' || s === 'いく' ? s.slice(0, -1) + 'って' : stem(s) + TE[e]));
+        case 'ta': return out(s => (s === '行く' || s === 'いく' ? s.slice(0, -1) + 'った' : stem(s) + TE[e].replace(/て$/, 'た').replace(/で$/, 'だ')));
+        case 'pot': return out(s => stem(s) + ee + 'る');
+        case 'vol': return out(s => stem(s) + o + 'う');
+        case 'ba': return out(s => stem(s) + ee + 'ば');
+        case 'imp': return out(s => stem(s) + ee);
+        case 'pass': return out(s => stem(s) + a + 'れる');
+        case 'caus': return out(s => stem(s) + a + 'せる');
+        // 使役被动：書かせられる，也可以说 書かされる；す 结尾的词没有「さされる」的说法（話さされる 不用）
+        case 'cpass': return out(e === 'す' ? [s => stem(s) + a + 'せられる'] : [s => stem(s) + a + 'せられる', s => stem(s) + a + 'される']);
+      }
+    }
+    throw new Error(`没有这个类别：${cls}`);
+  }
+
+  // 这个词的哪些形不出（意思上没有或另有说法）：笔记「本身就是可能动词的，不能再变可能形：間に合う、見える、聞こえる」。
+  // 状态类的词（分かる、要る）连被动、使役都不用；每一项在 tools/data/verbs-table.json 的 skip 里写明理由。
+  function appliesTo(verb, key) { return !(verb.skip && verb.skip.includes(key)); }
+
+
   const INTERVALS = [1, 3, 7, 16, 35, 80, 180];   // 答对后下一次复习隔几天
   const MATURE = 21;                               // 间隔到这个天数算完全熟
   const LEVELS = [0, 0.1, 0.3, 0.75];              // L1 到 L4 的熟练度下限
@@ -1784,7 +1863,10 @@
   return {LEARNED_AT, wordStats, wordKey, wordGroups, planValue, planDayFor, planStatus, planReport, rubyParts, rubySplit, furiPlain, showParts, showPlain,
           tidyLog, pickLog, INTERVALS, MATURE, LEVELS, localDay, addDays, dayDiff, nextInterval, replay, itemMastery, levelOf, levelProgress,
           pointStats, focusOrder, buildPlan, sessionState, streak, norm, checkAnswer, seededShuffle, mergePacks, validateContent, checkLearn, LEARN,
-          ENGINE, isDrill, drillMode, weakness, activeLessons, buildDrill, drillState, leeches, retention, forecast, dailyStats, progress,
+          FORMS, FORM_KEYS, conj, ENGINE, isDrill, drillMode, weakness, activeLessons, buildDrill, drillState, leeches, retention, forecast, dailyStats, progress,
           isPlace, placeOn, placePerDayOf, placeGap, buildPlacement, placeState, placementStats,
           newFirstOf, focusPickOn, focusCatalog, buildFocus, focusState, SEC, minutesOf, itemsIn, minutesFor};
 });
+
+
+
