@@ -2128,6 +2128,7 @@ function stepDesc(key, o) {
   }
   if (key === 'skill') return [o.desc, poolOf(sel.scope, o.v) ? `${poolOf(sel.scope, o.v)} 题` : '这个范围里没有学过的题'];
   const s = {...sel, len: o.v};   // 卡片上写的和选中后左下角写的是同一句；题不够时两处都改说实际有几题
+  if (isFocusSel(s) && s.len === '5m' && short(s)) return ['', `范围内有 ${customTotal(s)} 题，实际${minText(s)}`];
   return ['', short(s) ? `只有 ${customTotal(s)} 题，${minText(s)}` : minText(s)];
 }
 function renderFocusPicker() {
