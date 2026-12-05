@@ -1312,7 +1312,7 @@ const SYN_CFGS = [
 ];
 const realCfg = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'config.json'), 'utf8'));
 // 和旧版核心比的测试用：仓库里的配置去掉旧版不认的开关（2026-11-17 起 config.json 打开了 firstGap、oneWord，旧版当没开，比出来就不一样了）
-const realCfgOld = () => { const c = realCfg(); if (c.engine) { c.engine = Object.assign({}, c.engine); for (const k of ['firstGap', 'oneWord', 'cover', 'probeWait', 'newFirst', 'placePerDay', 'focusPick', 'rescueFirst', 'pointCap']) delete c.engine[k]; } return c; };
+const realCfgOld = () => { const c = realCfg(); if (c.engine) { c.engine = Object.assign({}, c.engine); for (const k of ['firstGap', 'oneWord', 'cover', 'probeWait', 'newFirst', 'placePerDay', 'focusPick', 'rescueFirst', 'pointCap', 'clinic']) delete c.engine[k]; } return c; };
 
 test('晚到：认出来的就是「今天第一条后面、日期更早的」；不分正式、加练、摸底；坏的、重复的、日期比今天晚的不算', () => {
   const T = D3, Y = D2;
@@ -3319,4 +3319,187 @@ test('rescueFirst / pointCap 不改重放和到期日；缓存（memoKey）跟�
   for (const [got, cc] of [[p0, cOff], [p1, cRf], [p2, cPc], [p3, cBoth]]) {
     assert.deepEqual(got, blankCore().buildPlan(SYN, log, today, cc, 0));
   }
+});
+
+/* ==================== 错题诊所，隐藏关卡（engine.clinic） ==================== */
+const CL_SRC = srcAt('c3cf906');   // 改之前 main 的 core.js（含段一，还没有 clinic）
+
+test('clinicOf 规整：只有正整数算开，其余一律当关返回 0', () => {
+  assert.equal(typeof Core.clinicOf, 'function');
+  assert.equal(typeof Core.clinicState, 'function');
+  const bad = [undefined, null, 0, -1, -15, 0.5, 3.2, '15', true, false, NaN, Infinity, -Infinity, [], {}];
+  for (const v of bad) assert.equal(Core.clinicOf({clinic: v}), 0, `clinic=${JSON.stringify(v)}`);
+  assert.equal(Core.clinicOf(undefined), 0);
+  assert.equal(Core.clinicOf(null), 0);
+  assert.equal(Core.clinicOf({clinic: 1}), 1);
+  assert.equal(Core.clinicOf({clinic: 15}), 15);
+});
+
+test('clinicState：第 N-1 次不开、第 N 次开；加练与摸底答错不算；同一题错两次算两次；按 tidyLog 先后取 openedAt', () => {
+  const T = '2026-11-25';
+  const pool = [mk('l1', 'pA'), mk('l2', 'pB'), mk('x1', 'pC'), mk('x2', 'pC'), mk('x3', 'pC')];
+  // 种一道顽固题 l1（连错 3 天，今天到期）
+  const base = [
+    rx('2026-11-20', 'l1', false, {t: 10}),
+    rx('2026-11-21', 'l1', false, {t: 20}),
+    rx('2026-11-22', 'l1', false, {t: 30}),
+  ];
+  const cf = {newPerDay: 6, reviewCap: 40, engine: {clinic: 3}};
+
+  // 开关关着：wrongs 照数，open 为假，openedAt 为 null，items 为空
+  const offSt = Core.clinicState(pool, base.concat([
+    rx(T, 'x1', false, {t: 100}), rx(T, 'x2', false, {t: 200}), rx(T, 'x3', false, {t: 300}),
+  ]), T, {newPerDay: 6, reviewCap: 40});
+  assert.equal(offSt.n, 0);
+  assert.equal(offSt.wrongs, 3);
+  assert.equal(offSt.open, false);
+  assert.equal(offSt.openedAt, null);
+  assert.deepEqual(offSt.items, []);
+  assert.deepEqual(offSt.kinds, {});
+
+  // 加练和摸底的答错不算；正式只错 2 次（含同一题 x1 错两次）-> 第 N-1 次不开
+  const log2 = base.concat([
+    rx(T, 'x1', false, {t: 100}),
+    rx(T, 'x2', false, {t: 110, drill: 1}),
+    rx(T, 'x3', false, {t: 120, place: 1}),
+    rx(T, 'x1', false, {t: 130}),   // 同一题第二次正式答错：算第 2 次
+    rx(T, 'x1', true, {t: 140}),    // 答对不算
+  ]);
+  const st2 = Core.clinicState(pool, log2, T, cf);
+  assert.equal(st2.n, 3);
+  assert.equal(st2.wrongs, 2);
+  assert.equal(st2.open, false);
+  assert.equal(st2.openedAt, null);
+  // 正好第 3 次正式答错 -> 开，openedAt 就是这一条
+  const st3exact = Core.clinicState(pool, log2.concat([rx(T, 'x2', false, {t: 150})]), T, cf);
+  assert.equal(st3exact.wrongs, 3);
+  assert.equal(st3exact.open, true);
+  assert.equal(st3exact.openedAt, 150);
+  assert.deepEqual(ids(st3exact.items), ['l1']);
+
+  // 第 3 次正式答错 -> 开；故意把顺序打乱传入，确认按 tidyLog 排好后的第 3 条取 openedAt
+  const log3Unsorted = [
+    rx(T, 'x3', false, {t: 500}),   // 按 t 排第 4 条
+    rx(T, 'x2', false, {t: 250}),   // 按 t 排第 3 条 -> openedAt 应是 250
+    ...log2,
+  ];
+  const st3 = Core.clinicState(pool, log3Unsorted, T, cf);
+  assert.equal(st3.wrongs, 4);
+  assert.equal(st3.open, true);
+  assert.equal(st3.openedAt, 250);
+  assert.deepEqual(ids(st3.items), ['l1']);
+  assert.deepEqual(st3.kinds, {l1: 'normal'});
+});
+
+test('clinicState：没有顽固题（或已记住）时不开；openedAt 当时及以后做过的题不在 items 里', () => {
+  const T = '2026-11-25';
+  const pool = [mk('l1', 'pA'), mk('l2', 'pB'), mk('lRec', 'pC'), mk('x1', 'pD'), mk('x2', 'pD')];
+  const cf = {newPerDay: 6, reviewCap: 40, engine: {clinic: 2}};
+
+  // 1) 没有任何顽固题：答错再多也不开
+  const noLeechLog = [rx(T, 'x1', false, {t: 100}), rx(T, 'x2', false, {t: 200}), rx(T, 'x1', false, {t: 300})];
+  const stNone = Core.clinicState(pool, noLeechLog, T, cf);
+  assert.equal(stNone.wrongs, 3);
+  assert.equal(stNone.openedAt, 200);
+  assert.equal(stNone.open, false);
+  assert.deepEqual(stNone.items, []);
+
+  // 2) 种两道顽固题 l1、l2，外加一道已记住（连续 3 天首次答对）的 lRec
+  const seed = [
+    // l1：3 次 lapse，排第一
+    rx('2026-11-10', 'l1', true, {t: 1}), rx('2026-11-11', 'l1', false, {t: 2}),
+    rx('2026-11-12', 'l1', true, {t: 3}), rx('2026-11-13', 'l1', false, {t: 4}),
+    rx('2026-11-14', 'l1', true, {t: 5}), rx('2026-11-15', 'l1', false, {t: 6}),
+    // l2：连错 3 天，排第二
+    rx('2026-11-18', 'l2', false, {t: 7}), rx('2026-11-19', 'l2', false, {t: 8}), rx('2026-11-20', 'l2', false, {t: 9}),
+    // lRec：连错 3 天后连续 3 天首次答对 -> recovered，不该进 items
+    rx('2026-11-10', 'lRec', false, {t: 10}), rx('2026-11-11', 'lRec', false, {t: 11}), rx('2026-11-12', 'lRec', false, {t: 12}),
+    rx('2026-11-13', 'lRec', true, {t: 13}), rx('2026-11-14', 'lRec', true, {t: 14}), rx('2026-11-17', 'lRec', true, {t: 15}),
+  ];
+  // 刚好开的时候：l1、l2 在列（按 leeches 先后），lRec 不在
+  const opened = seed.concat([rx(T, 'x1', false, {t: 100}), rx(T, 'x2', false, {t: 200})]);
+  const stOpen = Core.clinicState(pool, opened, T, cf);
+  assert.equal(stOpen.open, true);
+  assert.equal(stOpen.openedAt, 200);
+  assert.deepEqual(ids(stOpen.items), ['l1', 'l2']);
+
+  // 在 openedAt 之后做过 l1（无论对错、无论带不带 drill）-> l1 消失，只剩 l2
+  const afterL1 = opened.concat([rx(T, 'l1', false, {t: 201, drill: 1})]);
+  const stAfter1 = Core.clinicState(pool, afterL1, T, cf);
+  assert.equal(stAfter1.open, true);
+  assert.deepEqual(ids(stAfter1.items), ['l2']);
+
+  // 第 N 条本身就是顽固题 l2（t === openedAt，「当时及以后」）-> l2 当场被排除，只剩 l1
+  const triggerByL2 = seed.concat([rx(T, 'x1', false, {t: 100}), rx(T, 'l2', false, {t: 200})]);
+  const stTrig = Core.clinicState(pool, triggerByL2, T, cf);
+  assert.equal(stTrig.openedAt, 200);
+  assert.deepEqual(ids(stTrig.items), ['l1']);
+
+  // 全部在 openedAt 之后做完 -> items 空、open 变假
+  const allDone = afterL1.concat([rx(T, 'l2', true, {t: 300})]);
+  const stDone = Core.clinicState(pool, allDone, T, cf);
+  assert.equal(stDone.open, false);
+  assert.deepEqual(stDone.items, []);
+  assert.deepEqual(stDone.kinds, {});
+});
+
+test('clinicState：kinds 到期且未答记 normal、未到期记 drill、今天开了之前已答过记 drill，且永不出 place', () => {
+  const T = '2026-11-25';
+  const pool = [mk('lDue', 'pA'), mk('lNotDue', 'pB'), mk('lEarly', 'pC'), mk('x1', 'pD'), mk('x2', 'pD')];
+  const seed = [
+    // lDue：连错 3 天，最后在 11-20 -> due=11-21 <= T，今天没答过 -> 'normal'
+    rx('2026-11-18', 'lDue', false, {t: 1}), rx('2026-11-19', 'lDue', false, {t: 2}), rx('2026-11-20', 'lDue', false, {t: 3}),
+    // lNotDue：连错 3 天后 11-23 对(int=1)、11-24 对(int=3, due=11-27 > T)，未恢复(run=2<3)且今天未到期 -> 'drill'
+    rx('2026-11-18', 'lNotDue', false, {t: 4}), rx('2026-11-19', 'lNotDue', false, {t: 5}), rx('2026-11-20', 'lNotDue', false, {t: 6}),
+    rx('2026-11-23', 'lNotDue', true, {t: 7}), rx('2026-11-24', 'lNotDue', true, {t: 8}),
+    // lEarly：本来今天到期，但今天在 openedAt 之前用 drill: 1（stats 模式下 due 仍 <= T）答过 -> 今天已答过 -> 'drill'
+    rx('2026-11-18', 'lEarly', false, {t: 9}), rx('2026-11-19', 'lEarly', false, {t: 10}), rx('2026-11-20', 'lEarly', false, {t: 11}),
+    rx(T, 'lEarly', true, {t: 50, drill: 1}),
+    // 今天正式答错 2 次开启（openedAt = 200 > 50）
+    rx(T, 'x1', false, {t: 100}),
+    rx(T, 'x2', false, {t: 200}),
+  ];
+  const cf = {newPerDay: 6, reviewCap: 40, engine: {clinic: 2, drill: 'stats'}};
+  const st = Core.clinicState(pool, seed, T, cf);
+  assert.equal(st.open, true);
+  assert.deepEqual(new Set(ids(st.items)), new Set(['lDue', 'lNotDue', 'lEarly']));
+  assert.equal(st.kinds.lDue, 'normal');
+  assert.equal(st.kinds.lNotDue, 'drill');
+  assert.equal(st.kinds.lEarly, 'drill');
+  assert.ok(Object.values(st.kinds).every(k => k === 'normal' || k === 'drill'));
+});
+
+test('clinic 开关关着、以及开关开着但诊所没答时，课表和重放与改之前（c3cf906）逐项一样', () => {
+  const Old = coreFrom(CL_SRC);
+  let n = 0, total = 0;
+  const variants = [undefined, 0, -5, 1.5, '15', false, 1, 3, 15];
+  for (let k = 0; k < 18; k++) {
+    const base = SYN_CFGS[k % 3], days = 5 + (k * 3) % 15, today = Core.addDays(D1, days - 1);
+    const v = variants[k % variants.length];
+    const eng = Object.assign({}, base.engine || {});
+    if (v !== undefined) eng.clinic = v;
+    const cf = v === undefined ? base : Object.assign({}, base, {engine: eng});
+    const raw = genLog({items: SYN, cfg: base, seed: 9100 + k, days, start: D1, todayN: 4 + k % 6, places: k % 2 ? 3 : 0, drills: 0.15});
+    const r = compareCores({Old, New: Core, items: SYN, points: SYN_PTS, cfg: cf, raw, today});
+    assert.deepEqual(r.diffs, [], `第 ${k} 份（clinic=${JSON.stringify(v)}）`);
+    total += r.total; n++;
+  }
+  const itemsR = realItems(), cfgR = realCfg(), pts = [...new Set(itemsR.flatMap(i => i.points))].map(id => ({id, name: id, group: 'G'}));
+  const rawR = genLog({items: itemsR, cfg: cfgR, seed: 9199, days: 5, start: D1, todayN: 15, places: 20});
+  const td = Core.addDays(D1, 4);
+  for (const over of [{}, {clinic: 0}, {clinic: 3}, {clinic: 15}]) {
+    const cf = Object.assign({}, cfgR, {engine: Object.assign({}, cfgR.engine, over)});
+    const r = compareCores({Old, New: Core, items: itemsR, points: pts, cfg: cf, raw: rawR, today: td});
+    assert.deepEqual(r.diffs, [], `真实题库 ${JSON.stringify(over)}`);
+    total += r.total; n++;
+  }
+  for (const m of [0, 15, 30, 60]) for (const ex of [0, 30]) {
+    const cfOn = Object.assign({}, cfgR, {engine: Object.assign({}, cfgR.engine, {clinic: 3})});
+    assert.deepEqual(Core.buildPlan(itemsR, rawR, td, cfOn, ex, m), Old.buildPlan(itemsR, rawR, td, cfgR, ex, m), `m=${m} ex=${ex}`);
+  }
+  // 不改传入的 items / log
+  const frozenItems = Object.freeze(itemsR.slice(0, 20));
+  const frozenLog = Object.freeze(rawR.slice(0, 50));
+  assert.doesNotThrow(() => Core.clinicState(frozenItems, frozenLog, td, Object.assign({}, cfgR, {engine: Object.assign({}, cfgR.engine, {clinic: 3})})));
+  console.log(`clinic 开关关着与开着未答：和 c3cf906 比了 ${n} 份记录、${total} 项`);
 });

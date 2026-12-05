@@ -247,6 +247,9 @@
   // 同一个文法知识点一天最多几道复习（cfg.engine.pointCap，2026-12-05 加的）：1 以上的整数才算数，别的当没开，返回 0。
   // 只管 skill === 'grammar' 的复习题；一道题挂了几个知识点每个都算一次，任何一个满了就不进今天的课表（今天答过的留着也算数）。不改重放。
   const pointCapOf = eng => (eng && Number.isInteger(eng.pointCap) && eng.pointCap >= 1 ? eng.pointCap : 0);
+  // 错题诊所隐藏关卡（cfg.engine.clinic，2026-12-05 加的）：1 以上的整数才算数，别的当没开，返回 0。
+  // 只由 clinicState 读，不动 buildPlan、重放、到期日和 leeches。
+  const clinicOf = eng => (eng && Number.isInteger(eng.clinic) && eng.clinic >= 1 ? eng.clinic : 0);
   // 专注范围入口开关（cfg.engine.focusPick，2026-12-05 加的）：写 true 才算开。核心的新函数不看这个开关，只有页面的入口看。
   const focusPickOn = eng => !!(eng && eng.focusPick === true);
 
@@ -1256,7 +1259,8 @@
        engine.newFirst   1 以上的整数：有复习题时先出这么多道新题合成 first「新的」（单词、文法、听力轮流取），再复习，再出剩下的新题，见 newFirstOf 和 buildPlan
        engine.placePerDay 1 以上的整数（摸底开着时）：新单词自身名额不够时用未摸词的摸底题补缺口，每天最多这么多道，排成 place「摸底」，见 placePerDayOf 和 buildPlan
        engine.rescueFirst 1 以上的整数：有复习题时按「拖了几天 ÷ 间隔」取前 K 道作 rescue「快忘的」，再出摸底和新题，其余复习作 review「拖久的」（盖过 newFirst），见 rescueFirstOf 和 buildPlan
-       engine.pointCap   1 以上的整数：今天课表里的文法复习，同一个知识点最多出这么多道，见 pointCapOf 和 buildPlan */
+       engine.pointCap   1 以上的整数：今天课表里的文法复习，同一个知识点最多出这么多道，见 pointCapOf 和 buildPlan
+       engine.clinic     1 以上的整数：当天正式作答答错满这么多条且有顽固题时开启错题诊所，见 clinicOf 和 clinicState */
   const HALF_LIFE = 14;               // 14 天前的作答，分量减半
   const FRESH_WEIGHT = 0.5;           // 第一次见就答错，多半是还没学，分量减半
   const LAPSE_COST = 1.3;             // 答对过又答错，比一般的错更说明没记牢
@@ -1693,6 +1697,46 @@
     return out;
   }
 
+  /* 错题诊所（2026-12-05）：当天正式作答答错满 N 条（engine.clinic）且此刻仍有未做过的顽固题时开启。
+     读的是全部记录（统计口径，先过 tidyLog 排好先后，不看 pick）；不加新字段，不另存状态，不动排程。
+     返回 {n, wrongs, open, openedAt, items, kinds}：
+       n        开关值，关着是 0
+       wrongs   今天日期等于 today、ok 为假、不带 drill、不带 place 的记录条数（同一题错两次算两次）
+       openedAt 按 tidyLog 整理后的先后，今天第 n 条这种记录的 t；不到 n 条或开关关着时是 null
+       items    此刻 leeches（不含已记住的）按先后，去掉今天在 openedAt 当时及以后有过任何一条记录的题
+       open     n > 0 && wrongs >= n && items.length > 0
+       kinds    给 items 里每道题定记法（与 focusBase 同口径）：今天到期且今天没答过的记 'normal'，其余记 'drill'，不会有 'place' */
+  function clinicState(items, log, today, cfg) {
+    const eng = (cfg && cfg.engine) || null, n = clinicOf(eng);
+    const clean = tidyLog(log, {today}).log;
+    let wrongs = 0, openedAt = null;
+    for (const r of clean) {
+      if (r.d === today && !r.ok && !isDrill(r) && !isPlace(r)) {
+        wrongs++;
+        if (n > 0 && wrongs === n) openedAt = r.t;
+      }
+    }
+    if (!n || openedAt === null) return {n, wrongs, open: false, openedAt: null, items: [], kinds: {}};
+    const doneAfter = new Set(), answeredToday = new Set();
+    for (const r of clean) {
+      if (r.d === today) {
+        answeredToday.add(r.item);
+        if (r.t >= openedAt) doneAfter.add(r.item);
+      }
+    }
+    const pool = Array.isArray(items) ? items : [];
+    const list = leeches(pool, clean, today, null, eng).map(x => x.item).filter(it => !doneAfter.has(it.id));
+    const kinds = {};
+    if (list.length) {
+      const st = replay(clean, undefined, eng, pool);
+      for (const it of list) {
+        const s = st.get(it.id);
+        kinds[it.id] = !answeredToday.has(it.id) && (!s || (s.due && s.due <= today)) ? 'normal' : 'drill';
+      }
+    }
+    return {n, wrongs, open: list.length > 0, openedAt, items: list, kinds};
+  }
+
   /* 留存：到期复习时，当天第一次作答就答对的比例。分技能（vocab、grammar、listening）和合计 all，
      各有近 7 天 d7、近 30 天 d30：{n, ok, rate}，没有到期复习时 rate 是 null。没到期就提前做的、新题、加练都不算。 */
   function retention(items, log, today, eng) {
@@ -2034,5 +2078,5 @@
           pointStats, focusOrder, buildPlan, sessionState, streak, norm, checkAnswer, seededShuffle, mergePacks, validateContent, checkLearn, LEARN,
           FORMS, FORM_KEYS, conj, makeConjTable, checkConj, normalizeConjAnswer, KANA, KANA_CELLS, pickKana, checkKana, ENGINE, isDrill, drillMode, weakness, activeLessons, buildDrill, drillState, leeches, retention, forecast, dailyStats, progress,
           isPlace, placeOn, placePerDayOf, placeGap, buildPlacement, placeState, placementStats,
-          newFirstOf, rescueFirstOf, pointCapOf, focusPickOn, focusCatalog, buildFocus, focusState, SEC, minutesOf, itemsIn, minutesFor};
+          newFirstOf, rescueFirstOf, pointCapOf, clinicOf, clinicState, focusPickOn, focusCatalog, buildFocus, focusState, SEC, minutesOf, itemsIn, minutesFor};
 });
