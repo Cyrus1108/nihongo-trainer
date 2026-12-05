@@ -666,13 +666,14 @@ function renderVerbTable() {
     verbReveal = true;
     renderVerbTable();
   });
-  // 空着离开等于没答：不判、不亮答案；填了字离开或按回车才判
+  // 空着离开、空着按回车都等于没答：不判、不记、不亮订正（想看答案走「对答案」）；填了字离开或按回车才判
   tablesStage.querySelectorAll('[data-vcell]').forEach(el => {
     el.addEventListener('compositionstart', () => { el.dataset.composing = '1'; });
     el.addEventListener('compositionend', () => { el.dataset.composing = ''; });
     el.addEventListener('keydown', e => {
       if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || el.dataset.composing === '1') return;
       e.preventDefault();
+      if (!el.value.trim()) return;
       gradeVerbCell(el);
     });
     el.addEventListener('blur', () => { if (el.value.trim()) gradeVerbCell(el); });
@@ -840,7 +841,8 @@ function gradeKana(inp) {
   const value = inp.value, ok = Core.checkKana(cell, value);
   kanaAttempts.set(id, {value, ok, checked: true});
   const box = inp.closest('.kt-cell');
-  box.classList.toggle('is-no', !ok && !!value.trim());
+  // 空着按回车等于「这一格不知道」：照样判错、亮出答案，格子也变红，和重画出来的一样（空着离开不走到这里，见 blur）
+  box.classList.toggle('is-no', !ok);
   if (ok) {
     box.querySelector('.kt-answer')?.remove();   // 先答错、再改对：红色的答案拿掉，和重画出来的一样
     const s = document.createElement('span');
@@ -3485,6 +3487,23 @@ async function selfTest() {
       click($('pickVerbTable'));
       await tick(20);
       ck('tables-verb', tablesPage === 'verb' && !!verbTableNow?.rows.length);
+      {   // 空着按回车（2026-12-06 改）：和空着离开一样不判、不记，现场和重画出来的都什么都不出；回车照样拦下，不往下传
+        const bi = tablesStage.querySelector('.vt-input');
+        if (bi) {
+          const td = bi.closest('td'), tdAt = [...tablesStage.querySelectorAll('.vt-table tbody td')].indexOf(td), n0 = verbAttempts.size;
+          bi.value = '';
+          const passed = bi.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}));   // 被 preventDefault 时是 false
+          const liveAns = tablesStage.querySelectorAll('.vt-answer').length, liveNo = tablesStage.querySelectorAll('.vt-cell.is-no').length;
+          const live = td.innerHTML;
+          renderVerbTable();
+          const again = tablesStage.querySelectorAll('.vt-table tbody td')[tdAt]?.innerHTML;
+          const ans2 = tablesStage.querySelectorAll('.vt-answer').length, no2 = tablesStage.querySelectorAll('.vt-cell.is-no').length;
+          ck('verb-blank-enter', !passed && verbAttempts.size === n0 && !verbReveal && liveAns === 0 && liveNo === 0 && ans2 === 0 && no2 === 0 && live === again,
+            `拦下=${!passed} 记录=${n0}→${verbAttempts.size} ${JSON.stringify([...verbAttempts.values()])} 现场订正=${liveAns} 现场红=${liveNo} 重画订正=${ans2} 重画红=${no2} ‖ ${live} ‖ ${again}`);
+          verbAttempts = new Map();   // 收拾干净：后面的检查照原来的样子从一张没答过的表开始
+          renderVerbTable();
+        } else ck('verb-blank-enter', false, '没有输入格');
+      }
       const inputs = tablesStage.querySelectorAll('.vt-input');
       [...inputs].slice(0, 2).forEach(i => {   // 空着离开（按 Tab 走过）：不判、不亮答案
         i.value = '';
@@ -3770,6 +3789,36 @@ async function selfTest() {
         ck('kana-blank-blur', kis.length === 2 && kanaAttempts.size === 0 &&
           !tablesStage.querySelector('.kt-answer') && !tablesStage.querySelector('.kt-cell.is-no'),
           `${kis.length} ${kanaAttempts.size} ${tablesStage.querySelectorAll('.kt-answer').length}`);
+      }
+      {   // 空着按回车（2026-12-06 改）：等于「这一格不知道」，照旧判、亮出答案，格子同时变红；现场和重画出来的一模一样。
+          // 两格：一格直接空着按回车；另一格先答错、清空、再按回车
+        const [bi, ci] = tablesStage.querySelectorAll('.kt-input');
+        if (bi && ci) {
+          const slots = () => [...tablesStage.querySelectorAll('.kt-slot')];
+          const bid = bi.dataset.kinput, cid = ci.dataset.kinput, bslot = bi.closest('.kt-slot'), cslot = ci.closest('.kt-slot');
+          const bAt = slots().indexOf(bslot), cAt = slots().indexOf(cslot), n0 = kanaAttempts.size;
+          const enter = el => el.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}));
+          bi.value = '';
+          const passed = enter(bi);
+          ci.value = 'wrong';
+          enter(ci);
+          ci.value = '';
+          enter(ci);
+          const allNo = () => {   // 页面上每个 .kt-answer 所在的格子都要红；一个答案都没有也算不过
+            const as = [...tablesStage.querySelectorAll('.kt-answer')];
+            return as.length > 0 && as.every(a => a.closest('.kt-cell')?.classList.contains('is-no'));
+          };
+          const bbox = bi.closest('.kt-cell'), cbox = ci.closest('.kt-cell'), bat = kanaAttempts.get(bid), cat = kanaAttempts.get(cid);
+          const liveB = bslot.innerHTML, liveC = cslot.innerHTML, liveAll = allNo();
+          const liveOk = !!bbox?.querySelector('.kt-answer') && bbox.classList.contains('is-no') && !!cbox?.querySelector('.kt-answer') && cbox.classList.contains('is-no');
+          renderKanaTable();
+          const againB = slots()[bAt]?.innerHTML, againC = slots()[cAt]?.innerHTML, againAll = allNo();
+          ck('kana-blank-enter', !passed && liveOk && kanaAttempts.size === n0 + 2 && bat?.checked === true && bat.value === '' && !bat.ok &&
+            cat?.checked === true && cat.value === '' && !cat.ok && liveAll && againAll && liveB === againB && liveC === againC,
+            `拦下=${!passed} 现场=${liveOk} 记录=${n0}→${kanaAttempts.size} ${JSON.stringify(bat)} ${JSON.stringify(cat)} 现场全红=${liveAll} 重画全红=${againAll} ‖ ${liveB} ‖ ${againB} ‖ ${liveC} ‖ ${againC}`);
+          kanaAttempts = new Map();   // 收拾干净：后面的检查照原来的样子从一张没答过的表开始
+          renderKanaTable();
+        } else ck('kana-blank-enter', false, '没有输入格');
       }
       const ki = tablesStage.querySelector('.kt-input');
       if (ki) {
