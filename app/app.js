@@ -511,25 +511,36 @@ let pickRecs = log;
 function addRec(rec) { log.push(rec); if (pickRecs !== log) pickRecs.push(rec); }
 let state = new Map(), stats = new Map(), plan = {phases: [], total: 0, moreNew: 0}, sess = null, extra = 0;
 let tablesPage = 'list', verbTableNow = null, verbAttempts = new Map(), verbReveal = false;
+const KANA_CHOICES = {script: ['hira', 'kata', 'both'], mode: ['show', 'cover', 'type'], amount: ['few', 'half', 'all']};
+// 读存下的选项：每一项单独看，认不得的那一项用默认（和动词表同一个口径）
 function getKanaOptions() {
   const defaults = {script: 'hira', mode: 'show', amount: 'half'};
-  try {
-    const x = JSON.parse(localStorage.getItem('kanaTableOptions') || 'null');
-    if (x && ['hira', 'kata', 'both'].includes(x.script) && ['show', 'cover', 'type'].includes(x.mode) && ['few', 'half', 'all'].includes(x.amount)) return x;
-  } catch (_) {}
-  return defaults;
+  let x = null;
+  try { x = JSON.parse(localStorage.getItem('kanaTableOptions') || 'null'); } catch (_) {}
+  if (!x || typeof x !== 'object') return defaults;
+  const pick = k => (KANA_CHOICES[k].includes(x[k]) ? x[k] : defaults[k]);
+  return {script: pick('script'), mode: pick('mode'), amount: pick('amount')};
 }
 let kanaOptions = getKanaOptions();
 let kanaSelected = new Set(), kanaRevealed = new Set(), kanaAttempts = new Map();
 const tablesTitle = $('tablesTitle'), tablesStage = $('tablesStage');
 const VERB_FORMS = Core.FORMS.filter(f => f.key !== 'dict');   // 开关和表头的先后、形的名字都照 Core.FORMS
+const VERB_CLASSES = ['u', 'ru', 'suru', 'kuru'];
+const verbDefaults = () => ({forms: ['masu', 'te', 'ta', 'nai', 'pot'], classes: VERB_CLASSES.slice(), gaps: 'half'});
+// 读存下的选项：认不得的形、类别丢掉，丢完是空的就用默认；不是 JSON、档位不对也用默认。
+// 存坏了（别的版本写的、以后改了形的键名）不能让这一屏点不开：坏的形会让 Core.makeConjTable 抛错，坏的类别会出一张空表
 function getVerbOptions() {
-  const defaults = {forms: ['masu', 'te', 'ta', 'nai', 'pot'], classes: ['u', 'ru', 'suru', 'kuru'], gaps: 'half'};
-  try {
-    const x = JSON.parse(localStorage.getItem('verbTableOptions') || 'null');
-    if (x && Array.isArray(x.forms) && Array.isArray(x.classes) && ['few', 'half', 'all'].includes(x.gaps)) return x;
-  } catch (_) {}
-  return defaults;
+  const defaults = verbDefaults();
+  let x = null;
+  try { x = JSON.parse(localStorage.getItem('verbTableOptions') || 'null'); } catch (_) {}
+  if (!x || typeof x !== 'object') return defaults;
+  const forms = Array.isArray(x.forms) ? VERB_FORMS.map(f => f.key).filter(k => x.forms.includes(k)) : [];
+  const classes = Array.isArray(x.classes) ? VERB_CLASSES.filter(c => x.classes.includes(c)) : [];
+  return {
+    forms: forms.length ? forms : defaults.forms,
+    classes: classes.length ? classes : defaults.classes,
+    gaps: ['few', 'half', 'all'].includes(x.gaps) ? x.gaps : defaults.gaps,
+  };
 }
 let verbOptions = getVerbOptions();
 function saveVerbOptions() { localStorage.setItem('verbTableOptions', JSON.stringify(verbOptions)); }
@@ -546,9 +557,17 @@ function verbProgress() {
   return {filled, correct, total: cells.length};
 }
 function verbTableNext() {
-  // 列的先后照 Core.FORMS 排，不照点开关的先后：取消一种形再点回来，它还在原来那一列
-  const forms = VERB_FORMS.map(f => f.key).filter(k => verbOptions.forms.includes(k));
-  verbTableNow = Core.makeConjTable(verbPool, {forms, classes: verbOptions.classes, gaps: verbOptions.gaps, rows: 8});
+  const make = () => {
+    // 列的先后照 Core.FORMS 排，不照点开关的先后：取消一种形再点回来，它还在原来那一列
+    const forms = VERB_FORMS.map(f => f.key).filter(k => verbOptions.forms.includes(k));
+    return Core.makeConjTable(verbPool, {forms, classes: verbOptions.classes, gaps: verbOptions.gaps, rows: 8});
+  };
+  try {
+    verbTableNow = make();
+  } catch (_) {   // 选项坏了、出表抛错：退回默认选项重出一次
+    verbOptions = verbDefaults();
+    verbTableNow = make();
+  }
   verbAttempts = new Map(); verbReveal = false; renderVerbTable();
 }
 // 一格的答案：有两种说法的（使役被动）都列出来，用「／」隔开；写法里有汉字、又和读音不同的，读音标在汉字上方
@@ -3173,6 +3192,34 @@ async function selfTest() {
         verbTableNext();
         await tick(10);
       }
+      {   // 存坏了的选项（2026-12-05 修）：打开页面时读进来，进动词表照样出得来表、有格子可填
+        const bads = ['{坏', '{"forms":["x"],"classes":["u"],"gaps":"half"}', '{"forms":[],"classes":["u"],"gaps":"half"}',
+          '{"forms":["dict"],"classes":["u"],"gaps":"half"}', '{"forms":["masu"],"classes":["zz"],"gaps":"half"}',
+          '{"forms":"masu","classes":null,"gaps":"x"}', '7', 'null'];
+        const got = [];
+        for (const raw of bads) {
+          localStorage.setItem('verbTableOptions', raw);
+          verbOptions = getVerbOptions();   // 和打开页面时一样读一次
+          verbTableNow = null;
+          tablesPage = 'list';
+          renderTables();
+          click($('pickVerbTable'));
+          await tick(10);
+          const n = tablesStage.querySelectorAll('.vt-input').length;
+          const knownForms = verbOptions.forms.length > 0 && verbOptions.forms.every(k => k !== 'dict' && Core.FORM_KEYS.includes(k));
+          const knownClasses = verbOptions.classes.length > 0 && verbOptions.classes.every(c => ['u', 'ru', 'suru', 'kuru'].includes(c));
+          if (!verbTableNow?.rows.length || !n || !knownForms || !knownClasses) {
+            got.push(`${raw}→${JSON.stringify(verbOptions)} rows=${verbTableNow?.rows.length} inputs=${n}`);
+          }
+        }
+        ck('tables-bad-options', !got.length, got.join(' | '));
+        verbOptions = {forms: ['x'], classes: ['u'], gaps: 'half'};   // 内存里的选项坏了：点「换一张」照样出表，选项回到默认
+        verbTableNow = null;
+        click($('vtNew'));
+        await tick(10);
+        ck('tables-bad-memory', !!verbTableNow?.rows.length && tablesStage.querySelectorAll('.vt-input').length > 0 &&
+          verbOptions.forms.join(',') === 'masu,te,ta,nai,pot', `${JSON.stringify(verbOptions)} rows=${verbTableNow?.rows.length}`);
+      }
       press('Escape');
       await tick(20);
       ck('tables-esc-list', view === 'tables' && tablesPage === 'list', `${view} ${tablesPage}`);
@@ -3185,6 +3232,24 @@ async function selfTest() {
       else localStorage.setItem('verbTableOptions', saved);
       verbOptions = getVerbOptions();
       out.tables = {before, after, inputs: inputs.length};
+      {   // 五十音的选项存坏了也一样：读进来的每一项都认得，进得去、三块都在、格子 104 个
+        const bads = ['{坏', '{"script":"x","mode":"show","amount":"half"}', '{"script":"kata","mode":"zz","amount":"few"}',
+          '{"script":"hira","mode":"type","amount":5}', '[]', '7'];
+        const got = [];
+        for (const raw of bads) {
+          localStorage.setItem('kanaTableOptions', raw);
+          kanaOptions = getKanaOptions();
+          tablesPage = 'list';
+          renderTables();
+          click($('pickKanaTable'));
+          await tick(10);
+          const known = Object.entries(KANA_CHOICES).every(([k, vs]) => vs.includes(kanaOptions[k]));
+          const cells = tablesStage.querySelectorAll('.kt-cell').length;
+          if (!known || tablesStage.querySelectorAll('.kt-section').length !== 3 || cells !== 104) got.push(`${raw}→${JSON.stringify(kanaOptions)} ${cells}`);
+        }
+        ck('kana-bad-options', !got.length, got.join(' | '));
+        tablesPage = 'list';
+      }
       localStorage.setItem('kanaTableOptions', JSON.stringify({script: 'hira', mode: 'show', amount: 'all'}));
       kanaOptions = {script: 'hira', mode: 'show', amount: 'all'};
       click(mTables);   // 鼠标点地图上的入口
@@ -3241,10 +3306,7 @@ async function selfTest() {
       ck('kana-no-record', before === kanaAfter, `${before}→${kanaAfter}`);
       if (savedKana === null) localStorage.removeItem('kanaTableOptions');
       else localStorage.setItem('kanaTableOptions', savedKana);
-      kanaOptions = (() => {
-        const defaults = {script: 'hira', mode: 'show', amount: 'half'};
-        try { return JSON.parse(savedKana) || defaults; } catch (_) { return defaults; }
-      })();
+      kanaOptions = getKanaOptions();
       out.kana = {before, after: kanaAfter, cells: Core.KANA_CELLS.length};
       click(back);
       await tick(OUT_MS + 60);
