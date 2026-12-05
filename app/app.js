@@ -3189,9 +3189,10 @@ async function selfTest() {
         verbOptions = keep;
       }
       {   // 读音（2026-12-05 加）：给出的格子、亮出来的订正，写法有汉字的把读音标在上方；还没答的空格子不露读音。
-          // 不靠随机抽到哪几个词：表里固定放 書く 和 来る（来る 的 き、こ 要看得到），使役被动两种写法都列
+          // 不靠随机抽到哪几个词：表里固定放 書く 和 来る（来る 的 き、こ、く 要看得到），使役被动两种写法都列。
+          // 随机源固定成 0.5，出来是 書く「masu nai imp 空，ba cpass 给」、来る 同样：書く 的使役被动（两种写法）是给出的格子
         const keep = verbOptions, picks = verbPool.filter(v => v.w === '書く' || v.cls === 'kuru');
-        verbOptions = {forms: ['masu', 'nai', 'imp', 'cpass'], classes: ['u', 'kuru'], gaps: 'half'};
+        verbOptions = {forms: ['masu', 'nai', 'ba', 'imp', 'cpass'], classes: ['u', 'kuru'], gaps: 'half'};
         verbTableNow = Core.makeConjTable(picks, {forms: verbOptions.forms, classes: verbOptions.classes, gaps: 'half', rows: 8, random: () => 0.5});
         verbAttempts = new Map();
         verbReveal = false;
@@ -3203,8 +3204,8 @@ async function selfTest() {
           return c.textContent;
         };
         const rts = el => [...el.querySelectorAll('rt')].map(x => x.textContent).join(',');
-        // 每一格该标的读音：書く 的汉字念 か；来る 照形念 き、こ（使役被动两种写法时两个都要有）
-        const want = (row, cell) => (row.verb.cls === 'kuru' ? {masu: 'き', nai: 'こ', imp: 'こ', cpass: 'こ'}[cell.form] : cell.w.map(() => 'か').join(','));
+        // 每一格该标的读音：書く 的汉字念 か；来る 照形念 き、こ、く（使役被动两种写法时两个都要有）
+        const want = (row, cell) => (row.verb.cls === 'kuru' ? {masu: 'き', nai: 'こ', ba: 'く', imp: 'こ', cpass: 'こ'}[cell.form] : cell.w.map(() => 'か').join(','));
         const trs = () => tablesStage.querySelectorAll('.vt-table tbody tr');
         const cellsOf = () => verbTableNow.rows.flatMap((row, ri) => row.cells.map((cell, ci) => ({row, cell, td: trs()[ri]?.querySelectorAll('td')[ci]})));
         const bad = [];
@@ -3218,12 +3219,18 @@ async function selfTest() {
         }
         const shape = verbTableNow.rows.length === 2 && verbTableNow.rows.every(r => r.cells.some(c => c.blank) && r.cells.some(c => !c.blank));
         const layout = verbTableNow.rows.map(r => r.verb.w + ':' + r.cells.map(c => (c.blank ? '空' : '给')).join('')).join(' ');
-        ck('tables-ruby-given', shape && !bad.length, `${layout} ${bad.join(' ')}`);
+        // 硬性要求表里有两种写法的给出格子，而且两种都画出来（只画第一种的旧毛病要在这里过不去）
+        const multi = cellsOf().filter(({cell}) => !cell.blank && cell.w.length > 1).map(({row, cell, td}) => {
+          const g = td && td.querySelector('.vt-given');
+          return {name: `${row.verb.w}${cell.form}`, ok: !!g && plain(g) === cell.w.join('／'), shown: g ? plain(g) : '无'};
+        });
+        const multiOk = multi.length > 0 && multi.every(m => m.ok);
+        ck('tables-ruby-given', shape && multiOk && !bad.length, `${layout} 两种写法:${multi.map(m => `${m.name}=${m.shown}`).join(',') || '无'} ${bad.join(' ')}`);
         const labels = cellsOf().filter(x => x.cell.blank).map(({row, cell, td}) =>
           [td?.querySelector('.vt-input')?.getAttribute('aria-label'), `${row.verb.w} 的 ${Core.FORMS.find(f => f.key === cell.form).name}`]);
         ck('tables-aria', labels.length > 0 && labels.every(([got, want]) => got === want && /^\S+ 的 \S+形$/.test(got)), labels.map(([got]) => got).join(','));
         const inp = tablesStage.querySelector('.vt-input'), at = inp && Number(inp.dataset.vcell);
-        const row0 = inp && verbTableNow.rows[Math.floor(at / 4)], c0 = inp && row0.cells[at % 4];
+        const nf = verbTableNow.forms.length, row0 = inp && verbTableNow.rows[Math.floor(at / nf)], c0 = inp && row0.cells[at % nf];
         if (inp) {
           inp.value = 'まちがい';
           inp.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}));
@@ -3247,7 +3254,7 @@ async function selfTest() {
         const kuru = verbTableNow.rows.find(r => r.verb.cls === 'kuru');
         const kuruTds = kuru && trs()[verbTableNow.rows.indexOf(kuru)].querySelectorAll('td');
         const kuruRt = kuruTds ? [...kuruTds].map(td => rts(td)).join('/') : '无';
-        ck('tables-ruby-reveal', !bad2.length && !over.length && kuruRt === 'き/こ/こ/こ', `${bad2.join(' ')} 出格:${over.join(' ')} 来る:${kuruRt}`);
+        ck('tables-ruby-reveal', !bad2.length && !over.length && kuruRt === 'き/こ/く/こ/こ', `${bad2.join(' ')} 出格:${over.join(' ')} 来る:${kuruRt}`);
         verbOptions = keep;
         verbTableNext();
         await tick(10);
