@@ -1,0 +1,20 @@
+主导的消息：你停下来是对的，那份说明一次给得太大，是我的问题。现在把它切成三段，一段一交。**这件活没有时间限制，可以做很多步、跑很久；每一段做完就交，不要因为「整件事太大」而不动手。**
+
+现在只做第一段：动词变形的规则、词表数据、测试。**这一段不碰页面**（不改 app/app.js、app/index.html、app/style.css）。
+
+第一段要做的（细节照任务说明 spec-B-两张表.md 的第二节第 3 条和第四节第 2 条，下面是这一段的范围）：
+1. 审那份草稿：`C:\Users\qjuna\Documents\Hermes 交办\2026-12-01 看 Linear 能做什么\代码\verb-gap-table` 里的 tools/verbconj.js、tools/data/verbs-table.json、tests/verbconj.test.mjs（只读，当成没审过的草稿）。
+2. 把变形规则搬进 app/core.js（比如 Core.conj(词, 形)，浏览器和 Node 共用，照 core.js 现有的导出方式）。12 种形：辞书形、ます形、ない形、て形、た形、可能形、意志形、ば形、命令形、被动形、使役形、使役被动形。
+3. 测试 tests/conj.test.mjs：草稿原来的 20 条都要过，再补说明第四节第 2 条点名的特例（行く、う 结尾的ない形是 わ、ある 的ない形、看着像二类的一类 帰る 切る 走る 知る 入る 要る、する、来る、勉強する 这类）。
+4. 词表怎么到页面：读清 server.py 的 /api/state（从第 1793 行往下，把它怎么读 content/*.json、交给页面的是不是整个对象读完）和 android/make_web.mjs 第 70 到 110 行，然后在甲（content/ 里一个新文件带新的顶层字段）和乙（app/core.js 里的常量）里选一条，把词表放好。不许改 server.py 和 android/。给核对的人看的字段（JMdict 编号、词性、为什么跳过）留在 tools/data/ 里，写只读脚本 tools/check_verbs.mjs 能从它重新得出页面用的那一份并逐字比对。
+5. 核对，贴数：
+   - 词表里每个词「哪一类」拿 JMdict 按编号重新核一遍（素材库 `C:\Users\qjuna\Documents\课堂笔记\语言学习\0 素材\日语\JMdict\`，只读），贴核了多少、不一样多少。
+   - 和题库对：content/class-grammar.json 里考变形的题，题干里的动词在词表里的，拿你的规则变出来的和题目的答案比，贴比了多少题、不一样多少题，不一样的逐条列出来。
+6. 跑：node --test tests/conj.test.mjs、node --test tests/core.test.mjs（约 90 秒）、node --test tests/focus.test.mjs、node tools/validate.mjs，贴每一项的通过数。
+7. 提交两次（规则和测试一次、词表数据和检查脚本一次），中文提交说明。不合并、不推送。
+
+这一段只许动：app/core.js、tests/conj.test.mjs、词表的数据文件（content/ 或 tools/data/ 里的新文件）、tools/check_verbs.mjs、tools/validate.mjs（只在选甲、要认新字段时）、tests/core.test.mjs（只在必须时，改了要说明为什么）。
+
+交的时候：汇报写到 `C:\Users\qjuna\.claude\jobs\8741b048\tmp\tables1\汇报.md`（改了什么和为什么；量到的数；每项测试的实际数字；提交编号；你替他定了的事；没验证的；你看到的漏洞和这份说明哪里不清楚），全部写完以后在同一个文件夹建一个空文件 完成.txt。第二段（动词表的页面）和第三段（五十音表）我看完第一段再发给你。
+
+临时文件放 `C:\Users\qjuna\.claude\jobs\8741b048\tmp\tables\`。这一段不用起服务、不用开浏览器。

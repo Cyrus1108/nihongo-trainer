@@ -1,0 +1,17 @@
+主导的消息：两张表的四段都收到了，看过图。现在把修好的专注范围并进你的分支，再收三处尾巴。分两批，一批一交；没有时间限制。这是第一批（只做合并）。
+
+第一批：把专注范围的修正并进来
+背景：你的分支 `Cyrus1108/tables-1205` 是接在专注范围的 `af7d330` 后面做的。那之后专注范围在分支 `Cyrus1108/focus-1205` 上又修了七次（到 `403662b`），动的是 `app/app.js`、`app/core.js`、`app/style.css`、`tests/focus.test.mjs`、`tests/core.test.mjs`。你的分支上还没有这些。
+
+1. 在你自己的工作树里（`C:\Users\qjuna\orca\workspaces\日文学习\tables-1205`）跑 `git merge --no-ff Cyrus1108/focus-1205`。不要变基、不要压缩（测试里钉着提交号）。
+2. 有冲突就解：两边的改动都要留。专注范围那边的每一处修正都必须原样在（它们是另一位评审逐条核过的）；你的两张表的代码也都在。拿不准某一处该留哪边，停下来写进汇报，不要猜。
+3. 解完以后核对专注范围的修正一处没丢：`git diff Cyrus1108/focus-1205 HEAD -- app/core.js tests/focus.test.mjs` 里不应该有专注范围相关的差别（`core.js` 里只该多出你的 `conj`、`makeConjTable`、`checkConj`、`KANA` 这些）；`app/app.js` 的差别只该是你的两张表和主界面入口。把这两条 diff 的统计（`--stat`）和你对「只多出我的东西」的判断写进汇报。
+4. 跑，贴每条最后几行的实际输出：
+   - `node --test tests/core.test.mjs`、`node --test tests/focus.test.mjs`、`node --test tests/conj.test.mjs`、`node --test tests/kana.test.mjs`、`node tools/validate.mjs`、`node tools/check_verbs.mjs`。
+   - `node tools/compare_core.mjs --old <b8f4a3e 的 core.js> --log C:\Users\qjuna\.claude\jobs\8741b048\tmp\focus-review\reviews-copy.jsonl --today 2026-12-05`，要「不一样的 0 项」。
+   - 三种页面自检 `?selftest`、`?selftest&placement`、`?selftest&focus`：每次一份干净的 `--data`，**一次只起一个服务，跑完按 PID 关掉再起下一个**（这台电脑内存紧，今天已经因为内存被系统停过两个进程）。贴 ok、完成数、失败的项。
+5. 提交就是那一次合并提交（中文说明），不推送。
+
+规矩同前：测试服务 `python server.py --data <新的临时文件夹> --no-open --port <8951 到 8959>`；只按你自己起的进程编号关进程，命令列进汇报；不联网、不装工具；真的进度文件夹不许读写。
+
+汇报写到 `C:\Users\qjuna\.claude\jobs\8741b048\tmp\tables5\汇报.md`（有没有冲突、每处怎么解的；两条 diff 的统计和判断；每条命令的实际输出；合并提交的编号；没验证的；哪里不清楚；关进程命令），写完在同一个文件夹建空文件 完成.txt。

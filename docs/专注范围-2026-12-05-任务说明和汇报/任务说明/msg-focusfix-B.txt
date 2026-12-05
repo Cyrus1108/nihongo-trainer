@@ -1,0 +1,13 @@
+主导的消息：第一批收到，做得对。第二批两件事，做完提交一次就交；没有时间限制。只动 app/core.js、app/app.js、tests/focus.test.mjs、tests/core.test.mjs（只在必须时）。
+
+1. `fixSel` 收紧。你写的是「开关关着时，在正常交互路径上等价」。口径是开关关着时和 b8f4a3e **逐字同一个算法**，不靠「正常走不到」。改成：开关关着（`focusOn()` 为假）时，`avail` 用 b8f4a3e 原来的那个表达式；只有开关开着时才用你新写的。改完贴出 `git diff b8f4a3e -- app/app.js` 里 `fixSel` 那一段，逐行说明开关关着时走的是哪几行。
+
+2. 说明第四节第 3 条：`focusState` 和 `sessionOf` 是同一件事写了两遍。
+   - 给 `sessionOf` 加一个可选的选项（名字你定，要对得上意思，比如「摸底题也算进 distinct 和 firstOk」）。**不给这个选项时，`sessionOf` 的结果和现在逐字一样。**
+   - `focusState` 只负责从记录里挑出这一组的作答，再调 `sessionOf`；它对外交出的字段和现在一样。
+   - 先读两个函数，把它们现在的差别逐条列出来（哪些字段、什么情况下不一样），写进汇报，再动手。如果差别不止「摸底题计不计入」这一条、合起来会改变任何一边现有的结果，**这一条就停下不做**，把差别写清楚，由主导定。
+   - 证明：`node --test tests/focus.test.mjs`（14 条照旧过，不许为了过而改断言；确实要改哪条先说明为什么）、`node --test tests/core.test.mjs`、`node tools/compare_core.mjs --old <你临时文件夹里的 core-old.js> --log C:\Users\qjuna\.claude\jobs\8741b048\tmp\focus-review\reviews-copy.jsonl --today 2026-12-05`（要「不一样的 0 项」）。再写一小段只读的对比脚本（放你的临时文件夹，不进仓库）：拿那份记录副本，对几个范围各模拟一组专注作答，比改之前（提交 1c6527d 的 core.js，用 `git show 1c6527d:app/core.js` 存出来）和改之后的 `focusState` 交出来的东西，要逐字段一样；贴比了几组、不一样几处。
+
+提交一次（中文提交说明），不合并、不推送。这一批不用起服务、不用开浏览器。
+
+汇报写到 `C:\Users\qjuna\.claude\jobs\8741b048\tmp\focus-fixB\汇报.md`（两处各改了什么；`sessionOf` 和 `focusState` 原来的差别清单；每条命令的实际输出最后几行；提交编号；没验证的；哪里不清楚），写完在同一个文件夹建空文件 完成.txt。第三批（键盘焦点、重复计算、390 宽相叠、提示文案、三种页面自检和截图）我看完再发。
