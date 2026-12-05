@@ -1,2 +1,4 @@
 progress/
 __pycache__/
+# 本机的 MCP 设置，可能带令牌，不进公开仓库（2026-12-06 代码审查）
+.mcp.json
