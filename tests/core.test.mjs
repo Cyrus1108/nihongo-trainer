@@ -3038,7 +3038,7 @@ test('rescueFirst 排序：比值从大到小，间隔 0 当 1；并列先比到
     mk('g-int0-a', 'pD'),  // 11-17 错(int=0->当1, due=11-18) -> overdue=2, gap=1 -> ratio = 2.0, due=11-18
     mk('g-int0-10', 'pE'), // 字符串比较：'g-int0-10' < 'g-int0-a' < 'g-int0-b' < 'g-int1'
     mk('g-top0', 'pF'),    // 11-14 错(int=0->当1, due=11-15) -> overdue=5, gap=1 -> ratio = 5.0 (第一)
-    mk('g-old7', 'pG'),    // int=7, due=11-10 -> overdue=10, gap=7 -> ratio = 10/7 ≈ 1.43 (比值最小，但到期最早)
+    mk('g-old7', 'pG'),    // int=7, due=11-12 -> overdue=8, gap=7 -> ratio = 8/7 ≈ 1.14 (比值最小，但到期最早)
   ];
   const log = [
     // g-old7: 11-01 对(1), 11-02 对(3, due 11-05), 11-05 对(7, due 11-12) -> overdue=8, gap=7 -> 8/7 ≈ 1.14
@@ -3255,6 +3255,45 @@ test('rescueFirst + pointCap 两个都开：先截知识点再分段，第一段
   assert.deepEqual(Core.buildPlan(pool, mid, T, cf, 0).phases.map(p => [p.key, ids(p.items)]), [
     ['rescue', ['a1', 'a2', 'b1']],
     ['review', ['c1', 'd1']],
+  ]);
+});
+
+test('rescueFirst + oneWord：高比值区同词去重后第一段仍取满 K，被跳过的同词题不漏进第三段', () => {
+  const T = '2026-11-25';
+  const pool = [
+    // 同一个词「猫」有两道高比值到期题（due=11-20, overdue=5, int=0 -> ratio=5）
+    wq('cat1', '猫', 'pV'), wq('cat2', '猫', 'pV'),
+    // 另外两个词的高比值到期题（ratio=4、ratio=3）
+    wq('dog1', '犬', 'pV'), wq('bird1', '鳥', 'pV'),
+    // 低比值题：到期更早（due=11-12, int=7 -> overdue=13, ratio=13/7≈1.86），含一道同词「猫」
+    wq('fish1', '魚', 'pV'),
+    wq('cat3', '猫', 'pV'),
+  ];
+  const log = [
+    rx('2026-11-19', 'cat1', false, {t: 1}), rx('2026-11-19', 'cat2', false, {t: 2}),
+    rx('2026-11-20', 'dog1', false, {t: 3}),
+    rx('2026-11-21', 'bird1', false, {t: 4}),
+    rx('2026-11-01', 'fish1', true, {t: 5}), rx('2026-11-02', 'fish1', true, {t: 6}), rx('2026-11-05', 'fish1', true, {t: 7}),
+    rx('2026-11-01', 'cat3', true, {t: 8}), rx('2026-11-02', 'cat3', true, {t: 9}), rx('2026-11-05', 'cat3', true, {t: 10}),
+  ];
+  const cf = {newPerDay: 0, reviewCap: 40, engine: {rescueFirst: 3, oneWord: true}};
+  const plan = Core.buildPlan(pool, log, T, cf, 0);
+  // cat2 在高比值区因同词被跳过，第一段仍取满 K=3（cat1, dog1, bird1）；cat2 和 cat3 都不漏进第三段
+  assert.deepEqual(plan.phases.map(p => [p.key, ids(p.items)]), [
+    ['rescue', ['cat1', 'dog1', 'bird1']],
+    ['review', ['fish1']],
+  ]);
+  // 答完第一段第 1 题后重算，分段与成员不变，被跳过的同词题仍不漏进第三段
+  const mid = log.concat([rx(T, 'cat1', true, {t: 100})]);
+  assert.deepEqual(Core.buildPlan(pool, mid, T, cf, 0).phases.map(p => [p.key, ids(p.items)]), [
+    ['rescue', ['cat1', 'dog1', 'bird1']],
+    ['review', ['fish1']],
+  ]);
+  // 对照：关掉 oneWord 时 cat2 进第一段挤掉 bird1，cat3 和 bird1 进第三段
+  const planOff = Core.buildPlan(pool, log, T, {newPerDay: 0, reviewCap: 40, engine: {rescueFirst: 3, oneWord: false}}, 0);
+  assert.deepEqual(planOff.phases.map(p => [p.key, ids(p.items)]), [
+    ['rescue', ['cat1', 'cat2', 'dog1']],
+    ['review', ['fish1', 'cat3', 'bird1']],
   ]);
 });
 
