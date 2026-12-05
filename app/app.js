@@ -3369,6 +3369,18 @@ async function selfTest() {
         ck('kana-heads', hs.join('|') === ',あ段,い段,う段,え段,お段|,あ段,い段,う段,え段,お段|,ゃ,ゅ,ょ', hs.join('|'));
       }
       ck('kana-show', kanaOptions.mode === 'show' && tablesStage.querySelectorAll('.kt-romaji').length === 104);
+      {   // 五十音表假名用内嵌的 Shippori Mincho 粗体，表头与罗马字不变（2026-12-05 改）
+        const loaded = await document.fonts.load('700 32px "Shippori Mincho"', 'あ');
+        const checked = document.fonts.check('700 32px "Shippori Mincho"', 'あゃ');
+        const gEl = tablesStage.querySelector('.kt-glyph'), hEl = tablesStage.querySelector('.kt-head > span:nth-child(2)'), rEl = tablesStage.querySelector('.kt-romaji');
+        const gFont = gEl ? getComputedStyle(gEl).fontFamily : '', hFont = hEl ? getComputedStyle(hEl).fontFamily : '', rFont = rEl ? getComputedStyle(rEl).fontFamily : '';
+        tablesStage.querySelector('[data-kscript="both"]')?.click();
+        const bEl = tablesStage.querySelector('.kt-both'), bFont = bEl ? getComputedStyle(bEl).fontFamily : '';
+        tablesStage.querySelector('[data-kscript="hira"]')?.click();
+        const isMincho = f => /^["']?Shippori Mincho["']?(,|$)/.test(f.trim());
+        ck('kana-font', loaded.length > 0 && checked && isMincho(gFont) && isMincho(bFont) && !!hFont && !/Shippori/i.test(hFont) && !!rFont && !/Shippori/i.test(rFont),
+          `loaded=${loaded.length} check=${checked} glyph=${gFont} both=${bFont} head=${hFont} romaji=${rFont}`);
+      }
       const amountN = () => tablesStage.querySelectorAll('[data-kamount]').length;
       const amountLabel = [...tablesStage.querySelectorAll('.kt-label')].some(l => l.textContent === '遮多少');
       ck('kana-amount-show', amountN() === 0 && !amountLabel, amountN());   // 「看」不遮，不出「遮多少」
