@@ -581,7 +581,7 @@ function verbFormHTML(cell) {
   }).join('／');
 }
 const verbAnswerHTML = cell => { const h = verbFormHTML(cell); return `<span class="vt-answer${rbCls(h)}">${h}</span>`; };
-function verbCellHTML(cell, index) {
+function verbCellHTML(cell, index, verb) {
   if (cell.skip) return '<span class="vt-skip">—</span>';
   if (!cell.blank) {
     const h = verbFormHTML(cell);
@@ -589,7 +589,8 @@ function verbCellHTML(cell, index) {
   }
   const a = verbAttempts.get(index);
   if (a?.ok) return `<span class="vt-cell"><span class="vt-ok">${esc(a.value)}</span></span>`;
-  const inp = `<input class="vt-input" data-vcell="${index}" aria-label="${esc(cell.form)}" value="${esc(a?.value || '')}" autocomplete="off" autocapitalize="off">`;
+  const label = `${verb.w} 的 ${verbFormName(cell.form)}`;   // 读屏念「書く 的 て形」，不念内部的键
+  const inp = `<input class="vt-input" data-vcell="${index}" aria-label="${esc(label)}" value="${esc(a?.value || '')}" autocomplete="off" autocapitalize="off">`;
   const correction = a?.checked || verbReveal ? verbAnswerHTML(cell) : '';
   const state = a?.checked ? 'is-no' : '';
   return `<span class="vt-cell ${state}">${inp}${correction}</span>`;
@@ -602,7 +603,7 @@ const verbFormName = k => Core.FORMS.find(f => f.key === k)?.name || k;
 // 三类（する、来る）合成一个开关，data-vclass 里用逗号连着
 const VERB_CLASS_TOGGLES = [['u', '一类'], ['ru', '二类'], ['suru,kuru', '三类']];
 function verbRowHTML(row, ri, forms) {
-  const cells = row.cells.map(cell => `<td>${verbCellHTML(cell, ri * forms.length + forms.indexOf(cell.form))}</td>`).join('');
+  const cells = row.cells.map(cell => `<td>${verbCellHTML(cell, ri * forms.length + forms.indexOf(cell.form), row.verb)}</td>`).join('');
   return `<tr><th scope="row" class="vt-dict"><span class="vt-word">${esc(row.verb.w)}</span><span class="vt-zhread">${esc(row.verb.r)} · ${esc(row.verb.zh)}</span></th>${cells}</tr>`;
 }
 function renderVerbTable() {
@@ -661,7 +662,7 @@ function renderVerbTable() {
     el.addEventListener('compositionstart', () => { el.dataset.composing = '1'; });
     el.addEventListener('compositionend', () => { el.dataset.composing = ''; });
     el.addEventListener('keydown', e => {
-      if (e.key !== 'Enter' || e.isComposing || el.dataset.composing === '1') return;
+      if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || el.dataset.composing === '1') return;
       e.preventDefault();
       gradeVerbCell(el);
     });
@@ -679,6 +680,7 @@ function gradeVerbCell(el) {
   box.classList.toggle('is-no', !ok && !!value.trim());
   if (!ok && value.trim() && !box.querySelector('.vt-answer')) box.insertAdjacentHTML('beforeend', verbAnswerHTML(cell));
   if (ok) {
+    box.querySelector('.vt-answer')?.remove();   // 先答错、再改对：红色的订正拿掉，和重画出来的一样
     const s = document.createElement('span');
     s.className = 'vt-ok';
     s.textContent = value;
@@ -815,7 +817,7 @@ function renderKanaTable() {
     inp.addEventListener('compositionstart', () => { inp.dataset.composing = '1'; });
     inp.addEventListener('compositionend', () => { inp.dataset.composing = ''; });
     inp.addEventListener('keydown', e => {
-      if (e.key !== 'Enter' || e.isComposing || inp.dataset.composing === '1') return;
+      if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || inp.dataset.composing === '1') return;
       e.preventDefault();
       gradeKana(inp);
     });
@@ -831,6 +833,7 @@ function gradeKana(inp) {
   const box = inp.closest('.kt-cell');
   box.classList.toggle('is-no', !ok && !!value.trim());
   if (ok) {
+    box.querySelector('.kt-answer')?.remove();   // 先答错、再改对：红色的答案拿掉，和重画出来的一样
     const s = document.createElement('span');
     s.className = 'kt-confirm';
     s.textContent = value;
@@ -3096,6 +3099,20 @@ async function selfTest() {
         const p = verbProgress();
         ck('tables-grade', !!tablesStage.querySelector('.vt-ok') && tablesStage.querySelectorAll('.vt-answer').length > 0 && p.filled === 2 && p.correct === 1,
           JSON.stringify(p));
+        if (second) {   // 答错的那一格：组字时的回车不判；再改对，红色订正拿掉，和重画出来的一样（2026-12-05 加）
+          const id2 = Number(second.dataset.vcell), n = verbTableNow.forms.length, cell2 = verbTableNow.rows[Math.floor(id2 / n)].cells[id2 % n];
+          const td2 = second.closest('td'), tdAt = [...tablesStage.querySelectorAll('.vt-table tbody td')].indexOf(td2);
+          const ime = new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true});
+          Object.defineProperty(ime, 'keyCode', {get: () => 229});   // 安卓软键盘和一些输入法组字时按回车，给的是 229
+          second.value = cell2.w[0];
+          second.dispatchEvent(ime);
+          ck('tables-ime-enter', second.isConnected && verbAttempts.get(id2)?.value === 'まちがい', JSON.stringify(verbAttempts.get(id2)));
+          second.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}));
+          const live = td2.innerHTML;
+          renderVerbTable();
+          const again = tablesStage.querySelectorAll('.vt-table tbody td')[tdAt]?.innerHTML;
+          ck('tables-right-after-wrong', !td2.querySelector('.vt-answer') && !!td2.querySelector('.vt-ok') && live === again, `${live} ‖ ${again}`);
+        }
       } else ck('tables-grade', false, `inputs=${inputs.length}`);
       click($('vtReveal'));
       await tick(10);
@@ -3162,6 +3179,9 @@ async function selfTest() {
         const shape = verbTableNow.rows.length === 2 && verbTableNow.rows.every(r => r.cells.some(c => c.blank) && r.cells.some(c => !c.blank));
         const layout = verbTableNow.rows.map(r => r.verb.w + ':' + r.cells.map(c => (c.blank ? '空' : '给')).join('')).join(' ');
         ck('tables-ruby-given', shape && !bad.length, `${layout} ${bad.join(' ')}`);
+        const labels = cellsOf().filter(x => x.cell.blank).map(({row, cell, td}) =>
+          [td?.querySelector('.vt-input')?.getAttribute('aria-label'), `${row.verb.w} 的 ${Core.FORMS.find(f => f.key === cell.form).name}`]);
+        ck('tables-aria', labels.length > 0 && labels.every(([got, want]) => got === want && /^\S+ 的 \S+形$/.test(got)), labels.map(([got]) => got).join(','));
         const inp = tablesStage.querySelector('.vt-input'), at = inp && Number(inp.dataset.vcell);
         const row0 = inp && verbTableNow.rows[Math.floor(at / 4)], c0 = inp && row0.cells[at % 4];
         if (inp) {
@@ -3299,6 +3319,20 @@ async function selfTest() {
         }
         const kp = kanaProgress();
         ck('kana-grade', !!tablesStage.querySelector('.kt-confirm') && !!tablesStage.querySelector('.kt-answer') && kp.correct === 1, JSON.stringify(kp));
+        if (wrong) {   // 答错的那一格：组字时的回车不判；再改对，红色答案拿掉，和重画出来的一样（2026-12-05 加）
+          const wid = wrong.dataset.kinput, wcell = Core.KANA_CELLS.find(c => c.id === wid), slot = wrong.closest('.kt-slot');
+          const slotAt = [...tablesStage.querySelectorAll('.kt-slot')].indexOf(slot);
+          const ime = new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true});
+          Object.defineProperty(ime, 'keyCode', {get: () => 229});
+          wrong.value = wcell.romaji[0];
+          wrong.dispatchEvent(ime);
+          ck('kana-ime-enter', wrong.isConnected && kanaAttempts.get(wid)?.value === 'wrong', JSON.stringify(kanaAttempts.get(wid)));
+          wrong.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}));
+          const live = slot.innerHTML;
+          renderKanaTable();
+          const again = tablesStage.querySelectorAll('.kt-slot')[slotAt]?.innerHTML;
+          ck('kana-right-after-wrong', !slot.querySelector('.kt-answer') && !!slot.querySelector('.kt-confirm') && live === again, `${live} ‖ ${again}`);
+        }
       } else ck('kana-grade', false, '没有输入格');
       click($('ktRenew'));
       ck('kana-renew', kanaAttempts.size === 0 && kanaSelected.size > 0);
