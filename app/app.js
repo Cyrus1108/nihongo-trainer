@@ -3821,7 +3821,9 @@ async function selfTest() {
           const isNew = it => ks[it.id] === 'normal' && !state0.has(it.id);
           const inPlan = its.filter(it => day0.ids.has(it.id)).length;
           const newIn = its.filter(it => isNew(it) && day0.ids.has(it.id)).length, newOut = its.filter(it => isNew(it) && !day0.ids.has(it.id)).length;
-          return {pts, len, probePt, g, counts, inPlan, newIn, newOut, ok: counts.normal > 0 && counts.drill > 0 && counts.place > 0 && inPlan > 0};
+          // 「普通新题」要的是没学过的普通题：种子里到期的复习也记作普通，不算数
+          return {pts, len, probePt, g, counts, inPlan, newIn, newOut, has: {normal: newIn + newOut > 0, drill: counts.drill > 0, place: counts.place > 0},
+            ok: newIn + newOut > 0 && counts.drill > 0 && counts.place > 0 && inPlan > 0};
         };
         const tried = []; let basic = null;
         search: for (const o of LEN_OPTS) for (const fp of freshCands) for (const pp of probeCands) {
@@ -3839,7 +3841,9 @@ async function selfTest() {
         const expKinds = expected.kinds;
         const kindCounts = chosen ? chosen.counts : {normal: 0, drill: 0, place: 0};
         const kindLabels = {normal: '普通新题', drill: '加练题', place: '摸底题'};
-        const missingKinds = chosen ? [] : Object.keys(kindLabels).filter(k => !tried.some(c => c.counts[k]));
+        const missingKinds = chosen ? [] : Object.keys(kindLabels).filter(k => !tried.some(c => c.has[k]));
+        // 试过的组里各缺什么（几组没有普通新题、加练、摸底、本来在课表里的题）
+        const triedMiss = {normal: tried.filter(c => !c.has.normal).length, drill: tried.filter(c => !c.has.drill).length, place: tried.filter(c => !c.has.place).length, inPlan: tried.filter(c => !c.inPlan).length};
         const expIds = Object.keys(expKinds);
         const placeFresh = expIds.filter(id => expKinds[id] === 'place').every(id => !usedWords.has(Core.wordKey(itemById.get(id))));
         const targetKindsOk = !!chosen && historyItems.length === 5 && expKinds[historyItems[0].id] === 'normal' && expKinds[historyItems[3].id] === 'drill' && placeFresh;
@@ -3850,7 +3854,7 @@ async function selfTest() {
         const makeup = Object.fromEntries(Object.keys(kindLabels).map(k => [k, {n: kindCounts[k] || 0, packs: packsOf(k), inPlan: inPlanOf(k), outPlan: (kindCounts[k] || 0) - inPlanOf(k)}]));
         ck('fp-setup', setupOk, missingKinds.length ? `缺少：${missingKinds.map(k => kindLabels[k]).join('、')}（试了 ${tried.length} 组）` :
           !chosen ? `试了 ${tried.length} 组，没有一组三类齐又有本来在今天课表里的题` :
-          `指定题型=${targetKindsOk} 范围=${testPoints.join(',')} 长度=${lenOpt} 组成=${JSON.stringify(makeup)} 课表里的新题=${chosen.newIn} 超出课表的新题=${chosen.newOut} tiers=${JSON.stringify(expected.tiers)} 试了 ${tried.length} 组`);
+          `指定题型=${targetKindsOk} 范围=${testPoints.join(',')} 长度=${lenOpt} 组成=${JSON.stringify(makeup)} 课表里的新题=${chosen.newIn} 超出课表的新题=${chosen.newOut} tiers=${JSON.stringify(expected.tiers)} 试了 ${tried.length} 组，其中缺的组数 ${JSON.stringify(triedMiss)}`);
         // 进自选练习 -> 选专注范围
         ck('fp-entry', !eCustom.disabled, $('eCustomA').textContent);
         click(eCustom); await tick(OUT_MS + 60);
@@ -3994,7 +3998,7 @@ async function selfTest() {
         ck('fp-storage', !!savedFs && testPoints.every(pid => savedFs.points.includes(pid)) &&
           dirty.lessons.length === (testLesson ? 1 : 0) && dirty.groups.length === (testGroup ? 1 : 0) && dirty.levels.length === 0 && dirty.points.length === 0, JSON.stringify({savedFs, dirty}));
         out.focusPick = {ok: setupOk && focusChecks.filter(c => c.ok).length === focusChecks.length, checks: focusChecks.slice(), counts: kindCounts, recs: diskAfter.length, normal: normalCount, drill: kindCounts.drill, place: kindCounts.place,
-          scope: testPoints, len: lenOpt, makeup, newIn: chosen ? chosen.newIn : 0, newOut: chosen ? chosen.newOut : 0, tried: tried.length, dayKept, halfKept,
+          scope: testPoints, len: lenOpt, makeup, newIn: chosen ? chosen.newIn : 0, newOut: chosen ? chosen.newOut : 0, tried: tried.length, triedMiss, dayKept, halfKept,
           fallback: sel.scope === 'all', halfBlocked: go.disabled || dayState() === 'done'};
       } finally {
         log = keep.log; pickRecs = keep.pickRecs; extra = keep.extra; dayMin = keep.dayMin;
