@@ -534,10 +534,21 @@ function verbTableNext() {
   verbTableNow = Core.makeConjTable(verbPool, {forms: verbOptions.forms, classes: verbOptions.classes, gaps: verbOptions.gaps, rows: 8});
   verbAttempts = new Map(); verbReveal = false; renderVerbTable();
 }
+// 一格的答案：有两种说法的（使役被动）都列出来，用「／」隔开；写法里有汉字、又和读音不同的，读音标在汉字上方
+// （Core.rubyParts 拆送假名，读音只落在汉字上；拆不开就整个词标）。给出的格子和亮出来的订正都用它，还没答的空格子不用
+function verbFormHTML(cell) {
+  return cell.w.map((w, i) => {
+    const r = cell.r[i];
+    if (!r || w === r || !/[㐀-鿿々〆ヶ]/.test(w)) return esc(w);
+    const parts = Core.rubyParts(w, r);
+    return parts ? parts.map(([k, y]) => (y ? `<ruby>${esc(k)}<rt>${esc(y)}</rt></ruby>` : esc(k))).join('') : `<ruby>${esc(w)}<rt>${esc(r)}</rt></ruby>`;
+  }).join('／');
+}
+const verbAnswerHTML = cell => { const h = verbFormHTML(cell); return `<span class="vt-answer${rbCls(h)}">${h}</span>`; };
 function verbCellHTML(cell, index) {
   if (cell.skip) return '<span class="vt-skip">—</span>';
-  if (!cell.blank) return `<span class="vt-given">${esc(cell.w[0])}</span>`;
-  const a = verbAttempts.get(index), correction = a?.ok ? '' : a?.checked || verbReveal ? `<span class="vt-answer">${esc(cell.w.join('／'))}</span>` : '';
+  if (!cell.blank) { const h = verbFormHTML(cell); return `<span class="vt-given${rbCls(h)}">${h}</span>`; }
+  const a = verbAttempts.get(index), correction = a?.ok ? '' : a?.checked || verbReveal ? verbAnswerHTML(cell) : '';
   const inp = a?.ok ? `<span class="vt-ok">${esc(a.value)}</span>` : `<input class="vt-input" data-vcell="${index}" aria-label="${esc(cell.form)}" value="${esc(a?.value || '')}" autocomplete="off" autocapitalize="off">`;
   return `<span class="vt-cell ${a?.ok ? 'is-ok' : a?.checked ? 'is-no' : ''}">${inp}${correction}</span>`;
 }
@@ -564,7 +575,7 @@ function gradeVerbCell(el) {
   const i=Number(el.dataset.vcell), row=Math.floor(i/verbTableNow.forms.length), col=i%verbTableNow.forms.length, cell=verbTableNow.rows[row]?.cells[col]; if(!cell)return;
   const value=el.value, ok=Core.checkConj(cell,value); verbAttempts.set(i,{value,ok,checked:true});
   const box=el.closest('.vt-cell'); box.classList.toggle('is-ok',ok); box.classList.toggle('is-no',!ok&&!!value.trim());
-  const answer=box.querySelector('.vt-answer'); if(!ok&&value.trim()&&!answer){const a=document.createElement('span');a.className='vt-answer';a.textContent=cell.w.join('／');box.append(a);}
+  const answer=box.querySelector('.vt-answer'); if(!ok&&value.trim()&&!answer)box.insertAdjacentHTML('beforeend',verbAnswerHTML(cell));
   if(ok){const s=document.createElement('span');s.className='vt-ok';s.textContent=value;el.replaceWith(s);}
   const p=verbProgress(), count=$('vtCount');if(count)count.innerHTML=`填了 <b>${p.filled}</b> 格 · 对了 <b>${p.correct}</b> 格`;
 }
@@ -584,7 +595,7 @@ function kanaCellHTML(cell,label){
   if(kanaOptions.mode==='type'&&selected){if(a?.ok)return `<span class="kt-cell is-ok"><span class="kt-glyph">${kanaGlyph(cell)}</span><span class="kt-confirm">${esc(a.value)}</span></span>`;return `<span class="kt-cell ${a?.checked?'is-no':''}"><span class="kt-glyph">${kanaGlyph(cell)}</span><input class="kt-input" data-kinput="${esc(cell.id)}" value="${esc(a?.value||'')}" aria-label="${esc(label)}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">${a?.checked?`<span class="kt-answer">${esc(cell.romaji.join(' / '))}</span>`:''}</span>`;}
   return `<span class="kt-cell"><span class="kt-glyph">${kanaGlyph(cell)}</span><span class="kt-romaji">${esc(cell.romaji[0])}</span></span>`;
 }
-function kanaGridHTML(title,rows,cols){const heads=cols===5?['あ段','い段','う段','え段','お段']:['ゃ段','ゅ段','ょ段'];return `<section class="kt-section"><h2>${title}</h2><div class="kt-grid" style="--cols:${cols}" role="table" aria-label="${title}"><div class="kt-row kt-head" role="row"><span role="columnheader"></span>${heads.map(x=>`<span role="columnheader">${x}</span>`).join('')}</div>${rows.map(row=>`<div class="kt-row" role="row"><span class="kt-rowname" role="rowheader">${row.name}</span>${row.cells.map((c,i)=>`<span class="kt-slot" role="cell">${kanaCellHTML(c,`${row.name} ${heads[i]||''}`)}</span>`).join('')}</div>`).join('')}</div></section>`;}
+function kanaGridHTML(title,rows,cols){const heads=cols===5?['あ段','い段','う段','え段','お段']:['ゃ','ゅ','ょ'];return `<section class="kt-section"><h2>${title}</h2><div class="kt-grid" style="--cols:${cols}" role="table" aria-label="${title}"><div class="kt-row kt-head" role="row"><span role="columnheader"></span>${heads.map(x=>`<span role="columnheader">${x}</span>`).join('')}</div>${rows.map(row=>`<div class="kt-row" role="row"><span class="kt-rowname" role="rowheader">${row.name}</span>${row.cells.map((c,i)=>`<span class="kt-slot" role="cell">${kanaCellHTML(c,`${row.name} ${heads[i]||''}`)}</span>`).join('')}</div>`).join('')}</div></section>`;}
 function renderKanaTable(){
   const progress=kanaProgress(),seion=Core.KANA.seion;
   tablesTitle.textContent='五十音表';
@@ -2834,6 +2845,52 @@ async function selfTest() {
       } else ck('tables-grade', false, `inputs=${inputs.length}`);
       click($('vtReveal')); await tick(10); ck('tables-reveal', verbReveal);
       click($('vtNew')); await tick(10); ck('tables-new', !verbReveal && !!verbTableNow);
+      {   // 只选一种形（2026-12-05 修）：每一行都空一格。原来空格档「少」「一半」时算出 0 格，整张表一格不空
+        const keep = verbOptions;
+        for (const gaps of ['few', 'half']) {
+          verbOptions = {forms: ['masu'], classes: ['u', 'ru', 'suru', 'kuru'], gaps}; verbTableNext(); await tick(10);
+          const rowsN = verbTableNow.rows.filter(r => r.cells.some(c => !c.skip)).length, inN = tablesStage.querySelectorAll('.vt-input').length;
+          ck(`tables-one-form-${gaps}`, rowsN > 0 && inN === rowsN && verbTableNow.blankCount === rowsN, `rows=${rowsN} inputs=${inN} blanks=${verbTableNow.blankCount}`);
+        }
+        verbOptions = keep;
+      }
+      {   // 读音（2026-12-05 加）：给出的格子、亮出来的订正，写法有汉字的把读音标在上方；还没答的空格子不露读音。
+          // 不靠随机抽到哪几个词：表里固定放 書く 和 来る（来る 的 き、こ 要看得到），使役被动两种写法都列
+        const keep = verbOptions, picks = verbPool.filter(v => v.w === '書く' || v.cls === 'kuru');
+        verbOptions = {forms: ['masu', 'nai', 'imp', 'cpass'], classes: ['u', 'kuru'], gaps: 'half'};
+        verbTableNow = Core.makeConjTable(picks, {forms: verbOptions.forms, classes: verbOptions.classes, gaps: 'half', rows: 8, random: () => 0.5});
+        verbAttempts = new Map(); verbReveal = false; renderVerbTable(); await tick(10);
+        const plain = el => { const c = el.cloneNode(true); c.querySelectorAll('rt').forEach(x => x.remove()); return c.textContent; };
+        const rts = el => [...el.querySelectorAll('rt')].map(x => x.textContent).join(',');
+        // 每一格该标的读音：書く 的汉字念 か；来る 照形念 き、こ（使役被动两种写法时两个都要有）
+        const want = (row, cell) => (row.verb.cls === 'kuru' ? {masu: 'き', nai: 'こ', imp: 'こ', cpass: 'こ'}[cell.form] : cell.w.map(() => 'か').join(','));
+        const cellsOf = () => verbTableNow.rows.flatMap((row, ri) => row.cells.map((cell, ci) => ({row, cell, td: tablesStage.querySelectorAll('.vt-table tbody tr')[ri]?.querySelectorAll('td')[ci]})));
+        const bad = [];
+        for (const {row, cell, td} of cellsOf()) {
+          const g = td && td.querySelector('.vt-given');
+          if (cell.blank) { if (!td || !td.querySelector('.vt-input') || td.querySelector('rt')) bad.push(`空格 ${row.verb.w}${cell.form}`); }
+          else if (!g || !g.classList.contains('rb') || plain(g) !== cell.w.join('／') || rts(g) !== want(row, cell)) bad.push(`给出 ${row.verb.w}${cell.form}:${g ? plain(g) + '|' + rts(g) : '无'}`);
+        }
+        const shape = verbTableNow.rows.length === 2 && verbTableNow.rows.every(r => r.cells.some(c => c.blank) && r.cells.some(c => !c.blank));
+        ck('tables-ruby-given', shape && !bad.length, `${verbTableNow.rows.map(r => r.verb.w + ':' + r.cells.map(c => (c.blank ? '空' : '给')).join('')).join(' ')} ${bad.join(' ')}`);
+        const inp = tablesStage.querySelector('.vt-input'), at = inp && Number(inp.dataset.vcell), c0 = inp && verbTableNow.rows[Math.floor(at / 4)].cells[at % 4];
+        if (inp) { inp.value = 'まちがい'; inp.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true})); }
+        const a0 = inp && inp.closest('.vt-cell')?.querySelector('.vt-answer');
+        ck('tables-ruby-wrong', !!a0 && a0.classList.contains('rb') && plain(a0) === c0.w.join('／') && rts(a0) === want(verbTableNow.rows[Math.floor(at / 4)], c0) && tablesStage.querySelectorAll('.vt-answer').length === 1,
+          a0 ? `${plain(a0)}|${rts(a0)}` : '没有订正');
+        click($('vtReveal')); await tick(10);
+        const bad2 = [], over = [];
+        for (const {row, cell, td} of cellsOf()) {   // 订正都标上读音；读音不出格子、不压到输入框上
+          const a = td && td.querySelector('.vt-answer');
+          if (cell.blank && (!a || !a.classList.contains('rb') || plain(a) !== cell.w.join('／') || rts(a) !== want(row, cell))) bad2.push(`${row.verb.w}${cell.form}:${a ? plain(a) + '|' + rts(a) : '无'}`);
+          const tb = td.getBoundingClientRect(), ib = td.querySelector('.vt-input')?.getBoundingClientRect();
+          for (const rt of td.querySelectorAll('rt')) { const b = rt.getBoundingClientRect(); if (b.top < tb.top - .5 || b.bottom > tb.bottom + .5 || (ib && b.top < ib.bottom - .5)) over.push(`${row.verb.w}${cell.form}`); }
+        }
+        const kuru = verbTableNow.rows.find(r => r.verb.cls === 'kuru'), kuruTds = kuru && [...tablesStage.querySelectorAll('.vt-table tbody tr')][verbTableNow.rows.indexOf(kuru)].querySelectorAll('td');
+        ck('tables-ruby-reveal', !bad2.length && !over.length && !!kuruTds && [...kuruTds].map(td => rts(td)).join('/') === 'き/こ/こ/こ',
+          `${bad2.join(' ')} 出格:${over.join(' ')} 来る:${kuruTds ? [...kuruTds].map(td => rts(td)).join('/') : '无'}`);
+        verbOptions = keep; verbTableNext(); await tick(10);
+      }
       press('Escape'); await tick(20); ck('tables-esc-list', view === 'tables' && tablesPage === 'list', `${view} ${tablesPage}`);
       press('Escape'); await tick(OUT_MS + 60); ck('tables-esc-map', view === 'map' && shown === 'map' && scrollY === 0, `${view} ${shown} ${scrollY}`);   // 两张表之间照旧回列表，列表再返回回到地图（最上面）
       const after=(await (await fetch('/api/state')).json()).log.length;
@@ -2844,6 +2901,7 @@ async function selfTest() {
       localStorage.setItem('kanaTableOptions',JSON.stringify({script:'hira',mode:'show',amount:'all'}));kanaOptions={script:'hira',mode:'show',amount:'all'};
       click(mTables);await tick(OUT_MS+40);click($('pickKanaTable'));await tick(20);   // 鼠标点地图上的入口
       ck('kana-entry',tablesPage==='kana'&&tablesStage.querySelectorAll('.kt-section').length===3&&Core.KANA_CELLS.length===104);
+      {const hs=[...tablesStage.querySelectorAll('.kt-section .kt-head')].map(h=>[...h.children].map(x=>x.textContent).join(','));ck('kana-heads',hs.join('|')===',あ段,い段,う段,え段,お段|,あ段,い段,う段,え段,お段|,ゃ,ゅ,ょ',hs.join('|'));}   // 拗音那一块的列名是 ゃ ゅ ょ，不叫「段」（2026-12-05 改）
       ck('kana-show',kanaOptions.mode==='show'&&tablesStage.querySelectorAll('.kt-romaji').length===104);
       ck('kana-amount-show',tablesStage.querySelectorAll('[data-kamount]').length===0&&![...tablesStage.querySelectorAll('.kt-label')].some(l=>l.textContent==='遮多少'),tablesStage.querySelectorAll('[data-kamount]').length);   // 「看」不遮，不出「遮多少」
       tablesStage.querySelector('[data-kmode="cover"]').click();ck('kana-amount-cover',tablesStage.querySelectorAll('[data-kamount]').length===3&&!!$('ktRenew'),tablesStage.querySelectorAll('[data-kamount]').length);const covered=tablesStage.querySelector('[data-kcover]');
