@@ -34,6 +34,11 @@ const vDone = $('vDone'), barDone = $('barDone'), vCombo = $('vCombo'), vStreak 
       endProg = $('endProg'), cbList = $('cbList'), longRow = $('longRow'),
       sNo = $('sNo'), sName = $('sName'), picks = $('picks'), fpicks = $('fpicks'), lockin = $('lockin'), lkKind = $('lkKind'), lkBg = $('lkBg'), lkTitle = $('lkTitle'), lkMin = $('lkMin'),
       launchEl = $('launch'), lVeil = $('lVeil'), lPlate = $('lPlate'), lFlash = $('lFlash'), lStripe = $('lStripe'), lTitle = $('lTitle'), lNums = $('lNums'), lChips = $('lChips');
+// 错题诊所的两个入口（2026-12-05）：主界面一个（和摸底、加练同一种按钮，排在它们后面），结算一个（和「再来一组」同一种按钮，排在它前面）。
+// index.html 不动，照现成的样子在这里造出来；平时都藏着，开了才露出来
+eDrill.insertAdjacentHTML('afterend', '<button class="entry in x" id="eClinic" type="button" hidden><span class="e-name" id="eClinicName"><span class="nw">错题</span><span class="nw">诊所</span></span><span class="e-meta"><span class="read" id="eClinicA"></span></span></button>');
+moreBtn.insertAdjacentHTML('beforebegin', '<button class="btn" id="toClinic" type="button" hidden></button>');
+const eClinic = $('eClinic'), toClinicBtn = $('toClinic');
 
 /* ---------- 台词 ----------
    同一个场合有几种说法（v），轮着来：每天从不同的一句开始，同一句不连着出现（pickLine）。2026-11-13 他要的：换阶段、通关、结束多一些变化。
@@ -414,7 +419,7 @@ function speakQ(rate) {
 /* ---------- 事件横幅：进场、停留、退场，任何输入都能跳过 ---------- */
 let bAnims = [], bTimers = [];
 function skipBanner() { bTimers.forEach(clearTimeout); bTimers = []; bAnims.forEach(a => a.cancel()); bAnims = []; }
-// e：{t 标题, ja, zh, acc 'hot'|'ok', tag 读数, roll 会变的读数 [前缀, 旧值, 新值, 后缀], seal 四字印章, short 短横幅, clip 配音名, chime 响哪一段奖励音：'levelup' 升级、'combo' 连对}
+// e：{t 标题, tHtml 标题的写死的 HTML（只有诊所横幅用，有它就不用 t）, ja, zh, acc 'hot'|'ok', tag 读数, roll 会变的读数 [前缀, 旧值, 新值, 后缀], seal 四字印章, short 短横幅, clip 配音名, chime 响哪一段奖励音：'levelup' 升级、'combo' 连对}
 function fire(e) {
   skipBanner();
   const acc = e.acc || 'hot';
@@ -422,7 +427,8 @@ function fire(e) {
   banner.style.setProperty('--acc', `var(--${acc})`);
   banner.style.setProperty('--acc2', `var(--${acc}2)`);
   banner.style.setProperty('--on', `var(--on-${acc})`);
-  bTitle.textContent = e.t; bJa.textContent = e.ja;
+  if (e.tHtml) bTitle.innerHTML = e.tHtml; else bTitle.textContent = e.t || '';   // tHtml 只有诊所横幅用，是写死的字
+  bJa.textContent = e.ja || ''; bJa.hidden = !e.ja;
   if (e.roll && String(e.roll[1]) !== String(e.roll[2])) {   // 读数先显示旧值，落定约 0.35 秒后当面变成新值
     const [pre, from, to, post] = e.roll, n = document.createElement('b');
     n.className = 'n'; n.textContent = from;
@@ -447,7 +453,7 @@ function fire(e) {
   }
   sfx.banner(e);
   bTimers.push(setTimeout(() => sfx.bannerOut(), T * .86));   // 退场的一声：和横幅开始收起对着；他跳过横幅时连这一声一起取消
-  say(e.ja, e.zh, e.clip);
+  if (!e.silent) say(e.ja, e.zh, e.clip);
 }
 
 /* ---------- 小反馈 ---------- */
@@ -850,11 +856,20 @@ function gradeKana(inp) {
   if (count) count.innerHTML = `打了 <b>${p.filled}</b> 格 · 对了 <b>${p.correct}</b> 格`;
 }
 // mode：'day' 今天的课表；'place' 摸底的一组；'drill' 加练的一组；'custom' 自选练习的一组（就是按他选的范围和技能来的加练，记录同样带 drill: 1）；
-// 'focus' 学习页「练这 N 题」的一组（也是加练，记录带 drill: 1）；'focusPick' 专注范围的一组（按这一组开始时的档位逐题决定普通、drill: 1 或 place: 1）。
-// 是不是加练一律问 inDrill()（不含 focusPick，专注范围逐题问 focusKind(it)）。
+// 'focus' 学习页「练这 N 题」的一组（也是加练，记录带 drill: 1）；'focusPick' 专注范围的一组（按这一组开始时的档位逐题决定普通、drill: 1 或 place: 1）；
+// 'clinic' 错题诊所的一组（一道一道先看学习页再练，答错不重问，开始问这一道时按 Core.clinicState 定 normal 或 drill: 1）。
+// 是不是加练一律问 inDrill()（不含 focusPick 和 clinic）。
 // 做一组时 plan 和 sess 换成这一组的，今天课表的留在 dayPlan、daySess。
 let mode = 'day', group = null, dayPlan = plan, daySess = null, drillRound = 0, groupFired = false;
+let clinicRun = null;   // 错题诊所这一趟：{items, idx, step, curKind, results, done}。step 为真：现在看的学习页是诊所自己打开的那一道
 const inDrill = () => mode === 'drill' || mode === 'custom' || mode === 'focus';
+// 正在看诊所自己打开的那一道的学习页（或从它点进去的页）：确认键是「练这一道」，返回回主界面。做题时从上一题那一条进的学习页不算，照旧
+// 诊所打开那一下的横幅标题。CLINIC_BANNER 是纯文字（自检比它）；CLINIC_BANNER_HTML 是写死的同一句，「错题诊所」包在 .nw 里，窄屏折行只折在冒号后面
+// 只有这一个横幅用 tHtml，里面只放写死的字，不拼题库或作答里的内容
+const CLINIC_BANNER = '隐藏关卡：错题诊所';
+const CLINIC_BANNER_HTML = '隐藏关卡：<span class="nw">错题诊所</span>';
+const inClinicStep = () => mode === 'clinic' && !!clinicRun && !clinicRun.done && !!clinicRun.step;
+const clinicKind = () => (mode === 'clinic' && clinicRun ? clinicRun.curKind : null);
 const focusKind = it => (mode === 'focusPick' && group && group.kinds && it ? group.kinds[it.id] || 'normal' : null);
 const inPlanPlace = it => !!(mode === 'day' && it && Array.isArray(dayPlan.probes) && dayPlan.probes.includes(it.id));
 // view：现在在哪一屏，'home' 主界面、'steps' 自选练习的三步、'map' 知识点地图、'play' 做题页
@@ -883,6 +898,27 @@ function planCfg() {
     ? Object.assign({}, cfg, {engine: Object.assign({}, cfg.engine, {placePerDay: 0})})
     : cfg;
 }
+function clinicNow() {
+  if (!accepts.has('drill') || !Core.clinicOf(cfg && cfg.engine)) {
+    return {n: 0, wrongs: 0, open: false, openedAt: null, items: [], kinds: {}};
+  }
+  return Core.clinicState(pool(), log, today, cfg);
+}
+function clinicSess() {
+  const r = clinicRun;
+  if (!r) return {phases: [], cur: -1, total: 0, cleared: 0, combo: 0, answered: 0, distinct: 0, firstOk: 0, wrongItems: [], done: false};
+  let combo = 0; for (let i = r.results.length - 1; i >= 0 && r.results[i].ok; i--) combo++;
+  const firstOk = r.results.filter(x => x.ok).length;
+  const queue = r.done || !r.items[r.idx] ? [] : [r.items[r.idx]];
+  return {
+    phases: [{key: 'clinic', name: '错题诊所', total: r.items.length, cleared: r.results.length, queue}],
+    cur: queue.length ? 0 : -1,
+    total: r.items.length, cleared: r.results.length, combo,
+    answered: r.results.length, distinct: r.results.length, firstOk,
+    wrongItems: r.results.filter(x => !x.ok).map(x => x.id),
+    done: r.items.length > 0 && r.done,
+  };
+}
 function recompute() {
   // 加练记录算不算进排程由 engine.drill 定；摸底的规则要题库，只在 engine.placement 开着时才起作用。没配置时和以前一样
   const pcfg = planCfg();
@@ -892,6 +928,7 @@ function recompute() {
   daySess = Core.sessionState(dayPlan, log, today, pcfg.engine);   // 课表外的摸底和加练记录不算进今天课表的进度
   if (mode === 'place') { plan = group; sess = Core.placeState(group, log, today); }
   else if (mode === 'focusPick') { plan = group; sess = Core.focusState(group, log, today); }
+  else if (mode === 'clinic' && clinicRun) { plan = group; sess = clinicSess(); }
   else if (inDrill()) { plan = group; sess = Core.drillState(group, log, today); }
   else { plan = dayPlan; sess = daySess; }
 }
@@ -1067,7 +1104,7 @@ function startDay() {
     extra += cfg.newPerDay; summaryFired = false; title = '再来一组';
     try { sessionStorage.setItem('extra', JSON.stringify({d: today, n: extra})); } catch (e) {}
   }
-  mode = 'day'; group = null; lastPhase = null;
+  mode = 'day'; group = null; clinicRun = null; lastPhase = null;
   recompute();
   if (!plan.total) return;
   const q = queueOf(sess);
@@ -1104,7 +1141,7 @@ function startGroup(kind) {
     saveFocusSel();
   } else g = Core.buildPlacement(pool(), pickRecs, today, cfg);
   if (!g || !g.total) return;
-  group = g; mode = kind; lastPhase = null; groupFired = false;
+  group = g; mode = kind; clinicRun = null; lastPhase = null; groupFired = false;
   recompute();
   const q = queueOf(sess); if (!q.length) { mode = 'day'; group = null; recompute(); return; }
   if (kind === 'custom') {
@@ -1129,10 +1166,48 @@ function startGroup(kind) {
   }
   startPlay({title, nums, chips, banner: {t: kind === 'custom' ? '自选练习' : kind === 'focusPick' ? '专注范围' : line.t, ja: line.ja, zh: line.zh, acc: 'hot', tag: `${q.length} 题`, short: true}});
 }
-// 做到一半回主界面：作答都已经存了，进度不丢；再进来时今天的课表接着做，摸底、加练接着那一组，自选练习挑没做过的
+// 错题诊所：先进第一道题所属的学习页（该题置顶），点「练这一道」时现算到期记法并只问这一道
+function startClinic() {
+  if (!ready || midnight() || launching) return;
+  const cs = clinicNow();
+  if (!cs.open || !cs.items.length) return;
+  clearTimeout(advT); autoAdv = false; pendAdv = false; hush(); stopAnnounce(); skipBanner(); stopCount(); disarmDk();
+  const a = document.activeElement; if (a && a !== document.body && a.blur) a.blur();
+  mode = 'clinic';
+  clinicRun = {items: cs.items.slice(), idx: 0, step: true, curKind: null, results: [], done: false};
+  group = {phases: [{key: 'clinic', name: '错题诊所', items: clinicRun.items.slice()}], total: clinicRun.items.length};
+  lastPhase = null; groupFired = false; cur = null; locked = false;
+  recompute();
+  const first = clinicRun.items[0];
+  openPage(pageOf(first), {id: first.id});   // 置顶这一道。openPage 自己记下从哪一屏进来（主界面或结算）
+}
+function startClinicItem() {
+  if (!ready || midnight() || !inClinicStep()) return;
+  const it = clinicRun.items[clinicRun.idx];
+  if (!it) return;
+  recompute();
+  // 到期判断在开始问这道题时现算（Core.clinicState 的 kinds），不在点入口时一次定死。
+  // 这一道已经不在 kinds 里（理论上走不到：诊所这一趟里别的地方答不了题）时，用同一个判法现算
+  const csNow = clinicNow();
+  const answeredIt = log.some(r => r.d === today && r.item === it.id);
+  const s = state.get(it.id);
+  clinicRun.curKind = csNow.kinds[it.id] || (!answeredIt && (!s || (s.due && s.due <= today)) ? 'normal' : 'drill');
+  clinicRun.step = false;
+  navSeq++; clearTimeout(navT);
+  clearTimeout(advT); autoAdv = false; pendAdv = false; hush(); stopAnnounce(); skipBanner(); stopCount(); disarmDk();
+  const a = document.activeElement; if (a && a !== document.body && a.blur) a.blur();
+  learnStack = [];
+  sfx.tick();
+  view = 'play'; chrome(); showView('play');
+  phaseKey = '';
+  hideDelta(dDone); hideDelta(dCombo);
+  lastAns = prevRec = null; clearSub();
+  renderTop(); showCurrent();
+}
+// 做到一半回主界面：作答都已经存了，进度不丢；再进来时今天的课表接着做，摸底、加练接着那一组，自选练习挑没做过的，错题诊所跳过已做过的
 function goHome() {
   clearTimeout(advT); hush(); stopAnnounce(); skipBanner(); stopCount(); disarmDk();
-  if (mode !== 'day') { mode = 'day'; group = null; recompute(); }
+  if (mode !== 'day') { mode = 'day'; group = null; clinicRun = null; recompute(); }
   cur = null; locked = false; lastPhase = null;
   nav('home', {dir: -1});
 }
@@ -1360,7 +1435,7 @@ function showCards(justDone, ups) {
 /* ---------- 题目面板 ---------- */
 function clearPanel() {
   clearTimeout(advT); stopCount(); disarmDk();
-  for (const n of [qTag, listenEl, opts, inForm, dkRow, sumEl, weakEl, qScript, qWhy, moreBtn, toHomeBtn, nextBtn, flagBox, endSide, endProg]) n.hidden = true;   // 知识点卡片和「这周的长进」做题时收起，结算时才出来
+  for (const n of [qTag, listenEl, opts, inForm, dkRow, sumEl, weakEl, qScript, qWhy, toClinicBtn, moreBtn, toHomeBtn, nextBtn, flagBox, endSide, endProg]) n.hidden = true;   // 知识点卡片和「这周的长进」做题时收起，结算时才出来
   qBox.classList.remove('end', 'has-prog');
   qNo.textContent = ''; qHint.textContent = ''; qWhy.className = 'q-why';
 }
@@ -1434,12 +1509,21 @@ function answer(given, dk = false) {
   if (dk && accepts.has('dk')) rec.dk = 1;
   lastAns = {id: it.id, ans: rec.ans, ok, dk: !!dk};   // 换到下一题时，字幕条上显示它
   if (it.skill === 'listening') { rec.plays = cur.plays; rec.slow = cur.slow; }
-  const fk = focusKind(it);
+  const fk = focusKind(it), ckKind = clinicKind();
   const isPl = mode === 'place' || inPlanPlace(it) || fk === 'place';
-  if (isPl) rec.place = 1; else if (inDrill() || fk === 'drill') rec.drill = 1;   // 课表内摸底题与专注摸底题写 place: 1；加练和专注没到期的题写 drill: 1
+  if (isPl) rec.place = 1; else if (inDrill() || fk === 'drill' || ckKind === 'drill') rec.drill = 1;   // 课表内摸底题与专注摸底题写 place: 1；加练、专注和诊所没到期的题写 drill: 1
   if (mode === 'day') answeredThisVisit = true;
+  const clinicBefore = clinicNow();
+  if (mode === 'clinic' && clinicRun && !clinicRun.done) {
+    clinicRun.results.push({id: it.id, ok});
+    clinicRun.idx++;
+    if (clinicRun.idx >= clinicRun.items.length) clinicRun.done = true;
+  }
   addRec(rec); save(rec);
   recompute(); renderTop(true);
+  const clNow = clinicNow();
+  // 横幅只在今天正式答错数刚到 N 的那一下出（之前不到 N、现在开着）。诊所做完以后又冒出新的顽固题，只出入口，不再出横幅
+  const clinicOpened = Core.clinicBanner(clinicBefore, clNow);
   delta(dDone, sess.cleared - cleared0);                         // 今日进度旁边的 +1
   if (sess.combo < combo0) delta(dCombo, sess.combo - combo0);   // 连对断了：红色的 -N
 
@@ -1504,6 +1588,7 @@ function answer(given, dk = false) {
   }
   fall();
   sayLead();   // 上面没有哪句台词把它带着念出来（答对又没有横幅）：单独念
+  if (clinicOpened) fire({t: CLINIC_BANNER, tHtml: CLINIC_BANNER_HTML, ja: '', acc: 'hot', tag: `${clNow.items.length} 道`, short: true, silent: true});
   nextBtn.textContent = '下一题'; nextBtn.hidden = false;
   cur.given = rec.ans; showFlag(it);
   // 答对自动下一题。正确的说法还在念，就等它念完。
@@ -1514,7 +1599,19 @@ function answer(given, dk = false) {
   }
 }
 const oneWord = it => /^[^（）。、？！?!\s]+（[^（）]+）$/.test(it.script || '');   // 听力题的原文是不是单个词：一个词加括号里的读法，没有句读
-function advance() { clearTimeout(advT); if (ready && !dayOver) showCurrent(); }
+function advance() {
+  clearTimeout(advT);
+  if (!ready || dayOver) return;
+  if (mode === 'clinic' && clinicRun) {
+    if (clinicRun.done) return showCurrent();
+    const nextIt = clinicRun.items[clinicRun.idx];
+    locked = false; cur = null; autoAdv = false; pendAdv = false;
+    clinicRun.step = true;
+    openPage(pageOf(nextIt), {id: nextIt.id});
+    return;
+  }
+  showCurrent();
+}
 // 过了半夜还在做前一天的课表时答的一题：照实际的日期（新的一天）存下去，不再出下一题；确认存上（或被服务拒收）以后重载。
 // 没存上（服务关了、超时）时先不重载，重载会把没存上的这条丢掉；提示条上有重试，重试存上了再重载。
 function answerAfterMidnight(given, nowDay, dk = false) {
@@ -1523,8 +1620,8 @@ function answerAfterMidnight(given, nowDay, dk = false) {
   const rec = {t: Date.now(), d: nowDay, item: it.id, ok, ans: dk ? '不知道' : String(given).slice(0, 200), ms: Date.now() - cur.shownAt};
   if (dk && accepts.has('dk')) rec.dk = 1;
   if (it.skill === 'listening') { rec.plays = cur.plays; rec.slow = cur.slow; }
-  const fk = focusKind(it);
-  if (mode === 'place' || inPlanPlace(it) || fk === 'place') rec.place = 1; else if (inDrill() || fk === 'drill') rec.drill = 1;
+  const fk = focusKind(it), ckKind = clinicKind();
+  if (mode === 'place' || inPlanPlace(it) || fk === 'place') rec.place = 1; else if (inDrill() || fk === 'drill' || ckKind === 'drill') rec.drill = 1;
   for (const b of $$('.opt')) b.disabled = true;
   inBox.readOnly = true; $('inGo').hidden = true; nextBtn.hidden = true;
   showAlert('过了半夜。这一题记在新的一天，存上以后换成今天的课表。');
@@ -1576,10 +1673,15 @@ function weakRows() {
   }
   return order.map((pid, k) => [pointById.get(pid), n.get(pid), k]).sort((a, b) => b[1] - a[1] || a[2] - b[2]).map(([p, c]) => [p, c]);
 }
+function renderClinicBtn() {
+  const cs = clinicNow();
+  toClinicBtn.hidden = !cs.open;
+  if (cs.open) toClinicBtn.textContent = `错题诊所 · ${cs.items.length} 道`;
+}
 function showSummary() {
   cur = null; clearPanel();
   qText.lang = 'zh-Hans';
-  if (!plan.total) { qText.textContent = '今天没有要做的题'; qHint.textContent = '没有到期的复习，也没有新题了。'; toHomeBtn.hidden = false; return; }
+  if (!plan.total) { qText.textContent = '今天没有要做的题'; qHint.textContent = '没有到期的复习，也没有新题了。'; renderClinicBtn(); toHomeBtn.hidden = false; return; }
   qNo.innerHTML = `<span class="read">${today}</span>`;
   qText.textContent = '今天的份做完了';
   const startStats = Core.pointStats(content.points, content.items, Core.replay(log, today, cfg.engine, content.items), today);
@@ -1612,7 +1714,8 @@ function showSummary() {
     weakEl.hidden = false;
   }
   renderEndProgress(progressData());
-  moreBtn.hidden = plan.moreNew <= 0; toHomeBtn.hidden = false;   // 出路：再来一组，或者回主界面（地图在主界面上）
+  renderClinicBtn();
+  moreBtn.hidden = plan.moreNew <= 0; toHomeBtn.hidden = false;   // 出路：错题诊所（开着才有）、再来一组，或者回主界面（地图在主界面上）
   if (justDone && !RM) { enter([qText, endProg]); countRows(rows); } else enter([qText, sumEl, endProg]);
   showCards(justDone, ups.map(p => p.id));
   if (justDone) {
@@ -1635,14 +1738,17 @@ function showGroupSummary() {
     more = left > 0;
   } else {
     const pct = sess.distinct ? Math.round(100 * sess.firstOk / sess.distinct) : 0;
-    qText.textContent = mode === 'focusPick' ? '这一组专注范围做完了' : mode === 'custom' ? '这一组自选练习做完了' : '这一组加练做完了';
-    rows = [[sess.distinct, '道题做完', ''], [mode === 'focusPick' && !sess.distinct ? '–' : `${pct}%`, '第一次就答对', mode === 'focusPick' && !sess.distinct ? '' : (pct >= 80 ? 'good' : 'bad')]];
-    more = mode === 'focusPick' ? !!(lastFocusRun && focusCountOf(focusPointIds(lastFocusRun.sel)) > 0)
+    const likeFocus = mode === 'focusPick' || mode === 'clinic';
+    qText.textContent = mode === 'clinic' ? '这一组错题诊所做完了' : mode === 'focusPick' ? '这一组专注范围做完了' : mode === 'custom' ? '这一组自选练习做完了' : '这一组加练做完了';
+    rows = [[sess.distinct, '道题做完', ''], [likeFocus && !sess.distinct ? '–' : `${pct}%`, '第一次就答对', likeFocus && !sess.distinct ? '' : (pct >= 80 ? 'good' : 'bad')]];
+    more = mode === 'clinic' ? false
+      : mode === 'focusPick' ? !!(lastFocusRun && focusCountOf(focusPointIds(lastFocusRun.sel)) > 0)
       : mode === 'custom' ? drillPartOpen() && poolOf(sel.scope, sel.skill) > 0
-      : mode === 'focus' ? false : !!nextDrill();   // 练这 N 题：这一页能练的都练过了，没有下一组
+      : mode === 'focus' ? false : !!nextDrill();   // 练这 N 题、错题诊所：这一组做完没有「再来一组」
   }
   sumEl.innerHTML = rows.map(([n, t, c]) => `<li><span class="n ${c || ''}">${n}</span><span>${t}</span></li>`).join('');
   sumEl.hidden = false;
+  renderClinicBtn();
   moreBtn.hidden = !more; toHomeBtn.hidden = false;
   const justDone = !groupFired && sess.answered > 0;
   if (justDone && !RM) { enter([qText]); countRows(rows); } else enter([qText, sumEl]);
@@ -1851,6 +1957,9 @@ const openLearn = (pid, pin) => openPage({kind: 'p', id: pid}, pin);
 function learnBack() {
   learnStack.pop();
   if (learnTop()) { renderLearn(); scrollTo(0, 0); enterView('learn', -1); return; }
+  if (inClinicStep()) { goHome(); return; }   // 诊所打开的那一道的学习页：返回就是离开诊所，回主界面（做过的不丢）
+  // 诊所里答对、等着自动跳的时候去了别的学习页：回来时照诊所的走法，下一道先进它的学习页（不直接出题）
+  if (learnFrom === 'play' && pendAdv && mode === 'clinic' && clinicRun && !clinicRun.done) { pendAdv = false; return advance(); }
   nav(learnFrom, {dir: -1});
   if (learnFrom !== 'play') return;
   const adv = pendAdv; pendAdv = false;
@@ -1881,8 +1990,16 @@ function exHTML(it, m) {
   const btn = REPLAY_IN_LIST ? replayBtnHTML(it) : '';
   return `<li class="ex${m.length ? ' missed' : ''}" data-item="${esc(it.id)}"><p class="line">${lineHTML(it, true, btn)}</p>${whyH ? `<p class="why${rbCls(whyH)}">${whyH}</p>` : ''}${rec}</li>`;
 }
-const pinHTML = (pinIt, pin) => `<section class="pin in" id="lPin" data-item="${esc(pinIt.id)}"><span class="k">刚才那一题</span><p class="line">${lineHTML(pinIt, true, replayBtnHTML(pinIt))}</p>
+const pinHTML = (pinIt, pin, misses = []) => {
+  if (typeof pin.ok === 'boolean') {
+    return `<section class="pin in" id="lPin" data-item="${esc(pinIt.id)}"><span class="k">刚才那一题</span><p class="line">${lineHTML(pinIt, true, replayBtnHTML(pinIt))}</p>
     <p class="said ${pin.ok ? 'ok' : 'no'}">${pin.ok ? '你答对了' : pin.dk ? '你点了不知道' : `你答了「<span lang="${ansLang(pinIt)}">${esc(pin.ans || '')}</span>」`}</p>${pinWhy(pinIt)}</section>`;
+  }
+  const head = inClinicStep() ? `错题诊所 · 第 ${clinicRun.idx + 1}/${clinicRun.items.length} 道` : '这一道题';
+  const last = misses[misses.length - 1];
+  const said = last ? `<p class="said no">答错过 ${misses.length} 次 · 最近一次${last.dk ? '你点了不知道' : `你答了「<span lang="${ansLang(pinIt)}">${esc(last.ans || '')}</span>」`}</p>` : '';
+  return `<section class="pin in" id="lPin" data-item="${esc(pinIt.id)}"><span class="k">${esc(head)}</span><p class="line">${lineHTML(pinIt, true, replayBtnHTML(pinIt))}</p>${said}${pinWhy(pinIt)}</section>`;
+};
 const pinWhy = it => { const h = whyShowHTML(it); return h ? `<p class="why${rbCls(h)}">${h}</p>` : ''; };
 /* ---------- 重听这一句（2026-11-15 他要的）：学习页「刚才那一题」那一行旁边的喇叭 ----------
    放的和「答完念一遍」是同一条路（leadOf）：有录音放录音，没有的用浏览器语音，音量照原来的常数。leadOf 说没有可念的就不出喇叭。
@@ -1951,7 +2068,7 @@ function renderLearn() {
   const t = learnTop(); if (!t) return;
   const miss = new Map();   // 题目 id -> 答错的那几条记录。整份记录只过一遍，不是每道题过一遍
   for (const r of log) if (r.ok === false) { const a = miss.get(r.item); if (a) a.push(r); else miss.set(r.item, [r]); }
-  const pinIt = t.pin && itemById.get(t.pin.id), pin = pinIt ? pinHTML(pinIt, t.pin) : '';
+  const pinIt = t.pin && itemById.get(t.pin.id), pin = pinIt ? pinHTML(pinIt, t.pin, miss.get(pinIt.id) || []) : '';
   const itemsSec = list => `<section class="lsec in" data-sec="items"><h2>题库里的题</h2><ul class="exs">${list.filter(i => !pinIt || i.id !== pinIt.id).map(i => exHTML(i, miss.get(i.id) || [])).join('')}</ul></section>`;
   const out = [];
   if (t.kind === 'w') {
@@ -2034,10 +2151,10 @@ function startPractice() {
   if (!p.n || !ready || midnight()) return;
   const g = Core.buildDrill(pool(), pickRecs, today, cfg, {ids: pageIds(t), size: Infinity});
   if (!g.total) return;
-  const name = t.kind === 'w' ? t.id : pointById.get(t.id).name, was = {mode, group};
-  group = g; mode = 'focus';
+  const name = t.kind === 'w' ? t.id : pointById.get(t.id).name, was = {mode, group, clinicRun};
+  group = g; mode = 'focus'; clinicRun = null;
   recompute();
-  const q = queueOf(sess); if (!q.length) { mode = was.mode; group = was.group; recompute(); return; }   // 挑不出题就留在学习页，什么都不动
+  const q = queueOf(sess); if (!q.length) { mode = was.mode; group = was.group; clinicRun = was.clinicRun; recompute(); return; }   // 挑不出题就留在学习页，什么都不动
   // 离开学习页：做题页那边停着的结算放下，和回主界面一样（作答都已经存了）
   clearTimeout(advT); autoAdv = false; pendAdv = false; hush(); stopAnnounce(); skipBanner(); stopCount(); disarmDk();
   learnStack = []; cur = null; locked = false; lastPhase = null; groupFired = false;
@@ -2131,9 +2248,14 @@ function chrome() {
     goTxt.textContent = noMore ? (dayMin && d === 'done' ? '今天完成' : '没有新题了') : d === 'done' || d === 'none' ? '再来一组' : d === 'half' ? '继续' : '开始';
     go.disabled = !ready || noMore || !content.items.length;
   } else if (view === 'learn') {
-    const p = pracOf(learnTop());
-    goTxt.textContent = `练这 ${p.n} 题`; go.disabled = !ready || !p.n;
-    goWhy.textContent = p.n ? '' : p.why;   // 灰着时左下角写一句为什么
+    if (inClinicStep()) {
+      goTxt.textContent = '练这一道'; go.disabled = !ready;
+      goWhy.textContent = '';
+    } else {
+      const p = pracOf(learnTop());
+      goTxt.textContent = `练这 ${p.n} 题`; go.disabled = !ready || !p.n;
+      goWhy.textContent = p.n ? '' : p.why;   // 灰着时左下角写一句为什么
+    }
   } else {
     goTxt.textContent = step < 2 ? '下一步' : '开始';
     if (view === 'steps' && focusOn() && step === 0) go.disabled = optOff('scope', sel.scope);
@@ -2225,12 +2347,18 @@ function renderHome() {
   const taught = content.points.filter(p => !pageOnly(p.id)), mastered = taught.filter(p => stats.get(p.id).level >= 4).length;
   $('eMapA').textContent = `${taught.length} 个知识点 · ${mastered} 个到了 L4`;
   $('eMapB').innerHTML = `${Core.wordStats(content.items, state).collected} 个词 · <span class="nw">对照表</span>`;   // 对照表的入口在地图里；窄屏折行时「对照表」三个字不拆开
-  const left = placeLeft(), dr = drillOpen() ? nextDrill() : null;
-  ePlace.hidden = !left; eDrill.hidden = !dr;
+  const left = placeLeft(), dr = drillOpen() ? nextDrill() : null, cl = clinicNow();
+  ePlace.hidden = !left; eDrill.hidden = !dr; eClinic.hidden = !cl.open;
   if (left) { $('ePlaceA').textContent = `还剩 ${left} 个词`; $('ePlaceB').textContent = `一组 ${Math.min(left, Math.max(1, Math.floor(cfg.engine.placeSize) || 40))} 个`; }
   if (dr) { const q = queueOf(Core.drillState(dr.plan, log, today)); $('eDrillA').textContent = `${dr.left} 题`; $('eDrillB').textContent = `约 ${Core.minutesFor(q)} 分钟`; }
-  ePlace.classList.toggle('solo', !!left && !dr); eDrill.classList.toggle('solo', !!dr && !left);
-  entriesEl.classList.toggle('more', !!(left || dr));
+  // 入口照摸底、加练的写法：标题只写名字（窄格子里不折成三行），道数放到下面那行。结算那一行的按钮照旧写「错题诊所 · N 道」
+  // 窄格子（缩放 1.5 下和摸底并排）里折行：几段各包一个 .nw，名字只折成「错题 / 诊所」，下面那行只在「·」和「，」后面折，不剩一个字的行。插进去的只有道数（数字）
+  if (cl.open) $('eClinicA').innerHTML = `<span class="nw">${cl.items.length} 道 ·</span> <span class="nw">先看讲解，</span><span class="nw">再练一道</span>`;
+  const extras = [left ? ePlace : null, dr ? eDrill : null, cl.open ? eClinic : null].filter(Boolean);
+  for (const b of [ePlace, eDrill, eClinic]) b.classList.remove('solo');
+  if (extras.length === 1) extras[0].classList.add('solo');
+  else if (extras.length === 3) extras[2].classList.add('solo');
+  entriesEl.classList.toggle('more', extras.length > 0);
   paintWeak(weakList(log));
   paintTime();
   chrome();
@@ -2736,7 +2864,7 @@ function primary() {
   if (launching) return endLaunch();
   if (!ready) return;
   if (view === 'home') return startDay();
-  if (view === 'learn') return startPractice();
+  if (view === 'learn') return inClinicStep() ? startClinicItem() : startPractice();
   if (view === 'steps') {
     if (go.disabled) return;
     if (focusOn() && step === 0 && optOff('scope', sel.scope)) return;
@@ -2771,6 +2899,7 @@ hWeakList.addEventListener('click', e => { const b = e.target.closest('.hw'); if
 hTimeList.addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b && view === 'home' && ready) { sfx.tick(); setDayMin(+b.dataset.m); } });
 ePlace.addEventListener('click', () => { if (view === 'home') startGroup('place'); });
 eDrill.addEventListener('click', () => { if (view === 'home') startGroup('drill'); });
+eClinic.addEventListener('click', () => { if (view === 'home') startClinic(); });
 picks.addEventListener('click', e => { const b = e.target.closest('.pick'); if (b) pick(+b.dataset.i); });
 fpicks.addEventListener('click', e => {
   const exp = e.target.closest('[data-fexp]');
@@ -2814,6 +2943,7 @@ nextBtn.addEventListener('click', () => { sfx.tick(); advance(); });
 playBtn.insertAdjacentHTML('beforeend', '<kbd class="kbd" aria-hidden="true">P</kbd>');
 playBtn.addEventListener('click', () => speakQ(1));
 slowBtn.addEventListener('click', () => speakQ(0.7));
+toClinicBtn.addEventListener('click', () => { if (view === 'play') startClinic(); });
 moreBtn.addEventListener('click', () => (mode === 'day' ? startDay() : startGroup(mode)));   // 「再来一组」：今天的课表加新题；摸底、加练、自选练习换下一组
 toHomeBtn.addEventListener('click', () => { sfx.tick(); goHome(); });
 alertBtn.addEventListener('click', flush);
@@ -2860,7 +2990,7 @@ addEventListener('keydown', e => {
       e.preventDefault(); speakQ(1);                            // 听力题再听一次
     }
   } else if (view === 'learn') {
-    if (!typing && bare && (e.key === 'r' || e.key === 'R') && shown === 'learn' && learnFrom === 'play') {
+    if (!typing && bare && (e.key === 'r' || e.key === 'R') && shown === 'learn' && learnFrom === 'play' && !inClinicStep()) {
       e.preventDefault(); backAct();                            // 从做题页进来的学习页：按 R 返回（和 Esc、返回键走同一个函数）
     }
   } else if (view === 'home' || view === 'steps') {
@@ -2925,6 +3055,7 @@ async function boot() {
   }
   if (data.testMode && params.has('focus')) cfg.engine = Object.assign({}, cfg.engine, {focusPick: true});
   if (data.testMode && params.has('rescue')) cfg.engine = Object.assign({}, cfg.engine, {rescueFirst: 20, pointCap: 3});
+  if (data.testMode && params.has('clinic')) cfg.engine = Object.assign({}, cfg.engine, {clinic: 3});
   await voicesReady;
   stubVoice = !!data.testMode && (params.has('selftest') || params.has('fakevoice'));   // 测试用的浏览器没有语音，假装有一个
   if (stubVoice) window.__sfx = sfx;   // 只在测试进度上：让测试脚本能单独触发每一种音效，看它放的是哪个文件
@@ -3104,6 +3235,18 @@ async function selfTest() {
       if (name.startsWith('fp-')) focusChecks.push({name, ok: !!ok, ...(got === undefined ? {} : {detail: String(got)})});
       if (!ok) { fails.push(got === undefined ? name : `${name}(${got})`); out.fails = fails; }
     };   // 中途抛错时也看得到前面哪几项没过
+    // 主界面的版面：.home 里的东西（今天的课表、各个入口）不超出 .home，下面的选时间、最该回头看的不和它们相叠。不管露出几个入口都查。
+    // 先把进场动画（下移 14px、一个接一个）收到终点再量。没毛病返回空字符串，有毛病返回量到的数
+    const homeFit = () => {
+      VIEWS.home.getAnimations({subtree: true}).forEach(an => an.finish());
+      const homeEl = entriesEl.parentElement, hr = homeEl.getBoundingClientRect();
+      const kids = [tCard, ...entriesEl.children].filter(n => !n.hidden && n.getClientRects().length);
+      const over = kids.map(n => [n.id, Math.round(n.getBoundingClientRect().bottom - hr.bottom)]).filter(([, d]) => d > 1);
+      const below = [$('hTime'), $('hWeak')].filter(n => n && !n.hidden && n.getClientRects().length);
+      const hit = below.filter(n => n.getBoundingClientRect().top < hr.bottom - 1 || kids.some(k => { const a = k.getBoundingClientRect(), b = n.getBoundingClientRect(); return a.bottom > b.top + 1 && b.bottom > a.top + 1 && a.right > b.left + 1 && b.right > a.left + 1; })).map(n => n.id);
+      const shown = [ePlace, eDrill, eClinic].filter(n => !n.hidden).map(n => n.id).join('+') || 'none';
+      return view !== 'home' ? `view=${view}` : over.length || hit.length ? `w=${innerWidth} entries=${shown} home=${Math.round(hr.top)}-${Math.round(hr.bottom)} over=${JSON.stringify(over)} hit=${hit}` : '';
+    };
     {
       const before = (await (await fetch('/api/state')).json()).log.length;
       // 练表不存记录：磁盘上的条数之外，页面内存里的作答记录、挑题用的那一份、等着存的那一份也都不能多（2026-12-05 加）
@@ -4036,6 +4179,7 @@ async function selfTest() {
       tNums()[0] === String(doneDistinct), tNums().join());
     ck('done-time', !hTime.hidden && dayMin === 0 && !tCard.querySelector('.t-prog'), `${hTime.hidden} ${dayMin}`);   // 做完了：选时间那一行还在（改长了可以接着做），数照旧
     checkStrip('prog-strip-done');
+    { const bad = homeFit(); ck('home-fit-done', !bad, bad); }   // 课表做完回主界面（加练、摸底开着时也露出）
     await checkStreak();
     // 做完以后做一组加练：记录带 drill，今天课表的进度不动
     {
@@ -4488,6 +4632,7 @@ async function selfTest() {
     // 先出新题（&newfirst，2026-11-28）：在测试进度上种 3 道昨天答错的文法题（保证今天到期，不受 firstGap/probeWait 影响），
     // 走完一整份「新的 → 热身 → 剩下的新题」课表，核对阶段先后、每阶段题数、颜色、复习换阶段台词不带「先」、每次换阶段横幅序号从旧到新滚。
     const wantRescue = new URLSearchParams(location.search).has('rescue');
+    const wantClinic = new URLSearchParams(location.search).has('clinic');
     if (Core.newFirstOf(cfg.engine) > 0 && !Core.rescueFirstOf(cfg.engine) && !wantRescue) {
       const nf = Core.newFirstOf(cfg.engine);
       const WANT_HUE = {first: 'var(--lv3)', review: 'var(--lv3)', vocab: 'var(--hot)', grammar: 'var(--hot2)', listening: 'var(--cool)'};
@@ -5134,6 +5279,181 @@ async function selfTest() {
         recompute(); renderHome();
       }
     }
+    // 错题诊所（&clinic）：在测试进度上临时打开 clinic: 3，种两道顽固题（一道到期 grammar、一道未到期 vocab）；
+    // 验：无入口 -> drill/place 答错不算 -> 正式错 2 次无入口 -> 第 3 次出横幅（不念台词）且主界面现入口「错题诊所 · 2 道」->
+    // 地图永远无入口 -> 进诊所先看学习页且置顶第一道、确认键「练这一道」、按回车不开始 ->
+    // 第一道（到期）答错不重问、记录不带 drill -> 进第二道学习页后按 Esc 回主界面，进度不丢、入口变「错题诊所 · 1 道」->
+    // 做完今天课表后结算出现「错题诊所 · 1 道」，点进第二道（未到期）答对、记录带 drill: 1 ->
+    // 全部做完出诊所结算、回主界面入口消失；离开诊所后普通学习页确认键照旧；地址带 &clinic 而 clinicOf 为 0 时必失败。
+    if (wantClinic || Core.clinicOf(cfg.engine) > 0) {
+      const clN = Core.clinicOf(cfg.engine);
+      const clOn = clN > 0;
+      const clFails0 = fails.length;
+      ck('cl-on', clOn, `clinic=${clN}`);
+      if (!clOn) {
+        out.clinic = {n: clN, ok: false};
+      } else {
+        const keep = {log, pickRecs, extra, dayMin, summaryFired, answeredThisVisit, mode, group, clinicRun, fetch: window.fetch};
+        const allPool = pool();
+        const leechDue = allPool.find(i => i.skill === 'grammar' && !i.probe);
+        const leechNotDue = allPool.find(i => i.skill === 'vocab' && !i.probe && i.id !== (leechDue && leechDue.id));
+        const otherNonLeech = allPool.filter(i => i.id !== (leechDue && leechDue.id) && i.id !== (leechNotDue && leechNotDue.id) && i.skill === 'grammar').slice(0, 2);
+        const seedLog = [];
+        let t0 = Date.now() - 12 * 864e5;
+        if (leechDue) {
+          // 3 次 lapse（答对又错），最后一次在 d5 答错 -> due=d4 <= today（今天到期 -> normal），lapses=3 排第一
+          for (const [ago, ok] of [[10, true], [9, false], [8, true], [7, false], [6, true], [5, false]]) {
+            seedLog.push({t: t0 += 1000, d: Core.addDays(today, -ago), item: leechDue.id, ok, ans: ok ? leechDue.answer : 'x', ms: 3000});
+          }
+        }
+        if (leechNotDue) {
+          // 连续 3 天错后，d2、d1 连对 2 天（未满 3 天未恢复，misses=3/5 >= 0.4 仍是顽固题），interval=3 -> due=today+2 > today（未到期 -> drill）
+          for (const [ago, ok] of [[6, false], [5, false], [4, false], [2, true], [1, true]]) {
+            seedLog.push({t: t0 += 1000, d: Core.addDays(today, -ago), item: leechNotDue.id, ok, ans: ok ? leechNotDue.answer : 'x', ms: 3000});
+          }
+        }
+        const postedRecs = [];
+        window.fetch = (u, o) => {
+          if (o && o.method === 'POST' && String(u).includes('/api/review')) {
+            try { postedRecs.push(JSON.parse(o.body)); } catch (e) {}
+            return Promise.resolve(new Response('{"ok":true}', {status: 200, headers: {'Content-Type': 'application/json'}}));
+          }
+          return keep.fetch(u, o);
+        };
+        const ansItem = wrong => {
+          const it = cur.item;
+          if (it.type === 'choice') click($$('.opt').find(b => (b.dataset.v === it.answer) !== wrong));
+          else { inBox.value = wrong ? 'まちがい' : it.accept[0]; inForm.requestSubmit(); }
+        };
+        try {
+          log = seedLog.slice(); pickRecs = log; extra = 0; dayMin = 0; summaryFired = false; answeredThisVisit = false;
+          mode = 'day'; group = null; clinicRun = null;
+          recompute(); renderHome();
+          const st0 = clinicNow();
+          ck('cl-seed', !!leechDue && !!leechNotDue && otherNonLeech.length === 2 && !st0.open && st0.wrongs === 0 && eClinic.hidden,
+            `due=${leechDue?.id} notDue=${leechNotDue?.id} open=${st0.open} hidden=${eClinic.hidden}`);
+          // 带 drill 和 place 的答错不算数
+          const tIgnore = Date.now() - 5000;
+          addRec({t: tIgnore, d: today, item: otherNonLeech[0].id, ok: false, drill: 1, ans: 'x', ms: 2000});
+          addRec({t: tIgnore + 10, d: today, item: otherNonLeech[1].id, ok: false, place: 1, ans: 'x', ms: 2000});
+          recompute(); renderHome();
+          const stIgnored = clinicNow();
+          ck('cl-ignore-drill-place', stIgnored.wrongs === 0 && !stIgnored.open && eClinic.hidden,
+            `wrongs=${stIgnored.wrongs} open=${stIgnored.open} hidden=${eClinic.hidden}`);
+          // 开始今天的课表：正式答错 2 次 -> 仍无入口
+          await startVia(tCard, '今天的课表');
+          ansItem(true); click(nextBtn); await tick(20);
+          ansItem(true); click(nextBtn); await tick(20);
+          const st2 = clinicNow();
+          await toHome(back);
+          ck('cl-wrong-2-closed', st2.wrongs === 2 && !st2.open && eClinic.hidden,
+            `wrongs=${st2.wrongs} open=${st2.open} hidden=${eClinic.hidden}`);
+          // 第 3 次正式答错 -> 出短横幅（精确文案、无日文台词）+ 主界面出现入口「错题诊所 · 2 道」
+          await startVia(go, '今天的课表');
+          bTitle.textContent = ''; bJa.textContent = '';
+          const sfxFrom = (document.body.dataset.sfxLog || '').length;
+          ansItem(true);
+          const st3 = clinicNow();
+          const bannerOk = bTitle.textContent === CLINIC_BANNER && !bTitle.textContent.includes('\u2060') && bTitle.querySelector('.nw')?.textContent === '错题诊所' && bJa.hidden && bJa.textContent === '' && bTag.textContent === '2 道';
+          // 声音是「换阶段」那一声（面板打开：riser + impact + tail），没有奖励音；只有录好的音效读齐了（el）才看得到放了哪个文件
+          const sfx3 = (document.body.dataset.sfxLog || '').slice(sfxFrom);
+          const soundOk = document.body.dataset.sfx !== 'el' || (sfx3.includes('riser@') && sfx3.includes('impact@') && !/levelup@|combo@|fanfare@/.test(sfx3));
+          ck('cl-wrong-3-banner', st3.wrongs === 3 && st3.open && st3.items.length === 2 && bannerOk && soundOk,
+            `wrongs=${st3.wrongs} open=${st3.open} n=${st3.items.length} title=${bTitle.textContent} jaHidden=${bJa.hidden} tag=${bTag.textContent} sfx=${document.body.dataset.sfx} ${sfx3.slice(0, 160)}`);
+          click(nextBtn); await tick(20);
+          await toHome(back);
+          const homeEntryOk = !eClinic.hidden && $('eClinicName').textContent === '错题诊所' && $('eClinicA').textContent === '2 道 · 先看讲解，再练一道';
+          // 防折行只靠 .nw，入口的文字里不夹不占宽的连字符（U+2060），复制出来、读屏读出来都是干净的字（横幅标题在上面 cl-wrong-3-banner 里查）
+          ck('cl-no-u2060', !eClinic.textContent.includes('\u2060') && eClinic.textContent.includes('错题诊所') && eClinic.textContent.includes('先看讲解'), JSON.stringify(eClinic.textContent));
+          ck('cl-home-entry-2', homeEntryOk, `hidden=${eClinic.hidden} name=${$('eClinicName').textContent} meta=${$('eClinicA').textContent}`);
+          { const bad = homeFit(); ck('cl-home-2-fit', !bad, bad); }   // 课表做到一半、诊所刚开（摸底、诊所两个入口）
+          // 地图上永远没有错题诊所入口
+          click(eMap); await tick(OUT_MS + 60);
+          const mapNoClinic = view === 'map' && !VIEWS.map.textContent.includes('错题诊所');
+          ck('cl-map-none', mapNoClinic, `view=${view}`);
+          click(back); await tick(OUT_MS + 60);
+          // 点主界面入口进诊所 -> 学习页、置顶第一道（leechDue）、确认键「练这一道」、按回车不开始
+          click(eClinic); await tick(OUT_MS + 60);
+          const pin1 = $('lPin');
+          const learn1Ok = view === 'learn' && shown === 'learn' && mode === 'clinic' &&
+            !!pin1 && pin1.dataset.item === leechDue.id && goTxt.textContent === '练这一道' && !go.disabled;
+          ck('cl-learn-first', learn1Ok, `view=${view} mode=${mode} pin=${pin1?.dataset.item} want=${leechDue.id} go=${goTxt.textContent}`);
+          document.activeElement?.blur?.();
+          press('Enter'); await tick(40);
+          ck('cl-learn-enter-noop', view === 'learn' && shown === 'learn' && mode === 'clinic', `view=${view} mode=${mode}`);
+          // 点「练这一道」-> 只问 leechDue，故意答错（答错不重问、照常出解释、存下来不带 drill）
+          const recFrom1 = postedRecs.length;
+          click(go); await tick(40);
+          const ask1Ok = view === 'play' && mode === 'clinic' && cur && cur.item.id === leechDue.id;
+          ck('cl-ask-first', ask1Ok, `view=${view} mode=${mode} cur=${cur?.item?.id}`);
+          ansItem(true); await tick(20);
+          await settle();
+          const rec1 = postedRecs[recFrom1];
+          const rec1Ok = !!rec1 && rec1.item === leechDue.id && rec1.ok === false && rec1.drill === undefined && rec1.place === undefined && !qWhy.hidden && !nextBtn.hidden;
+          ck('cl-first-normal-rec', rec1Ok, JSON.stringify(rec1));
+          // 点下一题 -> 进第二道（leechNotDue）的学习页（说明第一道答错没重问）
+          click(nextBtn); await tick(OUT_MS + 60);
+          const pin2 = $('lPin');
+          ck('cl-learn-second', view === 'learn' && shown === 'learn' && mode === 'clinic' && !!pin2 && pin2.dataset.item === leechNotDue.id && goTxt.textContent === '练这一道',
+            `view=${view} pin=${pin2?.dataset.item} want=${leechNotDue.id} go=${goTxt.textContent}`);
+          // 中途按 Esc 回主界面 -> 进度不丢，第一道消失，入口变「错题诊所 · 1 道」
+          press('Escape'); await tick(OUT_MS + 60);
+          const afterEsc = clinicNow();
+          ck('cl-esc-progress', view === 'home' && mode === 'day' && afterEsc.open && afterEsc.items.length === 1 &&
+            afterEsc.items[0].id === leechNotDue.id && !eClinic.hidden && $('eClinicName').textContent === '错题诊所' && $('eClinicA').textContent === '1 道 · 先看讲解，再练一道',
+            `view=${view} n=${afterEsc.items.length} name=${$('eClinicName').textContent} meta=${$('eClinicA').textContent}`);
+          // 做完今天课表到达结算 -> 结算出现入口「错题诊所 · 1 道」；点它进第二道
+          await startVia(tCard, '今天的课表');
+          for (let g = 0; cur && g < 300; g++) { ansItem(false); click(nextBtn); }
+          await tick(400);
+          ck('cl-summary-entry', !sumEl.hidden && !toClinicBtn.hidden && toClinicBtn.textContent === '错题诊所 · 1 道',
+            `sumHidden=${sumEl.hidden} btnHidden=${toClinicBtn.hidden} txt=${toClinicBtn.textContent}`);
+          click(toClinicBtn); await tick(OUT_MS + 60);
+          ck('cl-reenter-second', view === 'learn' && mode === 'clinic' && $('lPin')?.dataset.item === leechNotDue.id && goTxt.textContent === '练这一道',
+            `view=${view} pin=${$('lPin')?.dataset.item} go=${goTxt.textContent}`);
+          // 回主界面：课表做完了，摸底、加练、错题诊所三个次要入口同时露出（左栏四行）。主界面里的东西不超出 .home，也不和下面两块相叠
+          press('Escape'); await tick(OUT_MS + 900);
+          const three = !ePlace.hidden && !eDrill.hidden && !eClinic.hidden, bad3 = homeFit();
+          ck('cl-home-3-layout', view === 'home' && three && !bad3, `three=${three} ${bad3}`);
+          click(eClinic); await tick(OUT_MS + 60);
+          ck('cl-reenter-home', view === 'learn' && mode === 'clinic' && $('lPin')?.dataset.item === leechNotDue.id && goTxt.textContent === '练这一道',
+            `view=${view} pin=${$('lPin')?.dataset.item} go=${goTxt.textContent}`);
+          // 点「练这一道」-> 答对 leechNotDue（未到期 -> 存下来带 drill: 1），然后出诊所结算
+          const recFrom2 = postedRecs.length;
+          click(go); await tick(40);
+          ck('cl-ask-second', view === 'play' && mode === 'clinic' && cur && cur.item.id === leechNotDue.id, `cur=${cur?.item?.id}`);
+          ansItem(false); await tick(20);
+          await settle();
+          const rec2 = postedRecs[recFrom2];
+          ck('cl-second-drill-rec', !!rec2 && rec2.item === leechNotDue.id && rec2.ok === true && rec2.drill === 1 && rec2.place === undefined, JSON.stringify(rec2));
+          click(nextBtn);
+          for (let w = 0; w < 40 && !sumEl.textContent.includes('100%第一次就答对'); w++) await tick(100);   // 结算的数字一行一行数上去，等它数完
+          ck('cl-done-summary', view === 'play' && mode === 'clinic' && !sumEl.hidden && qText.textContent === '这一组错题诊所做完了' &&
+            sumEl.textContent.includes('1道题做完') && sumEl.textContent.includes('100%第一次就答对') &&
+            toClinicBtn.hidden && moreBtn.hidden && !toHomeBtn.hidden,
+            `title=${qText.textContent} sum=${sumEl.textContent} toClinicHidden=${toClinicBtn.hidden}`);
+          await toHome(toHomeBtn);
+          const afterAll = clinicNow();
+          ck('cl-done-home-hidden', view === 'home' && !afterAll.open && afterAll.items.length === 0 && eClinic.hidden,
+            `open=${afterAll.open} n=${afterAll.items.length} hidden=${eClinic.hidden}`);
+          { const bad = homeFit(); ck('cl-done-home-fit', !bad, bad); }   // 诊所做完、入口收起以后（摸底、加练两个入口）
+          // 离开诊所后，从别处进学习页，确认键照旧写「练这 N 题」
+          openPage(pageOf(leechDue)); await tick(OUT_MS + 60);
+          ck('cl-normal-learn-cta', view === 'learn' && /^练这 \d+ 题$/.test(goTxt.textContent), goTxt.textContent);
+          click(back); await tick(OUT_MS + 60);
+          const KNOWN_KEYS = new Set(['t', 'd', 'item', 'ok', 'ans', 'ms', 'plays', 'slow', 'dk', 'drill', 'place']);
+          const fieldsOk = postedRecs.every(r => Object.keys(r).every(k => KNOWN_KEYS.has(k)));
+          ck('cl-no-new-fields', fieldsOk, [...new Set(postedRecs.flatMap(r => Object.keys(r)))].join(','));
+          out.clinic = {n: clN, dueId: leechDue.id, notDueId: leechNotDue.id, posted: postedRecs.length, sfx: document.body.dataset.sfx || '', ok: fails.length === clFails0};
+        } finally {
+          window.fetch = keep.fetch;
+          log = keep.log; pickRecs = keep.pickRecs; extra = keep.extra; dayMin = keep.dayMin;
+          summaryFired = keep.summaryFired; answeredThisVisit = keep.answeredThisVisit;
+          mode = keep.mode; group = keep.group; clinicRun = keep.clinicRun;
+          recompute(); renderHome();
+        }
+      }
+    }
     ck('prev-key-ran', prevKeyDone.none && prevKeyDone.main && prevKeyDone.input && prevKeyDone.readonly && prevKeyDone.readonlyEdit && prevKeyDone.readonlyListen && prevKeyDone.pend && prevKeyDone.listen && prevKeyDone.mapLearn, JSON.stringify(prevKeyDone));
     if (fails.length) out.fails = fails;
     out.ok = out.done && out.cleared === out.planned && out.firstRound === out.total && used.click > 0 && used.key > 0 && used.form > 0 && used.nextBtn > 0 && used.enter > 0 && used.listen > 0 && out.listenLogged && out.topOk && out.sumOk && out.flagOk && used.down > 0 && planShown &&
@@ -5141,6 +5461,7 @@ async function selfTest() {
       out.mapCards === content.points.length && out.summary && out.clips && !out.alert && out.readOk && out.clipPick && out.linesOk &&
       (out.place === 'off' || out.place.ok) && out.drill.ok && out.custom.ok && out.focus.ok &&
       (wantRescue ? (Core.rescueFirstOf(cfg.engine) > 0 && Core.pointCapOf(cfg.engine) > 0 && !!out.rescue && out.rescue.ok) : (!out.rescue || out.rescue.ok)) &&
+      (wantClinic ? (Core.clinicOf(cfg.engine) > 0 && !!out.clinic && out.clinic.ok) : (!out.clinic || out.clinic.ok)) &&
       out.diskFields && out.skipOk && out.phaseOk && midDone && !fails.length;
   } catch (e) { out.ok = false; out.error = e.message; }
   document.body.dataset.selftest = JSON.stringify(out);

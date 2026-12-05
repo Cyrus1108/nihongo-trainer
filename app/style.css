@@ -539,7 +539,7 @@ b.a{font-weight:700;color:var(--hot2)}
 .home{display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
 .entries{display:grid;gap:16px;grid-template-columns:repeat(2,minmax(0,1fr))}
 .entries .x.solo{grid-column:1/-1}
-#eMapB .nw{white-space:nowrap}   /* 「N 个词 · 对照表」折行时「对照表」不拆开 */
+.nw{white-space:nowrap}   /* 折行时这一段不拆开：地图入口的「对照表」，错题诊所入口和横幅里的词 */
 /* 主界面最底下一行小字：同步的情况（只在服务说有同步这回事时出现），点开是登录的小表单。字号只用正文和读数两档 */
 .sync{position:relative;display:grid;justify-items:start;margin:14px 0 12px;min-width:0}   /* 底下留一点：确认键那一条往上有 20 像素的底色，会盖住贴着它的字 */
 .sync-line{background:none;border:0;padding:2px 0;cursor:pointer;text-align:left;max-width:100%;overflow-wrap:anywhere}
@@ -559,7 +559,7 @@ b.a{font-weight:700;color:var(--hot2)}
 }
 @media (min-width:760px){
   .sync-form{width:calc((100% - 16px) / 2.8)}   /* 只在左边那一栏里（和自选练习、知识点地图同宽），不伸进今天的课表 */
-  .home{grid-template-columns:minmax(0,1fr) minmax(0,1.8fr);height:clamp(360px,58vh,500px)}
+  .home{grid-template-columns:minmax(0,1fr) minmax(0,1.8fr);min-height:clamp(360px,58vh,500px)}   /* 放得下时和原来的固定高一样；次要入口多、缩放大时按内容长高，不压到下面的选时间和最该回头看的 */
   .today{grid-column:2;grid-row:1}
   .entries{grid-column:1;grid-row:1;grid-auto-rows:minmax(0,1fr)}
   .entries>:not(.x){grid-column:1/-1}
