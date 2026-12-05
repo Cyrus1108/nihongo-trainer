@@ -2844,7 +2844,10 @@ addEventListener('keydown', e => {
   if (e.key === 'Escape') { if (!composing) { e.preventDefault(); backAct(); } return; }
   if ((e.key === 'Enter' || e.key === ' ') && t && t.matches && t.matches('.card.tap')) { e.preventDefault(); t.click(); return; }   // 用 Tab 移到卡片上，回车进学习页
   if (view === 'play') {
-    if (typing) return;                                         // 打字时不抢按键
+    // 输入题答完以后输入框设成只读、焦点还留在上面：只放开 R 和 P，回车、空格、数字键仍按打字拦截，避免和 inForm 的 submit 重复推进
+    const roIn = t === inBox && inBox.readOnly;
+    const roKey = roIn && (e.key === 'r' || e.key === 'R' || e.key === 'p' || e.key === 'P');
+    if (typing && !roKey) return;                               // 打字时不抢按键
     if (/^[1-4]$/.test(e.key) && cur && cur.item.type === 'choice' && !locked) {
       const b = $$('.opt')[+e.key - 1]; if (b) answer(b.dataset.v);
     } else if ((e.key === 'Enter' || e.key === ' ') && !onBtn && (!nextBtn.hidden || !toHomeBtn.hidden)) {
@@ -2963,7 +2966,7 @@ async function selfTest() {
     (target || document.body).dispatchEvent(ev);
     return ev;
   };
-  const prevKeyDone = {none: false, main: false, input: false, pend: false, listen: false, mapLearn: false};
+  const prevKeyDone = {none: false, main: false, input: false, readonly: false, readonlyEdit: false, readonlyListen: false, pend: false, listen: false, mapLearn: false};
   const settle = async () => { for (let i = 0; i < 100 && (pending.length || flushing); i++) await tick(50); };
   try {
     out.total = plan.total; out.cards = cardsEl.children.length;
@@ -3033,7 +3036,9 @@ async function selfTest() {
         if (!wrongTyped) {
           wrongTyped = true; inBox.value = 'まちがい'; inForm.requestSubmit();
           if (qWhy.hidden || !inBox.classList.contains('no')) throw new Error('输入题答错后的显示不对');
-          inForm.requestSubmit(); used.enter++; n++; return;          // 答错后在输入框里按回车，应该进下一题
+          if (!prevKeyDone.readonly && mode === 'day' && prevRec) await checkReadonlyKey();
+          else inForm.requestSubmit();
+          used.enter++; n++; return;          // 答错后在输入框里按回车，应该进下一题
         }
         inBox.value = it.accept[0]; inForm.requestSubmit(); used.form++;
       }
@@ -3047,6 +3052,9 @@ async function selfTest() {
         const want = !!it.furi && /\|[^#]/.test(it.furi);
         if (want !== !!b.querySelector('ruby') || want !== b.classList.contains('rb')) throw new Error(`听力题 ${it.id} 原文上的注音不对`);
         if (want) used.furi++;
+      }
+      if (!prevKeyDone.readonlyListen && mode === 'day' && cur && locked && cur.item.skill === 'listening' && cur.item.type === 'input' && inBox.readOnly) {
+        checkReadonlyListen();
       }
       if (prevChecked && !prevKeyDone.pend && mode === 'day' && autoAdv && prevRec && !vPrev.hidden && cur && cur.item.skill !== 'listening') {
         prevKeyDone.pend = true;
@@ -3732,6 +3740,94 @@ async function selfTest() {
         `${away} ${view} ${document.activeElement && document.activeElement.id}`);
       out.returnFocus = 'input';
     };
+    // 输入题答完以后焦点还在只读的 inBox 上：按 R 进上一题学习页、再按 R 返回原题且记录不多；组字和修饰键不触发；按 Enter/空格/数字不被全局拦截、走表单提交只进一题
+    const checkReadonlyKey = async () => {
+      prevKeyDone.readonly = true;
+      await waitPrev();
+      const id = cur.item.id;
+      const want = prevRec;
+      const nextIt = sess.phases[sess.cur] && sess.phases[sess.cur].queue[0];
+      const nextId = nextIt ? nextIt.id : '';
+      const n0 = log.length;
+      const p0 = pickRecs.length;
+      const q0 = pending.length;
+      const focus0 = document.activeElement === inBox && inBox.readOnly && locked && !vPrev.hidden && !!want;
+      const evComp = pressKey('r', {isComposing: true}, inBox);
+      const ev229 = pressKey('r', {keyCode: 229}, inBox);
+      const evCtrl = pressKey('r', {ctrlKey: true}, inBox);
+      const evRep = pressKey('r', {repeat: true}, inBox);
+      inBox.dispatchEvent(new Event('compositionstart'));
+      const evMid = pressKey('r', {}, inBox);
+      inBox.dispatchEvent(new Event('compositionend'));
+      await tick(40);
+      const compIgnored = !evComp.defaultPrevented && !ev229.defaultPrevented && !evCtrl.defaultPrevented && !evRep.defaultPrevented && !evMid.defaultPrevented &&
+        view === 'play' && shown === 'play' && !!cur && cur.item.id === id;
+      const evIn = pressKey('r', {}, inBox);
+      await tick(OUT_MS + 60);
+      const pin = $('lPin');
+      const rLearn = evIn.defaultPrevented && view === 'learn' && shown === 'learn' && !!pin && pin.dataset.item === want.id;
+      let rBack = false;
+      if (view === 'learn') {
+        const evOut = pressKey('r');
+        await tick(OUT_MS + 120);
+        rBack = evOut.defaultPrevented && view === 'play' && shown === 'play' && !!cur && cur.item.id === id && locked && inBox.readOnly &&
+          log.length === n0 && pickRecs.length === p0 && pending.length === q0;
+        if (view === 'learn') { click(back); await tick(OUT_MS + 120); }
+      }
+      // 进学习页时 blur 过输入框，这里把焦点放回只读 inBox 再验证 Enter/空格/数字键不被全局拦截
+      inBox.focus();
+      const curBeforeEnter = window.__cur();
+      const evEnter = pressKey('Enter', {}, inBox);
+      const evSpace = pressKey(' ', {}, inBox);
+      const evDigit = pressKey('1', {}, inBox);
+      await tick(40);
+      const curAfterKey = window.__cur();
+      const enterSame = !evEnter.defaultPrevented && !evSpace.defaultPrevented && !evDigit.defaultPrevented &&
+        curBeforeEnter.id === id && curAfterKey.id === id;
+      // 真实回车靠 inForm 的 submit 推进，确认只前进一题（不跳两题）
+      inForm.requestSubmit();
+      const curAfterSub = window.__cur();
+      const advOne = !!nextId && curAfterSub.id === nextId && curAfterSub.id !== id;
+      ck('prev-key-readonly', focus0 && compIgnored && rLearn && rBack && enterSame && advOne,
+        `focus0=${focus0} comp=${compIgnored} in=${rLearn} back=${rBack} enterSame=${enterSame} advOne=${advOne} id=${id}->${curAfterSub.id}/${nextId}`);
+    };
+    // 紧接着的下一道未答输入题：输入框恢复可打字，按 r 不拦截、不离开做题页
+    const checkReadonlyEdit = async () => {
+      prevKeyDone.readonlyEdit = true;
+      const id = cur.item.id;
+      inBox.focus();
+      const evEdit = pressKey('r', {}, inBox);
+      await tick(40);
+      ck('prev-key-readonly-edit', !inBox.readOnly && !evEdit.defaultPrevented && view === 'play' && shown === 'play' &&
+        !!cur && cur.item.id === id && document.activeElement === inBox,
+        `ro=${inBox.readOnly} dp=${evEdit.defaultPrevented} view=${view} id=${cur && cur.item.id}`);
+    };
+    // 听写题答完后焦点在只读 inBox 上：按 P/p 再听一次，组字和修饰键不触发，记录不多
+    const checkReadonlyListen = () => {
+      prevKeyDone.readonlyListen = true;
+      const id = cur.item.id;
+      const plays0 = cur.plays;
+      const n0 = log.length;
+      const p0 = pickRecs.length;
+      const q0 = pending.length;
+      const focus0 = document.activeElement === inBox && inBox.readOnly;
+      const igP = [
+        pressKey('p', {isComposing: true}, inBox),
+        pressKey('p', {keyCode: 229}, inBox),
+        pressKey('p', {ctrlKey: true}, inBox),
+        pressKey('p', {repeat: true}, inBox),
+      ];
+      const pIgn = igP.every(ev => !ev.defaultPrevented) && cur.plays === plays0;
+      delete document.body.dataset.heard;
+      const evP = pressKey('p', {}, inBox);
+      const pPlay = evP.defaultPrevented && cur.plays === plays0 + 1 && document.body.dataset.heard === cur.item.audio;
+      delete document.body.dataset.heard;
+      const evPUp = pressKey('P', {}, inBox);
+      const pUp = evPUp.defaultPrevented && cur.plays === plays0 + 2 && document.body.dataset.heard === cur.item.audio;
+      const memSame = log.length === n0 && pickRecs.length === p0 && pending.length === q0 && !!cur && cur.item.id === id;
+      ck('prev-key-readonly-listen', focus0 && pIgn && pPlay && pUp && memSame,
+        `focus0=${focus0} pIgn=${pIgn} pPlay=${pPlay} pUp=${pUp} mem=${memSame} plays=${plays0}/${cur.plays}`);
+    };
     // 听力题：按 R 进上一题学习页（不重放，plays 不变），返回后再按 P 再听一次（plays 加 1）
     const checkListenKey = async () => {
       prevKeyDone.listen = true;
@@ -3770,6 +3866,7 @@ async function selfTest() {
         await step();
         if (!prevChecked && mode === 'day' && n > 1 && cur && !locked && lastAns && lastAns.ok && cur.item.skill !== 'listening') await checkPrev();
         if (prevChecked && !inputBack && mode === 'day' && cur && !locked && cur.item.type === 'input' && prevRec && !vPrev.hidden) await checkInputBack();
+        if (prevKeyDone.readonly && !prevKeyDone.readonlyEdit && mode === 'day' && cur && !locked && cur.item.type === 'input' && !inBox.readOnly && prevRec && !vPrev.hidden) await checkReadonlyEdit();
         if (!midDone && n === 6 && cur) await midway();
       }
     };
@@ -4854,7 +4951,7 @@ async function selfTest() {
         recompute(); renderHome();
       }
     }
-    ck('prev-key-ran', prevKeyDone.none && prevKeyDone.main && prevKeyDone.input && prevKeyDone.pend && prevKeyDone.listen && prevKeyDone.mapLearn, JSON.stringify(prevKeyDone));
+    ck('prev-key-ran', prevKeyDone.none && prevKeyDone.main && prevKeyDone.input && prevKeyDone.readonly && prevKeyDone.readonlyEdit && prevKeyDone.readonlyListen && prevKeyDone.pend && prevKeyDone.listen && prevKeyDone.mapLearn, JSON.stringify(prevKeyDone));
     if (fails.length) out.fails = fails;
     out.ok = out.done && out.cleared === out.planned && out.firstRound === out.total && used.click > 0 && used.key > 0 && used.form > 0 && used.nextBtn > 0 && used.enter > 0 && used.listen > 0 && out.listenLogged && out.topOk && out.sumOk && out.flagOk && used.down > 0 && planShown &&
       wrongChoice && wrongTyped && digitIgnored === true && saveFail === true && out.onDisk && out.pending === 0 && out.wrong === 2 && out.mapShown &&
