@@ -559,13 +559,11 @@ b.a{font-weight:700;color:var(--hot2)}
 }
 @media (min-width:760px){
   .sync-form{width:calc((100% - 16px) / 2.8)}   /* 只在左边那一栏里（和自选练习、知识点地图同宽），不伸进今天的课表 */
-  .home{grid-template-columns:minmax(0,1fr) minmax(0,1.8fr);height:clamp(360px,58vh,500px)}
+  .home{grid-template-columns:minmax(0,1fr) minmax(0,1.8fr);min-height:clamp(360px,58vh,500px)}   /* 放得下时和原来的固定高一样；次要入口多、缩放大时按内容长高，不压到下面的选时间和最该回头看的 */
   .today{grid-column:2;grid-row:1}
   .entries{grid-column:1;grid-row:1;grid-auto-rows:minmax(0,1fr)}
   .entries>:not(.x){grid-column:1/-1}
   .entries.more .entry{min-height:0}
-  /* 错题诊所的入口露出时（三个次要入口同露是四行；和别的入口并排时它的名字折成两行），固定的高放不下：这时才让主界面按内容长高，放得下时和原来一样高 */
-  .home.tall{height:auto;min-height:clamp(360px,58vh,500px)}
 }
 .today{position:relative;overflow:hidden;display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:16px;padding:22px 24px 24px;border:0;text-align:left;cursor:pointer;
   background:var(--hot);color:var(--on-fill);clip-path:polygon(0 0,calc(100% - 22px) 0,100% 22px,100% 100%,0 100%);transition:transform .12s var(--ease)}

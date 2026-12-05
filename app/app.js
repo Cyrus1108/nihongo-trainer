@@ -2354,9 +2354,6 @@ function renderHome() {
   if (extras.length === 1) extras[0].classList.add('solo');
   else if (extras.length === 3) extras[2].classList.add('solo');
   entriesEl.classList.toggle('more', extras.length > 0);
-  // 错题诊所的入口露出时，主界面按内容长高（style.css 的 .home.tall）：三个次要入口同露时左栏是四行，和别的入口并排时「错题诊所 · N 道」也会折成两行。
-  // 放得下时高度和原来一样；诊所不露时这个类不加，和原来一模一样
-  entriesEl.parentElement.classList.toggle('tall', cl.open);
   paintWeak(weakList(log));
   paintTime();
   chrome();
@@ -3233,6 +3230,18 @@ async function selfTest() {
       if (name.startsWith('fp-')) focusChecks.push({name, ok: !!ok, ...(got === undefined ? {} : {detail: String(got)})});
       if (!ok) { fails.push(got === undefined ? name : `${name}(${got})`); out.fails = fails; }
     };   // 中途抛错时也看得到前面哪几项没过
+    // 主界面的版面：.home 里的东西（今天的课表、各个入口）不超出 .home，下面的选时间、最该回头看的不和它们相叠。不管露出几个入口都查。
+    // 先把进场动画（下移 14px、一个接一个）收到终点再量。没毛病返回空字符串，有毛病返回量到的数
+    const homeFit = () => {
+      VIEWS.home.getAnimations({subtree: true}).forEach(an => an.finish());
+      const homeEl = entriesEl.parentElement, hr = homeEl.getBoundingClientRect();
+      const kids = [tCard, ...entriesEl.children].filter(n => !n.hidden && n.getClientRects().length);
+      const over = kids.map(n => [n.id, Math.round(n.getBoundingClientRect().bottom - hr.bottom)]).filter(([, d]) => d > 1);
+      const below = [$('hTime'), $('hWeak')].filter(n => n && !n.hidden && n.getClientRects().length);
+      const hit = below.filter(n => n.getBoundingClientRect().top < hr.bottom - 1 || kids.some(k => { const a = k.getBoundingClientRect(), b = n.getBoundingClientRect(); return a.bottom > b.top + 1 && b.bottom > a.top + 1 && a.right > b.left + 1 && b.right > a.left + 1; })).map(n => n.id);
+      const shown = [ePlace, eDrill, eClinic].filter(n => !n.hidden).map(n => n.id).join('+') || 'none';
+      return view !== 'home' ? `view=${view}` : over.length || hit.length ? `w=${innerWidth} entries=${shown} home=${Math.round(hr.top)}-${Math.round(hr.bottom)} over=${JSON.stringify(over)} hit=${hit}` : '';
+    };
     {
       const before = (await (await fetch('/api/state')).json()).log.length;
       // 练表不存记录：磁盘上的条数之外，页面内存里的作答记录、挑题用的那一份、等着存的那一份也都不能多（2026-12-05 加）
@@ -4165,6 +4174,7 @@ async function selfTest() {
       tNums()[0] === String(doneDistinct), tNums().join());
     ck('done-time', !hTime.hidden && dayMin === 0 && !tCard.querySelector('.t-prog'), `${hTime.hidden} ${dayMin}`);   // 做完了：选时间那一行还在（改长了可以接着做），数照旧
     checkStrip('prog-strip-done');
+    { const bad = homeFit(); ck('home-fit-done', !bad, bad); }   // 课表做完回主界面（加练、摸底开着时也露出）
     await checkStreak();
     // 做完以后做一组加练：记录带 drill，今天课表的进度不动
     {
@@ -5349,6 +5359,7 @@ async function selfTest() {
           await toHome(back);
           const homeEntryOk = !eClinic.hidden && $('eClinicName').textContent === '错题诊所 · 2 道';
           ck('cl-home-entry-2', homeEntryOk, `hidden=${eClinic.hidden} name=${$('eClinicName').textContent}`);
+          { const bad = homeFit(); ck('cl-home-2-fit', !bad, bad); }   // 课表做到一半、诊所刚开（摸底、诊所两个入口）
           // 地图上永远没有错题诊所入口
           click(eMap); await tick(OUT_MS + 60);
           const mapNoClinic = view === 'map' && !VIEWS.map.textContent.includes('错题诊所');
@@ -5395,16 +5406,8 @@ async function selfTest() {
             `view=${view} pin=${$('lPin')?.dataset.item} go=${goTxt.textContent}`);
           // 回主界面：课表做完了，摸底、加练、错题诊所三个次要入口同时露出（左栏四行）。主界面里的东西不超出 .home，也不和下面两块相叠
           press('Escape'); await tick(OUT_MS + 900);
-          VIEWS.home.getAnimations({subtree: true}).forEach(an => an.finish());   // 进场动画（下移 14px、一个接一个）收到终点再量
-          const homeEl = entriesEl.parentElement, hr = homeEl.getBoundingClientRect();
-          const three = !ePlace.hidden && !eDrill.hidden && !eClinic.hidden;
-          const kids = [tCard, ...entriesEl.children].filter(n => !n.hidden && n.getClientRects().length);
-          const over = kids.map(n => [n.id, Math.round(n.getBoundingClientRect().bottom - hr.bottom)]).filter(([, d]) => d > 1);
-          const below = [$('hTime'), $('hWeak')].filter(n => n && !n.hidden && n.getClientRects().length);
-          const hit = below.filter(n => n.getBoundingClientRect().top < hr.bottom - 1 || kids.some(k => { const a = k.getBoundingClientRect(), b = n.getBoundingClientRect(); return a.bottom > b.top + 1 && b.bottom > a.top + 1 && a.right > b.left + 1 && b.right > a.left + 1; })).map(n => n.id);
-          ck('cl-home-3-layout', view === 'home' && three && !over.length && !hit.length && homeEl.classList.contains('tall'),
-            `three=${three} w=${innerWidth} home=${Math.round(hr.top)}-${Math.round(hr.bottom)} over=${JSON.stringify(over)} hit=${hit} below=${below.map(n => n.id)} tall=${homeEl.classList.contains('tall')}`);
-          out.clinic3 = {w: innerWidth, home: [Math.round(hr.top), Math.round(hr.bottom)], below: below.map(n => [n.id, Math.round(n.getBoundingClientRect().top)])};
+          const three = !ePlace.hidden && !eDrill.hidden && !eClinic.hidden, bad3 = homeFit();
+          ck('cl-home-3-layout', view === 'home' && three && !bad3, `three=${three} ${bad3}`);
           click(eClinic); await tick(OUT_MS + 60);
           ck('cl-reenter-home', view === 'learn' && mode === 'clinic' && $('lPin')?.dataset.item === leechNotDue.id && goTxt.textContent === '练这一道',
             `view=${view} pin=${$('lPin')?.dataset.item} go=${goTxt.textContent}`);
@@ -5424,8 +5427,9 @@ async function selfTest() {
             `title=${qText.textContent} sum=${sumEl.textContent} toClinicHidden=${toClinicBtn.hidden}`);
           await toHome(toHomeBtn);
           const afterAll = clinicNow();
-          ck('cl-done-home-hidden', view === 'home' && !afterAll.open && afterAll.items.length === 0 && eClinic.hidden && !entriesEl.parentElement.classList.contains('tall'),
+          ck('cl-done-home-hidden', view === 'home' && !afterAll.open && afterAll.items.length === 0 && eClinic.hidden,
             `open=${afterAll.open} n=${afterAll.items.length} hidden=${eClinic.hidden}`);
+          { const bad = homeFit(); ck('cl-done-home-fit', !bad, bad); }   // 诊所做完、入口收起以后（摸底、加练两个入口）
           // 离开诊所后，从别处进学习页，确认键照旧写「练这 N 题」
           openPage(pageOf(leechDue)); await tick(OUT_MS + 60);
           ck('cl-normal-learn-cta', view === 'learn' && /^练这 \d+ 题$/.test(goTxt.textContent), goTxt.textContent);
