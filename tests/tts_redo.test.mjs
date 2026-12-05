@@ -19,7 +19,7 @@ const base = process.env.TTS_TEST_TMP || os.tmpdir();
 mkdirSync(base, {recursive: true});
 const FAKE_KEY = 'fake-key-for-tests';
 const MP3 = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(2000, 7)]);   // 脚本只认 ID3 开头、1000 字节以上的
-const OLD = Buffer.from('KANA-ORIGINAL-TAKE');
+const OLD = Buffer.from('KANA-ORIGINAL-TAKE'), OLD2 = Buffer.from('KANA-ORIGINAL-SHINBUN');
 const sha = t => createHash('sha1').update(t, 'utf8').digest('hex').slice(0, 12);
 const pad = n => String(n).padStart(2, '0');
 const today = (d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`)(new Date());
@@ -60,9 +60,11 @@ const fresh = () => {
   // 正式文件夹里先放好「うんどう」假名那一遍和登记，另放一个已经换过的「うんどうかい」
   writeFileSync(path.join(out, sha('うんどう') + '.mp3'), OLD);
   writeFileSync(path.join(out, sha('うんどうかい') + '.mp3'), OLD);
+  writeFileSync(path.join(out, sha('しんぶん') + '.mp3'), OLD2);
   writeFileSync(path.join(out, 'index.json'), JSON.stringify({
     'うんどう': {file: sha('うんどう') + '.mp3', said: 'うんどう', kind: 'word'},
     'うんどうかい': {file: sha('うんどうかい') + '.mp3', said: '運動会', kind: 'word', note: '旧的'},
+    'しんぶん': {file: sha('しんぶん') + '.mp3', said: 'しんぶん', kind: 'word'},
   }, null, 1));
   return {d, out, log};
 };
@@ -147,7 +149,7 @@ test('--dry --redo うんどう：不发请求，打印要重录的词、交出�
 test('不能重录的几种：没有汉字写法、题库里没有、已经换过、文法也念的、没录过的、_ab/ 里已经留过；都不发请求', async () => {
   seen.length = 0; status = 200;
   const t = fresh();
-  for (const w of ['チャンス', 'ありえないよみかた', 'うんどうかい', 'おれる', 'うんてん']) {
+  for (const w of ['チャンス', 'ありえないよみかた', 'うんどうかい', 'おれる', 'ひとり']) {
     const r = await run(['--redo', w], t);
     assert.notEqual(r.code, 0, w);
     assert.ok(r.stderr.includes(`「${w}」`), w);
@@ -171,5 +173,32 @@ test('假接口回错：停下，原文件和登记表都不动', async () => {
   assert.equal(readFileSync(path.join(t.out, 'index.json'), 'utf8'), before);
   assert.deepEqual(readFileSync(path.join(t.out, sha('うんどう') + '.mp3')), OLD);
   assert.ok(!existsSync(path.join(t.out, '_ab', sha('うんどう') + '.kana.mp3')));
+  rmSync(t.d, {recursive: true, force: true});
+});
+
+test('写两次 --redo（うんどう、しんぶん）：按顺序各发一句，两条登记、两份留底都对', async () => {
+  seen.length = 0; status = 200;
+  const t = fresh();
+  const r = await run(['--redo', 'うんどう', '--redo', 'しんぶん'], t);
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(seen.map(s => s.body.text), ['運動', '新聞']);
+  const ix = index(t.out), note = `假名那一遍中间停了，换成了给汉字录的这一遍（${today}）`;
+  assert.deepEqual(ix['うんどう'], {file: sha('うんどう') + '.mp3', said: '運動', kind: 'word', note});
+  assert.deepEqual(ix['しんぶん'], {file: sha('しんぶん') + '.mp3', said: '新聞', kind: 'word', note});
+  assert.deepEqual(readFileSync(path.join(t.out, '_ab', sha('うんどう') + '.kana.mp3')), OLD);
+  assert.deepEqual(readFileSync(path.join(t.out, '_ab', sha('しんぶん') + '.kana.mp3')), OLD2);
+  assert.deepEqual(readFileSync(path.join(t.out, sha('しんぶん') + '.mp3')), MP3);
+  rmSync(t.d, {recursive: true, force: true});
+});
+
+test('超过上限（TTS_CAP=1）：停下，不发请求', async () => {
+  seen.length = 0; status = 200;
+  const t = fresh();
+  process.env.TTS_CAP = '1';
+  const r = await run(['--redo', 'うんどう'], t);
+  delete process.env.TTS_CAP;
+  assert.equal(r.code, 3, r.stderr);
+  assert.equal(seen.length, 0);
+  assert.equal(index(t.out)['うんどう'].said, 'うんどう');
   rmSync(t.d, {recursive: true, force: true});
 });
