@@ -783,6 +783,9 @@ button.kt-cell:active{transform:scale(.96)}
    .stage 是好几屏共用的，这里只管 #viewTrain 的那一个 */
 #viewTrain .phases{grid-area:ph}
 #viewTrain .q{grid-area:q}
+/* 结算右边的卡片：题目卡比原来窄，卡片排成两栏、行数变多。卡片带 overflow:hidden，最小高度会被算成 0，
+   行数一多就被 .cards 的 max-height 压扁、底下一截被裁掉。每一行按内容高，放不下就在 .cards 里滚 */
+#viewTrain .cards{grid-auto-rows:max-content}
 .rail{min-width:0}
 .rd{position:relative;min-width:0;background:var(--panel);border:1px solid var(--line);display:grid}
 .rd .stat{min-width:0;line-height:1.5}
