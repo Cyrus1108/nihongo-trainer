@@ -52,7 +52,8 @@ test('出表固定随机源可复现、互不重复且至多八行', () => {
   const a = Core.makeConjTable(pool, opts), b = Core.makeConjTable(pool, opts);
   assert.deepEqual(a, b);
   assert.ok(a.rows.length <= 8);
-  assert.equal(new Set(a.rows.map(x => x.verb.w)).size, a.rows.length);
+  // 按写法加读音判重：词表里 開く 有 あく、ひらく 两个词条，同一张表里两个都出现不算重复
+  assert.equal(new Set(a.rows.map(x => `${x.verb.w}|${x.verb.r}`)).size, a.rows.length);
 });
 
 test('出表不选择范围以外的类别，词少时按实际数量出', () => {
@@ -92,6 +93,21 @@ test('判分接受使役被动两种形式，不接受空答案', () => {
   assert.equal(Core.checkConj(c, '書かせられる'), true);
   assert.equal(Core.checkConj(c, '書かされる'), true);
   assert.equal(Core.checkConj(c, '  '), false);
+});
+
+test('词表里每个词：12 种形都变得出，类别和不出的形都认得，读音里没有汉字', () => {
+  assert.ok(pool.length > 0);
+  assert.equal(Core.FORM_KEYS.length, 12);
+  for (const verb of pool) {
+    assert.ok(['u', 'ru', 'suru', 'kuru'].includes(verb.cls), `${verb.w} 的类别 ${verb.cls}`);
+    for (const k of verb.skip || []) assert.ok(k !== 'dict' && Core.FORM_KEYS.includes(k), `${verb.w} 的 skip 里有 ${k}`);
+    for (const k of Core.FORM_KEYS) {
+      const out = Core.conj(verb, k);
+      assert.ok(out.w.length > 0 && out.w.length === out.r.length, `${verb.w} ${k}`);
+      assert.ok([...out.w, ...out.r].every(x => typeof x === 'string' && x.length > 0), `${verb.w} ${k}`);
+      assert.ok(!/[㐀-鿿々]/.test(out.r.join('')), `${verb.w} ${k} 的读音 ${out.r}`);
+    }
+  }
 });
 
 const seeded = s => () => {
