@@ -24,7 +24,7 @@ const vDone = $('vDone'), barDone = $('barDone'), vCombo = $('vCombo'), vStreak 
       flagBox = $('flagBox'), flagBtn = $('flag'), flagDone = $('flagDone'),
       // 主界面、自选练习、启动画面（照主界面样张 style-sample/home.html）
       back = $('back'), backTxt = $('backTxt'), go = $('go'), goTxt = $('goTxt'), goFill = $('goFill'), foot = $('foot'), screenEl = $('screen'),
-      sum3 = $('sum3'), sumMin = $('sumMin'), tCard = $('tCard'), entriesEl = $('entries'), eCustom = $('eCustom'), eMap = $('eMap'),
+      sum3 = $('sum3'), sumMin = $('sumMin'), tCard = $('tCard'), entriesEl = $('entries'), eCustom = $('eCustom'), eMap = $('eMap'), eTables = $('eTables'),
       ePlace = $('ePlace'), eDrill = $('eDrill'), hStreak = $('hStreak'), dStreak = $('dStreak'), vPlan = $('vPlan'),
       syncBox = $('syncBox'), syncLine = $('syncLine'), syncForm = $('syncForm'), syncEmail = $('syncEmail'), syncPass = $('syncPass'),
       syncGo = $('syncGo'), syncNow = $('syncNow'), syncMsg = $('syncMsg'),
@@ -503,13 +503,107 @@ function shake() {
 }
 
 /* ---------- 数据 ---------- */
-let cfg = null, content = {points: [], items: [], groups: []}, pointById = new Map(), log = [], today = '';
+let cfg = null, content = {points: [], items: [], groups: []}, verbPool = [], pointById = new Map(), log = [], today = '';
 // 两份记录（见 Core.tidyLog）：log 是全部，报告现状和统计用；pickRecs 是给今天挑题用的（去掉今天晚到的，多半是同步进来的更早的记录），
 // 今天的课表、加练、自选、学习页的「练这 N 题」、摸底都只看它，所以今天的课表不会做到一半被换掉。没有晚到的时候两个是同一个数组。
 // 开机以后新答的题两份都要进，一律经过 addRec。
 let pickRecs = log;
 function addRec(rec) { log.push(rec); if (pickRecs !== log) pickRecs.push(rec); }
 let state = new Map(), stats = new Map(), plan = {phases: [], total: 0, moreNew: 0}, sess = null, extra = 0;
+let tablesPage = 'list', verbTableNow = null, verbAttempts = new Map(), verbReveal = false;
+let kanaOptions = (()=>{try{const x=JSON.parse(localStorage.getItem('kanaTableOptions')||'null');if(x&&['hira','kata','both'].includes(x.script)&&['show','cover','type'].includes(x.mode)&&['few','half','all'].includes(x.amount))return x;}catch(_){}return {script:'hira',mode:'show',amount:'half'};})();
+let kanaSelected = new Set(), kanaRevealed = new Set(), kanaAttempts = new Map();
+const tablesTitle = $('tablesTitle'), tablesStage = $('tablesStage');
+const VERB_FORM_ORDER = ['masu','te','ta','nai','pot','vol','ba','imp','pass','caus','cpass'];
+const VERB_FORMS = VERB_FORM_ORDER.map(k => Core.FORMS.find(f => f.key === k));
+const VERB_FORM_NAMES = {pass:'被动形',caus:'使役形',cpass:'使役被动形'};
+function getVerbOptions() {
+  const defaults = {forms: ['masu', 'te', 'ta', 'nai', 'pot'], classes: ['u', 'ru', 'suru', 'kuru'], gaps: 'half'};
+  try { const x = JSON.parse(localStorage.getItem('verbTableOptions') || 'null'); if (x && Array.isArray(x.forms) && Array.isArray(x.classes) && ['few','half','all'].includes(x.gaps)) return x; } catch (_) {}
+  return defaults;
+}
+let verbOptions = getVerbOptions();
+function saveVerbOptions() { localStorage.setItem('verbTableOptions', JSON.stringify(verbOptions)); }
+function verbProgress() {
+  const cells = verbTableNow?.rows.flatMap((r, ri) => r.cells.map((c, ci) => [c, ri * verbTableNow.forms.length + ci]).filter(([c]) => c.blank)) || [];
+  let filled = 0, correct = 0;
+  cells.forEach(([, i]) => { const a = verbAttempts.get(i); if (a?.value.trim()) filled++; if (a?.ok) correct++; });
+  return {filled, correct, total: cells.length};
+}
+function verbTableNext() {
+  verbTableNow = Core.makeConjTable(verbPool, {forms: verbOptions.forms, classes: verbOptions.classes, gaps: verbOptions.gaps, rows: 8});
+  verbAttempts = new Map(); verbReveal = false; renderVerbTable();
+}
+function verbCellHTML(cell, index) {
+  if (cell.skip) return '<span class="vt-skip">—</span>';
+  if (!cell.blank) return `<span class="vt-given">${esc(cell.w[0])}</span>`;
+  const a = verbAttempts.get(index), correction = a?.ok ? '' : a?.checked || verbReveal ? `<span class="vt-answer">${esc(cell.w.join('／'))}</span>` : '';
+  const inp = a?.ok ? `<span class="vt-ok">${esc(a.value)}</span>` : `<input class="vt-input" data-vcell="${index}" aria-label="${esc(cell.form)}" value="${esc(a?.value || '')}" autocomplete="off" autocapitalize="off">`;
+  return `<span class="vt-cell ${a?.ok ? 'is-ok' : a?.checked ? 'is-no' : ''}">${inp}${correction}</span>`;
+}
+function renderVerbTable() {
+  if (!verbTableNow) return;
+  const progress = verbProgress();
+  const forms = verbTableNow.forms, blanks = verbTableNow.rows.reduce((n,r)=>n+r.cells.filter(c=>c.blank).length,0);
+  tablesTitle.textContent = '动词变化表';
+  tablesStage.innerHTML = `<section class="vt-tools sub-card in">
+    <div class="vt-options" role="group" aria-label="练习的形"><span class="vt-label">练习的形</span><div class="vt-choice-row">${VERB_FORMS.map(f=>`<button class="btn vt-toggle" type="button" data-vform="${f.key}" aria-pressed="${verbOptions.forms.includes(f.key)}">${VERB_FORM_NAMES[f.key]||f.name}</button>`).join('')}</div></div>
+    <div class="vt-options" role="group" aria-label="动词类别"><span class="vt-label">动词类别</span><div class="vt-choice-row">${[['u','一类'],['ru','二类'],[['suru','kuru'],'三类']].map(([v,n])=>`<button class="btn vt-toggle" type="button" data-vclass="${Array.isArray(v)?v.join(','):v}" aria-pressed="${((Array.isArray(v)?v:[v]).some(x=>verbOptions.classes.includes(x)))}">${n}</button>`).join('')}</div></div>
+    <div class="vt-options vt-actions" role="group" aria-label="空格"><span class="vt-label">空格</span><div class="vt-choice-row">${[['few','少'],['half','一半'],['all','全空']].map(([v,n])=>`<button class="btn vt-toggle" type="button" data-vgap="${v}" aria-pressed="${verbOptions.gaps===v}">${n}</button>`).join('')}</div><div class="vt-action-buttons"><button class="btn" id="vtNew" type="button">换一张</button><button class="btn" id="vtReveal" type="button">对答案</button><span class="vt-readout" id="vtCount">填了 <b>${progress.filled}</b> 格 · 对了 <b>${progress.correct}</b> 格</span></div></div>
+  </section>
+  <div class="vt-scroll"><table class="rule vt-table"><thead><tr><th>辞书形</th>${forms.map(k=>`<th>${VERB_FORM_NAMES[k]||VERB_FORMS.find(f=>f.key===k)?.name || k}</th>`).join('')}</tr></thead><tbody>${verbTableNow.rows.map((row,ri)=>`<tr><th scope="row" class="vt-dict"><span class="vt-word">${esc(row.verb.w)}</span><span class="vt-zhread">${esc(row.verb.r)} · ${esc(row.verb.zh)}</span></th>${row.cells.map(cell=>`<td>${verbCellHTML(cell,ri*forms.length+forms.indexOf(cell.form))}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  tablesStage.querySelectorAll('[data-vform]').forEach(el=>el.addEventListener('click',()=>{const k=el.dataset.vform;if(verbOptions.forms.includes(k)){if(verbOptions.forms.length===1)return;verbOptions.forms=verbOptions.forms.filter(x=>x!==k);}else verbOptions.forms.push(k);sfx.tick();saveVerbOptions();verbTableNext();}));
+  tablesStage.querySelectorAll('[data-vclass]').forEach(el=>el.addEventListener('click',()=>{const group=el.dataset.vclass.split(',');if(group.every(x=>verbOptions.classes.includes(x))){if(verbOptions.classes.length===group.length)return;verbOptions.classes=verbOptions.classes.filter(x=>!group.includes(x));}else verbOptions.classes=[...new Set([...verbOptions.classes,...group])];sfx.tick();saveVerbOptions();verbTableNext();}));
+  tablesStage.querySelectorAll('[data-vgap]').forEach(el=>el.addEventListener('click',()=>{verbOptions.gaps=el.dataset.vgap;sfx.tick();saveVerbOptions();verbTableNext();}));
+  $('vtNew').addEventListener('click',()=>{sfx.tick();verbTableNext();});
+  $('vtReveal').addEventListener('click',()=>{sfx.tick();verbReveal=true;renderVerbTable();});
+  tablesStage.querySelectorAll('[data-vcell]').forEach(el=>{el.addEventListener('compositionstart',()=>{el.dataset.composing='1';});el.addEventListener('compositionend',()=>{el.dataset.composing='';});el.addEventListener('keydown',e=>{if(e.key==='Enter'){if(e.isComposing||el.dataset.composing==='1')return;e.preventDefault();gradeVerbCell(el);}});el.addEventListener('blur',()=>gradeVerbCell(el));});
+}
+function gradeVerbCell(el) {
+  if (!el.isConnected) return;
+  const i=Number(el.dataset.vcell), row=Math.floor(i/verbTableNow.forms.length), col=i%verbTableNow.forms.length, cell=verbTableNow.rows[row]?.cells[col]; if(!cell)return;
+  const value=el.value, ok=Core.checkConj(cell,value); verbAttempts.set(i,{value,ok,checked:true});
+  const box=el.closest('.vt-cell'); box.classList.toggle('is-ok',ok); box.classList.toggle('is-no',!ok&&!!value.trim());
+  const answer=box.querySelector('.vt-answer'); if(!ok&&value.trim()&&!answer){const a=document.createElement('span');a.className='vt-answer';a.textContent=cell.w.join('／');box.append(a);}
+  if(ok){const s=document.createElement('span');s.className='vt-ok';s.textContent=value;el.replaceWith(s);}
+  const p=verbProgress(), count=$('vtCount');if(count)count.innerHTML=`填了 <b>${p.filled}</b> 格 · 对了 <b>${p.correct}</b> 格`;
+}
+function renderTables() {
+  if(tablesPage==='list') {tablesTitle.textContent='对照表';tablesStage.innerHTML='<div class="picks two"><button class="pick" id="pickVerbTable" type="button"><span class="p-name">动词变化表</span><span class="p-desc">动词变化</span></button><button class="pick" id="pickKanaTable" type="button"><span class="p-name">五十音表</span><span class="p-desc">五十音</span></button></div>';tablesStage.querySelector('#pickVerbTable').addEventListener('click',()=>{sfx.tick();tablesPage='verb';verbTableNext();});tablesStage.querySelector('#pickKanaTable').addEventListener('click',()=>{sfx.tick();tablesPage='kana';renewKana();});}
+  else if(tablesPage==='verb') renderVerbTable();
+  else renderKanaTable();
+}
+function saveKanaOptions(){localStorage.setItem('kanaTableOptions',JSON.stringify(kanaOptions));}
+function renewKana(){kanaSelected=new Set(Core.pickKana(Core.KANA_CELLS,kanaOptions.amount));kanaRevealed=new Set();kanaAttempts=new Map();renderKanaTable();}
+function kanaGlyph(cell){if(kanaOptions.script==='both')return `<span class="kt-both"><b>${esc(cell.hira)}</b><b>${esc(cell.kata)}</b></span>`;return esc(kanaOptions.script==='kata'?cell.kata:cell.hira);}
+function kanaProgress(){let filled=0,correct=0;for(const a of kanaAttempts.values()){if(a.value.trim())filled++;if(a.ok)correct++;}return {filled,correct};}
+function kanaCellHTML(cell,label){
+  if(!cell||cell.empty)return '<span class="kt-empty" aria-hidden="true"></span>';
+  const selected=kanaSelected.has(cell.id),a=kanaAttempts.get(cell.id);
+  if(kanaOptions.mode==='cover'&&selected){const open=kanaRevealed.has(cell.id);return `<button class="kt-cell ${open?'is-open':''}" type="button" data-kcover="${esc(cell.id)}" aria-label="${esc(label)}" aria-pressed="${open}">${open?`<span class="kt-glyph">${kanaGlyph(cell)}</span><span class="kt-romaji">${esc(cell.romaji[0])}</span>`:'<span class="kt-cover" aria-hidden="true"></span>'}</button>`;}
+  if(kanaOptions.mode==='type'&&selected){if(a?.ok)return `<span class="kt-cell is-ok"><span class="kt-glyph">${kanaGlyph(cell)}</span><span class="kt-confirm">${esc(a.value)}</span></span>`;return `<span class="kt-cell ${a?.checked?'is-no':''}"><span class="kt-glyph">${kanaGlyph(cell)}</span><input class="kt-input" data-kinput="${esc(cell.id)}" value="${esc(a?.value||'')}" aria-label="${esc(label)}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">${a?.checked?`<span class="kt-answer">${esc(cell.romaji.join(' / '))}</span>`:''}</span>`;}
+  return `<span class="kt-cell"><span class="kt-glyph">${kanaGlyph(cell)}</span><span class="kt-romaji">${esc(cell.romaji[0])}</span></span>`;
+}
+function kanaGridHTML(title,rows,cols){const heads=cols===5?['あ段','い段','う段','え段','お段']:['ゃ段','ゅ段','ょ段'];return `<section class="kt-section"><h2>${title}</h2><div class="kt-grid" style="--cols:${cols}" role="table" aria-label="${title}"><div class="kt-row kt-head" role="row"><span role="columnheader"></span>${heads.map(x=>`<span role="columnheader">${x}</span>`).join('')}</div>${rows.map(row=>`<div class="kt-row" role="row"><span class="kt-rowname" role="rowheader">${row.name}</span>${row.cells.map((c,i)=>`<span class="kt-slot" role="cell">${kanaCellHTML(c,`${row.name} ${heads[i]||''}`)}</span>`).join('')}</div>`).join('')}</div></section>`;}
+function renderKanaTable(){
+  const progress=kanaProgress(),seion=Core.KANA.seion;
+  tablesTitle.textContent='五十音表';
+  tablesStage.innerHTML=`<section class="kt-tools sub-card"><div class="kt-controls">
+    <div class="kt-control-group"><span class="kt-label">假名</span><div class="kt-choice-row">${[['hira','平假名'],['kata','片假名'],['both','两种并排']].map(([v,n])=>`<button class="btn vt-toggle" data-kscript="${v}" aria-pressed="${kanaOptions.script===v}" type="button">${n}</button>`).join('')}</div></div>
+    <div class="kt-control-group"><span class="kt-label">用法</span><div class="kt-choice-row">${[['show','看'],['cover','遮住'],['type','打罗马字']].map(([v,n])=>`<button class="btn vt-toggle" data-kmode="${v}" aria-pressed="${kanaOptions.mode===v}" type="button">${n}</button>`).join('')}</div></div>
+    <div class="kt-control-group"><span class="kt-label">遮多少</span><div class="kt-choice-row">${[['few','少'],['half','一半'],['all','全部']].map(([v,n])=>`<button class="btn vt-toggle" data-kamount="${v}" aria-pressed="${kanaOptions.amount===v}" type="button">${n}</button>`).join('')}${kanaOptions.mode!=='show'?'<button class="btn" id="ktRenew" type="button">换一批</button>':''}${kanaOptions.mode==='cover'?'<button class="btn" id="ktOpenAll" type="button">全部翻开</button>':''}</div></div>
+    ${kanaOptions.mode==='type'?`<span class="vt-readout kt-readout" id="ktCount">打了 <b>${progress.filled}</b> 格 · 对了 <b>${progress.correct}</b> 格</span>`:''}
+    </div></section>
+    ${kanaGridHTML('清音',seion,5)}${kanaGridHTML('浊音和半浊音',Core.KANA.dakuon,5)}${kanaGridHTML('拗音',Core.KANA.yoon,3)}`;
+  tablesStage.querySelectorAll('[data-kscript]').forEach(b=>b.addEventListener('click',()=>{kanaOptions.script=b.dataset.kscript;saveKanaOptions();renderKanaTable();}));
+  tablesStage.querySelectorAll('[data-kmode]').forEach(b=>b.addEventListener('click',()=>{kanaOptions.mode=b.dataset.kmode;saveKanaOptions();renewKana();}));
+  tablesStage.querySelectorAll('[data-kamount]').forEach(b=>b.addEventListener('click',()=>{kanaOptions.amount=b.dataset.kamount;saveKanaOptions();renewKana();}));
+  $('ktRenew')?.addEventListener('click',()=>{sfx.tick();renewKana();});
+  $('ktOpenAll')?.addEventListener('click',()=>{kanaRevealed=new Set(kanaSelected);renderKanaTable();});
+  tablesStage.querySelectorAll('[data-kcover]').forEach(b=>b.addEventListener('click',()=>{const id=b.dataset.kcover;kanaRevealed.has(id)?kanaRevealed.delete(id):kanaRevealed.add(id);renderKanaTable();tablesStage.querySelector(`[data-kcover="${CSS.escape(id)}"]`)?.focus();}));
+  tablesStage.querySelectorAll('[data-kinput]').forEach(inp=>{inp.addEventListener('compositionstart',()=>inp.dataset.composing='1');inp.addEventListener('compositionend',()=>inp.dataset.composing='');inp.addEventListener('keydown',e=>{if(e.key==='Enter'){if(e.isComposing||inp.dataset.composing==='1')return;e.preventDefault();gradeKana(inp);}});inp.addEventListener('blur',()=>gradeKana(inp));});
+}
+function gradeKana(inp){if(!inp.isConnected)return;const id=inp.dataset.kinput,cell=Core.KANA_CELLS.find(c=>c.id===id);if(!cell)return;const value=inp.value,ok=Core.checkKana(cell,value);kanaAttempts.set(id,{value,ok,checked:true});const box=inp.closest('.kt-cell');box.classList.toggle('is-ok',ok);box.classList.toggle('is-no',!ok&&!!value.trim());if(ok){const s=document.createElement('span');s.className='kt-confirm';s.textContent=value;inp.replaceWith(s);}else{let answer=box.querySelector('.kt-answer');if(!answer){answer=document.createElement('span');answer.className='kt-answer';answer.textContent=cell.romaji.join(' / ');box.append(answer);}}const p=kanaProgress(),count=$('ktCount');if(count)count.innerHTML=`打了 <b>${p.filled}</b> 格 · 对了 <b>${p.correct}</b> 格`;}
 // mode：'day' 今天的课表；'place' 摸底的一组；'drill' 加练的一组；'custom' 自选练习的一组（就是按他选的范围和技能来的加练，记录同样带 drill: 1）；
 // 'focus' 学习页「练这 N 题」的一组（也是加练，记录带 drill: 1）；'focusPick' 专注范围的一组（按这一组开始时的档位逐题决定普通、drill: 1 或 place: 1）。
 // 是不是加练一律问 inDrill()（不含 focusPick，专注范围逐题问 focusKind(it)）。
@@ -1723,7 +1817,7 @@ const LAUNCH_MS = 1500;   // 启动画面（照小过场）
 const OUT_MS = 160;       // 换屏时旧内容退场
 const SHIFT = 24;         // 换步时内容横移的距离（px）
 const AUTO_MS = 1200;     // 最后一步确认后，自动开始前可以取消的时间
-const VIEWS = {home: $('vHome'), steps: $('vSteps'), map: $('viewMap'), progress: $('viewProg'), play: $('viewTrain'), learn: $('viewLearn')};
+const VIEWS = {home: $('vHome'), steps: $('vSteps'), map: $('viewMap'), tables: $('viewTables'), progress: $('viewProg'), play: $('viewTrain'), learn: $('viewLearn')};
 let shown = null, navSeq = 0, navT = 0, step = 0, lockedIn = false, lockT = 0, fillAnim = null;
 const footOver = () => foot.classList.toggle('over', document.documentElement.scrollHeight > innerHeight + 2);
 new ResizeObserver(footOver).observe(screenEl); addEventListener('resize', footOver);
@@ -1749,6 +1843,7 @@ function showView(v) {
   if (v === 'home') renderHome();
   if (v === 'steps') renderSteps();
   if (v === 'map') renderMap();
+  if (v === 'tables') renderTables();
   if (v === 'progress') renderProgress();
   footOver();
 }
@@ -2405,6 +2500,7 @@ function backAct() {
     sfx.tick(); return nav('home', {dir: -1});
   }
   if (view === 'map') { sfx.tick(); return nav('home', {dir: -1}); }
+  if (view === 'tables') { sfx.tick(); return tablesPage !== 'list' ? (tablesPage = 'list', renderTables()) : nav('home', {dir: -1}); }
   if (view === 'progress') { sfx.tick(); return leaveProgress(); }
   if (view === 'learn') { sfx.tick(); return learnBack(); }
   if (view === 'play') { sfx.tick(); return goHome(); }
@@ -2416,6 +2512,7 @@ back.addEventListener('click', backAct);
 tCard.addEventListener('click', () => { if (view === 'home') startDay(); });
 eCustom.addEventListener('click', () => { if (view === 'home') openCustom(); });
 eMap.addEventListener('click', () => { if (view === 'home') { sfx.tick(); nav('map'); } });
+eTables.addEventListener('click', () => { if (view === 'home') { sfx.tick(); tablesPage = 'list'; nav('tables'); } });
 pStrip.addEventListener('click', openProgress);
 hWeakList.addEventListener('click', e => { const b = e.target.closest('.hw'); if (b && view === 'home') openPage({kind: 'p', id: b.dataset.p}); });
 hTimeList.addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b && view === 'home' && ready) { sfx.tick(); setDayMin(+b.dataset.m); } });
@@ -2525,6 +2622,7 @@ async function boot() {
   cfg = data.config;
   const errs = (data.errors || []).concat(Core.validateContent(data.packs));
   const merged = Core.mergePacks(data.packs), ids = new Set(merged.points.map(p => p.id));
+  verbPool = (data.packs || []).flatMap(p => p.verbTable && Array.isArray(p.verbTable.verbs) ? p.verbTable.verbs : []);
   merged.items = merged.items.filter(it => usable(it, ids));
   content = merged; pointById = new Map(content.points.map(p => [p.id, p])); itemById = new Map(content.items.map(i => [i.id, i]));
   // 记录先过整理：坏的丢掉、重复的只算一次、日期比今天还晚的先不算，再按 (日期, 时间) 排好。排程只看先后
@@ -2711,6 +2809,40 @@ async function selfTest() {
       if (name.startsWith('fp-')) focusChecks.push({name, ok: !!ok, ...(got === undefined ? {} : {detail: String(got)})});
       if (!ok) { fails.push(got === undefined ? name : `${name}(${got})`); out.fails = fails; }
     };   // 中途抛错时也看得到前面哪几项没过
+    {
+      const before = (await (await fetch('/api/state')).json()).log.length, saved = localStorage.getItem('verbTableOptions'), savedKana = localStorage.getItem('kanaTableOptions');
+      click(eTables); await tick(OUT_MS + 60); ck('tables-entry', view === 'tables' && tablesPage === 'list');
+      click($('pickVerbTable')); await tick(20); ck('tables-verb', tablesPage === 'verb' && !!verbTableNow?.rows.length);
+      const inputs = tablesStage.querySelectorAll('.vt-input');
+      if (inputs.length >= 2) {
+        const first = inputs[0], id = Number(first.dataset.vcell), cell = verbTableNow.rows[Math.floor(id / verbTableNow.forms.length)].cells[id % verbTableNow.forms.length];
+        first.value = cell.w[0]; first.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter',bubbles:true,cancelable:true}));
+        const second = tablesStage.querySelector('.vt-input');
+        if (second) { second.value = 'まちがい'; second.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter',bubbles:true,cancelable:true})); }
+        ck('tables-grade', !!tablesStage.querySelector('.vt-ok') && tablesStage.querySelectorAll('.vt-answer').length > 0 && verbProgress().filled === 2 && verbProgress().correct === 1, JSON.stringify(verbProgress()));
+      } else ck('tables-grade', false, `inputs=${inputs.length}`);
+      click($('vtReveal')); await tick(10); ck('tables-reveal', verbReveal);
+      click($('vtNew')); await tick(10); ck('tables-new', !verbReveal && !!verbTableNow);
+      press('Escape'); await tick(20); press('Escape'); await tick(OUT_MS + 60);
+      const after=(await (await fetch('/api/state')).json()).log.length;
+      ck('tables-no-record', before===after, `${before}→${after}`);
+      if(saved===null)localStorage.removeItem('verbTableOptions');else localStorage.setItem('verbTableOptions',saved);
+      verbOptions=getVerbOptions();
+      out.tables={before,after,inputs:inputs.length};
+      localStorage.setItem('kanaTableOptions',JSON.stringify({script:'hira',mode:'show',amount:'all'}));kanaOptions={script:'hira',mode:'show',amount:'all'};
+      click(eTables);await tick(OUT_MS+40);click($('pickKanaTable'));await tick(20);
+      ck('kana-entry',tablesPage==='kana'&&tablesStage.querySelectorAll('.kt-section').length===3&&Core.KANA_CELLS.length===104);
+      ck('kana-show',kanaOptions.mode==='show'&&tablesStage.querySelectorAll('.kt-romaji').length===104);
+      tablesStage.querySelector('[data-kmode="cover"]').click();const covered=tablesStage.querySelector('[data-kcover]');
+      if(covered){const id=covered.dataset.kcover;covered.click();ck('kana-uncover',kanaRevealed.has(id));tablesStage.querySelector(`[data-kcover="${CSS.escape(id)}"]`)?.click();ck('kana-cover-again',!kanaRevealed.has(id));}else ck('kana-uncover',false,'没有遮住的格子');
+      tablesStage.querySelector('[data-kmode="type"]').click();
+      const ki=tablesStage.querySelector('.kt-input');if(ki){const id=ki.dataset.kinput,cell=Core.KANA_CELLS.find(c=>c.id===id);ki.value=cell.romaji[0];ki.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));const wrong=tablesStage.querySelector('.kt-input');if(wrong){wrong.value='wrong';wrong.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));}ck('kana-grade',!!tablesStage.querySelector('.kt-confirm')&&!!tablesStage.querySelector('.kt-answer')&&kanaProgress().correct===1,JSON.stringify(kanaProgress()));}else ck('kana-grade',false,'没有输入格');
+      click($('ktRenew'));ck('kana-renew',kanaAttempts.size===0&&kanaSelected.size>0);
+      const kanaAfter=(await(await fetch('/api/state')).json()).log.length;ck('kana-no-record',before===kanaAfter,`${before}→${kanaAfter}`);
+      if(savedKana===null)localStorage.removeItem('kanaTableOptions');else localStorage.setItem('kanaTableOptions',savedKana);kanaOptions=(()=>{try{return JSON.parse(savedKana)||{script:'hira',mode:'show',amount:'half'};}catch(_){return{script:'hira',mode:'show',amount:'half'};}})();
+      out.kana={before,after:kanaAfter,cells:Core.KANA_CELLS.length};
+      click(back);await tick(OUT_MS+60);click(back);await tick(OUT_MS+60);ck('kana-home',view==='home'&&shown==='home',`${view} ${shown}`);
+    }
     ck('sync-hidden', !syncSt && !syncBox.getClientRects().length && !syncLine.offsetHeight, `${syncBox.getClientRects().length} ${JSON.stringify(syncSt)}`);   // 测试进度里没有 sync.json：同步那一行实际上没显示出来
     const curLi = () => phasesEl.querySelector('li.cur');
     const curText = () => (curLi() ? curLi().textContent : '');
@@ -2732,7 +2864,7 @@ async function selfTest() {
       if (streakChecked) return;
       streakChecked = true;
       ck('streak-old', hStreak.textContent === '0', hStreak.textContent);
-      await tick(1100);
+      for (let i = 0; i < 30 && hStreak.textContent !== String(Core.streak(log, today)); i++) await tick(100);
       ck('streak-roll', hStreak.textContent === String(Core.streak(log, today)) && dStreak.textContent === '+1' && !dStreak.hidden, hStreak.textContent + dStreak.textContent);
     };
 

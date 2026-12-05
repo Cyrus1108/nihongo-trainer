@@ -6,6 +6,166 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
+  const FORMS = [
+    {key: 'dict', name: '辞書形'}, {key: 'masu', name: 'ます形'}, {key: 'nai', name: 'ない形'},
+    {key: 'te', name: 'て形'}, {key: 'ta', name: 'た形'}, {key: 'pot', name: '可能形'},
+    {key: 'vol', name: '意志形'}, {key: 'ba', name: '假定形'}, {key: 'imp', name: '命令形'},
+    {key: 'pass', name: '被动'}, {key: 'caus', name: '使役'}, {key: 'cpass', name: '使役被动'},
+  ];
+  const FORM_KEYS = FORMS.map(f => f.key);
+  // 预设：只练一部分形。课堂笔记里最先要背的、可能形相关的、全部。
+  const PRESETS = {
+    core: ['masu', 'nai', 'te', 'ta'],
+    more: ['pot', 'vol', 'ba', 'imp'],
+    voice: ['pass', 'caus', 'cpass'],
+    all: FORM_KEYS.slice(1),
+  };
+
+  // 一类动词词尾所在行：[あ, い, う, え, お]。て、た 另算。
+  const ROW = {
+    う: ['わ', 'い', 'う', 'え', 'お'], く: ['か', 'き', 'く', 'け', 'こ'], ぐ: ['が', 'ぎ', 'ぐ', 'げ', 'ご'],
+    す: ['さ', 'し', 'す', 'せ', 'そ'], つ: ['た', 'ち', 'つ', 'て', 'と'], ぬ: ['な', 'に', 'ぬ', 'ね', 'の'],
+    ぶ: ['ば', 'び', 'ぶ', 'べ', 'ぼ'], む: ['ま', 'み', 'む', 'め', 'も'], る: ['ら', 'り', 'る', 'れ', 'ろ'],
+  };
+  const TE = {う: 'って', つ: 'って', る: 'って', ぬ: 'んで', ぶ: 'んで', む: 'んで', く: 'いて', ぐ: 'いで', す: 'して'};
+  const ENDINGS = Object.keys(ROW);
+
+  // 类别：u 一类（五段），ru 二类（一段），suru、kuru 三类。
+  const CLASS_NAME = {u: '一类', ru: '二类', suru: '三类', kuru: '三类'};
+  const CLASS_GROUP = {u: 'u', ru: 'ru', suru: 'irr', kuru: 'irr'};   // 筛选时三类算一组
+
+  const last = s => s.slice(-1), init = s => s.slice(0, -1);
+
+  // 一个词的某一种形。word 是写法（書く），read 是读音（かく），cls 是 u / ru / suru / kuru。
+  // 返回 {w: [写法…], r: [读音…]}，两个数组一一对应；有两种说法的形（使役被动）数组里有两项。没有这种形返回 null。
+  function conj(verb, key) {
+    const {w, r, cls} = verb;
+    if (!FORM_KEYS.includes(key)) throw new Error(`没有这种形：${key}`);
+    if (key === 'dict') return {w: [w], r: [r]};
+    const out = f => { const a = [], b = []; for (const s of (Array.isArray(f) ? f : [f])) { a.push(s(w, 'w')); b.push(s(r, 'r')); } return {w: a, r: b}; };
+    if (cls === 'suru') {
+      // する、勉強する：词尾「する」换掉，前面的字原样
+      const base = s => s.slice(0, -2), t = {masu: 'します', nai: 'しない', te: 'して', ta: 'した', pot: 'できる', vol: 'しよう', ba: 'すれば', imp: 'しろ', pass: 'される', caus: 'させる', cpass: 'させられる'}[key];
+      return out(s => base(s) + t);
+    }
+    if (cls === 'kuru') {
+      // 来る：写法是「来」加送假名；读音 き、こ、く 三种
+      const t = {masu: ['来', 'き', 'ます'], nai: ['来', 'こ', 'ない'], te: ['来', 'き', 'て'], ta: ['来', 'き', 'た'], pot: ['来', 'こ', 'られる'], vol: ['来', 'こ', 'よう'], ba: ['来', 'く', 'れば'], imp: ['来', 'こ', 'い'], pass: ['来', 'こ', 'られる'], caus: ['来', 'こ', 'させる'], cpass: ['来', 'こ', 'させられる']}[key];
+      return {w: [t[0] + t[2]], r: [t[1] + t[2]]};
+    }
+    if (cls === 'ru') {
+      const t = {masu: 'ます', nai: 'ない', te: 'て', ta: 'た', pot: 'られる', vol: 'よう', ba: 'れば', imp: 'ろ', pass: 'られる', caus: 'させる', cpass: 'させられる'}[key];
+      return out(s => init(s) + t);
+    }
+    if (cls === 'u') {
+      const e = last(w), row = ROW[e];
+      if (!row) throw new Error(`一类动词的词尾不对：${w}`);
+      const [a, i, , ee, o] = row;
+      const stem = s => init(s);
+      switch (key) {
+        case 'masu': return out(s => stem(s) + i + 'ます');
+        case 'nai': return out(s => s === 'ある' || s === '有る' ? 'ない' : stem(s) + a + 'ない');
+        case 'te': return out(s => (s === '行く' || s === 'いく' ? s.slice(0, -1) + 'って' : stem(s) + TE[e]));
+        case 'ta': return out(s => (s === '行く' || s === 'いく' ? s.slice(0, -1) + 'った' : stem(s) + TE[e].replace(/て$/, 'た').replace(/で$/, 'だ')));
+        case 'pot': return out(s => stem(s) + ee + 'る');
+        case 'vol': return out(s => stem(s) + o + 'う');
+        case 'ba': return out(s => stem(s) + ee + 'ば');
+        case 'imp': return out(s => stem(s) + ee);
+        case 'pass': return out(s => stem(s) + a + 'れる');
+        case 'caus': return out(s => stem(s) + a + 'せる');
+        // 使役被动：書かせられる，也可以说 書かされる；す 结尾的词没有「さされる」的说法（話さされる 不用）
+        case 'cpass': return out(e === 'す' ? [s => stem(s) + a + 'せられる'] : [s => stem(s) + a + 'せられる', s => stem(s) + a + 'される']);
+      }
+    }
+    throw new Error(`没有这个类别：${cls}`);
+  }
+
+  // 这个词的哪些形不出（意思上没有或另有说法）：笔记「本身就是可能动词的，不能再变可能形：間に合う、見える、聞こえる」。
+  // 状态类的词（分かる、要る）连被动、使役都不用；每一项在 tools/data/verbs-table.json 的 skip 里写明理由。
+  function appliesTo(verb, key) { return !(verb.skip && verb.skip.includes(key)); }
+
+
+  const DEFAULT_CONJ_FORMS = ['masu', 'te', 'ta', 'nai', 'pot'];
+  function makeConjTable(pool, opts = {}) {
+    const forms = [...new Set(opts.forms || DEFAULT_CONJ_FORMS)].filter(k => k !== 'dict');
+    if (!forms.length || forms.some(k => !FORM_KEYS.includes(k))) throw new Error('要练的形不对');
+    const classes = opts.classes || ['u', 'ru', 'suru', 'kuru'];
+    const count = Math.max(0, Math.min(8, Number.isInteger(opts.rows) ? opts.rows : 8));
+    const rand = typeof opts.random === 'function' ? opts.random : Math.random;
+    const density = opts.gaps === 'few' ? 0.25 : opts.gaps === 'all' ? 1 : opts.gaps === 'half' || opts.gaps == null ? 0.5 : NaN;
+    if (!Number.isFinite(density)) throw new Error('空格档位不对');
+    const candidates = (pool || []).filter(v => classes.includes(v.cls) && forms.some(k => appliesTo(v, k)));
+    for (let i = candidates.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [candidates[i], candidates[j]] = [candidates[j], candidates[i]]; }
+    const picked = candidates.slice(0, count);
+    const rows = picked.map(verb => {
+      const cells = forms.map(form => {
+        const skip = !appliesTo(verb, form), result = skip ? {w: [], r: []} : conj(verb, form);
+        return {form, w: result.w, r: result.r, skip, blank: false};
+      });
+      const playable = cells.filter(c => !c.skip);
+      const target = density === 1 ? playable.length : Math.min(Math.max(1, Math.round(playable.length * density)), Math.max(0, playable.length - 1));
+      const order = playable.slice();
+      for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+      for (const cell of order.slice(0, target)) cell.blank = true;
+      return {verb, cells};
+    });
+    const blankCount = rows.reduce((n, row) => n + row.cells.filter(c => c.blank).length, 0);
+    return {forms, rows, blankCount};
+  }
+  function normalizeConjAnswer(value) {
+    return String(value == null ? '' : value).trim().normalize('NFKC')
+      .replace(/[\s\u3000]+/g, '')
+      .replace(/[\u30a1-\u30f6]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60));
+  }
+  function checkConj(cell, value) {
+    const answer = normalizeConjAnswer(value);
+    if (!answer || cell.skip) return false;
+    return [...(cell.w || []), ...(cell.r || [])].some(s => normalizeConjAnswer(s) === answer);
+  }
+
+  const kanaCell = (id, hira, romaji, alt = []) => ({id, hira, kata: [...hira].map(ch => String.fromCharCode(ch.charCodeAt(0) + 0x60)).join(''), romaji: [romaji, ...alt]});
+  const kanaRow = (name, hira, roman) => ({name, cells: [...hira].map((h, i) => h !== ' ' && h ? kanaCell(`${name}-${i}`, h, roman[i][0], roman[i].slice(1)) : {id: `${name}-${i}`, empty: true})});
+  const KANA = {
+    seion: [
+      kanaRow('あ行','あいうえお',[['a'],['i'],['u'],['e'],['o']]),
+      kanaRow('か行','かきくけこ',[['ka'],['ki'],['ku'],['ke'],['ko']]),
+      kanaRow('さ行','さしすせそ',[['sa'],['shi','si'],['su'],['se'],['so']]),
+      kanaRow('た行','たちつてと',[['ta'],['chi','ti'],['tsu','tu'],['te'],['to']]),
+      kanaRow('な行','なにぬねの',[['na'],['ni'],['nu'],['ne'],['no']]),
+      kanaRow('は行','はひふへほ',[['ha'],['hi'],['fu','hu'],['he'],['ho']]),
+      kanaRow('ま行','まみむめも',[['ma'],['mi'],['mu'],['me'],['mo']]),
+      kanaRow('や行','や ゆ よ',[['ya'],[],['yu'],[],['yo']]),
+      kanaRow('ら行','らりるれろ',[['ra'],['ri'],['ru'],['re'],['ro']]),
+      kanaRow('わ行','わ   を',[['wa'],[],[],[],['wo','o']]),
+      kanaRow('ん','ん    ',[['n','nn'],[],[],[],[]]),
+    ],
+    dakuon: [
+      kanaRow('が行','がぎぐげご',[['ga'],['gi'],['gu'],['ge'],['go']]),
+      kanaRow('ざ行','ざじずぜぞ',[['za'],['ji','zi'],['zu'],['ze'],['zo']]),
+      kanaRow('だ行','だぢづでど',[['da'],['ji','di'],['zu','du'],['de'],['do']]),
+      kanaRow('ば行','ばびぶべぼ',[['ba'],['bi'],['bu'],['be'],['bo']]),
+      kanaRow('ぱ行','ぱぴぷぺぽ',[['pa'],['pi'],['pu'],['pe'],['po']]),
+    ],
+    yoon: [
+      [['きゃ','きゅ','きょ'],['kya','kyu','kyo']], [['しゃ','しゅ','しょ'],['sha','shu','sho'],['sya','syu','syo']],
+      [['ちゃ','ちゅ','ちょ'],['cha','chu','cho'],['tya','tyu','tyo']], [['にゃ','にゅ','にょ'],['nya','nyu','nyo']],
+      [['ひゃ','ひゅ','ひょ'],['hya','hyu','hyo']], [['みゃ','みゅ','みょ'],['mya','myu','myo']],
+      [['りゃ','りゅ','りょ'],['rya','ryu','ryo']], [['ぎゃ','ぎゅ','ぎょ'],['gya','gyu','gyo']],
+      [['じゃ','じゅ','じょ'],['ja','ju','jo'],['zya','zyu','zyo']], [['びゃ','びゅ','びょ'],['bya','byu','byo']],
+      [['ぴゃ','ぴゅ','ぴょ'],['pya','pyu','pyo']],
+    ].map(([chars, roman, alt=[]],i) => ({name:['か行','さ行','た行','な行','は行','ま行','ら行','が行','ざ行','ば行','ぱ行'][i], cells:chars.map((h,i)=>kanaCell(h,h,roman[i],alt.length?[alt[i]]:[]))})),
+  };
+  const KANA_CELLS = [...KANA.seion,...KANA.dakuon,...KANA.yoon].flatMap(r=>r.cells).filter(c=>!c.empty);
+  function pickKana(cells, amount='half', random=Math.random) {
+    const pool=(cells||[]).filter(c=>c&&!c.empty), n=pool.length;
+    if(!['few','half','all'].includes(amount))throw new Error('假名数量档位不对');
+    if(typeof random!=='function')throw new Error('随机数来源必须是函数');
+    const count=amount==='all'?n:amount==='few'?Math.min(n,Math.max(1,Math.round(n*.25))):Math.min(n,Math.max(1,Math.round(n*.5)));
+    const shuffled=pool.slice();for(let i=shuffled.length-1;i>0;i--){const j=Math.floor(random()*(i+1));[shuffled[i],shuffled[j]]=[shuffled[j],shuffled[i]];}
+    return shuffled.slice(0,count).map(c=>c.id);
+  }
+  function checkKana(cell,value){const a=String(value==null?'':value).trim().toLowerCase();return !!a&&!!cell&&(cell.romaji||[]).some(r=>r.toLowerCase()===a);}
+
   const INTERVALS = [1, 3, 7, 16, 35, 80, 180];   // 答对后下一次复习隔几天
   const MATURE = 21;                               // 间隔到这个天数算完全熟
   const LEVELS = [0, 0.1, 0.3, 0.75];              // L1 到 L4 的熟练度下限
@@ -1757,7 +1917,12 @@
   return {LEARNED_AT, wordStats, wordKey, wordGroups, planValue, planDayFor, planStatus, planReport, rubyParts, rubySplit, furiPlain, showParts, showPlain,
           tidyLog, pickLog, INTERVALS, MATURE, LEVELS, localDay, addDays, dayDiff, nextInterval, replay, itemMastery, levelOf, levelProgress,
           pointStats, focusOrder, buildPlan, sessionState, streak, norm, checkAnswer, seededShuffle, mergePacks, validateContent, checkLearn, LEARN,
-          ENGINE, isDrill, drillMode, weakness, activeLessons, buildDrill, drillState, leeches, retention, forecast, dailyStats, progress,
+          FORMS, FORM_KEYS, conj, makeConjTable, checkConj, normalizeConjAnswer, KANA, KANA_CELLS, pickKana, checkKana, ENGINE, isDrill, drillMode, weakness, activeLessons, buildDrill, drillState, leeches, retention, forecast, dailyStats, progress,
           isPlace, placeOn, placePerDayOf, placeGap, buildPlacement, placeState, placementStats,
           newFirstOf, focusPickOn, focusCatalog, buildFocus, focusState, SEC, minutesOf, itemsIn, minutesFor};
 });
+
+
+
+
+
