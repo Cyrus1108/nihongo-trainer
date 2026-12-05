@@ -1,0 +1,17 @@
+主导的消息：收到。两点先说清，然后只做第一批。
+
+- 代码评审（skill code review）不归你做，那是别人的活，你不用管。你只管改代码、跑测试、提交。
+- 这件活分三批，一批一交。**现在只做第一批，做完就提交、写汇报；没有时间限制。**
+
+第一批（只动 app/core.js、app/app.js、tests/focus.test.mjs）：
+1. 你已经改的两处（byTime、fixSel）留着，自己再读一遍 `git diff b8f4a3e -- app/app.js` 里这两处，确认开关关着时和 b8f4a3e 的行为一样。
+2. 说明第四节第 1 条的另一半：`showGroupSummary` 里 `sess.distinct ? 百分比 : '–'`，只在 `mode === 'focusPick'` 时用「–」，别的结算走回 b8f4a3e 的写法。
+3. 说明第四节第 4 条：`buildFocus` 返回的 `moreNew` 没人读就删掉（连同测试里读它的地方一起改），有人读就改成对得上意思的名字；`avail`、`availTiers`、`tiers` 上面加一行注释写明给测试和排错用。
+4. 说明第四节第 5 条：`focusBase` 上方「不出的」那段注释里写明「摸底认得的词，其余的题在专注里可以提前出，是故意的：他明确勾了这个范围」；`tests/focus.test.mjs` 加一条测试钉住这个行为。
+5. 跑并贴最后几行：`node --test tests/focus.test.mjs`、`node --test tests/core.test.mjs`（约一分钟）、`node tools/validate.mjs`。
+6. 跑新旧核心对比，要「不一样的 0 项」：先 `git show b8f4a3e:app/core.js > <你的临时文件夹>\core-old.js`，再 `node tools/compare_core.mjs --old <那个文件> --log C:\Users\qjuna\.claude\jobs\8741b048\tmp\focus-review\reviews-copy.jsonl --today 2026-12-05`（那份记录是副本，只读）。
+7. 提交一次（中文提交说明），不合并、不推送。
+
+这一批不用起服务、不用开浏览器、不用截图。
+
+交的时候：汇报写到 `C:\Users\qjuna\.claude\jobs\8741b048\tmp\focus-fixA\汇报.md`（改了什么；每条命令的实际输出最后几行；提交编号；没验证的；哪里不清楚），写完在同一个文件夹建空文件 完成.txt。第二批（把 focusState 并进 sessionOf）和第三批（键盘焦点、重复计算、390 宽相叠、提示文案、三种页面自检和截图）我看完第一批再发。

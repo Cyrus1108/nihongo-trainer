@@ -24,7 +24,7 @@ const vDone = $('vDone'), barDone = $('barDone'), vCombo = $('vCombo'), vStreak 
       flagBox = $('flagBox'), flagBtn = $('flag'), flagDone = $('flagDone'),
       // 主界面、自选练习、启动画面（照主界面样张 style-sample/home.html）
       back = $('back'), backTxt = $('backTxt'), go = $('go'), goTxt = $('goTxt'), goFill = $('goFill'), foot = $('foot'), screenEl = $('screen'),
-      sum3 = $('sum3'), sumMin = $('sumMin'), tCard = $('tCard'), entriesEl = $('entries'), eCustom = $('eCustom'), eMap = $('eMap'),
+      sum3 = $('sum3'), sumMin = $('sumMin'), tCard = $('tCard'), entriesEl = $('entries'), eCustom = $('eCustom'), eMap = $('eMap'), mTables = $('mTables'),
       ePlace = $('ePlace'), eDrill = $('eDrill'), hStreak = $('hStreak'), dStreak = $('dStreak'), vPlan = $('vPlan'),
       syncBox = $('syncBox'), syncLine = $('syncLine'), syncForm = $('syncForm'), syncEmail = $('syncEmail'), syncPass = $('syncPass'),
       syncGo = $('syncGo'), syncNow = $('syncNow'), syncMsg = $('syncMsg'),
@@ -32,7 +32,7 @@ const vDone = $('vDone'), barDone = $('barDone'), vCombo = $('vCombo'), vStreak 
       pStrip = $('pStrip'), wkChart = $('wkChart'), wordTotal = $('wordTotal'), wordFunnel = $('wordFunnel'), wordPlaced = $('wordPlaced'),
       gramTotal = $('gramTotal'), gramStack = $('gramStack'), gramCards = $('gramCards'),
       endProg = $('endProg'), cbList = $('cbList'), longRow = $('longRow'),
-      sNo = $('sNo'), sName = $('sName'), picks = $('picks'), lockin = $('lockin'), lkBg = $('lkBg'), lkTitle = $('lkTitle'), lkMin = $('lkMin'),
+      sNo = $('sNo'), sName = $('sName'), picks = $('picks'), fpicks = $('fpicks'), lockin = $('lockin'), lkKind = $('lkKind'), lkBg = $('lkBg'), lkTitle = $('lkTitle'), lkMin = $('lkMin'),
       launchEl = $('launch'), lVeil = $('lVeil'), lPlate = $('lPlate'), lFlash = $('lFlash'), lStripe = $('lStripe'), lTitle = $('lTitle'), lNums = $('lNums'), lChips = $('lChips');
 
 /* ---------- 台词 ----------
@@ -347,7 +347,7 @@ function prevHTML(r) {
   const pg = pageOf(it);
   const m = readMean(it);   // 读法题在答案后面接上意思（只在这一条加，学习页、结算的题目列表照旧）
   return `<span class="mk ${r.ok ? 'ok' : 'no'}">${r.ok ? '〇' : '✕'}</span><span class="pv-l"><span class="pv-q">${lineHTML(it)}${m ? `<span class="pv-m" lang="zh-Hans">${esc(m)}</span>` : ''}</span>
-    <span class="pv-s">${r.ok ? '<span class="k">上一题 · 答对</span>' : `<span class="k">上一题 · ${r.dk ? '你点了不知道' : `你答了「<span lang="${ansLang(it)}">${esc(r.ans)}</span>」`}</span>`}<span class="go-l">学「${pageNameHTML(pg)}」</span></span></span>`;
+    <span class="pv-s">${r.ok ? '<span class="k">上一题 · 答对</span>' : `<span class="k">上一题 · ${r.dk ? '你点了不知道' : `你答了「<span lang="${ansLang(it)}">${esc(r.ans)}</span>」`}</span>`}<span class="go-l">学「${pageNameHTML(pg)}」</span></span></span><kbd class="kbd" aria-hidden="true">R</kbd>`;
 }
 function clearSub() {   // 台词收起：有上一题就换成上一题，没有就空着
   clearTimeout(subT); subT = 0;
@@ -503,18 +503,359 @@ function shake() {
 }
 
 /* ---------- 数据 ---------- */
-let cfg = null, content = {points: [], items: [], groups: []}, pointById = new Map(), log = [], today = '';
+let cfg = null, content = {points: [], items: [], groups: []}, verbPool = [], pointById = new Map(), log = [], today = '';
 // 两份记录（见 Core.tidyLog）：log 是全部，报告现状和统计用；pickRecs 是给今天挑题用的（去掉今天晚到的，多半是同步进来的更早的记录），
 // 今天的课表、加练、自选、学习页的「练这 N 题」、摸底都只看它，所以今天的课表不会做到一半被换掉。没有晚到的时候两个是同一个数组。
 // 开机以后新答的题两份都要进，一律经过 addRec。
 let pickRecs = log;
 function addRec(rec) { log.push(rec); if (pickRecs !== log) pickRecs.push(rec); }
 let state = new Map(), stats = new Map(), plan = {phases: [], total: 0, moreNew: 0}, sess = null, extra = 0;
+let tablesPage = 'list', verbTableNow = null, verbAttempts = new Map(), verbReveal = false;
+const KANA_CHOICES = {script: ['hira', 'kata', 'both'], mode: ['show', 'cover', 'type'], amount: ['few', 'half', 'all']};
+// 读存下的选项：每一项单独看，认不得的那一项用默认（和动词表同一个口径）
+function getKanaOptions() {
+  const defaults = {script: 'hira', mode: 'show', amount: 'half'};
+  let x = null;
+  try { x = JSON.parse(localStorage.getItem('kanaTableOptions') || 'null'); } catch (_) {}
+  if (!x || typeof x !== 'object') return defaults;
+  const pick = k => (KANA_CHOICES[k].includes(x[k]) ? x[k] : defaults[k]);
+  return {script: pick('script'), mode: pick('mode'), amount: pick('amount')};
+}
+let kanaOptions = getKanaOptions();
+let kanaSelected = new Set(), kanaRevealed = new Set(), kanaAttempts = new Map();
+const tablesTitle = $('tablesTitle'), tablesStage = $('tablesStage');
+const VERB_FORMS = Core.FORMS.filter(f => f.key !== 'dict');   // 开关和表头的先后、形的名字都照 Core.FORMS
+const VERB_CLASSES = ['u', 'ru', 'suru', 'kuru'];
+const verbDefaults = () => ({forms: ['masu', 'te', 'ta', 'nai', 'pot'], classes: VERB_CLASSES.slice(), gaps: 'half'});
+// 读存下的选项：认不得的形、类别丢掉，丢完是空的就用默认；不是 JSON、档位不对也用默认。
+// 存坏了（别的版本写的、以后改了形的键名）不能让这一屏点不开：坏的形会让 Core.makeConjTable 抛错，坏的类别会出一张空表
+function getVerbOptions() {
+  const defaults = verbDefaults();
+  let x = null;
+  try { x = JSON.parse(localStorage.getItem('verbTableOptions') || 'null'); } catch (_) {}
+  if (!x || typeof x !== 'object') return defaults;
+  const forms = Array.isArray(x.forms) ? VERB_FORMS.map(f => f.key).filter(k => x.forms.includes(k)) : [];
+  const classes = Array.isArray(x.classes) ? VERB_CLASSES.filter(c => x.classes.includes(c)) : [];
+  return {
+    forms: forms.length ? forms : defaults.forms,
+    classes: classes.length ? classes : defaults.classes,
+    gaps: ['few', 'half', 'all'].includes(x.gaps) ? x.gaps : defaults.gaps,
+  };
+}
+let verbOptions = getVerbOptions();
+function saveVerbOptions() { localStorage.setItem('verbTableOptions', JSON.stringify(verbOptions)); }
+function verbProgress() {
+  const cells = verbTableNow?.rows.flatMap((r, ri) => r.cells
+    .map((c, ci) => [c, ri * verbTableNow.forms.length + ci])
+    .filter(([c]) => c.blank)) || [];
+  let filled = 0, correct = 0;
+  cells.forEach(([, i]) => {
+    const a = verbAttempts.get(i);
+    if (a?.value.trim()) filled++;
+    if (a?.ok) correct++;
+  });
+  return {filled, correct, total: cells.length};
+}
+function verbTableNext() {
+  const make = () => {
+    // 列的先后照 Core.FORMS 排，不照点开关的先后：取消一种形再点回来，它还在原来那一列
+    const forms = VERB_FORMS.map(f => f.key).filter(k => verbOptions.forms.includes(k));
+    return Core.makeConjTable(verbPool, {forms, classes: verbOptions.classes, gaps: verbOptions.gaps, rows: 8});
+  };
+  try {
+    verbTableNow = make();
+  } catch (_) {   // 选项坏了、出表抛错：退回默认选项重出一次
+    verbOptions = verbDefaults();
+    verbTableNow = make();
+  }
+  verbAttempts = new Map();
+  verbReveal = false;
+  renderVerbTable();
+}
+// 一格的答案：有两种说法的（使役被动）都列出来，用「／」隔开；写法里有汉字、又和读音不同的，读音标在汉字上方
+// （Core.rubyParts 拆送假名，读音只落在汉字上；拆不开就整个词标）。给出的格子和亮出来的订正都用它，还没答的空格子不用
+function verbFormHTML(cell) {
+  return cell.w.map((w, i) => {
+    const r = cell.r[i];
+    if (!r || w === r || !/[㐀-鿿々〆ヶ]/.test(w)) return esc(w);
+    const parts = Core.rubyParts(w, r);
+    return parts ? parts.map(([k, y]) => (y ? `<ruby>${esc(k)}<rt>${esc(y)}</rt></ruby>` : esc(k))).join('') : `<ruby>${esc(w)}<rt>${esc(r)}</rt></ruby>`;
+  }).join('／');
+}
+const verbAnswerHTML = cell => { const h = verbFormHTML(cell); return `<span class="vt-answer${rbCls(h)}">${h}</span>`; };
+function verbCellHTML(cell, index, verb) {
+  if (cell.skip) return '<span class="vt-skip">—</span>';
+  if (!cell.blank) {
+    const h = verbFormHTML(cell);
+    return `<span class="vt-given${rbCls(h)}">${h}</span>`;
+  }
+  const a = verbAttempts.get(index);
+  if (a?.ok) return `<span class="vt-cell"><span class="vt-ok">${esc(a.value)}</span></span>`;
+  const label = `${verb.w} 的 ${verbFormName(cell.form)}`;   // 读屏念「書く 的 て形」，不念内部的键
+  const inp = `<input class="vt-input" data-vcell="${index}" aria-label="${esc(label)}" value="${esc(a?.value || '')}" autocomplete="off" autocapitalize="off">`;
+  const correction = a?.checked || verbReveal ? verbAnswerHTML(cell) : '';
+  const state = a?.checked ? 'is-no' : '';
+  return `<span class="vt-cell ${state}">${inp}${correction}</span>`;
+}
+// 一排开关按钮：items 是 [值, 名字]，isOn(值) 定按下没有
+const verbToggles = (attr, items, isOn) => items
+  .map(([v, n]) => `<button class="btn vt-toggle" type="button" data-${attr}="${v}" aria-pressed="${isOn(v)}">${n}</button>`)
+  .join('');
+const verbFormName = k => Core.FORMS.find(f => f.key === k)?.name || k;
+// 三类（する、来る）合成一个开关，data-vclass 里用逗号连着
+const VERB_CLASS_TOGGLES = [['u', '一类'], ['ru', '二类'], ['suru,kuru', '三类']];
+function verbRowHTML(row, ri, forms) {
+  const cells = row.cells.map(cell => `<td>${verbCellHTML(cell, ri * forms.length + forms.indexOf(cell.form), row.verb)}</td>`).join('');
+  return `<tr><th scope="row" class="vt-dict"><span class="vt-word">${esc(row.verb.w)}</span><span class="vt-zhread">${esc(row.verb.r)} · ${esc(row.verb.zh)}</span></th>${cells}</tr>`;
+}
+function renderVerbTable() {
+  if (!verbTableNow) return;
+  const progress = verbProgress();
+  const forms = verbTableNow.forms;
+  const formButtons = verbToggles('vform', VERB_FORMS.map(f => [f.key, f.name]), k => verbOptions.forms.includes(k));
+  const classButtons = verbToggles('vclass', VERB_CLASS_TOGGLES, v => v.split(',').some(x => verbOptions.classes.includes(x)));
+  const gapButtons = verbToggles('vgap', [['few', '少'], ['half', '一半'], ['all', '全空']], v => verbOptions.gaps === v);
+  const head = `<tr><th>${verbFormName('dict')}</th>${forms.map(k => `<th>${verbFormName(k)}</th>`).join('')}</tr>`;
+  const body = verbTableNow.rows.map((row, ri) => verbRowHTML(row, ri, forms)).join('');
+  tablesTitle.textContent = '动词变化表';
+  tablesStage.innerHTML = `<section class="vt-tools sub-card in">
+    <div class="vt-options" role="group" aria-label="练习的形"><span class="vt-label">练习的形</span><div class="vt-choice-row">${formButtons}</div></div>
+    <div class="vt-options" role="group" aria-label="动词类别"><span class="vt-label">动词类别</span><div class="vt-choice-row">${classButtons}</div></div>
+    <div class="vt-options vt-actions" role="group" aria-label="空格"><span class="vt-label">空格</span><div class="vt-choice-row">${gapButtons}</div><div class="vt-action-buttons"><button class="btn" id="vtNew" type="button">换一张</button><button class="btn" id="vtReveal" type="button">对答案</button><span class="vt-readout" id="vtCount">填了 <b>${progress.filled}</b> 格 · 对了 <b>${progress.correct}</b> 格</span></div></div>
+  </section>
+  <div class="vt-scroll"><table class="rule vt-table"><thead>${head}</thead><tbody>${body}</tbody></table></div>`;
+  tablesStage.querySelectorAll('[data-vform]').forEach(el => el.addEventListener('click', () => {
+    const k = el.dataset.vform;
+    if (verbOptions.forms.includes(k)) {
+      if (verbOptions.forms.length === 1) return;
+      verbOptions.forms = verbOptions.forms.filter(x => x !== k);
+    } else verbOptions.forms.push(k);
+    sfx.tick();
+    saveVerbOptions();
+    verbTableNext();
+  }));
+  tablesStage.querySelectorAll('[data-vclass]').forEach(el => el.addEventListener('click', () => {
+    const group = el.dataset.vclass.split(',');
+    if (group.every(x => verbOptions.classes.includes(x))) {
+      if (verbOptions.classes.length === group.length) return;
+      verbOptions.classes = verbOptions.classes.filter(x => !group.includes(x));
+    } else verbOptions.classes = [...new Set([...verbOptions.classes, ...group])];
+    sfx.tick();
+    saveVerbOptions();
+    verbTableNext();
+  }));
+  tablesStage.querySelectorAll('[data-vgap]').forEach(el => el.addEventListener('click', () => {
+    verbOptions.gaps = el.dataset.vgap;
+    sfx.tick();
+    saveVerbOptions();
+    verbTableNext();
+  }));
+  $('vtNew').addEventListener('click', () => {
+    sfx.tick();
+    verbTableNext();
+  });
+  $('vtReveal').addEventListener('click', () => {
+    sfx.tick();
+    verbReveal = true;
+    renderVerbTable();
+  });
+  // 空着离开等于没答：不判、不亮答案；填了字离开或按回车才判
+  tablesStage.querySelectorAll('[data-vcell]').forEach(el => {
+    el.addEventListener('compositionstart', () => { el.dataset.composing = '1'; });
+    el.addEventListener('compositionend', () => { el.dataset.composing = ''; });
+    el.addEventListener('keydown', e => {
+      if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || el.dataset.composing === '1') return;
+      e.preventDefault();
+      gradeVerbCell(el);
+    });
+    el.addEventListener('blur', () => { if (el.value.trim()) gradeVerbCell(el); });
+  });
+}
+function gradeVerbCell(el) {
+  if (!el.isConnected) return;
+  const i = Number(el.dataset.vcell), n = verbTableNow.forms.length;
+  const cell = verbTableNow.rows[Math.floor(i / n)]?.cells[i % n];
+  if (!cell) return;
+  const value = el.value, ok = Core.checkConj(cell, value);
+  verbAttempts.set(i, {value, ok, checked: true});
+  const box = el.closest('.vt-cell');
+  box.classList.toggle('is-no', !ok && !!value.trim());
+  if (!ok && value.trim() && !box.querySelector('.vt-answer')) box.insertAdjacentHTML('beforeend', verbAnswerHTML(cell));
+  if (ok) {
+    box.querySelector('.vt-answer')?.remove();   // 先答错、再改对：红色的订正拿掉，和重画出来的一样
+    const s = document.createElement('span');
+    s.className = 'vt-ok';
+    s.textContent = value;
+    el.replaceWith(s);
+  }
+  const p = verbProgress(), count = $('vtCount');
+  if (count) count.innerHTML = `填了 <b>${p.filled}</b> 格 · 对了 <b>${p.correct}</b> 格`;
+}
+function renderTables() {
+  if (tablesPage === 'list') {
+    tablesTitle.textContent = '对照表';
+    tablesStage.innerHTML = '<div class="picks two">' +
+      '<button class="pick" id="pickVerbTable" type="button"><span class="p-name">动词变化表</span><span class="p-desc">动词变化</span></button>' +
+      '<button class="pick" id="pickKanaTable" type="button"><span class="p-name">五十音表</span><span class="p-desc">五十音</span></button>' +
+      '</div>';
+    tablesStage.querySelector('#pickVerbTable').addEventListener('click', () => {
+      sfx.tick();
+      tablesPage = 'verb';
+      verbTableNext();
+    });
+    tablesStage.querySelector('#pickKanaTable').addEventListener('click', () => {
+      sfx.tick();
+      tablesPage = 'kana';
+      renewKana();
+    });
+  } else if (tablesPage === 'verb') renderVerbTable();
+  else renderKanaTable();
+}
+function saveKanaOptions() { localStorage.setItem('kanaTableOptions', JSON.stringify(kanaOptions)); }
+function renewKana() {
+  kanaSelected = new Set(Core.pickKana(Core.KANA_CELLS, kanaOptions.amount));
+  kanaRevealed = new Set();
+  kanaAttempts = new Map();
+  renderKanaTable();
+}
+function kanaGlyph(cell) {
+  if (kanaOptions.script === 'both') return `<span class="kt-both"><b>${esc(cell.hira)}</b><b>${esc(cell.kata)}</b></span>`;
+  return esc(kanaOptions.script === 'kata' ? cell.kata : cell.hira);
+}
+function kanaProgress() {
+  let filled = 0, correct = 0;
+  for (const a of kanaAttempts.values()) {
+    if (a.value.trim()) filled++;
+    if (a.ok) correct++;
+  }
+  return {filled, correct};
+}
+function kanaCellHTML(cell, label) {
+  if (!cell || cell.empty) return '<span class="kt-empty" aria-hidden="true"></span>';
+  const selected = kanaSelected.has(cell.id), a = kanaAttempts.get(cell.id);
+  const glyph = `<span class="kt-glyph">${kanaGlyph(cell)}</span>`;
+  if (kanaOptions.mode === 'cover' && selected) {
+    const open = kanaRevealed.has(cell.id);
+    const inner = open ? `${glyph}<span class="kt-romaji">${esc(cell.romaji[0])}</span>` : '<span class="kt-cover" aria-hidden="true"></span>';
+    return `<button class="kt-cell" type="button" data-kcover="${esc(cell.id)}" aria-label="${esc(label)}" aria-pressed="${open}">${inner}</button>`;
+  }
+  if (kanaOptions.mode === 'type' && selected) {
+    if (a?.ok) return `<span class="kt-cell">${glyph}<span class="kt-confirm">${esc(a.value)}</span></span>`;
+    const input = `<input class="kt-input" data-kinput="${esc(cell.id)}" value="${esc(a?.value || '')}" aria-label="${esc(label)}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">`;
+    const answer = a?.checked ? `<span class="kt-answer">${esc(cell.romaji.join(' / '))}</span>` : '';
+    const state = a?.checked ? 'is-no' : '';
+    return `<span class="kt-cell ${state}">${glyph}${input}${answer}</span>`;
+  }
+  return `<span class="kt-cell">${glyph}<span class="kt-romaji">${esc(cell.romaji[0])}</span></span>`;
+}
+function kanaGridHTML(title, rows, cols) {
+  const heads = cols === 5 ? ['あ段', 'い段', 'う段', 'え段', 'お段'] : ['ゃ', 'ゅ', 'ょ'];
+  const head = `<div class="kt-row kt-head" role="row"><span role="columnheader"></span>${heads.map(x => `<span role="columnheader">${x}</span>`).join('')}</div>`;
+  const body = rows.map(row => {
+    const slots = row.cells.map((c, i) => `<span class="kt-slot" role="cell">${kanaCellHTML(c, `${row.name} ${heads[i] || ''}`)}</span>`).join('');
+    return `<div class="kt-row" role="row"><span class="kt-rowname" role="rowheader">${row.name}</span>${slots}</div>`;
+  }).join('');
+  return `<section class="kt-section"><h2>${title}</h2><div class="kt-grid" style="--cols:${cols}" role="table" aria-label="${title}">${head}${body}</div></section>`;
+}
+// 一排开关按钮：items 是 [值, 名字]，current 是现在选的那个值
+const kanaToggles = (attr, items, current) => items
+  .map(([v, n]) => `<button class="btn vt-toggle" data-${attr}="${v}" aria-pressed="${current === v}" type="button">${n}</button>`)
+  .join('');
+// 「遮多少」那一组：「看」不遮，不出；「遮住」多一个「全部翻开」
+function kanaAmountHTML() {
+  if (kanaOptions.mode === 'show') return '';
+  const amounts = kanaToggles('kamount', [['few', '少'], ['half', '一半'], ['all', '全部']], kanaOptions.amount);
+  const openAll = kanaOptions.mode === 'cover' ? '<button class="btn" id="ktOpenAll" type="button">全部翻开</button>' : '';
+  return `<div class="kt-control-group"><span class="kt-label">遮多少</span><div class="kt-choice-row">${amounts}<button class="btn" id="ktRenew" type="button">换一批</button>${openAll}</div></div>`;
+}
+function kanaCountHTML(progress) {
+  if (kanaOptions.mode !== 'type') return '';
+  return `<span class="vt-readout kt-readout" id="ktCount">打了 <b>${progress.filled}</b> 格 · 对了 <b>${progress.correct}</b> 格</span>`;
+}
+function renderKanaTable() {
+  const progress = kanaProgress(), seion = Core.KANA.seion;
+  const scripts = kanaToggles('kscript', [['hira', '平假名'], ['kata', '片假名'], ['both', '两种并排']], kanaOptions.script);
+  const modes = kanaToggles('kmode', [['show', '看'], ['cover', '遮住'], ['type', '打罗马字']], kanaOptions.mode);
+  tablesTitle.textContent = '五十音表';
+  tablesStage.innerHTML = `<section class="kt-tools sub-card"><div class="kt-controls">
+    <div class="kt-control-group"><span class="kt-label">假名</span><div class="kt-choice-row">${scripts}</div></div>
+    <div class="kt-control-group"><span class="kt-label">用法</span><div class="kt-choice-row">${modes}</div></div>
+    ${kanaAmountHTML()}
+    ${kanaCountHTML(progress)}
+    </div></section>
+    ${kanaGridHTML('清音', seion, 5)}${kanaGridHTML('浊音和半浊音', Core.KANA.dakuon, 5)}${kanaGridHTML('拗音', Core.KANA.yoon, 3)}`;
+  tablesStage.querySelectorAll('[data-kscript]').forEach(b => b.addEventListener('click', () => {
+    kanaOptions.script = b.dataset.kscript;
+    saveKanaOptions();
+    renderKanaTable();
+  }));
+  tablesStage.querySelectorAll('[data-kmode]').forEach(b => b.addEventListener('click', () => {
+    kanaOptions.mode = b.dataset.kmode;
+    saveKanaOptions();
+    renewKana();
+  }));
+  tablesStage.querySelectorAll('[data-kamount]').forEach(b => b.addEventListener('click', () => {
+    kanaOptions.amount = b.dataset.kamount;
+    saveKanaOptions();
+    renewKana();
+  }));
+  $('ktRenew')?.addEventListener('click', () => {
+    sfx.tick();
+    renewKana();
+  });
+  $('ktOpenAll')?.addEventListener('click', () => {
+    kanaRevealed = new Set(kanaSelected);
+    renderKanaTable();
+  });
+  tablesStage.querySelectorAll('[data-kcover]').forEach(b => b.addEventListener('click', () => {
+    const id = b.dataset.kcover;
+    if (kanaRevealed.has(id)) kanaRevealed.delete(id);
+    else kanaRevealed.add(id);
+    renderKanaTable();
+    tablesStage.querySelector(`[data-kcover="${CSS.escape(id)}"]`)?.focus();
+  }));
+  // 空着离开等于没答：不判、不亮答案（按 Tab 走一遍不等于全看了）；填了字离开或按回车才判
+  tablesStage.querySelectorAll('[data-kinput]').forEach(inp => {
+    inp.addEventListener('compositionstart', () => { inp.dataset.composing = '1'; });
+    inp.addEventListener('compositionend', () => { inp.dataset.composing = ''; });
+    inp.addEventListener('keydown', e => {
+      if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || inp.dataset.composing === '1') return;
+      e.preventDefault();
+      gradeKana(inp);
+    });
+    inp.addEventListener('blur', () => { if (inp.value.trim()) gradeKana(inp); });
+  });
+}
+function gradeKana(inp) {
+  if (!inp.isConnected) return;
+  const id = inp.dataset.kinput, cell = Core.KANA_CELLS.find(c => c.id === id);
+  if (!cell) return;
+  const value = inp.value, ok = Core.checkKana(cell, value);
+  kanaAttempts.set(id, {value, ok, checked: true});
+  const box = inp.closest('.kt-cell');
+  box.classList.toggle('is-no', !ok && !!value.trim());
+  if (ok) {
+    box.querySelector('.kt-answer')?.remove();   // 先答错、再改对：红色的答案拿掉，和重画出来的一样
+    const s = document.createElement('span');
+    s.className = 'kt-confirm';
+    s.textContent = value;
+    inp.replaceWith(s);
+  } else if (!box.querySelector('.kt-answer')) {
+    const answer = document.createElement('span');
+    answer.className = 'kt-answer';
+    answer.textContent = cell.romaji.join(' / ');
+    box.append(answer);
+  }
+  const p = kanaProgress(), count = $('ktCount');
+  if (count) count.innerHTML = `打了 <b>${p.filled}</b> 格 · 对了 <b>${p.correct}</b> 格`;
+}
 // mode：'day' 今天的课表；'place' 摸底的一组；'drill' 加练的一组；'custom' 自选练习的一组（就是按他选的范围和技能来的加练，记录同样带 drill: 1）；
-// 'focus' 学习页「练这 N 题」的一组（也是加练，记录带 drill: 1）。是不是加练一律问 inDrill()，别在各处写 mode === 。
+// 'focus' 学习页「练这 N 题」的一组（也是加练，记录带 drill: 1）；'focusPick' 专注范围的一组（按这一组开始时的档位逐题决定普通、drill: 1 或 place: 1）。
+// 是不是加练一律问 inDrill()（不含 focusPick，专注范围逐题问 focusKind(it)）。
 // 做一组时 plan 和 sess 换成这一组的，今天课表的留在 dayPlan、daySess。
 let mode = 'day', group = null, dayPlan = plan, daySess = null, drillRound = 0, groupFired = false;
 const inDrill = () => mode === 'drill' || mode === 'custom' || mode === 'focus';
+const focusKind = it => (mode === 'focusPick' && group && group.kinds && it ? group.kinds[it.id] || 'normal' : null);
 const inPlanPlace = it => !!(mode === 'day' && it && Array.isArray(dayPlan.probes) && dayPlan.probes.includes(it.id));
 // view：现在在哪一屏，'home' 主界面、'steps' 自选练习的三步、'map' 知识点地图、'play' 做题页
 let autoAdv = false;   // 答对以后正在等自动跳到下一题
@@ -550,6 +891,7 @@ function recompute() {
   dayPlan = Core.buildPlan(pool(), pickRecs, today, pcfg, extra, dayMin);   // 挑题：不看今天晚到的；dayMin 是 0 时和不给一样
   daySess = Core.sessionState(dayPlan, log, today, pcfg.engine);   // 课表外的摸底和加练记录不算进今天课表的进度
   if (mode === 'place') { plan = group; sess = Core.placeState(group, log, today); }
+  else if (mode === 'focusPick') { plan = group; sess = Core.focusState(group, log, today); }
   else if (inDrill()) { plan = group; sess = Core.drillState(group, log, today); }
   else { plan = dayPlan; sess = daySess; }
 }
@@ -576,14 +918,85 @@ function placeLeft() { return Core.placeOn(cfg.engine) && !Core.placePerDayOf(cf
 // 加练和自选练习只在今天课表一题都没答时和做完以后给（做到一半答错的题还排在今天的队尾，不该先拿去加练）
 const drillOpen = () => daySess.answered === 0 || daySess.done || !dayPlan.total;
 
-/* ---------- 自选练习：按他选的范围和技能来的加练 ----------
-   只从学过的题里出，作答带 drill: 1，照 engine.drill 的规矩算进排程；不出新题、不占新题名额、不动今天课表的进度。挑题在 Core.buildDrill。 */
-const SCOPES = {weak: {name: '弱项', desc: '答错过、还没稳住的题'}, week: {name: '本周课堂', desc: '这周课上讲到的知识点'}, all: {name: '全部', desc: '学过的所有题'}};
+/* ---------- 自选练习：按他选的范围和技能来的加练；另含专注范围（开关 engine.focusPick） ----------
+   原有三项只从学过的题里出，作答带 drill: 1；专注范围（focus）按四档挑题，逐题决定普通、drill: 1 或 place: 1，挑题在 Core.buildFocus。 */
+const SCOPES = {weak: {name: '弱项', desc: '答错过、还没稳住的题'}, week: {name: '本周课堂', desc: '这周课上讲到的知识点'}, all: {name: '全部', desc: '学过的所有题'}, focus: {name: '专注范围', desc: '自己挑课、级别或知识点'}};
 const SKILL_OPTS = [{v: 'vocab', name: '单词', desc: '读音、意思、写法'}, {v: 'grammar', name: '文法', desc: '助词、活用、句型'}, {v: 'listening', name: '听力', desc: '听一句，选意思'}];
 const LEN_OPTS = [{v: '10', name: '10 题'}, {v: '20', name: '20 题'}, {v: '5m', name: '5 分钟'}];
 const SKILL_NAME = {vocab: '单词', grammar: '文法', listening: '听力'};
 let sel = {scope: 'weak', skill: 'vocab', len: '10'}, selSaved = false;   // 第一次的默认；之后停在上次选的（存在这个浏览器里）
 try { const x = JSON.parse(localStorage.getItem('customSel') || 'null'); if (x && SCOPES[x.scope] && SKILL_NAME[x.skill] && LEN_OPTS.some(o => o.v === x.len)) { sel = x; selSaved = true; } } catch (e) {}
+let customScopeFallback = null;   // 半程课表时临时选中的专注范围；离开自选流程后还原用户保存的范围
+// 专注范围上次勾了什么，存在这个浏览器的 localStorage（focusSel）；题库里已经没有的知识点自动去掉
+let focusSel = {lessons: [], levels: [], groups: [], points: []};
+const normFocusSel = x => ({
+  lessons: Array.isArray(x && x.lessons) ? [...new Set(x.lessons.filter(v => typeof v === 'string'))] : [],
+  levels: Array.isArray(x && x.levels) ? [...new Set(x.levels.filter(v => typeof v === 'string'))] : [],
+  groups: Array.isArray(x && x.groups) ? [...new Set(x.groups.filter(v => typeof v === 'string'))] : [],
+  points: Array.isArray(x && x.points) ? [...new Set(x.points.filter(v => typeof v === 'string'))] : [],
+});
+try { const x = JSON.parse(localStorage.getItem('focusSel') || 'null'); if (x && typeof x === 'object') focusSel = normFocusSel(x); } catch (e) {}
+const saveFocusSel = () => { try { localStorage.setItem('focusSel', JSON.stringify(focusSel)); } catch (e) {} };
+let focusExpanded = new Set(), lastFocusRun = null, focusCatMemo = {items: null, cat: null}, focusPlanMemo = {records: null, items: null, engine: null, today: null, length: -1, lastT: null, lastItem: null, lastOk: null, table: new Map()};
+const focusOn = () => Core.focusPickOn(cfg && cfg.engine);
+function focusCat() {
+  if (focusCatMemo.items !== content.items) focusCatMemo = {items: content.items, cat: Core.focusCatalog(content.points, content.items)};
+  return focusCatMemo.cat;
+}
+function cleanFocusSel(fs = focusSel) {
+  const cat = focusCat();
+  const lSet = new Set(cat.lessons.map(l => l.name));
+  const vSet = new Set(cat.levels.map(l => l.name));
+  const gSet = new Set(cat.groups.map(g => g.name));
+  const pSet = new Set(cat.pointIds);
+  fs.lessons = fs.lessons.filter(x => lSet.has(x));
+  fs.levels = fs.levels.filter(x => vSet.has(x));
+  fs.groups = fs.groups.filter(x => gSet.has(x));
+  const gChecked = new Set(fs.groups);
+  const ptGrp = new Map();
+  for (const g of cat.groups) for (const p of g.points) ptGrp.set(p.id, g.name);
+  fs.points = fs.points.filter(id => pSet.has(id) && !gChecked.has(ptGrp.get(id)));
+  return fs;
+}
+function focusPointIds(fs = focusSel) {
+  const cat = focusCat(), out = new Set();
+  const lSet = new Set(fs.lessons), vSet = new Set(fs.levels), gSet = new Set(fs.groups), pSet = new Set(cat.pointIds);
+  for (const l of cat.lessons) if (lSet.has(l.name)) for (const id of l.points) out.add(id);
+  for (const l of cat.levels) if (vSet.has(l.name)) for (const id of l.points) out.add(id);
+  for (const g of cat.groups) if (gSet.has(g.name)) for (const p of g.points) out.add(p.id);
+  for (const id of fs.points) if (pSet.has(id)) out.add(id);
+  return [...out];
+}
+const focusCountOf = pts => (pts && pts.length ? Core.buildFocus(pool(), pickRecs, today, cfg, {points: pts, size: Infinity}).total : 0);
+const focusAllCount = () => focusCountOf(focusCat().pointIds);
+const focusScopeReady = () => focusOn() && accepts.has('drill') && (!Core.placeOn(cfg.engine) || accepts.has('place')) && focusAllCount() > 0;
+function focusPlanFor(fs = focusSel, len = sel.len) {
+  const pts = focusPointIds(fs);
+  const parsed = parseLen(len, sel.skill);
+  const last = pickRecs[pickRecs.length - 1];
+  if (focusPlanMemo.records !== pickRecs || focusPlanMemo.items !== content.items || focusPlanMemo.engine !== cfg.engine || focusPlanMemo.today !== today ||
+      focusPlanMemo.length !== pickRecs.length || focusPlanMemo.lastT !== (last && last.t) || focusPlanMemo.lastItem !== (last && last.item) || focusPlanMemo.lastOk !== (last && last.ok))
+    focusPlanMemo = {records: pickRecs, items: content.items, engine: cfg.engine, today, length: pickRecs.length, lastT: last && last.t, lastItem: last && last.item, lastOk: last && last.ok, table: new Map()};
+  // pool() 跟着 canHear 变（日语语音晚到、录音登记表变了），键里带一个便宜的记号：题数加头尾两道的 id
+  const items = pool(), mark = `${items.length}:${items.length ? items[0].id : ''}:${items.length ? items[items.length - 1].id : ''}`;
+  const key = `${pts.slice().sort().join(',')}|${len}|${mark}`;
+  if (focusPlanMemo.table.has(key)) return focusPlanMemo.table.get(key);
+  const value = Core.buildFocus(items, pickRecs, today, cfg, {points: pts, ...(parsed.minutes ? {minutes: parsed.minutes} : {size: parsed.size})});
+  focusPlanMemo.table.set(key, value);
+  return value;
+}
+function focusScopeLabel(fs = focusSel) {
+  const cat = focusCat(), labels = [];
+  const lSet = new Set(fs.lessons), vSet = new Set(fs.levels), gSet = new Set(fs.groups), pSet = new Set(fs.points);
+  for (const l of cat.lessons) if (lSet.has(l.name)) labels.push(l.name);
+  for (const l of cat.levels) if (vSet.has(l.name)) labels.push(l.name);
+  for (const g of cat.groups) {
+    if (gSet.has(g.name)) labels.push(g.name);
+    else for (const p of g.points) if (pSet.has(p.id)) labels.push(p.name);
+  }
+  if (!labels.length) return '';
+  return labels.length === 1 ? labels[0] : `${labels[0]} 等 ${labels.length} 项`;
+}
 // 每个范围里每种技能有几道能练的题。和真正开始时挑题用的是同一个函数；记录条数没变就用上一次的结果
 let poolMemo = {n: -1, by: {}};
 function scopePool(scope) {
@@ -596,22 +1009,46 @@ function scopePool(scope) {
   }
   return poolMemo.by[scope];
 }
-const scopeKeys = () => ['weak'].concat(Core.activeLessons(cfg.engine, today).size ? ['week'] : [], ['all']);   // 本周课堂只在有正在生效的课时出现
+const drillScopeKeys = () => ['weak'].concat(Core.activeLessons(cfg.engine, today).size ? ['week'] : [], ['all']);   // 本周课堂只在有正在生效的课时出现
+const scopeKeys = () => drillScopeKeys().concat(focusOn() ? ['focus'] : []);
+const isFocusSel = (s = sel) => s.scope === 'focus' && focusOn();
 const poolOf = (scope, skill) => scopePool(scope)[skill];
-const wantOf = s => (s.len === '5m' ? Core.itemsIn(5, s.skill) : +s.len);   // 这个长度要几题
-const short = s => poolOf(s.scope, s.skill) < wantOf(s);                    // 这个范围里的题不够
-const customTotal = (s = sel) => Math.min(wantOf(s), poolOf(s.scope, s.skill));
-const byTime = s => s.len === '5m' && !short(s);                            // 按时间选、题也够：主说时间，副说题数；其余情况主说题数，副说时间
-const lenText = (s = sel) => (byTime(s) ? '5 分钟' : `${customTotal(s)} 题`);
-const minText = (s = sel) => (byTime(s) ? `约 ${customTotal(s)} 题` : `约 ${Core.minutesOf(customTotal(s), s.skill)} 分钟`);
-const selText = (s = sel) => `${SCOPES[s.scope].name} · ${SKILL_NAME[s.skill]} · ${lenText(s)}`;
+function parseLen(len, skill) { return len === '5m' ? {minutes: 5, size: Core.itemsIn(5, skill)} : {minutes: 0, size: +len || 10}; }
+const wantOf = s => parseLen(s.len, s.skill).size;   // 这个长度要几题
+const short = s => (isFocusSel(s) ? focusPlanFor(focusSel, s.len).short : poolOf(s.scope, s.skill) < wantOf(s));                    // 这个范围里的题不够
+const customTotal = (s = sel) => (isFocusSel(s) ? focusPlanFor(focusSel, s.len).total : Math.min(wantOf(s), poolOf(s.scope, s.skill)));
+const byTime = s => s.len === '5m' && !short(s) && (!isFocusSel(s) || customTotal(s) > 0);      // 专注范围需有题；旧范围保持原规则
+const lenText = (s = sel) => {
+  if (isFocusSel(s) && !customTotal(s)) return (LEN_OPTS.find(o => o.v === s.len) || LEN_OPTS[0]).name;
+  return byTime(s) ? '5 分钟' : `${customTotal(s)} 题`;
+};
+const minText = (s = sel) => {
+  if (isFocusSel(s)) {
+    const fp = focusPlanFor(focusSel, s.len);
+    if (!fp.total) return '一共 0 题';
+    return byTime(s) ? `约 ${fp.total} 题` : `约 ${Core.minutesFor(fp.phases.flatMap(p => p.items))} 分钟`;
+  }
+  return byTime(s) ? `约 ${customTotal(s)} 题` : `约 ${Core.minutesOf(customTotal(s), s.skill)} 分钟`;
+};
+const selText = (s = sel) => {
+  if (isFocusSel(s)) {
+    const lb = focusScopeLabel();
+    return lb ? `专注范围 · ${lb} · ${lenText(s)}` : `专注范围 · ${lenText(s)}`;
+  }
+  return `${SCOPES[s.scope].name} · ${SKILL_NAME[s.skill]} · ${lenText(s)}`;
+};
 // 选的东西在这个范围里没题了（比如上次选的听力，今天弱项里没有听力题），换成第一个有题的
 function fixSel() {
+  if (focusOn()) cleanFocusSel();
   const ks = scopeKeys();
-  if (!ks.includes(sel.scope) || !scopePool(sel.scope).total) sel.scope = ks.find(k => scopePool(k).total) || ks[0];
-  if (!poolOf(sel.scope, sel.skill)) sel.skill = (SKILL_OPTS.find(o => poolOf(sel.scope, o.v)) || SKILL_OPTS[0]).v;
+  const avail = k => (focusOn()
+    ? (k === 'focus' ? (focusScopeReady() ? focusAllCount() : 0) : scopePool(k).total)
+    : scopePool(k).total);
+  if (!ks.includes(sel.scope) || !avail(sel.scope)) sel.scope = ks.find(k => avail(k) > 0) || ks[0];
+  if (sel.scope !== 'focus' && !poolOf(sel.scope, sel.skill)) sel.skill = (SKILL_OPTS.find(o => poolOf(sel.scope, o.v)) || SKILL_OPTS[0]).v;
 }
-const customOpen = () => accepts.has('drill') && drillOpen() && scopeKeys().some(k => scopePool(k).total > 0);   // 旧服务不认得 drill，会把字段丢掉
+const drillPartOpen = () => accepts.has('drill') && drillOpen() && drillScopeKeys().some(k => scopePool(k).total > 0);   // 旧服务不认得 drill，会把字段丢掉
+const customOpen = () => drillPartOpen() || focusScopeReady();
 const customPlan = s => Core.buildDrill(pool(), pickRecs, today, cfg, {scope: s.scope, skill: s.skill, size: customTotal(s)});
 
 /* ---------- 开始一组：今天的课表、摸底、加练、自选练习都先放启动画面 ---------- */
@@ -634,7 +1071,7 @@ function startDay() {
   recompute();
   if (!plan.total) return;
   const q = queueOf(sess);
-  const rv = sess.phases.filter(p => p.key === 'review').reduce((n, p) => n + p.queue.length, 0);
+  const rv = sess.phases.filter(p => p.key === 'review' || p.key === 'rescue').reduce((n, p) => n + p.queue.length, 0);
   const plN = sess.phases.filter(p => p.key === 'place').reduce((n, p) => n + p.queue.length, 0);
   const fresh = q.length - rv - plN;
   const nums = sess.answered === 0 ? [[fresh, '新题'], [rv, '复习']].concat(plN ? [[plN, '摸底']] : []) : [[q.length, '题还没做']];
@@ -651,9 +1088,20 @@ function startGroup(kind) {
     drillRound = dr.round; g = dr.plan;
     try { sessionStorage.setItem('drill', JSON.stringify({d: today, n: drillRound})); } catch (e) {}
   } else if (kind === 'custom') {
-    if (!customOpen()) return;
+    if (!drillPartOpen()) return;
     g = customPlan(sel);
     try { localStorage.setItem('customSel', JSON.stringify(sel)); selSaved = true; } catch (e) {}
+  } else if (kind === 'focusPick') {
+    if (!focusScopeReady()) return;
+    cleanFocusSel();
+    const run = mode === 'focusPick' && lastFocusRun ? lastFocusRun : {sel: normFocusSel(focusSel), len: sel.len, label: focusScopeLabel()};
+    g = focusPlanFor(run.sel, run.len);
+    if (!g || !g.total) return;
+    lastFocusRun = run;
+    if (customScopeFallback === null) {
+      try { localStorage.setItem('customSel', JSON.stringify(sel)); selSaved = true; } catch (e) {}
+    }
+    saveFocusSel();
   } else g = Core.buildPlacement(pool(), pickRecs, today, cfg);
   if (!g || !g.total) return;
   group = g; mode = kind; lastPhase = null; groupFired = false;
@@ -665,6 +1113,13 @@ function startGroup(kind) {
     nums = byTime(s) && n === g.total ? [[5, '分钟'], [n, '题左右']] : [[n, '题'], [Core.minutesFor(q), '分钟左右']];
     chips = [{name: SCOPES[s.scope].name}, {key: s.skill, name: SKILL_NAME[s.skill], n}];
     line = s.scope === 'weak' ? pickLine('group.drill', LINES.group.drill) : pickLine('group.custom', LINES.start);   // 全部、本周课堂不是练弱项，用开局那几句
+  } else if (kind === 'focusPick') {
+    const run = lastFocusRun, n = q.length;
+    const isByTime = run && run.len === '5m' && !g.short && n === g.total;
+    title = '专注范围';
+    nums = isByTime ? [[5, '分钟'], [n, '题左右']] : [[n, '题'], [Core.minutesFor(q), '分钟左右']];
+    chips = (run && run.label ? [{name: run.label}] : []).concat(g.phases.map(p => ({key: p.key, name: p.name, n: p.items.length})));
+    line = pickLine('group.custom', LINES.start);
   } else {
     const isPlace = kind === 'place';
     title = isPlace ? '摸底' : '加练';
@@ -672,7 +1127,7 @@ function startGroup(kind) {
     chips = isPlace ? [{key: 'place', name: '摸底', n: q.length}] : SKILL_OPTS.map(o => ({key: o.v, name: o.name, n: q.filter(i => i.skill === o.v).length})).filter(c => c.n);
     line = pickLine(`group.${kind}`, LINES.group[kind]);
   }
-  startPlay({title, nums, chips, banner: {t: kind === 'custom' ? '自选练习' : line.t, ja: line.ja, zh: line.zh, acc: 'hot', tag: `${q.length} 题`, short: true}});
+  startPlay({title, nums, chips, banner: {t: kind === 'custom' ? '自选练习' : kind === 'focusPick' ? '专注范围' : line.t, ja: line.ja, zh: line.zh, acc: 'hot', tag: `${q.length} 题`, short: true}});
 }
 // 做到一半回主界面：作答都已经存了，进度不丢；再进来时今天的课表接着做，摸底、加练接着那一组，自选练习挑没做过的
 function goHome() {
@@ -749,7 +1204,7 @@ function renderTop(live) {   // live：这次变化是刚答的一题引起的�
    每个阶段一个颜色（热身黄、单词粉、文法紫、听力蓝、结算用底色的反色，绿色和橙红留给对错）。
    底色是当前那一格自己的，不再另外放一块色块去对齐：那样错位过两次，盖住了下一个阶段的名字，原因一直没找到。
    换阶段：下一格从右边滑到中间并展开、上一格缩回去滑到左边（450，靠 CSS 过渡），这时只有名字；再写「共 N 题」并弹一下（300 带回弹），停 900；换成进度。 */
-const HUE = {first: ['var(--lv3)', 'var(--on-fill)'], review: ['var(--lv3)', 'var(--on-fill)'], vocab: ['var(--hot)', 'var(--on-fill)'], grammar: ['var(--hot2)', 'var(--on-hot)'],
+const HUE = {first: ['var(--lv3)', 'var(--on-fill)'], rescue: ['var(--lv3)', 'var(--on-fill)'], review: ['var(--lv3)', 'var(--on-fill)'], vocab: ['var(--hot)', 'var(--on-fill)'], grammar: ['var(--hot2)', 'var(--on-hot)'],
              listening: ['var(--cool)', 'var(--on-fill)'], place: ['var(--hot)', 'var(--on-fill)'], end: ['var(--solid)', 'var(--on-solid)']};
 // 加练（几种题混在一起）没有自己的颜色，用原来的粉色
 let phaseKey = '', phaseIdx = -1, annT = [], announcing = false;
@@ -925,10 +1380,11 @@ function showCurrent() {
   if (!content.items.length) return message('题库是空的', 'content 文件夹里还没有题目。');
   if (sess.cur === -1) return mode === 'day' ? showSummary() : showGroupSummary();
   const ph = sess.phases[sess.cur], it = ph.queue[0];
-  if (lastPhase !== null && lastPhase !== sess.cur && (LINES.phase[ph.key] || ph.key === 'first' || ph.key === 'place')) {
-    // first 用现成的开局台词；place 用现成的摸底台词；复习不在第一个时，从现成的复习台词里挑不带「先 / 从复习开始」的，不新写日语台词
+  if (lastPhase !== null && lastPhase !== sess.cur && (LINES.phase[ph.key] || ph.key === 'first' || ph.key === 'place' || ph.key === 'rescue')) {
+    // first 用现成的开局台词；place 用现成的摸底台词；rescue 用原样的复习台词；复习不在第一个时，从现成的复习台词里挑不带「先 / 从复习开始」的，不新写日语台词
     const slot = ph.key === 'first' ? LINES.start
       : ph.key === 'place' ? LINES.group.place
+      : ph.key === 'rescue' ? LINES.phase.review
       : ph.key === 'review' && sess.cur > 0 ? {v: LINES.phase.review.v.filter(x => !/^先|^从/.test(x.zh))}
       : LINES.phase[ph.key];
     const l = pickLine(`phase.${ph.key}`, slot);
@@ -978,8 +1434,9 @@ function answer(given, dk = false) {
   if (dk && accepts.has('dk')) rec.dk = 1;
   lastAns = {id: it.id, ans: rec.ans, ok, dk: !!dk};   // 换到下一题时，字幕条上显示它
   if (it.skill === 'listening') { rec.plays = cur.plays; rec.slow = cur.slow; }
-  const isPl = mode === 'place' || inPlanPlace(it);
-  if (isPl) rec.place = 1; else if (inDrill()) rec.drill = 1;   // 课表内摸底题同单独摸底一样写 place: 1；自选练习、学习页「练这 N 题」写 drill: 1
+  const fk = focusKind(it);
+  const isPl = mode === 'place' || inPlanPlace(it) || fk === 'place';
+  if (isPl) rec.place = 1; else if (inDrill() || fk === 'drill') rec.drill = 1;   // 课表内摸底题与专注摸底题写 place: 1；加练和专注没到期的题写 drill: 1
   if (mode === 'day') answeredThisVisit = true;
   addRec(rec); save(rec);
   recompute(); renderTop(true);
@@ -1066,7 +1523,8 @@ function answerAfterMidnight(given, nowDay, dk = false) {
   const rec = {t: Date.now(), d: nowDay, item: it.id, ok, ans: dk ? '不知道' : String(given).slice(0, 200), ms: Date.now() - cur.shownAt};
   if (dk && accepts.has('dk')) rec.dk = 1;
   if (it.skill === 'listening') { rec.plays = cur.plays; rec.slow = cur.slow; }
-  if (mode === 'place' || inPlanPlace(it)) rec.place = 1; else if (inDrill()) rec.drill = 1;
+  const fk = focusKind(it);
+  if (mode === 'place' || inPlanPlace(it) || fk === 'place') rec.place = 1; else if (inDrill() || fk === 'drill') rec.drill = 1;
   for (const b of $$('.opt')) b.disabled = true;
   inBox.readOnly = true; $('inGo').hidden = true; nextBtn.hidden = true;
   showAlert('过了半夜。这一题记在新的一天，存上以后换成今天的课表。');
@@ -1177,9 +1635,11 @@ function showGroupSummary() {
     more = left > 0;
   } else {
     const pct = sess.distinct ? Math.round(100 * sess.firstOk / sess.distinct) : 0;
-    qText.textContent = mode === 'custom' ? '这一组自选练习做完了' : '这一组加练做完了';
-    rows = [[sess.distinct, '道题做完', ''], [`${pct}%`, '第一次就答对', pct >= 80 ? 'good' : 'bad']];
-    more = mode === 'custom' ? customOpen() && poolOf(sel.scope, sel.skill) > 0 : mode === 'focus' ? false : !!nextDrill();   // 练这 N 题：这一页能练的都练过了，没有下一组
+    qText.textContent = mode === 'focusPick' ? '这一组专注范围做完了' : mode === 'custom' ? '这一组自选练习做完了' : '这一组加练做完了';
+    rows = [[sess.distinct, '道题做完', ''], [mode === 'focusPick' && !sess.distinct ? '–' : `${pct}%`, '第一次就答对', mode === 'focusPick' && !sess.distinct ? '' : (pct >= 80 ? 'good' : 'bad')]];
+    more = mode === 'focusPick' ? !!(lastFocusRun && focusCountOf(focusPointIds(lastFocusRun.sel)) > 0)
+      : mode === 'custom' ? drillPartOpen() && poolOf(sel.scope, sel.skill) > 0
+      : mode === 'focus' ? false : !!nextDrill();   // 练这 N 题：这一页能练的都练过了，没有下一组
   }
   sumEl.innerHTML = rows.map(([n, t, c]) => `<li><span class="n ${c || ''}">${n}</span><span>${t}</span></li>`).join('');
   sumEl.hidden = false;
@@ -1591,7 +2051,11 @@ const cardClick = e => { const c = e.target.closest('.card.tap'); if (c && c.dat
 mapGroups.addEventListener('click', cardClick);
 cardsEl.addEventListener('click', cardClick);
 wList.addEventListener('click', e => { const b = e.target.closest('.wrow'); if (!b) return; const it = itemById.get(b.dataset.i); openPage(pageOf(it), {id: it.id, ans: b.dataset.ans, ok: false, dk: b.dataset.dk === '1'}); });
-vPrev.addEventListener('click', () => { const r = prevRec, it = r && itemById.get(r.id); if (it) openPage(pageOf(it), r); });
+function openPrev() {
+  const r = prevRec, it = r && itemById.get(r.id);
+  if (it) openPage(pageOf(it), r);
+}
+vPrev.addEventListener('click', openPrev);
 learnEl.addEventListener('click', e => {
   const rp = e.target.closest('button[data-replay]'); if (rp) return replayPlay(rp);
   const xz = e.target.closest('button[data-exzh]'); if (xz) return showExZh(xz);
@@ -1605,7 +2069,7 @@ const LAUNCH_MS = 1500;   // 启动画面（照小过场）
 const OUT_MS = 160;       // 换屏时旧内容退场
 const SHIFT = 24;         // 换步时内容横移的距离（px）
 const AUTO_MS = 1200;     // 最后一步确认后，自动开始前可以取消的时间
-const VIEWS = {home: $('vHome'), steps: $('vSteps'), map: $('viewMap'), progress: $('viewProg'), play: $('viewTrain'), learn: $('viewLearn')};
+const VIEWS = {home: $('vHome'), steps: $('vSteps'), map: $('viewMap'), tables: $('viewTables'), progress: $('viewProg'), play: $('viewTrain'), learn: $('viewLearn')};
 let shown = null, navSeq = 0, navT = 0, step = 0, lockedIn = false, lockT = 0, fillAnim = null;
 const footOver = () => foot.classList.toggle('over', document.documentElement.scrollHeight > innerHeight + 2);
 new ResizeObserver(footOver).observe(screenEl); addEventListener('resize', footOver);
@@ -1631,11 +2095,13 @@ function showView(v) {
   if (v === 'home') renderHome();
   if (v === 'steps') renderSteps();
   if (v === 'map') renderMap();
+  if (v === 'tables') renderTables();
   if (v === 'progress') renderProgress();
   footOver();
 }
 let streakRoll = null;   // 回到主界面时连续天数要不要当面加一：{from, to}
 function nav(v, {dir = 1, instant = false} = {}) {
+  if (v === 'home' && customScopeFallback !== null) { sel.scope = customScopeFallback; customScopeFallback = null; }
   const seq = ++navSeq; clearTimeout(navT);
   if (v !== 'learn' && replayOn) hush();   // 离开学习页：正在重听的那一句停下，喇叭恢复原样
   if (v !== 'play') disarmDk();            // 离开做题页：清掉「再按一次回车算不知道」
@@ -1668,7 +2134,13 @@ function chrome() {
     const p = pracOf(learnTop());
     goTxt.textContent = `练这 ${p.n} 题`; go.disabled = !ready || !p.n;
     goWhy.textContent = p.n ? '' : p.why;   // 灰着时左下角写一句为什么
-  } else { goTxt.textContent = step < 2 ? '下一步' : '开始'; go.disabled = false; }
+  } else {
+    goTxt.textContent = step < 2 ? '下一步' : '开始';
+    if (view === 'steps' && focusOn() && step === 0) go.disabled = optOff('scope', sel.scope);
+    else if (view === 'steps' && isFocusSel() && step === 1) go.disabled = !focusCountOf(focusPointIds());
+    else if (view === 'steps' && isFocusSel() && step === 2) go.disabled = !focusPlanFor(focusSel, sel.len).total;
+    else go.disabled = false;
+  }
   goWhy.hidden = view !== 'learn' || !goWhy.textContent;
   sum3.hidden = sumMin.hidden = view !== 'steps';
   if (view === 'steps') renderSum();
@@ -1723,11 +2195,12 @@ function renderHome() {
       nums = numHTML(s.distinct, '题做完') + numHTML(s.distinct ? `${pct}%` : '–', '第一次就答对') + numHTML(dayMinutes(), '分钟');
       tag = '<span class="t-state">做完了</span>';
     } else {
-      const q = queueOf(s), rvN = s.phases.filter(p => p.key === 'review').reduce((n, p) => n + p.queue.length, 0);
+      const q = queueOf(s), isRv = p => p.key === 'review' || p.key === 'rescue';
+      const rvN = s.phases.filter(isRv).reduce((n, p) => n + p.queue.length, 0);
       const plN = s.phases.filter(p => p.key === 'place').reduce((n, p) => n + p.queue.length, 0), fresh = q.length - rvN - plN;
       if (d === 'fresh') nums = numHTML(fresh, '新题') + numHTML(rvN, '复习') + (plN ? numHTML(plN, '摸底') : '') + numHTML(Core.minutesFor(q), '分钟左右');
       else {   // 做到一半：复习、新题、摸底分开写，各还剩几题、做了几题，底下一条整份的进度
-        const rv = s.phases.filter(p => p.key === 'review'), pl = s.phases.filter(p => p.key === 'place'), nw = s.phases.filter(p => p.key !== 'review' && p.key !== 'place');
+        const rv = s.phases.filter(isRv), pl = s.phases.filter(p => p.key === 'place'), nw = s.phases.filter(p => !isRv(p) && p.key !== 'place');
         const done = ps => ps.reduce((n, p) => n + p.cleared, 0), all = ps => ps.reduce((n, p) => n + p.total, 0);
         const part = (ps, k) => (all(ps) ? numHTML(all(ps) - done(ps), k, `做完 ${done(ps)}`) : '');
         nums = part(rv, '复习还剩') + part(nw, '新题还剩') + part(pl, '摸底还剩') + numHTML(Core.minutesFor(q), '分钟左右')
@@ -1740,17 +2213,18 @@ function renderHome() {
   // 自选练习、地图、摸底、加练
   const open = customOpen();
   eCustom.disabled = !open;
-  if (!accepts.has('drill')) { $('eCustomA').textContent = '要先重启服务'; $('eCustomB').textContent = ''; }
-  else if (!drillOpen()) { $('eCustomA').textContent = '今天的课表做完后可以练'; $('eCustomB').textContent = ''; }
-  else if (!open) { $('eCustomA').textContent = state.size ? '学过的题今天都到期了，先做今天的课表' : '还没有学过的题'; $('eCustomB').textContent = ''; }   // 今天到期还没做的题留给课表
+  if (!accepts.has('drill') || (focusOn() && Core.placeOn(cfg.engine) && !accepts.has('place'))) { $('eCustomA').textContent = '要先重启服务'; $('eCustomB').textContent = ''; }
+  else if (!focusOn() && !drillOpen()) { $('eCustomA').textContent = '今天的课表做完后可以练'; $('eCustomB').textContent = ''; }
+  else if (!open) { $('eCustomA').textContent = focusOn() ? '今天没有能练的题' : (state.size ? '学过的题今天都到期了，先做今天的课表' : '还没有学过的题'); $('eCustomB').textContent = ''; }   // 今天到期还没做的题留给课表
   else {
     fixSel();
     $('eCustomA').textContent = selSaved ? `上次 ${selText()}` : selText();
-    $('eCustomB').textContent = scopeKeys().map(k => `${SCOPES[k].name} ${scopePool(k).total} 题`).join(' · ');
+    if (focusOn() && !drillOpen()) $('eCustomB').textContent = `专注范围 ${focusAllCount()} 题`;
+    else $('eCustomB').textContent = scopeKeys().map(k => `${SCOPES[k].name} ${k === 'focus' ? focusAllCount() : scopePool(k).total} 题`).join(' · ');
   }
   const taught = content.points.filter(p => !pageOnly(p.id)), mastered = taught.filter(p => stats.get(p.id).level >= 4).length;
   $('eMapA').textContent = `${taught.length} 个知识点 · ${mastered} 个到了 L4`;
-  $('eMapB').textContent = `${Core.wordStats(content.items, state).collected} 个词`;
+  $('eMapB').innerHTML = `${Core.wordStats(content.items, state).collected} 个词 · <span class="nw">对照表</span>`;   // 对照表的入口在地图里；窄屏折行时「对照表」三个字不拆开
   const left = placeLeft(), dr = drillOpen() ? nextDrill() : null;
   ePlace.hidden = !left; eDrill.hidden = !dr;
   if (left) { $('ePlaceA').textContent = `还剩 ${left} 个词`; $('ePlaceB').textContent = `一组 ${Math.min(left, Math.max(1, Math.floor(cfg.engine.placeSize) || 40))} 个`; }
@@ -1996,22 +2470,119 @@ syncNow.addEventListener('click', async () => {
   finally { syncGo.disabled = syncNow.disabled = false; }
 });
 
-/* ---------- 自选练习的三步 ---------- */
+/* ---------- 自选练习的三步（含专注范围：选范围 -> 挑范围 -> 选长度） ---------- */
 const STEPS = () => [
   {key: 'scope', name: '选范围', opts: scopeKeys().map(k => ({v: k, name: SCOPES[k].name, desc: SCOPES[k].desc}))},
-  {key: 'skill', name: '选技能', opts: SKILL_OPTS},
+  isFocusSel() ? {key: 'focus', name: '挑范围', opts: []} : {key: 'skill', name: '选技能', opts: SKILL_OPTS},
   {key: 'len', name: '选长度', opts: LEN_OPTS},
 ];
-const optOff = (key, v) => (key === 'scope' ? !scopePool(v).total : key === 'skill' ? !poolOf(sel.scope, v) : false);
+const optOff = (key, v) => (key === 'scope' ? (v === 'focus' ? !focusScopeReady() : (focusOn() ? (!drillOpen() || !scopePool(v).total) : !scopePool(v).total)) : key === 'skill' ? !poolOf(sel.scope, v) : key === 'len' && isFocusSel() ? !focusPlanFor(focusSel, v).total : false);
 function stepDesc(key, o) {
-  if (key === 'scope') return [o.desc, scopePool(o.v).total ? `${scopePool(o.v).total} 题` : '还没有学过的题'];
+  if (key === 'scope') {
+    if (o.v === 'focus') return [o.desc, focusAllCount() ? `${focusAllCount()} 题` : '今天没有能练的题'];
+    if (focusOn() && !drillOpen()) return [o.desc, '今天的课表做完后可以练'];
+    return [o.desc, scopePool(o.v).total ? `${scopePool(o.v).total} 题` : '还没有学过的题'];
+  }
   if (key === 'skill') return [o.desc, poolOf(sel.scope, o.v) ? `${poolOf(sel.scope, o.v)} 题` : '这个范围里没有学过的题'];
   const s = {...sel, len: o.v};   // 卡片上写的和选中后左下角写的是同一句；题不够时两处都改说实际有几题
+  if (isFocusSel(s) && s.len === '5m' && short(s)) return ['', `范围内有 ${customTotal(s)} 题，实际${minText(s)}`];
   return ['', short(s) ? `只有 ${customTotal(s)} 题，${minText(s)}` : minText(s)];
 }
+function renderFocusPicker() {
+  cleanFocusSel();
+  const cat = focusCat();
+  const lSet = new Set(focusSel.lessons), vSet = new Set(focusSel.levels), gSet = new Set(focusSel.groups), pSet = new Set(focusSel.points);
+  const chipHTML = (type, name, pts, on) => {
+    const n = focusCountOf(pts), off = n === 0;
+    return `<button class="fp-chip${on ? ' on' : ''}${off ? ' off' : ''}" type="button" data-ftype="${type}" data-fv="${esc(name)}" aria-pressed="${on}"${lockedIn || (off && !on) ? ' disabled' : ''}><span>${esc(name)}</span><span class="read">${n} 题</span></button>`;
+  };
+  const parts = [];
+  if (cat.lessons.length) {
+    parts.push(`<section class="fp-sec in"><h2>课</h2><div class="fp-chips">${cat.lessons.map(l => chipHTML('lesson', l.name, l.points, lSet.has(l.name))).join('')}</div></section>`);
+  }
+  if (cat.levels.length) {
+    parts.push(`<section class="fp-sec in"><h2>级别</h2><div class="fp-chips">${cat.levels.map(l => chipHTML('level', l.name, l.points, vSet.has(l.name))).join('')}</div></section>`);
+  }
+  if (cat.groups.length) {
+    const rows = cat.groups.map(g => {
+      const gPts = g.points.map(p => p.id), n = focusCountOf(gPts), off = n === 0;
+      const gOn = gSet.has(g.name);
+      const subChecked = gOn ? g.points.length : g.points.filter(p => pSet.has(p.id)).length;
+      const part = !gOn && subChecked > 0;
+      const exp = focusExpanded.has(g.name);
+      const ptsHTML = g.points.map(p => {
+        const pn = focusCountOf([p.id]), pOff = pn === 0, pOn = gOn || pSet.has(p.id);
+        return `<button class="fp-pt${pOn ? ' on' : ''}${pOff ? ' off' : ''}" type="button" data-ftype="point" data-fv="${esc(p.id)}" data-fg="${esc(g.name)}" aria-pressed="${pOn}"${lockedIn || (pOff && !pOn) ? ' disabled' : ''}><span class="fp-pt-nm">${esc(p.name)}</span><span class="fp-pt-m">${p.level ? `<span class="read">${esc(p.level)}</span>` : ''}<span class="read">${pn} 题</span></span></button>`;
+      }).join('');
+      return `<div class="fp-grp${gOn ? ' on' : ''}${part ? ' part' : ''}">` +
+        `<div class="fp-ghd">` +
+          `<button class="fp-gtog${off ? ' off' : ''}" type="button" data-ftype="group" data-fv="${esc(g.name)}" aria-pressed="${gOn}"${lockedIn || (off && !gOn && !part) ? ' disabled' : ''}>` +
+            `<span class="fp-gnm">${esc(g.name)}</span>` +
+            `<span class="fp-gmeta">${part ? `<span class="read">已选 ${subChecked}/${g.points.length}</span>` : ''}<span class="read">${n} 题</span></span>` +
+          `</button>` +
+          `<button class="fp-gexp" type="button" data-fexp="${esc(g.name)}" aria-expanded="${exp}">${exp ? '收起' : '展开'}</button>` +
+        `</div>` +
+        `<div class="fp-pts"${exp ? '' : ' hidden'}>${ptsHTML}</div>` +
+      `</div>`;
+    }).join('');
+    parts.push(`<section class="fp-sec in"><h2>分组</h2><div class="fp-groups">${rows}</div></section>`);
+  }
+  fpicks.innerHTML = parts.join('');
+}
+function restoreFocusPick(type, value) {
+  const b = [...fpicks.querySelectorAll('[data-ftype], [data-fexp]')].find(x =>
+    type === 'expand' ? x.dataset.fexp === value : x.dataset.ftype === type && x.dataset.fv === value);
+  if (b && !b.disabled) b.focus();
+}
+function toggleFocusItem(type, val, grpName) {
+  if (lockedIn || view !== 'steps' || shown !== 'steps' || step !== 1 || !isFocusSel()) return;
+  cleanFocusSel();
+  const cat = focusCat();
+  const tog = (arr, v) => { const i = arr.indexOf(v); if (i >= 0) arr.splice(i, 1); else arr.push(v); };
+  if (type === 'lesson') tog(focusSel.lessons, val);
+  else if (type === 'level') tog(focusSel.levels, val);
+  else if (type === 'group') {
+    const g = cat.groups.find(x => x.name === val);
+    if (!g) return;
+    const gIds = new Set(g.points.map(p => p.id));
+    const idx = focusSel.groups.indexOf(val);
+    if (idx >= 0) {
+      focusSel.groups.splice(idx, 1);
+      focusSel.points = focusSel.points.filter(id => !gIds.has(id));
+    } else {
+      focusSel.groups.push(val);
+      focusSel.points = focusSel.points.filter(id => !gIds.has(id));
+    }
+  } else if (type === 'point') {
+    const g = cat.groups.find(x => x.name === grpName);
+    if (!g) return;
+    const gIdx = focusSel.groups.indexOf(grpName);
+    if (gIdx >= 0) {
+      focusSel.groups.splice(gIdx, 1);
+      for (const p of g.points) if (p.id !== val && focusCountOf([p.id]) > 0 && !focusSel.points.includes(p.id)) focusSel.points.push(p.id);
+    } else {
+      tog(focusSel.points, val);
+      const selectable = g.points.filter(p => focusCountOf([p.id]) > 0);
+      if (selectable.length && g.points.every(p => focusSel.points.includes(p.id) || focusCountOf([p.id]) === 0)) {
+        const gIds = new Set(g.points.map(p => p.id));
+        focusSel.points = focusSel.points.filter(id => !gIds.has(id));
+        if (!focusSel.groups.includes(grpName)) focusSel.groups.push(grpName);
+      }
+    }
+  }
+  saveFocusSel();
+  sfx.tick();
+  renderFocusPicker();
+  chrome();
+  footOver();
+}
 function renderSteps() {
-  const s = STEPS()[step];
+  const s = STEPS()[step], isFP = s.key === 'focus';
+  VIEWS.steps.classList.toggle('focus-step', isFP);
+  picks.hidden = isFP; fpicks.hidden = !isFP;
+  if (isFP) { renderFocusPicker(); return; }
   picks.classList.toggle('two', s.opts.length === 2);
+  picks.classList.toggle('four', s.opts.length === 4);
   picks.innerHTML = s.opts.map((o, i) => {
     const [d, n] = stepDesc(s.key, o), off = optOff(s.key, o.v);
     return `<button class="pick in${sel[s.key] === o.v ? ' on' : ''}${off ? ' off' : ''}" data-i="${i}" type="button"${lockedIn || off ? ' disabled' : ''}><span class="read p-key">${i + 1}</span><span class="p-name">${esc(o.name)}</span>${d ? `<span class="p-desc">${esc(d)}</span>` : ''}<span class="read p-n">${esc(n)}</span></button>`;
@@ -2019,6 +2590,17 @@ function renderSteps() {
 }
 function renderSum() {
   fixSel();
+  if (isFocusSel()) {
+    const pts = focusPointIds(), avail = focusCountOf(pts), lb = focusScopeLabel();
+    const lenLbl = step < 2 ? (LEN_OPTS.find(o => o.v === sel.len) || LEN_OPTS[0]).name : lenText();
+    const vals = {scope: SCOPES.focus.name, skill: lb || '未选', len: lenLbl};
+    $$('.n', sum3).forEach((n, i) => {
+      setNum(n, vals[n.dataset.s]);
+      n.classList.toggle('cur', i === step && !lockedIn); n.classList.toggle('later', i > step && !lockedIn);
+    });
+    sumMin.textContent = step === 1 ? (pts.length ? `一共 ${avail} 题` : '还没选范围') : step === 0 ? `${focusAllCount()} 题` : minText();
+    return;
+  }
   const vals = {scope: SCOPES[sel.scope].name, skill: SKILL_NAME[sel.skill], len: lenText()};
   $$('.n', sum3).forEach((n, i) => {
     setNum(n, vals[n.dataset.s]);
@@ -2030,8 +2612,15 @@ function pick(i) {
   if (lockedIn || view !== 'steps' || shown !== 'steps') return;
   const s = STEPS()[step], o = s.opts[i]; if (!o || optOff(s.key, o.v)) return;
   sel[s.key] = o.v;
+  if (s.key === 'scope' && focusOn()) {
+    const confirmingTemporaryFocus = customScopeFallback !== null && o.v === 'focus';
+    if (!confirmingTemporaryFocus) {
+      customScopeFallback = null;
+      try { localStorage.setItem('customSel', JSON.stringify(sel)); selSaved = true; } catch (e) {}
+    }
+  }
   $$('.pick', picks).forEach((b, k) => b.classList.toggle('on', k === i));
-  sfx.tick(); renderSum();
+  sfx.tick(); chrome();
 }
 function toStep(i, dir) {
   step = i; setNum(sNo, i + 1); setNum(sName, STEPS()[i].name);
@@ -2039,12 +2628,21 @@ function toStep(i, dir) {
 }
 function openCustom() {
   if (!customOpen()) return;
-  fixSel(); step = 0; put(sNo, 1); put(sName, STEPS()[0].name); nav('steps'); sfx.tick();
+  fixSel();
+  customScopeFallback = null;
+  if (focusOn() && !drillOpen() && sel.scope !== 'focus' && focusScopeReady()) {
+    customScopeFallback = sel.scope;
+    sel.scope = 'focus';
+  }
+  step = 0; put(sNo, 1); put(sName, STEPS()[0].name); nav('steps'); sfx.tick();
 }
 // 最后一步按下开始：选择区被盖住，左上角的返回变成取消；确认键里的线走满（1.2 秒）就开始，再按一次立刻开始
 function lockIn() {
   if (midnight()) return;
+  if (focusOn() && !drillOpen() && !isFocusSel()) return;
+  if (isFocusSel() && !focusPlanFor(focusSel, sel.len).total) return;
   lockedIn = true; chrome();
+  lkKind.textContent = isFocusSel() ? '专注范围' : '自选练习';
   lkTitle.textContent = selText(); lkMin.textContent = minText();
   lockin.hidden = false; $$('.pick', picks).forEach(b => { b.disabled = true; });
   if (!RM) {
@@ -2061,8 +2659,9 @@ function unlock() {
 }
 function startCustom() {
   if (!lockedIn) return;
+  const kind = isFocusSel() ? 'focusPick' : 'custom';
   unlock();
-  startGroup('custom');
+  startGroup(kind);
 }
 
 /* ---------- 启动画面 ----------
@@ -2139,6 +2738,8 @@ function primary() {
   if (view === 'home') return startDay();
   if (view === 'learn') return startPractice();
   if (view === 'steps') {
+    if (go.disabled) return;
+    if (focusOn() && step === 0 && optOff('scope', sel.scope)) return;
     if (lockedIn) { clearTimeout(lockT); return startCustom(); }
     if (step < 2) return toStep(step + 1, 1);
     return lockIn();
@@ -2152,6 +2753,7 @@ function backAct() {
     sfx.tick(); return nav('home', {dir: -1});
   }
   if (view === 'map') { sfx.tick(); return nav('home', {dir: -1}); }
+  if (view === 'tables') { sfx.tick(); return tablesPage !== 'list' ? (tablesPage = 'list', renderTables()) : nav('map', {dir: -1}); }   // 从地图进来的，回地图
   if (view === 'progress') { sfx.tick(); return leaveProgress(); }
   if (view === 'learn') { sfx.tick(); return learnBack(); }
   if (view === 'play') { sfx.tick(); return goHome(); }
@@ -2163,12 +2765,28 @@ back.addEventListener('click', backAct);
 tCard.addEventListener('click', () => { if (view === 'home') startDay(); });
 eCustom.addEventListener('click', () => { if (view === 'home') openCustom(); });
 eMap.addEventListener('click', () => { if (view === 'home') { sfx.tick(); nav('map'); } });
+mTables.addEventListener('click', () => { if (view === 'map') { sfx.tick(); tablesPage = 'list'; nav('tables'); } });   // 对照表的入口在知识点地图最上面（主界面放不下，2026-12-05 主导定的）
 pStrip.addEventListener('click', openProgress);
 hWeakList.addEventListener('click', e => { const b = e.target.closest('.hw'); if (b && view === 'home') openPage({kind: 'p', id: b.dataset.p}); });
 hTimeList.addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b && view === 'home' && ready) { sfx.tick(); setDayMin(+b.dataset.m); } });
 ePlace.addEventListener('click', () => { if (view === 'home') startGroup('place'); });
 eDrill.addEventListener('click', () => { if (view === 'home') startGroup('drill'); });
 picks.addEventListener('click', e => { const b = e.target.closest('.pick'); if (b) pick(+b.dataset.i); });
+fpicks.addEventListener('click', e => {
+  const exp = e.target.closest('[data-fexp]');
+  if (exp) {
+    const g = exp.dataset.fexp;
+    if (focusExpanded.has(g)) focusExpanded.delete(g); else focusExpanded.add(g);
+    const restore = e.detail === 0;
+    sfx.tick(); renderFocusPicker(); if (restore) restoreFocusPick('expand', g); footOver(); return;
+  }
+  const b = e.target.closest('[data-ftype]');
+  if (b && !b.disabled) {
+    const {ftype, fv} = b.dataset, restore = e.detail === 0;
+    toggleFocusItem(ftype, fv, b.dataset.fg);
+    if (restore) restoreFocusPick(ftype, fv);
+  }
+});
 opts.addEventListener('click', e => { const b = e.target.closest('.opt'); if (b && !b.disabled) answer(b.dataset.v); });
 let composing = false;
 inBox.addEventListener('compositionstart', () => { composing = true; disarmDk(); });
@@ -2193,6 +2811,7 @@ inForm.addEventListener('submit', e => {
 });
 dkBtn.addEventListener('click', () => { if (view === 'play' && cur && !locked) answer('不知道', true); });
 nextBtn.addEventListener('click', () => { sfx.tick(); advance(); });
+playBtn.insertAdjacentHTML('beforeend', '<kbd class="kbd" aria-hidden="true">P</kbd>');
 playBtn.addEventListener('click', () => speakQ(1));
 slowBtn.addEventListener('click', () => speakQ(0.7));
 moreBtn.addEventListener('click', () => (mode === 'day' ? startDay() : startGroup(mode)));   // 「再来一组」：今天的课表加新题；摸底、加练、自选练习换下一组
@@ -2222,19 +2841,31 @@ addEventListener('keydown', e => {
   if (launching) { e.preventDefault(); e.stopPropagation(); swallowUntil = performance.now() + 400; endLaunch(true); return; }
   skipBanner(); sfx.cut();
   if (e.isComposing || e.keyCode === 229 || !ready) return;
-  const t = e.target, tag = t && t.tagName, typing = tag === 'INPUT' || tag === 'TEXTAREA', onBtn = !!(t && t.closest && t.closest('button'));
+  const t = e.target, tag = t && t.tagName, typing = tag === 'INPUT' || tag === 'TEXTAREA' || !!(t && t.isContentEditable), onBtn = !!(t && t.closest && t.closest('button'));
+  const bare = !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && !composing;
   if (e.key === 'Escape') { if (!composing) { e.preventDefault(); backAct(); } return; }
   if ((e.key === 'Enter' || e.key === ' ') && t && t.matches && t.matches('.card.tap')) { e.preventDefault(); t.click(); return; }   // 用 Tab 移到卡片上，回车进学习页
   if (view === 'play') {
-    if (typing) return;                                         // 打字时不抢按键
+    // 输入题答完以后输入框设成只读、焦点还留在上面：只放开 R 和 P，回车、空格、数字键仍按打字拦截，避免和 inForm 的 submit 重复推进
+    const roIn = t === inBox && inBox.readOnly;
+    const roKey = roIn && (e.key === 'r' || e.key === 'R' || e.key === 'p' || e.key === 'P');
+    if (typing && !roKey) return;                               // 打字时不抢按键
     if (/^[1-4]$/.test(e.key) && cur && cur.item.type === 'choice' && !locked) {
       const b = $$('.opt')[+e.key - 1]; if (b) answer(b.dataset.v);
     } else if ((e.key === 'Enter' || e.key === ' ') && !onBtn && (!nextBtn.hidden || !toHomeBtn.hidden)) {
       e.preventDefault(); if (!nextBtn.hidden) advance(); else goHome();   // 结算时确认就是回主界面
-    } else if ((e.key === 'r' || e.key === 'R') && cur && cur.item.skill === 'listening') speakQ(1);   // 再听一次
+    } else if (bare && (e.key === 'r' || e.key === 'R') && shown === 'play' && !vPrev.hidden && prevRec) {
+      e.preventDefault(); openPrev();                           // 回看上一题（和点上一题那一条走同一个函数）
+    } else if (bare && (e.key === 'p' || e.key === 'P') && shown === 'play' && cur && cur.item.skill === 'listening') {
+      e.preventDefault(); speakQ(1);                            // 听力题再听一次
+    }
+  } else if (view === 'learn') {
+    if (!typing && bare && (e.key === 'r' || e.key === 'R') && shown === 'learn' && learnFrom === 'play') {
+      e.preventDefault(); backAct();                            // 从做题页进来的学习页：按 R 返回（和 Esc、返回键走同一个函数）
+    }
   } else if (view === 'home' || view === 'steps') {
     if (typing) return;                                         // 在同步的登录框里打字：回车、空格不开始今天的课表
-    if (view === 'steps' && /^[1-3]$/.test(e.key)) return pick(+e.key - 1);
+    if (view === 'steps' && !(step === 1 && isFocusSel()) && /^[1-4]$/.test(e.key)) return pick(+e.key - 1);
     if ((e.key === 'Enter' || e.key === ' ') && !onBtn) { e.preventDefault(); primary(); }
   }
 }, true);
@@ -2257,6 +2888,7 @@ async function boot() {
   cfg = data.config;
   const errs = (data.errors || []).concat(Core.validateContent(data.packs));
   const merged = Core.mergePacks(data.packs), ids = new Set(merged.points.map(p => p.id));
+  verbPool = (data.packs || []).flatMap(p => p.verbTable && Array.isArray(p.verbTable.verbs) ? p.verbTable.verbs : []);
   merged.items = merged.items.filter(it => usable(it, ids));
   content = merged; pointById = new Map(content.points.map(p => [p.id, p])); itemById = new Map(content.items.map(i => [i.id, i]));
   // 记录先过整理：坏的丢掉、重复的只算一次、日期比今天还晚的先不算，再按 (日期, 时间) 排好。排程只看先后
@@ -2291,6 +2923,8 @@ async function boot() {
     const v = parseInt(params.get('placeday'), 10);
     cfg.engine = Object.assign({}, cfg.engine, {placement: true, placePerDay: v >= 1 ? v : 15});
   }
+  if (data.testMode && params.has('focus')) cfg.engine = Object.assign({}, cfg.engine, {focusPick: true});
+  if (data.testMode && params.has('rescue')) cfg.engine = Object.assign({}, cfg.engine, {rescueFirst: 20, pointCap: 3});
   await voicesReady;
   stubVoice = !!data.testMode && (params.has('selftest') || params.has('fakevoice'));   // 测试用的浏览器没有语音，假装有一个
   if (stubVoice) window.__sfx = sfx;   // 只在测试进度上：让测试脚本能单独触发每一种音效，看它放的是哪个文件
@@ -2324,9 +2958,18 @@ async function boot() {
 // 用真实的点击、按键和表单提交把今天的题做完，中途模拟一次存档失败，用来在无界面浏览器里检查整条流程。
 async function selfTest() {
   const out = {};
+  const focusChecks = [];
   const tick = ms => new Promise(r => setTimeout(r, ms));
   const click = n => n.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, detail: 1}));   // detail 1：和真的鼠标点击一样（detail 0 是空格松开时浏览器补发的，跳过启动画面后会被吞掉）
   const press = (k, target) => (target || document.body).dispatchEvent(new KeyboardEvent('keydown', {key: k, bubbles: true, cancelable: true}));
+  const pressKey = (k, opts = {}, target) => {
+    const {keyCode, ...rest} = opts;
+    const ev = new KeyboardEvent('keydown', Object.assign({key: k, bubbles: true, cancelable: true}, rest));
+    if (keyCode !== undefined) Object.defineProperty(ev, 'keyCode', {get: () => keyCode});
+    (target || document.body).dispatchEvent(ev);
+    return ev;
+  };
+  const prevKeyDone = {none: false, main: false, input: false, readonly: false, readonlyEdit: false, readonlyListen: false, pend: false, listen: false, mapLearn: false};
   const settle = async () => { for (let i = 0; i < 100 && (pending.length || flushing); i++) await tick(50); };
   try {
     out.total = plan.total; out.cards = cardsEl.children.length;
@@ -2396,7 +3039,9 @@ async function selfTest() {
         if (!wrongTyped) {
           wrongTyped = true; inBox.value = 'まちがい'; inForm.requestSubmit();
           if (qWhy.hidden || !inBox.classList.contains('no')) throw new Error('输入题答错后的显示不对');
-          inForm.requestSubmit(); used.enter++; n++; return;          // 答错后在输入框里按回车，应该进下一题
+          if (!prevKeyDone.readonly && mode === 'day' && prevRec) await checkReadonlyKey();
+          else inForm.requestSubmit();
+          used.enter++; n++; return;          // 答错后在输入框里按回车，应该进下一题
         }
         inBox.value = it.accept[0]; inForm.requestSubmit(); used.form++;
       }
@@ -2410,6 +3055,24 @@ async function selfTest() {
         const want = !!it.furi && /\|[^#]/.test(it.furi);
         if (want !== !!b.querySelector('ruby') || want !== b.classList.contains('rb')) throw new Error(`听力题 ${it.id} 原文上的注音不对`);
         if (want) used.furi++;
+      }
+      if (!prevKeyDone.readonlyListen && mode === 'day' && cur && locked && cur.item.skill === 'listening' && cur.item.type === 'input' && inBox.readOnly) {
+        checkReadonlyListen();
+      }
+      if (prevChecked && !prevKeyDone.pend && mode === 'day' && autoAdv && prevRec && !vPrev.hidden && cur && cur.item.skill !== 'listening') {
+        prevKeyDone.pend = true;
+        const wantId = prevRec.id, fromId = cur.item.id, n0 = log.length, p0 = pickRecs.length, q0 = pending.length;
+        const evIn = pressKey('r'); await tick(OUT_MS + 60);
+        const inLearn = evIn.defaultPrevented && view === 'learn' && shown === 'learn' && pendAdv && !!$('lPin') && $('lPin').dataset.item === wantId && cur && cur.item.id === fromId;
+        let backAdv = false;
+        if (view === 'learn') {
+          const evOut = pressKey('r'); await tick(OUT_MS + 120);
+          backAdv = evOut.defaultPrevented && view === 'play' && shown === 'play' && !pendAdv && (!cur || cur.item.id !== fromId) && !locked &&
+            log.length === n0 && pickRecs.length === p0 && pending.length <= q0;
+          if (view === 'learn') { click(back); await tick(OUT_MS + 120); }
+        }
+        ck('prev-key-pendadv', inLearn && backAdv, `inLearn=${inLearn} backAdv=${backAdv} view=${view} pendAdv=${pendAdv}`);
+        if (!cur || cur.item.id !== fromId) { n++; return; }
       }
       if (n % 3 === 0) { click(nextBtn); used.nextBtn++; } else { press('Enter'); used.enter++; }
       n++;
@@ -2437,7 +3100,368 @@ async function selfTest() {
     const dayNow = () => JSON.stringify([dayPlan.total, daySess.cleared, daySess.answered, daySess.combo, daySess.wrongItems]);
     const box = el => { const b = el.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom].map(Math.round).join(','); };
     const goBoxes = {}, backBoxes = {}, fails = [];
-    const ck = (name, ok, got) => { if (!ok) { fails.push(got === undefined ? name : `${name}(${got})`); out.fails = fails; } };   // 中途抛错时也看得到前面哪几项没过
+    const ck = (name, ok, got) => {
+      if (name.startsWith('fp-')) focusChecks.push({name, ok: !!ok, ...(got === undefined ? {} : {detail: String(got)})});
+      if (!ok) { fails.push(got === undefined ? name : `${name}(${got})`); out.fails = fails; }
+    };   // 中途抛错时也看得到前面哪几项没过
+    {
+      const before = (await (await fetch('/api/state')).json()).log.length;
+      // 练表不存记录：磁盘上的条数之外，页面内存里的作答记录、挑题用的那一份、等着存的那一份也都不能多（2026-12-05 加）
+      const memNow = () => `log=${log.length} pickRecs=${pickRecs.length} pending=${pending.length}`, memBefore = memNow();
+      const saved = localStorage.getItem('verbTableOptions'), savedKana = localStorage.getItem('kanaTableOptions');
+      {   // 主界面上没有对照表的入口；「今天能做多少分钟」五个按钮都点得到（按钮正中那一点落在按钮自己身上，不被入口或课表卡片盖住）
+        const hits = $$('[data-m]', hTimeList).map(b => {
+          b.scrollIntoView({block: 'center'});
+          const r = b.getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return !!e && (e === b || b.contains(e)) ? 'ok' : `${b.textContent}:${e ? (e.id || e.className) : 'null'}`;
+        });
+        scrollTo(0, 0);
+        const noEntry = !entriesEl.querySelector('#eTables') && ![...entriesEl.querySelectorAll('.e-name')].some(e => e.textContent.includes('对照表'));
+        ck('home-no-tables', noEntry && hits.length === 5 && hits.every(h => h === 'ok') && $('eMapB').textContent.endsWith(' 个词 · 对照表'),
+          `${innerWidth}x${innerHeight} 摸底${ePlace.hidden ? '没亮' : '亮着'} ${hits.join(',')} ${$('eMapB').textContent}`);
+      }
+      click(eMap);
+      await tick(OUT_MS + 60);
+      ck('tables-map-entry', view === 'map' && !mTables.hidden && mTables.getClientRects().length > 0 &&
+        mTables.closest('.stage').firstElementChild.contains(mTables) && mTables.matches('.card.tap[tabindex="0"]'), view);
+      mTables.focus();   // 键盘：Tab 到这一张、回车进去
+      press('Enter', mTables);
+      await tick(OUT_MS + 60);
+      ck('tables-entry', view === 'tables' && tablesPage === 'list', `${view} ${tablesPage}`);
+      click($('pickVerbTable'));
+      await tick(20);
+      ck('tables-verb', tablesPage === 'verb' && !!verbTableNow?.rows.length);
+      const inputs = tablesStage.querySelectorAll('.vt-input');
+      [...inputs].slice(0, 2).forEach(i => {   // 空着离开（按 Tab 走过）：不判、不亮答案
+        i.value = '';
+        i.dispatchEvent(new FocusEvent('blur'));
+      });
+      ck('tables-blank-blur', inputs.length >= 2 && verbAttempts.size === 0 && !tablesStage.querySelector('.vt-answer') &&
+        tablesStage.querySelectorAll('.vt-input').length === inputs.length, `${verbAttempts.size} ${tablesStage.querySelectorAll('.vt-answer').length}`);
+      if (inputs.length >= 2) {
+        const first = inputs[0], id = Number(first.dataset.vcell);
+        const cell = verbTableNow.rows[Math.floor(id / verbTableNow.forms.length)].cells[id % verbTableNow.forms.length];
+        first.value = cell.w[0];
+        first.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}));
+        const second = tablesStage.querySelector('.vt-input');
+        if (second) {
+          second.value = 'まちがい';
+          second.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}));
+        }
+        const p = verbProgress();
+        ck('tables-grade', !!tablesStage.querySelector('.vt-ok') && tablesStage.querySelectorAll('.vt-answer').length > 0 && p.filled === 2 && p.correct === 1,
+          JSON.stringify(p));
+        if (second) {   // 答错的那一格：组字时的回车不判；再改对，红色订正拿掉，和重画出来的一样（2026-12-05 加）
+          const id2 = Number(second.dataset.vcell), n = verbTableNow.forms.length, cell2 = verbTableNow.rows[Math.floor(id2 / n)].cells[id2 % n];
+          const td2 = second.closest('td'), tdAt = [...tablesStage.querySelectorAll('.vt-table tbody td')].indexOf(td2);
+          const ime = new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true});
+          Object.defineProperty(ime, 'keyCode', {get: () => 229});   // 安卓软键盘和一些输入法组字时按回车，给的是 229
+          second.value = cell2.w[0];
+          second.dispatchEvent(ime);
+          ck('tables-ime-enter', second.isConnected && verbAttempts.get(id2)?.value === 'まちがい', JSON.stringify(verbAttempts.get(id2)));
+          second.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}));
+          const live = td2.innerHTML;
+          renderVerbTable();
+          const again = tablesStage.querySelectorAll('.vt-table tbody td')[tdAt]?.innerHTML;
+          ck('tables-right-after-wrong', !td2.querySelector('.vt-answer') && !!td2.querySelector('.vt-ok') && live === again, `${live} ‖ ${again}`);
+        }
+      } else ck('tables-grade', false, `inputs=${inputs.length}`);
+      click($('vtReveal'));
+      await tick(10);
+      {   // 对答案：每个还没答对的空格都亮出订正，个数对、内容对；答对了的不亮
+        const plainOf = el => {
+          const c = el.cloneNode(true);
+          c.querySelectorAll('rt').forEach(x => x.remove());
+          return c.textContent;
+        };
+        const trs = [...tablesStage.querySelectorAll('.vt-table tbody tr')], n = verbTableNow.forms.length, miss = [];
+        let want = 0;
+        verbTableNow.rows.forEach((row, ri) => row.cells.forEach((cell, ci) => {
+          if (!cell.blank) return;
+          const ok = verbAttempts.get(ri * n + ci)?.ok, a = trs[ri]?.querySelectorAll('td')[ci]?.querySelector('.vt-answer');
+          if (!ok) want++;
+          if (ok ? !!a : !a || plainOf(a) !== cell.w.join('／')) miss.push(`${row.verb.w}${cell.form}:${a ? plainOf(a) : '无'}`);
+        }));
+        const got = tablesStage.querySelectorAll('.vt-answer').length;
+        ck('tables-reveal', verbReveal && want > 0 && got === want && !miss.length, `want=${want} got=${got} ${miss.join(' ')}`);
+      }
+      {   // 换一张：真的换了（词或空格的位置和换之前不同；碰巧一样就再换一次），对答案、作答都清掉
+        const sig = () => verbTableNow.rows.map(r => `${r.verb.w}${r.verb.r}:${r.cells.map(c => (c.blank ? 1 : 0)).join('')}`).join('|');
+        const old = sig();
+        let tries = 0;
+        do {
+          click($('vtNew'));
+          await tick(10);
+          tries++;
+        } while (sig() === old && tries < 5);
+        const words = [...tablesStage.querySelectorAll('.vt-word')].map(x => x.textContent).join(',');
+        ck('tables-new', sig() !== old && !verbReveal && verbAttempts.size === 0 && !tablesStage.querySelector('.vt-answer, .vt-ok') &&
+          words === verbTableNow.rows.map(r => r.verb.w).join(','), `${tries} ${old} → ${sig()}`);
+      }
+      {   // 填了字按 Tab 离开（焦点移到下一格，这一格收到 blur）也判分：判错的亮出订正
+        const [a, b] = tablesStage.querySelectorAll('.vt-input'), id = Number(a?.dataset.vcell);
+        a?.focus();
+        if (a) a.value = 'まちがい';
+        b?.focus();
+        const how = verbAttempts.has(id) ? '焦点移走' : '手发 blur';
+        if (a && !verbAttempts.has(id)) a.dispatchEvent(new FocusEvent('blur'));   // 无界面浏览器的窗口没拿到焦点时，focus() 不一定发 blur
+        const at = verbAttempts.get(id);
+        ck('tables-tab-grade', !!a && !!b && at?.checked === true && at.value === 'まちがい' && !at.ok && !!a.closest('.vt-cell')?.querySelector('.vt-answer'),
+          `${how} ${JSON.stringify(at)}`);
+        out.tabGrade = how;
+      }
+      {   // 形的名字只有 Core.FORMS 一份；取消一种形再点回来，它还在原来那一列（列的先后照 Core.FORMS，不照点的先后）
+        const keep = verbOptions;
+        const names = [...tablesStage.querySelectorAll('[data-vform]')].map(b => `${b.dataset.vform}:${b.textContent}`).join(',');
+        ck('tables-form-names', names === Core.FORMS.slice(1).map(f => `${f.key}:${f.name}`).join(',') && names.includes('pass:被动形') &&
+          names.includes('cpass:使役被动形') && names.startsWith('masu:ます形,te:て形,ta:た形,nai:ない形,'), names);
+        verbOptions = {forms: ['masu', 'te', 'nai'], classes: ['u', 'ru', 'suru', 'kuru'], gaps: 'half'};
+        verbTableNext();
+        await tick(10);
+        click(tablesStage.querySelector('[data-vform="te"]'));
+        await tick(10);
+        click(tablesStage.querySelector('[data-vform="te"]'));
+        await tick(10);
+        const heads = [...tablesStage.querySelectorAll('.vt-table thead th')].map(th => th.textContent).join(',');
+        ck('tables-form-order', verbTableNow.forms.join(',') === 'masu,te,nai' && heads === '辞书形,ます形,て形,ない形', `${verbTableNow.forms} ${heads}`);
+        verbOptions = keep;
+      }
+      {   // 只选一种形（2026-12-05 修）：每一行都空一格。原来空格档「少」「一半」时算出 0 格，整张表一格不空
+        const keep = verbOptions;
+        for (const gaps of ['few', 'half']) {
+          verbOptions = {forms: ['masu'], classes: ['u', 'ru', 'suru', 'kuru'], gaps};
+          verbTableNext();
+          await tick(10);
+          const rowsN = verbTableNow.rows.filter(r => r.cells.some(c => !c.skip)).length, inN = tablesStage.querySelectorAll('.vt-input').length;
+          ck(`tables-one-form-${gaps}`, rowsN > 0 && inN === rowsN && verbTableNow.blankCount === rowsN,
+            `rows=${rowsN} inputs=${inN} blanks=${verbTableNow.blankCount}`);
+        }
+        verbOptions = keep;
+      }
+      {   // 读音（2026-12-05 加）：给出的格子、亮出来的订正，写法有汉字的把读音标在上方；还没答的空格子不露读音。
+          // 不靠随机抽到哪几个词：表里固定放 書く 和 来る（来る 的 き、こ、く 要看得到），使役被动两种写法都列。
+          // 随机源固定成 0.5，出来是 書く「masu nai imp 空，ba cpass 给」、来る 同样：書く 的使役被动（两种写法）是给出的格子
+        const keep = verbOptions, picks = verbPool.filter(v => v.w === '書く' || v.cls === 'kuru');
+        verbOptions = {forms: ['masu', 'nai', 'ba', 'imp', 'cpass'], classes: ['u', 'kuru'], gaps: 'half'};
+        verbTableNow = Core.makeConjTable(picks, {forms: verbOptions.forms, classes: verbOptions.classes, gaps: 'half', rows: 8, random: () => 0.5});
+        verbAttempts = new Map();
+        verbReveal = false;
+        renderVerbTable();
+        await tick(10);
+        const plain = el => {
+          const c = el.cloneNode(true);
+          c.querySelectorAll('rt').forEach(x => x.remove());
+          return c.textContent;
+        };
+        const rts = el => [...el.querySelectorAll('rt')].map(x => x.textContent).join(',');
+        // 每一格该标的读音：書く 的汉字念 か；来る 照形念 き、こ、く（使役被动两种写法时两个都要有）
+        const kuruRead = {masu: 'き', nai: 'こ', ba: 'く', imp: 'こ', cpass: 'こ'};
+        const want = (row, cell) => (row.verb.cls === 'kuru' ? kuruRead[cell.form] : cell.w.map(() => 'か').join(','));
+        const trs = () => tablesStage.querySelectorAll('.vt-table tbody tr');
+        const cellsOf = () => verbTableNow.rows.flatMap((row, ri) => row.cells.map((cell, ci) => ({row, cell, td: trs()[ri]?.querySelectorAll('td')[ci]})));
+        const bad = [];
+        for (const {row, cell, td} of cellsOf()) {
+          const g = td && td.querySelector('.vt-given');
+          if (cell.blank) {
+            if (!td || !td.querySelector('.vt-input') || td.querySelector('rt')) bad.push(`空格 ${row.verb.w}${cell.form}`);
+          } else if (!g || !g.classList.contains('rb') || plain(g) !== cell.w.join('／') || rts(g) !== want(row, cell)) {
+            bad.push(`给出 ${row.verb.w}${cell.form}:${g ? plain(g) + '|' + rts(g) : '无'}`);
+          }
+        }
+        const shape = verbTableNow.rows.length === 2 && verbTableNow.rows.every(r => r.cells.some(c => c.blank) && r.cells.some(c => !c.blank));
+        const layout = verbTableNow.rows.map(r => r.verb.w + ':' + r.cells.map(c => (c.blank ? '空' : '给')).join('')).join(' ');
+        // 硬性要求表里有两种写法的给出格子，而且两种都画出来（只画第一种的旧毛病要在这里过不去）
+        const multi = cellsOf().filter(({cell}) => !cell.blank && cell.w.length > 1).map(({row, cell, td}) => {
+          const g = td && td.querySelector('.vt-given');
+          return {name: `${row.verb.w}${cell.form}`, ok: !!g && plain(g) === cell.w.join('／'), shown: g ? plain(g) : '无'};
+        });
+        const multiOk = multi.length > 0 && multi.every(m => m.ok);
+        ck('tables-ruby-given', shape && multiOk && !bad.length, `${layout} 两种写法:${multi.map(m => `${m.name}=${m.shown}`).join(',') || '无'} ${bad.join(' ')}`);
+        const labels = cellsOf().filter(x => x.cell.blank).map(({row, cell, td}) =>
+          [td?.querySelector('.vt-input')?.getAttribute('aria-label'), `${row.verb.w} 的 ${Core.FORMS.find(f => f.key === cell.form).name}`]);
+        ck('tables-aria', labels.length > 0 && labels.every(([got, want]) => got === want && /^\S+ 的 \S+形$/.test(got)), labels.map(([got]) => got).join(','));
+        const inp = tablesStage.querySelector('.vt-input'), at = inp && Number(inp.dataset.vcell);
+        const nf = verbTableNow.forms.length, row0 = inp && verbTableNow.rows[Math.floor(at / nf)], c0 = inp && row0.cells[at % nf];
+        if (inp) {
+          inp.value = 'まちがい';
+          inp.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}));
+        }
+        const a0 = inp && inp.closest('.vt-cell')?.querySelector('.vt-answer');
+        ck('tables-ruby-wrong', !!a0 && a0.classList.contains('rb') && plain(a0) === c0.w.join('／') && rts(a0) === want(row0, c0) &&
+          tablesStage.querySelectorAll('.vt-answer').length === 1, a0 ? `${plain(a0)}|${rts(a0)}` : '没有订正');
+        click($('vtReveal'));
+        await tick(10);
+        const bad2 = [], over = [];
+        for (const {row, cell, td} of cellsOf()) {   // 订正都标上读音；读音不出格子、不压到输入框上
+          const a = td && td.querySelector('.vt-answer');
+          const shownRight = !!a && a.classList.contains('rb') && plain(a) === cell.w.join('／') && rts(a) === want(row, cell);
+          if (cell.blank && !shownRight) bad2.push(`${row.verb.w}${cell.form}:${a ? plain(a) + '|' + rts(a) : '无'}`);
+          const tb = td.getBoundingClientRect(), ib = td.querySelector('.vt-input')?.getBoundingClientRect();
+          for (const rt of td.querySelectorAll('rt')) {
+            const b = rt.getBoundingClientRect();
+            if (b.top < tb.top - .5 || b.bottom > tb.bottom + .5 || (ib && b.top < ib.bottom - .5)) over.push(`${row.verb.w}${cell.form}`);
+          }
+        }
+        const kuru = verbTableNow.rows.find(r => r.verb.cls === 'kuru');
+        const kuruTds = kuru && trs()[verbTableNow.rows.indexOf(kuru)].querySelectorAll('td');
+        const kuruRt = kuruTds ? [...kuruTds].map(td => rts(td)).join('/') : '无';
+        ck('tables-ruby-reveal', !bad2.length && !over.length && kuruRt === 'き/こ/く/こ/こ', `${bad2.join(' ')} 出格:${over.join(' ')} 来る:${kuruRt}`);
+        verbOptions = keep;
+        verbTableNext();
+        await tick(10);
+      }
+      {   // 存坏了的选项（2026-12-05 修）：打开页面时读进来，进动词表照样出得来表、有格子可填
+        const bads = ['{坏', '{"forms":["x"],"classes":["u"],"gaps":"half"}', '{"forms":[],"classes":["u"],"gaps":"half"}',
+          '{"forms":["dict"],"classes":["u"],"gaps":"half"}', '{"forms":["masu"],"classes":["zz"],"gaps":"half"}',
+          '{"forms":"masu","classes":null,"gaps":"x"}', '7', 'null'];
+        const got = [];
+        for (const raw of bads) {
+          localStorage.setItem('verbTableOptions', raw);
+          verbOptions = getVerbOptions();   // 和打开页面时一样读一次
+          verbTableNow = null;
+          tablesPage = 'list';
+          renderTables();
+          click($('pickVerbTable'));
+          await tick(10);
+          const n = tablesStage.querySelectorAll('.vt-input').length;
+          const knownForms = verbOptions.forms.length > 0 && verbOptions.forms.every(k => k !== 'dict' && Core.FORM_KEYS.includes(k));
+          const knownClasses = verbOptions.classes.length > 0 && verbOptions.classes.every(c => ['u', 'ru', 'suru', 'kuru'].includes(c));
+          if (!verbTableNow?.rows.length || !n || !knownForms || !knownClasses) {
+            got.push(`${raw}→${JSON.stringify(verbOptions)} rows=${verbTableNow?.rows.length} inputs=${n}`);
+          }
+        }
+        ck('tables-bad-options', !got.length, got.join(' | '));
+        verbOptions = {forms: ['x'], classes: ['u'], gaps: 'half'};   // 内存里的选项坏了：点「换一张」照样出表，选项回到默认
+        verbTableNow = null;
+        click($('vtNew'));
+        await tick(10);
+        ck('tables-bad-memory', !!verbTableNow?.rows.length && tablesStage.querySelectorAll('.vt-input').length > 0 &&
+          verbOptions.forms.join(',') === 'masu,te,ta,nai,pot', `${JSON.stringify(verbOptions)} rows=${verbTableNow?.rows.length}`);
+      }
+      press('Escape');
+      await tick(20);
+      ck('tables-esc-list', view === 'tables' && tablesPage === 'list', `${view} ${tablesPage}`);
+      press('Escape');   // 两张表之间照旧回列表，列表再返回回到地图（最上面）
+      await tick(OUT_MS + 60);
+      ck('tables-esc-map', view === 'map' && shown === 'map' && scrollY === 0, `${view} ${shown} ${scrollY}`);
+      const after = (await (await fetch('/api/state')).json()).log.length;
+      ck('tables-no-record', before === after && memNow() === memBefore, `${before}→${after} ${memBefore}→${memNow()}`);
+      if (saved === null) localStorage.removeItem('verbTableOptions');
+      else localStorage.setItem('verbTableOptions', saved);
+      verbOptions = getVerbOptions();
+      out.tables = {before, after, inputs: inputs.length};
+      {   // 五十音的选项存坏了也一样：读进来的每一项都认得，进得去、三块都在、格子 104 个
+        const bads = ['{坏', '{"script":"x","mode":"show","amount":"half"}', '{"script":"kata","mode":"zz","amount":"few"}',
+          '{"script":"hira","mode":"type","amount":5}', '[]', '7'];
+        const got = [];
+        for (const raw of bads) {
+          localStorage.setItem('kanaTableOptions', raw);
+          kanaOptions = getKanaOptions();
+          tablesPage = 'list';
+          renderTables();
+          click($('pickKanaTable'));
+          await tick(10);
+          const known = Object.entries(KANA_CHOICES).every(([k, vs]) => vs.includes(kanaOptions[k]));
+          const cells = tablesStage.querySelectorAll('.kt-cell').length;
+          if (!known || tablesStage.querySelectorAll('.kt-section').length !== 3 || cells !== 104) got.push(`${raw}→${JSON.stringify(kanaOptions)} ${cells}`);
+        }
+        ck('kana-bad-options', !got.length, got.join(' | '));
+        tablesPage = 'list';
+      }
+      localStorage.setItem('kanaTableOptions', JSON.stringify({script: 'hira', mode: 'show', amount: 'all'}));
+      kanaOptions = {script: 'hira', mode: 'show', amount: 'all'};
+      click(mTables);   // 鼠标点地图上的入口
+      await tick(OUT_MS + 40);
+      click($('pickKanaTable'));
+      await tick(20);
+      ck('kana-entry', tablesPage === 'kana' && tablesStage.querySelectorAll('.kt-section').length === 3 && Core.KANA_CELLS.length === 104);
+      {   // 拗音那一块的列名是 ゃ ゅ ょ，不叫「段」（2026-12-05 改）
+        const hs = [...tablesStage.querySelectorAll('.kt-section .kt-head')].map(h => [...h.children].map(x => x.textContent).join(','));
+        ck('kana-heads', hs.join('|') === ',あ段,い段,う段,え段,お段|,あ段,い段,う段,え段,お段|,ゃ,ゅ,ょ', hs.join('|'));
+      }
+      ck('kana-show', kanaOptions.mode === 'show' && tablesStage.querySelectorAll('.kt-romaji').length === 104);
+      {   // 五十音表假名用内嵌的 Shippori Mincho 粗体，表头与罗马字不变（2026-12-05 改）
+        const loaded = await document.fonts.load('700 32px "Shippori Mincho"', 'あ');
+        const checked = document.fonts.check('700 32px "Shippori Mincho"', 'あゃ');
+        const gEl = tablesStage.querySelector('.kt-glyph'), hEl = tablesStage.querySelector('.kt-head > span:nth-child(2)'), rEl = tablesStage.querySelector('.kt-romaji');
+        const gFont = gEl ? getComputedStyle(gEl).fontFamily : '', hFont = hEl ? getComputedStyle(hEl).fontFamily : '', rFont = rEl ? getComputedStyle(rEl).fontFamily : '';
+        tablesStage.querySelector('[data-kscript="both"]')?.click();
+        const bEl = tablesStage.querySelector('.kt-both'), bFont = bEl ? getComputedStyle(bEl).fontFamily : '';
+        tablesStage.querySelector('[data-kscript="hira"]')?.click();
+        const isMincho = f => /^["']?Shippori Mincho["']?(,|$)/.test(f.trim());
+        ck('kana-font', loaded.length > 0 && checked && isMincho(gFont) && isMincho(bFont) && !!hFont && !/Shippori/i.test(hFont) && !!rFont && !/Shippori/i.test(rFont),
+          `loaded=${loaded.length} check=${checked} glyph=${gFont} both=${bFont} head=${hFont} romaji=${rFont}`);
+      }
+      const amountN = () => tablesStage.querySelectorAll('[data-kamount]').length;
+      const amountLabel = [...tablesStage.querySelectorAll('.kt-label')].some(l => l.textContent === '遮多少');
+      ck('kana-amount-show', amountN() === 0 && !amountLabel, amountN());   // 「看」不遮，不出「遮多少」
+      tablesStage.querySelector('[data-kmode="cover"]').click();
+      ck('kana-amount-cover', amountN() === 3 && !!$('ktRenew'), amountN());
+      const covered = tablesStage.querySelector('[data-kcover]');
+      if (covered) {
+        const id = covered.dataset.kcover;
+        covered.click();
+        ck('kana-uncover', kanaRevealed.has(id));
+        tablesStage.querySelector(`[data-kcover="${CSS.escape(id)}"]`)?.click();
+        ck('kana-cover-again', !kanaRevealed.has(id));
+      } else ck('kana-uncover', false, '没有遮住的格子');
+      tablesStage.querySelector('[data-kmode="type"]').click();
+      ck('kana-amount-type', amountN() === 3, amountN());
+      {   // 空着离开（按 Tab 走过两格）：不判、不亮答案
+        const kis = [...tablesStage.querySelectorAll('.kt-input')].slice(0, 2);
+        kis.forEach(i => {
+          i.value = '';
+          i.dispatchEvent(new FocusEvent('blur'));
+        });
+        ck('kana-blank-blur', kis.length === 2 && kanaAttempts.size === 0 &&
+          !tablesStage.querySelector('.kt-answer') && !tablesStage.querySelector('.kt-cell.is-no'),
+          `${kis.length} ${kanaAttempts.size} ${tablesStage.querySelectorAll('.kt-answer').length}`);
+      }
+      const ki = tablesStage.querySelector('.kt-input');
+      if (ki) {
+        const cell = Core.KANA_CELLS.find(c => c.id === ki.dataset.kinput);
+        ki.value = cell.romaji[0];
+        ki.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}));
+        const wrong = tablesStage.querySelector('.kt-input');
+        if (wrong) {
+          wrong.value = 'wrong';
+          wrong.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}));
+        }
+        const kp = kanaProgress();
+        ck('kana-grade', !!tablesStage.querySelector('.kt-confirm') && !!tablesStage.querySelector('.kt-answer') && kp.correct === 1, JSON.stringify(kp));
+        if (wrong) {   // 答错的那一格：组字时的回车不判；再改对，红色答案拿掉，和重画出来的一样（2026-12-05 加）
+          const wid = wrong.dataset.kinput, wcell = Core.KANA_CELLS.find(c => c.id === wid), slot = wrong.closest('.kt-slot');
+          const slotAt = [...tablesStage.querySelectorAll('.kt-slot')].indexOf(slot);
+          const ime = new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true});
+          Object.defineProperty(ime, 'keyCode', {get: () => 229});
+          wrong.value = wcell.romaji[0];
+          wrong.dispatchEvent(ime);
+          ck('kana-ime-enter', wrong.isConnected && kanaAttempts.get(wid)?.value === 'wrong', JSON.stringify(kanaAttempts.get(wid)));
+          wrong.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}));
+          const live = slot.innerHTML;
+          renderKanaTable();
+          const again = tablesStage.querySelectorAll('.kt-slot')[slotAt]?.innerHTML;
+          ck('kana-right-after-wrong', !slot.querySelector('.kt-answer') && !!slot.querySelector('.kt-confirm') && live === again, `${live} ‖ ${again}`);
+        }
+      } else ck('kana-grade', false, '没有输入格');
+      click($('ktRenew'));
+      ck('kana-renew', kanaAttempts.size === 0 && kanaSelected.size > 0);
+      const kanaAfter = (await (await fetch('/api/state')).json()).log.length;
+      ck('kana-no-record', before === kanaAfter && memNow() === memBefore, `${before}→${kanaAfter} ${memBefore}→${memNow()}`);
+      if (savedKana === null) localStorage.removeItem('kanaTableOptions');
+      else localStorage.setItem('kanaTableOptions', savedKana);
+      kanaOptions = getKanaOptions();
+      out.kana = {before, after: kanaAfter, cells: Core.KANA_CELLS.length};
+      click(back);
+      await tick(OUT_MS + 60);
+      ck('kana-back-list', view === 'tables' && tablesPage === 'list', `${view} ${tablesPage}`);
+      click(back);
+      await tick(OUT_MS + 60);
+      ck('kana-back-map', view === 'map' && shown === 'map', `${view} ${shown}`);
+      click(back);
+      await tick(OUT_MS + 60);
+      ck('kana-home', view === 'home' && shown === 'home', `${view} ${shown}`);
+    }
     ck('sync-hidden', !syncSt && !syncBox.getClientRects().length && !syncLine.offsetHeight, `${syncBox.getClientRects().length} ${JSON.stringify(syncSt)}`);   // 测试进度里没有 sync.json：同步那一行实际上没显示出来
     const curLi = () => phasesEl.querySelector('li.cur');
     const curText = () => (curLi() ? curLi().textContent : '');
@@ -2467,10 +3491,10 @@ async function selfTest() {
     await tick(50);
     ck('home', shown === 'home' && !VIEWS.home.hidden && back.hidden && !foot.hidden && goTxt.textContent === '开始' && !go.disabled, `${shown} ${goTxt.textContent}`);
     {
-      const q = queueOf(daySess), fresh = daySess.phases.filter(p => p.key !== 'review').reduce((k, p) => k + p.queue.length, 0);
+      const q = queueOf(daySess), fresh = daySess.phases.filter(p => p.key !== 'review' && p.key !== 'rescue').reduce((k, p) => k + p.queue.length, 0);
       ck('home-nums', tNums().join() === [fresh, q.length - fresh, Core.minutesFor(q)].join(), tNums().join());
       ck('home-chips', tCard.querySelectorAll('.chip').length === dayPlan.phases.length);
-      ck('home-custom-off', eCustom.disabled, $('eCustomA').textContent);   // 测试进度是空的：还没有学过的题
+      ck('home-custom-off', focusOn() ? !eCustom.disabled : eCustom.disabled, $('eCustomA').textContent);   // 测试进度是空的：专注范围开着时可进，关着时还没有学过的题
       ck('home-no-split', !tCard.querySelector('.t-prog') && !tCard.textContent.includes('还剩'));   // 没做时的数照旧
     }
     // 今天能做多少分钟：主界面那一块底下一行五个按钮，排成一行、一样宽，默认「全部」；不横向溢出
@@ -2575,6 +3599,11 @@ async function selfTest() {
       const ph = sess.phases[sess.cur];
       ck('bar-start', curText() === `${ph.name}0/${ph.total}` && !qNo.textContent.includes('/') && VIEWS.play.style.getPropertyValue('--pc') === HUE[ph.key][0], curText());
     }
+    {   // 还没有上一题时按 R：不离开做题页、不拦截默认行为
+      prevKeyDone.none = true;
+      const evNone = pressKey('r'); await tick(OUT_MS + 60);
+      ck('prev-key-none', !prevRec && vPrev.hidden && !evNone.defaultPrevented && view === 'play' && shown === 'play', `${view} ${!!prevRec} ${vPrev.hidden} ${evNone.defaultPrevented}`);
+    }
     backBoxes.play = backBoxes.play || box(back);
     // 做到第 6 题时回主界面再回来：进度不丢，主界面写着做到一半，加练和自选练习这时不给
     let midDone = false, phaseChecked = false, lastCur = sess.cur;
@@ -2583,9 +3612,10 @@ async function selfTest() {
       const before = dayNow();
       await toHome(back);
       await checkStreak();
-      ck('half-home', dayState() === 'half' && goTxt.textContent === '继续' && tCard.textContent.includes('做到一半') && eDrill.hidden && eCustom.disabled && dayNow() === before, goTxt.textContent);
+      ck('half-home', dayState() === 'half' && goTxt.textContent === '继续' && tCard.textContent.includes('做到一半') && eDrill.hidden && (focusOn() ? !eCustom.disabled : eCustom.disabled) && dayNow() === before, goTxt.textContent);
       {   // 做到一半时的数：复习和新题分开写（没有题的那一类不写），各还剩几题；底下一条整份的进度
-        const rv = daySess.phases.filter(p => p.key === 'review'), nw = daySess.phases.filter(p => p.key !== 'review');
+        const isRv = p => p.key === 'review' || p.key === 'rescue';
+        const rv = daySess.phases.filter(isRv), nw = daySess.phases.filter(p => !isRv(p));
         const sum = (ps, f) => ps.reduce((k, p) => k + p[f], 0), q = queueOf(daySess);
         const want = [].concat(sum(rv, 'total') ? [String(sum(rv, 'total') - sum(rv, 'cleared'))] : [], sum(nw, 'total') ? [String(sum(nw, 'total') - sum(nw, 'cleared'))] : [], [String(Core.minutesFor(q))]);
         const bar = tCard.querySelector('.t-prog');
@@ -2642,12 +3672,70 @@ async function selfTest() {
       ck('return-shown', !!cur && (cur.item.type === 'choice' ? $$('.opt').length > 0 && $$('.opt').every(b => b.offsetHeight > 0) : inForm.offsetHeight > 0), cur && cur.item.type);
       if (cur && cur.item.type === 'input') { ck('return-focus', document.activeElement === inBox); out.returnFocus = 'input'; }
       else out.returnFocus = cur ? cur.item.type : '';
+      {   // 做题页按 R 回看上一题、学习页再按 R 返回；修饰键、连发、组字中、台词遮住上一题条时都不触发
+        prevKeyDone.main = true;
+        const n0 = log.length, p0 = pickRecs.length, q0 = pending.length;
+        const rCap = vPrev.querySelector('.kbd'), pCap = playBtn.querySelector('.kbd');
+        const capsOk = !!rCap && rCap.textContent === 'R' && !!pCap && pCap.textContent === 'P';
+        say('テストです', '测试');
+        const evSub = pressKey('r'); await tick(40);
+        const subIgnored = vPrev.hidden && !evSub.defaultPrevented && view === 'play';
+        await waitPrev();
+        const igEvs = [
+          pressKey('r', {ctrlKey: true}),
+          pressKey('r', {metaKey: true}),
+          pressKey('r', {altKey: true}),
+          pressKey('r', {repeat: true}),
+          pressKey('r', {isComposing: true}),
+          pressKey('r', {keyCode: 229}),
+        ];
+        await tick(40);
+        const modIgnored = igEvs.every(ev => !ev.defaultPrevented) && view === 'play' && shown === 'play';
+        const evIn = pressKey('r'); await tick(OUT_MS + 60);
+        const pinK = $('lPin'), topK = learnTop();
+        const rLearn = evIn.defaultPrevented && view === 'learn' && shown === 'learn' && !!pinK && pinK.dataset.item === want.id &&
+          !!topK && topK.kind === pg.kind && topK.id === pg.id && learnEl.querySelector('h1').textContent === pgName;
+        let rBack = false;
+        if (view === 'learn') {
+          const evOut = pressKey('r'); await tick(OUT_MS + 120);
+          rBack = evOut.defaultPrevented && view === 'play' && shown === 'play' && !!cur && cur.item.id === curId && !locked &&
+            (cur.item.type === 'choice' ? $$('.opt').length > 0 && $$('.opt').every(b => b.offsetHeight > 0) : inForm.offsetHeight > 0) &&
+            log.length === n0 && pickRecs.length === p0 && pending.length === q0;
+          if (view === 'learn') { click(back); await tick(OUT_MS + 120); }
+        }
+        let upperOk = false;
+        if (view === 'play' && !vPrev.hidden) {
+          const evUpIn = pressKey('R'); await tick(OUT_MS + 60);
+          const upIn = evUpIn.defaultPrevented && view === 'learn' && shown === 'learn';
+          if (view === 'learn') {
+            const evUpOut = pressKey('R'); await tick(OUT_MS + 120);
+            upperOk = upIn && evUpOut.defaultPrevented && view === 'play' && shown === 'play';
+            if (view === 'learn') { click(back); await tick(OUT_MS + 120); }
+          }
+        }
+        ck('prev-key', capsOk && subIgnored && modIgnored && rLearn && rBack && upperOk,
+          `caps=${capsOk} sub=${subIgnored} mod=${modIgnored} in=${rLearn} back=${rBack} upper=${upperOk}`);
+      }
     };
     // 没答的输入题：去一趟学习页再回来，焦点回到输入框（直接打字就能答），这一题重新计时，没有多存记录
     let inputBack = false;
     const checkInputBack = async () => {
       inputBack = true;
       const id = cur.item.id, n0 = log.length;
+      {   // 焦点在输入题输入框里按 r、或组字中按 r：不离开做题页，不拦截默认输入
+        prevKeyDone.input = true;
+        inBox.focus();
+        const evType = pressKey('r', {}, inBox);
+        const evComp = pressKey('r', {isComposing: true}, inBox);
+        const ev229 = pressKey('r', {keyCode: 229}, inBox);
+        inBox.dispatchEvent(new Event('compositionstart'));
+        const evMid = pressKey('r');
+        inBox.dispatchEvent(new Event('compositionend'));
+        await tick(40);
+        ck('prev-key-input', !evType.defaultPrevented && !evComp.defaultPrevented && !ev229.defaultPrevented && !evMid.defaultPrevented &&
+          view === 'play' && shown === 'play' && cur && cur.item.id === id && document.activeElement === inBox,
+          `view=${view} dp=${evType.defaultPrevented}/${evComp.defaultPrevented}/${ev229.defaultPrevented}/${evMid.defaultPrevented}`);
+      }
       click(vPrev); await tick(OUT_MS + 60);
       const away = view === 'learn' && document.activeElement !== inBox;
       const t0 = Date.now(); await tick(30);
@@ -2656,13 +3744,133 @@ async function selfTest() {
         `${away} ${view} ${document.activeElement && document.activeElement.id}`);
       out.returnFocus = 'input';
     };
+    // 输入题答完以后焦点还在只读的 inBox 上：按 R 进上一题学习页、再按 R 返回原题且记录不多；组字和修饰键不触发；按 Enter/空格/数字不被全局拦截、走表单提交只进一题
+    const checkReadonlyKey = async () => {
+      prevKeyDone.readonly = true;
+      await waitPrev();
+      const id = cur.item.id;
+      const want = prevRec;
+      const nextIt = sess.phases[sess.cur] && sess.phases[sess.cur].queue[0];
+      const nextId = nextIt ? nextIt.id : '';
+      const n0 = log.length;
+      const p0 = pickRecs.length;
+      const q0 = pending.length;
+      const focus0 = document.activeElement === inBox && inBox.readOnly && locked && !vPrev.hidden && !!want;
+      const evComp = pressKey('r', {isComposing: true}, inBox);
+      const ev229 = pressKey('r', {keyCode: 229}, inBox);
+      const evCtrl = pressKey('r', {ctrlKey: true}, inBox);
+      const evRep = pressKey('r', {repeat: true}, inBox);
+      inBox.dispatchEvent(new Event('compositionstart'));
+      const evMid = pressKey('r', {}, inBox);
+      inBox.dispatchEvent(new Event('compositionend'));
+      await tick(40);
+      const compIgnored = !evComp.defaultPrevented && !ev229.defaultPrevented && !evCtrl.defaultPrevented && !evRep.defaultPrevented && !evMid.defaultPrevented &&
+        view === 'play' && shown === 'play' && !!cur && cur.item.id === id;
+      const evIn = pressKey('r', {}, inBox);
+      await tick(OUT_MS + 60);
+      const pin = $('lPin');
+      const rLearn = evIn.defaultPrevented && view === 'learn' && shown === 'learn' && !!pin && pin.dataset.item === want.id;
+      let rBack = false;
+      if (view === 'learn') {
+        const evOut = pressKey('r');
+        await tick(OUT_MS + 120);
+        rBack = evOut.defaultPrevented && view === 'play' && shown === 'play' && !!cur && cur.item.id === id && locked && inBox.readOnly &&
+          log.length === n0 && pickRecs.length === p0 && pending.length === q0;
+        if (view === 'learn') { click(back); await tick(OUT_MS + 120); }
+      }
+      // 进学习页时 blur 过输入框，这里把焦点放回只读 inBox 再验证 Enter/空格/数字键不被全局拦截
+      inBox.focus();
+      const curBeforeEnter = window.__cur();
+      const evEnter = pressKey('Enter', {}, inBox);
+      const evSpace = pressKey(' ', {}, inBox);
+      const evDigit = pressKey('1', {}, inBox);
+      await tick(40);
+      const curAfterKey = window.__cur();
+      const enterSame = !evEnter.defaultPrevented && !evSpace.defaultPrevented && !evDigit.defaultPrevented &&
+        curBeforeEnter.id === id && curAfterKey.id === id;
+      // 真实回车靠 inForm 的 submit 推进，确认只前进一题（不跳两题）
+      inForm.requestSubmit();
+      const curAfterSub = window.__cur();
+      const advOne = !!nextId && curAfterSub.id === nextId && curAfterSub.id !== id;
+      ck('prev-key-readonly', focus0 && compIgnored && rLearn && rBack && enterSame && advOne,
+        `focus0=${focus0} comp=${compIgnored} in=${rLearn} back=${rBack} enterSame=${enterSame} advOne=${advOne} id=${id}->${curAfterSub.id}/${nextId}`);
+    };
+    // 紧接着的下一道未答输入题：输入框恢复可打字，按 r 不拦截、不离开做题页
+    const checkReadonlyEdit = async () => {
+      prevKeyDone.readonlyEdit = true;
+      const id = cur.item.id;
+      inBox.focus();
+      const evEdit = pressKey('r', {}, inBox);
+      await tick(40);
+      ck('prev-key-readonly-edit', !inBox.readOnly && !evEdit.defaultPrevented && view === 'play' && shown === 'play' &&
+        !!cur && cur.item.id === id && document.activeElement === inBox,
+        `ro=${inBox.readOnly} dp=${evEdit.defaultPrevented} view=${view} id=${cur && cur.item.id}`);
+    };
+    // 听写题答完后焦点在只读 inBox 上：按 P/p 再听一次，组字和修饰键不触发，记录不多
+    const checkReadonlyListen = () => {
+      prevKeyDone.readonlyListen = true;
+      const id = cur.item.id;
+      const plays0 = cur.plays;
+      const n0 = log.length;
+      const p0 = pickRecs.length;
+      const q0 = pending.length;
+      const focus0 = document.activeElement === inBox && inBox.readOnly;
+      const igP = [
+        pressKey('p', {isComposing: true}, inBox),
+        pressKey('p', {keyCode: 229}, inBox),
+        pressKey('p', {ctrlKey: true}, inBox),
+        pressKey('p', {repeat: true}, inBox),
+      ];
+      const pIgn = igP.every(ev => !ev.defaultPrevented) && cur.plays === plays0;
+      delete document.body.dataset.heard;
+      const evP = pressKey('p', {}, inBox);
+      const pPlay = evP.defaultPrevented && cur.plays === plays0 + 1 && document.body.dataset.heard === cur.item.audio;
+      delete document.body.dataset.heard;
+      const evPUp = pressKey('P', {}, inBox);
+      const pUp = evPUp.defaultPrevented && cur.plays === plays0 + 2 && document.body.dataset.heard === cur.item.audio;
+      const memSame = log.length === n0 && pickRecs.length === p0 && pending.length === q0 && !!cur && cur.item.id === id;
+      ck('prev-key-readonly-listen', focus0 && pIgn && pPlay && pUp && memSame,
+        `focus0=${focus0} pIgn=${pIgn} pPlay=${pPlay} pUp=${pUp} mem=${memSame} plays=${plays0}/${cur.plays}`);
+    };
+    // 听力题：按 R 进上一题学习页（不重放，plays 不变），返回后再按 P 再听一次（plays 加 1）
+    const checkListenKey = async () => {
+      prevKeyDone.listen = true;
+      await tick(400);   // 等进题时自动播放那一次跑完
+      const want = prevRec, curId = cur.item.id, plays0 = cur.plays, n0 = log.length, p0 = pickRecs.length, q0 = pending.length;
+      const evR = pressKey('r'); await tick(OUT_MS + 60);
+      const rLearn = evR.defaultPrevented && view === 'learn' && shown === 'learn' && !!$('lPin') && $('lPin').dataset.item === want.id && cur && cur.plays === plays0;
+      let rBack = false;
+      if (view === 'learn') {
+        const evOut = pressKey('r'); await tick(OUT_MS + 120); await tick(450);   // 返回后 armQ 自动播一次，等它落定
+        rBack = evOut.defaultPrevented && view === 'play' && shown === 'play' && !!cur && cur.item.id === curId && !locked && cur.plays === plays0 + 1;
+        if (view === 'learn') { click(back); await tick(OUT_MS + 120); await tick(450); }
+      }
+      const plays1 = cur.plays;
+      delete document.body.dataset.heard;
+      const evP = pressKey('p');
+      const pPlay = evP.defaultPrevented && cur.plays === plays1 + 1 && document.body.dataset.heard === cur.item.audio;
+      const igP = [
+        pressKey('p', {ctrlKey: true}),
+        pressKey('p', {metaKey: true}),
+        pressKey('p', {altKey: true}),
+        pressKey('p', {repeat: true}),
+        pressKey('p', {isComposing: true}),
+        pressKey('p', {keyCode: 229}),
+      ];
+      const pIgnored = igP.every(ev => !ev.defaultPrevented) && cur.plays === plays1 + 1;
+      const memSame = log.length === n0 && pickRecs.length === p0 && pending.length === q0;
+      ck('prev-key-listen', rLearn && rBack && pPlay && pIgnored && memSame,
+        `rLearn=${rLearn} rBack=${rBack} pPlay=${pPlay} pIgn=${pIgnored} mem=${memSame} plays=${plays0}/${plays1}/${cur.plays}`);
+    };
     const run2 = async () => {
       while (cur && n < 2000) {
         if (!phaseChecked && sess.cur !== lastCur && mode === 'day') await checkPhase();
         lastCur = sess.cur;
+        if (!prevKeyDone.listen && mode === 'day' && cur && !locked && cur.item.skill === 'listening' && prevRec && !vPrev.hidden) await checkListenKey();
         await step();
         if (!prevChecked && mode === 'day' && n > 1 && cur && !locked && lastAns && lastAns.ok && cur.item.skill !== 'listening') await checkPrev();
         if (prevChecked && !inputBack && mode === 'day' && cur && !locked && cur.item.type === 'input' && prevRec && !vPrev.hidden) await checkInputBack();
+        if (prevKeyDone.readonly && !prevKeyDone.readonlyEdit && mode === 'day' && cur && !locked && cur.item.type === 'input' && !inBox.readOnly && prevRec && !vPrev.hidden) await checkReadonlyEdit();
         if (!midDone && n === 6 && cur) await midway();
       }
     };
@@ -3007,6 +4215,11 @@ async function selfTest() {
           const tr = learnEl.querySelector('.rule tbody tr');
           ck(`learn-first-screen-${pid}`, tr && tr.getBoundingClientRect().bottom < innerHeight - 20, tr && Math.round(tr.getBoundingClientRect().bottom));
         }
+        if (pid === 'v-te') {   // 从地图进来的学习页按 R：不返回
+          prevKeyDone.mapLearn = true;
+          const evMapR = pressKey('r'); await tick(OUT_MS + 60);
+          ck('prev-key-map-learn', !evMapR.defaultPrevented && view === 'learn' && shown === 'learn' && learnFrom === 'map', `${view} ${learnFrom} ${evMapR.defaultPrevented}`);
+        }
         if (pid === 'p-place') {   // 相关的知识点能点过去，返回回到这一页
           click(learnEl.querySelector('[data-see]')); await tick(60);
           ck('learn-see', view === 'learn' && learnEl.querySelector('h1').textContent === pointById.get(pointById.get('p-place').learn.see[0]).name);
@@ -3274,7 +4487,8 @@ async function selfTest() {
     }
     // 先出新题（&newfirst，2026-11-28）：在测试进度上种 3 道昨天答错的文法题（保证今天到期，不受 firstGap/probeWait 影响），
     // 走完一整份「新的 → 热身 → 剩下的新题」课表，核对阶段先后、每阶段题数、颜色、复习换阶段台词不带「先」、每次换阶段横幅序号从旧到新滚。
-    if (Core.newFirstOf(cfg.engine) > 0) {
+    const wantRescue = new URLSearchParams(location.search).has('rescue');
+    if (Core.newFirstOf(cfg.engine) > 0 && !Core.rescueFirstOf(cfg.engine) && !wantRescue) {
       const nf = Core.newFirstOf(cfg.engine);
       const WANT_HUE = {first: 'var(--lv3)', review: 'var(--lv3)', vocab: 'var(--hot)', grammar: 'var(--hot2)', listening: 'var(--cool)'};
       const keep = {log, pickRecs, extra, dayMin, summaryFired, answeredThisVisit, mode, group, fetch: window.fetch};
@@ -3341,6 +4555,184 @@ async function selfTest() {
         recompute(); renderHome();
       }
     }
+    // 一天三段 + 文法同点限量（&rescue）：在测试进度上种 26 条往日答错记录（同一个文法点 5 道、不同词的非摸底单词 15 道、其余不同知识点 6 道，全保证今天到期），
+    // pointCap: 3 让出同点多出的 2 道，余 24 道拆成「快忘的 20 → 新题各阶段 → 拖久的 4 → 结算」，核对阶段条、颜色、第一段全到期、主界面复习数、整组做完结算、记录无新字段。
+    if (wantRescue || Core.rescueFirstOf(cfg.engine) > 0) {
+      const rf = Core.rescueFirstOf(cfg.engine), pc = Core.pointCapOf(cfg.engine);
+      const rfOn = rf > 0, pcOn = pc > 0, needPc = wantRescue || pcOn;
+      const rcFails0 = fails.length;
+      ck('rc-rf-on', rfOn, `rf=${rf}`);
+      if (needPc) ck('rc-pc-on', pcOn, `pc=${pc}`);
+      if (!rfOn) {
+        out.rescue = {rf, pc, ok: false};
+      } else {
+        const keep = {log, pickRecs, extra, dayMin, summaryFired, answeredThisVisit, mode, group, fetch: window.fetch};
+        const allPool = pool();
+        const d3 = Core.addDays(today, -3), yDay = Core.addDays(today, -1);
+        const gByPt = new Map();
+        for (const it of allPool) {
+          if (it.skill !== 'grammar' || it.points.length !== 1) continue;
+          const p = it.points[0];
+          if (!gByPt.has(p)) gByPt.set(p, []);
+          gByPt.get(p).push(it);
+        }
+        const multiEntry = [...gByPt.entries()].find(([, arr]) => arr.length >= 5);
+        const multiPt = multiEntry ? multiEntry[0] : null;
+        const multiItems = multiEntry ? multiEntry[1].slice(0, 5) : [];
+        const seenW = new Set(), vocabSeed = [];
+        for (const it of allPool) {
+          if (it.skill !== 'vocab' || it.probe) continue;
+          const w = Core.wordKey(it);
+          if (seenW.has(w)) continue;
+          seenW.add(w); vocabSeed.push(it);
+          if (vocabSeed.length >= 15) break;
+        }
+        const usedId = new Set([...multiItems, ...vocabSeed].map(i => i.id));
+        const usedPts = new Set(multiItems.flatMap(i => i.points));
+        const extraSeed = [];
+        for (const it of allPool) {
+          if (usedId.has(it.id) || it.probe) continue;
+          if (it.skill === 'grammar') {
+            if (it.points.some(p => usedPts.has(p))) continue;
+            for (const p of it.points) usedPts.add(p);
+          } else if (it.skill === 'vocab') {
+            const w = Core.wordKey(it);
+            if (seenW.has(w)) continue;
+            seenW.add(w);
+          }
+          extraSeed.push(it); usedId.add(it.id);
+          if (extraSeed.length >= 6) break;
+        }
+        let t0 = Date.now() - 3 * 864e5;
+        const seedLog = [];
+        for (const it of [...multiItems, ...vocabSeed]) seedLog.push({t: t0++, d: d3, item: it.id, ok: false, ans: 'x', ms: 3000});
+        for (const it of extraSeed) seedLog.push({t: t0++, d: yDay, item: it.id, ok: false, ans: 'x', ms: 3000});
+        const postedRecs = [];
+        window.fetch = (u, o) => {
+          if (o && o.method === 'POST' && String(u).includes('/api/review')) {
+            try { postedRecs.push(JSON.parse(o.body)); } catch (e) {}
+            return Promise.resolve(new Response('{"ok":true}', {status: 200, headers: {'Content-Type': 'application/json'}}));
+          }
+          return keep.fetch(u, o);
+        };
+        try {
+          log = seedLog.slice(); pickRecs = log; extra = 0; dayMin = 0; summaryFired = false; answeredThisVisit = false; mode = 'day'; group = null;
+          recompute(); renderHome();
+          const beforeSt = Core.replay(seedLog, today, cfg.engine, allPool);
+          const keys = dayPlan.phases.map(p => p.key), names = dayPlan.phases.map(p => p.name);
+          const rescuePh = dayPlan.phases.find(p => p.key === 'rescue'), revPh = dayPlan.phases.find(p => p.key === 'review');
+          const allRev = [...(rescuePh ? rescuePh.items : []), ...(revPh ? revPh.items : [])];
+          const ptCounts = new Map();
+          for (const it of allRev) if (it.skill === 'grammar') for (const p of it.points) ptCounts.set(p, (ptCounts.get(p) || 0) + 1);
+          const pcCapOk = pcOn && [...ptCounts.values()].every(n => n <= pc);
+          const droppedMulti = multiPt ? multiItems.length - (ptCounts.get(multiPt) || 0) : 0;
+          const pcDropOk = pcOn && !!multiPt && multiItems.length > pc && droppedMulti === multiItems.length - pc;
+          const pcOk = !needPc || (pcOn && pcCapOk && pcDropOk);
+          const allRescueDue = !!rescuePh && rescuePh.items.every(it => { const s = beforeSt.get(it.id); return !!s && s.due <= today; });
+          const expectedRev = (pcOn ? Math.min(multiItems.length, pc) : multiItems.length) + vocabSeed.length + extraSeed.length;
+          const midKeys = keys.slice(1, revPh ? -1 : keys.length);
+          const headKeyOk = keys[0] === 'rescue' && names[0] === '快忘的';
+          const noFirstOk = !keys.includes('first');
+          const midOk = midKeys.length > 0 && midKeys.every(k => k === 'place' || k === 'vocab' || k === 'grammar' || k === 'listening');
+          const tailKeyOk = !!revPh && keys[keys.length - 1] === 'review' && names[names.length - 1] === '拖久的';
+          const rescueCountOk = !!rescuePh && rescuePh.items.length === Math.min(rf, expectedRev);
+          const tailCountOk = !!revPh && revPh.items.length === expectedRev - Math.min(rf, expectedRev) && revPh.items.length > 0;
+          const orderOk = headKeyOk && noFirstOk && midOk && tailKeyOk && rescueCountOk && tailCountOk;
+          const phaseSummary = JSON.stringify(dayPlan.phases.map(p => [p.key, p.name, p.items.length]));
+          ck('rc-head-phase', headKeyOk, phaseSummary);
+          ck('rc-no-first', noFirstOk, keys.join(','));
+          ck('rc-mid-phases', midOk, midKeys.join(','));
+          ck('rc-tail-phase', tailKeyOk, phaseSummary);
+          ck('rc-head-count', rescueCountOk, phaseSummary);
+          ck('rc-tail-count', tailCountOk, phaseSummary);
+          if (needPc) {
+            ck('rc-pc-cap', pcCapOk, `pc=${pc} max=${Math.max(0, ...ptCounts.values())}`);
+            ck('rc-pc-drop', pcDropOk, `pc=${pc} multi=${multiPt} total=${multiItems.length} dropped=${droppedMulti}`);
+          }
+          ck('rc-due', allRescueDue, String(allRescueDue));
+          {
+            const q = queueOf(daySess), rvN = allRev.length, plN = daySess.phases.filter(p => p.key === 'place').reduce((n, p) => n + p.queue.length, 0);
+            ck('rc-home-nums', tNums().slice(0, 2).join() === [q.length - rvN - plN, rvN].join(), tNums().join());
+            ck('rc-home-rescue-chip', tCard.textContent.includes('快忘的'), tCard.textContent.slice(0, 80));
+            ck('rc-home-review-chip', tCard.textContent.includes('拖久的'), tCard.textContent.slice(0, 80));
+          }
+          await startVia(tCard, '今天的课表');
+          const rescueHue = VIEWS.play.style.getPropertyValue('--pc'), rescueOn = VIEWS.play.style.getPropertyValue('--pon');
+          ck('rc-start-bar', barList() === names.concat('结算').join(','), barList());
+          ck('rc-start-cur', curText() === `快忘的0/${rescuePh.items.length}`, curText());
+          ck('rc-start-hue', rescueHue === HUE.review[0], rescueHue);
+          ck('rc-start-on', rescueOn === HUE.review[1], rescueOn);
+          // 答完第一段第 1 题后回主界面，确认「复习还剩」把快忘的和拖久的合在一起算
+          {
+            const it = cur.item;
+            if (it.type === 'choice') click($$('.opt').find(b => b.dataset.v === it.answer));
+            else { inBox.value = it.accept[0]; inForm.requestSubmit(); }
+            click(nextBtn);
+            await toHome(back);
+            ck('rc-half-state', dayState() === 'half', dayState());
+            ck('rc-half-rv-num', tNums()[0] === String(allRev.length - 1), tNums().join());
+            ck('rc-half-rv-label', tCard.textContent.includes('复习还剩'), tCard.textContent.slice(0, 80));
+            ck('rc-half-done-1', tCard.textContent.includes('做完 1'), tCard.textContent.slice(0, 80));
+            await startVia(go, '今天的课表');
+          }
+          let reviewHue = '', reviewTitle = '', reviewJa = '', lastI = sess.cur;
+          for (let g = 0; cur && g < 400; g++) {
+            if (sess.cur !== lastI) {
+              const ph = sess.phases[sess.cur];
+              const titleTxt = bTitle.textContent, jaTxt = bJa.textContent;
+              await tick(1100);
+              const pcVal = VIEWS.play.style.getPropertyValue('--pc');
+              if (ph.key === 'review') {
+                reviewHue = pcVal;
+                reviewTitle = titleTxt;
+                reviewJa = jaTxt;
+              }
+              lastI = sess.cur;
+            }
+            const it = cur.item;
+            if (it.type === 'choice') click($$('.opt').find(b => b.dataset.v === it.answer));
+            else { inBox.value = it.accept[0]; inForm.requestSubmit(); }
+            click(nextBtn);
+          }
+          await tick(900);
+          const reviewTitleOk = reviewTitle === '拖久的';
+          const reviewHueOk = reviewHue === HUE.review[0];
+          const reviewSameHueOk = reviewHue === rescueHue;
+          const reviewJaOk = !!reviewJa && !/^(まずは|復習から)/.test(reviewJa);
+          ck('rc-review-title', reviewTitleOk, reviewTitle);
+          ck('rc-review-hue', reviewHueOk, reviewHue);
+          ck('rc-review-same-hue', reviewSameHueOk, `rescue=${rescueHue} review=${reviewHue}`);
+          ck('rc-review-ja', reviewJaOk, reviewJa);
+          ck('rc-done-flag', sess.done, String(sess.done));
+          ck('rc-done-cleared', sess.cleared === plan.total, `${sess.cleared}/${plan.total}`);
+          ck('rc-done-sum', !sumEl.hidden, String(sumEl.hidden));
+          ck('rc-done-title', qText.textContent === '今天的份做完了', qText.textContent);
+          const KNOWN_KEYS = new Set(['t', 'd', 'item', 'ok', 'ans', 'ms', 'plays', 'slow', 'dk', 'drill', 'place']);
+          const newRecs = log.slice(seedLog.length);
+          const postedCountOk = postedRecs.length === plan.total;
+          const postedFieldsOk = postedRecs.every(r => Object.keys(r).every(k => KNOWN_KEYS.has(k)));
+          const memFieldsOk = newRecs.every(r => Object.keys(r).every(k => KNOWN_KEYS.has(k)));
+          const noNewFields = postedCountOk && postedFieldsOk && memFieldsOk;
+          ck('rc-posted-count', postedCountOk, `posted=${postedRecs.length}/${plan.total}`);
+          ck('rc-posted-fields', postedFieldsOk, [...new Set(postedRecs.flatMap(r => Object.keys(r)))].join(','));
+          ck('rc-mem-fields', memFieldsOk, [...new Set(newRecs.flatMap(r => Object.keys(r)))].join(','));
+          const reviewBannerOk = reviewTitleOk && reviewHueOk && reviewSameHueOk && reviewJaOk;
+          const doneOk = sess.done && sess.cleared === plan.total && !sumEl.hidden && qText.textContent === '今天的份做完了';
+          out.rescue = {
+            rf, pc, phases: dayPlan.phases.map(p => [p.key, p.name, p.items.length]),
+            rescueHue, reviewHue, droppedMulti, posted: postedRecs.length, noNewFields, done: sess.done, cleared: sess.cleared,
+            ok: rfOn && orderOk && pcOk && allRescueDue && reviewBannerOk && doneOk && noNewFields && fails.length === rcFails0,
+          };
+          await toHome(toHomeBtn);
+          await settle();
+        } finally {
+          window.fetch = keep.fetch;
+          log = keep.log; pickRecs = keep.pickRecs; extra = keep.extra; dayMin = keep.dayMin;
+          summaryFired = keep.summaryFired; answeredThisVisit = keep.answeredThisVisit; mode = keep.mode; group = keep.group;
+          recompute(); renderHome();
+        }
+      }
+    }
     // 摸底并进每天的课表（&placeday）：种昨天的记录让非摸底新单词只剩 5 个词（不够新单词名额），并种 3 道昨天答错的文法题触发「新的 + 摸底 + 热身 + 其余」；
     // 验阶段先后、单独摸底入口隐藏、accepts 缺 place 时不出摸底阶段、课表摸底答错/不知道/答对各只存 1 条带 place:1 且不重问、结算出现认得/不认得行、回主界面和再来一组不再冒摸底题。
     if (Core.placePerDayOf(cfg.engine) > 0) {
@@ -3364,7 +4756,7 @@ async function selfTest() {
         recompute(); renderHome();
         const keys = dayPlan.phases.map(p => p.key);
         const probeIds = Array.isArray(dayPlan.probes) ? dayPlan.probes.slice() : [];
-        const wantFresh = dayPlan.phases.filter(p => p.key !== 'review' && p.key !== 'place').reduce((s, p) => s + p.items.length, 0);
+        const wantFresh = dayPlan.phases.filter(p => p.key !== 'review' && p.key !== 'rescue' && p.key !== 'place').reduce((s, p) => s + p.items.length, 0);
         ck('pd-order', keys[0] === 'first' && keys[1] === 'place' && keys[2] === 'review' && keys.length >= 4 && probeIds.length === ppd, `${keys.join()} probes=${probeIds.length}`);
         ck('pd-home', ePlace.hidden && placeLeft() === 0 && tCard.textContent.includes(`摸底${ppd}`) &&
           tNums().slice(0, 3).join() === [wantFresh, revItems.length, ppd].join(), `${ePlace.hidden} ${tNums().join()}`);
@@ -3467,11 +4859,289 @@ async function selfTest() {
         recompute(); renderHome();
       }
     }
+    // 专注范围（&focus）：范围和长度现找。候选知识点（种子题的、今天课表里新题的、带没摸过底的词的）配上 LEN_OPTS 的每个长度，
+    // 用开始时同一个函数（focusPlanFor）先算这一组会出什么：取第一组三类题（普通、加练、摸底）都有、且至少一道本来在今天课表里的；
+    // 同时有「本来在课表里的新题」和「超出课表的新题」的优先。不写死哪一课、哪个题、几题。
+    // 走完自选练习 -> 专注范围 -> 挑范围 -> 选长度 -> 做完，核对每类记录标记、今天课表的四条（fp-day-kept）和半程课表回退。
+    if (focusOn()) {
+      const keep = {log, pickRecs, extra, dayMin, summaryFired, answeredThisVisit, mode, group, sel: {...sel}, focusSel: normFocusSel(focusSel), lastFocusRun,
+        lsCustom: localStorage.getItem('customSel'), lsFocus: localStorage.getItem('focusSel')};
+      // 今天课表的快照：先后（带阶段）、还要做的、已经做完的，和当时的状态（分新题、复习用）
+      const flatPlan = p => p.phases.flatMap(ph => ph.items.map(i => ({id: i.id, key: ph.key, it: i})));
+      const daySnap = () => {
+        const plan = flatPlan(dayPlan), remain = queueOf(daySess).map(i => i.id), rs = new Set(remain);
+        return {plan, ids: new Set(plan.map(x => x.id)), remain, rs, done: plan.filter(x => !rs.has(x.id)).map(x => x.id), cleared: daySess.cleared, st: state};
+      };
+      // 做完一组专注（did：这一组的记录），今天的课表「不变」指的四条（主导定的口径）：
+      // 1 之前没做的题，除了专注里刚做过的、和专注里做过的单词同一个词的（只在 oneWord 开着时算），一道不少，相对先后和阶段不变；
+      // 2 新出现的题要么是专注里刚做过的，要么是没做过的题（新题或到期复习），后者的数目不超过因为「同一个词」被拿掉的题数；
+      // 3 还要做的题数不增加；4 之前已经做完的题，之后仍然在课表里、仍然算做完。
+      const dayRules = (b, a, did) => {
+        const didIds = new Set(did.map(r => r.item));
+        const didWords = new Set([...didIds].map(id => itemById.get(id)).filter(it => it && it.skill === 'vocab').map(Core.wordKey));
+        // 「同一个词」的豁免只在 oneWord 开着时给（和核心 oneWordOn 同一个判断）；关着时同一个词的题少了也算失败
+        const ow = !!(cfg.engine && cfg.engine.oneWord === true);
+        const sameWord = it => ow && it.skill === 'vocab' && didWords.has(Core.wordKey(it));
+        const keep0 = b.plan.filter(x => b.rs.has(x.id) && !didIds.has(x.id) && !sameWord(x.it)), keepSet = new Set(keep0.map(x => x.id));
+        const lost1 = keep0.filter(x => !a.ids.has(x.id)).map(x => x.id);
+        const seq0 = keep0.map(x => `${x.key}:${x.id}`), seq1 = a.plan.filter(x => keepSet.has(x.id)).map(x => `${x.key}:${x.id}`);
+        const at = seq0.findIndex((s, i) => s !== seq1[i]);
+        const r1 = keep0.length > 0 && !lost1.length && at < 0 && seq0.length === seq1.length;   // 一道都没查到不算过（免得空查）
+        const added = a.plan.filter(x => !b.ids.has(x.id));
+        const addedDone = added.filter(x => didIds.has(x.id)).map(x => x.id);
+        const addedOther = added.filter(x => !didIds.has(x.id));
+        const droppedSame = b.plan.filter(x => b.rs.has(x.id) && !didIds.has(x.id) && sameWord(x.it) && !a.ids.has(x.id)).map(x => x.id);
+        const r2 = addedOther.length <= droppedSame.length;
+        const r3 = a.remain.length <= b.remain.length;
+        const lost4 = b.done.filter(id => !a.ids.has(id) || a.rs.has(id));
+        const r4 = !lost4.length && a.cleared >= b.cleared;
+        const kindOf = x => (b.st.has(x.id) ? '复习' : '新题');
+        const text = [
+          `oneWord=${ow}`,
+          `1=${r1}${lost1.length ? ` 少了 ${lost1.join(',')}` : ''}${at >= 0 ? ` 先后变了：第 ${at + 1} 道 ${seq0[at]} -> ${seq1[at] || '无'}` : ''} 查了 ${keep0.length} 道`,
+          `2=${r2} 多出做过的 ${addedDone.length}${addedDone.length ? `(${addedDone.join(',')})` : ''} 多出没做过的 ${addedOther.length}${addedOther.length ? `(${addedOther.map(x => `${x.id}/${kindOf(x)}`).join(',')})` : ''} 同一个词拿掉的 ${droppedSame.length}${droppedSame.length ? `(${droppedSame.join(',')})` : ''}`,
+          `3=${r3} 还要做 ${b.remain.length}->${a.remain.length}`,
+          `4=${r4} 之前做完 ${b.done.length}${lost4.length ? ` 丢了 ${lost4.join(',')}` : ''} 进度 ${b.cleared}->${a.cleared}`,
+        ].join('; ');
+        return {ok: r1 && r2 && r3 && r4, r1, r2, r3, r4, text, addedDone, addedOther: addedOther.map(x => x.id), droppedSame, lost1, lost4, remain: [b.remain.length, a.remain.length], doneBefore: b.done.length};
+      };
+      const allPool = pool();
+      const probeItem = allPool.find(i => i.skill === 'vocab' && i.probe === 1);
+      const probeWord = probeItem && Core.wordKey(probeItem);
+      const historyItems = allPool.filter(i => i.skill === 'grammar' && Core.wordKey(i) !== probeWord).slice(0, 5);
+      let testLesson = null, testGroup = null, testLevel = null, testExpand = '', chosen = null, dayKept = null, halfKept = null;
+      const d1 = Core.addDays(today, -1), d2 = Core.addDays(today, -2), d3 = Core.addDays(today, -3);
+      let t0 = Date.now() - 4 * 864e5;
+      const seed = [];
+      // 3 道昨日答错（今天到期 -> 第一档 normal）
+      for (const it of historyItems.slice(0, 3)) seed.push({t: t0 += 1000, d: d1, item: it.id, ok: false, ans: 'x', ms: 3000});
+      // 2 道前几日错过、昨日升到 3 天间隔（今天没到期但有 lapse -> 第二档 drill: 1）
+      for (const it of historyItems.slice(3, 5)) {
+        seed.push({t: t0 += 1000, d: d3, item: it.id, ok: false, ans: 'x', ms: 3000});
+        seed.push({t: t0 += 1000, d: d2, item: it.id, ok: true, ans: it.answer, ms: 3000});
+        seed.push({t: t0 += 1000, d: d1, item: it.id, ok: true, ans: it.answer, ms: 3000});
+      }
+      try {
+        await settle();
+        const diskBefore = (await (await fetch('/api/state')).json()).log.length;
+        log = seed.slice(); pickRecs = log; extra = 0; dayMin = 0; summaryFired = false; answeredThisVisit = false; mode = 'day'; group = null;
+        focusSel = {lessons: [], levels: [], groups: [], points: []}; saveFocusSel(); focusExpanded.clear(); lastFocusRun = null;
+        recompute(); renderHome();
+        const day0 = daySnap(), state0 = state;
+        const catIds = new Set(focusCat().pointIds);
+        const ptOf = it => (it && it.points.find(pid => catIds.has(pid))) || null;
+        const uniq = a => [...new Set(a.filter(Boolean))];
+        const usedWords = new Set(pickRecs.map(r => itemById.get(r.item)).filter(it => it && it.skill === 'vocab').map(Core.wordKey));
+        const duePoint = ptOf(historyItems[0]), drillPoint = ptOf(historyItems[3]);
+        // 候选：今天课表里新题的知识点（加一个「不另加」），带没摸过底的词的知识点；各取前几个，免得试太多组
+        const freshCands = [null, ...uniq(day0.plan.filter(x => x.key !== 'review' && x.key !== 'rescue' && x.key !== 'place' && !state0.has(x.id)).map(x => ptOf(x.it)))].slice(0, 9);
+        const probeCands = uniq(allPool.filter(i => i.skill === 'vocab' && i.probe === 1 && !usedWords.has(Core.wordKey(i))).map(ptOf)).slice(0, 6);
+        const describe = (pts, len, probePt) => {
+          const g = focusPlanFor({lessons: [], levels: [], groups: [], points: pts}, len), ks = g.kinds || {};
+          const its = g.phases.flatMap(p => p.items), counts = {normal: 0, drill: 0, place: 0};
+          for (const it of its) counts[ks[it.id]] = (counts[ks[it.id]] || 0) + 1;
+          const isNew = it => ks[it.id] === 'normal' && !state0.has(it.id);
+          const inPlan = its.filter(it => day0.ids.has(it.id)).length;
+          const newIn = its.filter(it => isNew(it) && day0.ids.has(it.id)).length, newOut = its.filter(it => isNew(it) && !day0.ids.has(it.id)).length;
+          // 「普通新题」要的是没学过的普通题：种子里到期的复习也记作普通，不算数
+          return {pts, len, probePt, g, counts, inPlan, newIn, newOut, has: {normal: newIn + newOut > 0, drill: counts.drill > 0, place: counts.place > 0},
+            ok: newIn + newOut > 0 && counts.drill > 0 && counts.place > 0 && inPlan > 0};
+        };
+        const tried = []; let basic = null;
+        search: for (const o of LEN_OPTS) for (const fp of freshCands) for (const pp of probeCands) {
+          const c = describe(uniq([duePoint, drillPoint, fp, pp]), o.v, pp); tried.push(c);
+          if (c.ok && c.newIn && c.newOut) { chosen = c; break search; }
+          if (c.ok && !basic) basic = c;
+        }
+        if (!chosen) chosen = basic;
+        const testPoints = chosen ? chosen.pts : [];
+        const lenOpt = chosen ? chosen.len : LEN_OPTS[0].v;
+        testLesson = focusCat().lessons.find(l => testPoints.some(pid => l.points.includes(pid))) || focusCat().lessons[0] || null;
+        testLevel = focusCat().levels[0] || null;
+        testGroup = (chosen && focusCat().groups.find(g => g.points.some(p => p.id === chosen.probePt))) || null;
+        const expected = chosen ? chosen.g : {phases: [], total: 0, kinds: {}, tiers: [0, 0, 0, 0]};
+        const expKinds = expected.kinds;
+        const kindCounts = chosen ? chosen.counts : {normal: 0, drill: 0, place: 0};
+        const kindLabels = {normal: '普通新题', drill: '加练题', place: '摸底题'};
+        const missingKinds = chosen ? [] : Object.keys(kindLabels).filter(k => !tried.some(c => c.has[k]));
+        // 试过的组里各缺什么（几组没有普通新题、加练、摸底、本来在课表里的题）
+        const triedMiss = {normal: tried.filter(c => !c.has.normal).length, drill: tried.filter(c => !c.has.drill).length, place: tried.filter(c => !c.has.place).length, inPlan: tried.filter(c => !c.inPlan).length};
+        const expIds = Object.keys(expKinds);
+        const placeFresh = expIds.filter(id => expKinds[id] === 'place').every(id => !usedWords.has(Core.wordKey(itemById.get(id))));
+        const targetKindsOk = !!chosen && historyItems.length === 5 && expKinds[historyItems[0].id] === 'normal' && expKinds[historyItems[3].id] === 'drill' && placeFresh;
+        const setupOk = !!chosen && targetKindsOk;
+        // 这一组的组成：三类各几道、各来自哪个题库文件、几道本来在今天课表里
+        const packsOf = k => expIds.filter(id => expKinds[id] === k).reduce((m, id) => { const p = (itemById.get(id) || {}).pack || '?'; m[p] = (m[p] || 0) + 1; return m; }, {});
+        const inPlanOf = k => expIds.filter(id => expKinds[id] === k && day0.ids.has(id)).length;
+        const makeup = Object.fromEntries(Object.keys(kindLabels).map(k => [k, {n: kindCounts[k] || 0, packs: packsOf(k), inPlan: inPlanOf(k), outPlan: (kindCounts[k] || 0) - inPlanOf(k)}]));
+        ck('fp-setup', setupOk, missingKinds.length ? `缺少：${missingKinds.map(k => kindLabels[k]).join('、')}（试了 ${tried.length} 组）` :
+          !chosen ? `试了 ${tried.length} 组，没有一组三类齐又有本来在今天课表里的题` :
+          `指定题型=${targetKindsOk} 范围=${testPoints.join(',')} 长度=${lenOpt} 组成=${JSON.stringify(makeup)} 课表里的新题=${chosen.newIn} 超出课表的新题=${chosen.newOut} tiers=${JSON.stringify(expected.tiers)} 试了 ${tried.length} 组，其中缺的组数 ${JSON.stringify(triedMiss)}`);
+        // 进自选练习 -> 选专注范围
+        ck('fp-entry', !eCustom.disabled, $('eCustomA').textContent);
+        click(eCustom); await tick(OUT_MS + 60);
+        const fIdx = scopeKeys().indexOf('focus');
+        const fCard = $$('.pick', picks)[fIdx];
+        ck('fp-card', fIdx >= 0 && !!fCard && fCard.textContent.includes('专注范围') && !fCard.disabled, fCard && fCard.textContent);
+        click(fCard); await tick(20);
+        click(go); await tick(OUT_MS + 60);
+        // 挑范围：未勾时确认键灰着；展开一组再收起；勾一课加一个分组
+        ck('fp-step2-empty', shown === 'steps' && sNo._v === '2' && sName._v === '挑范围' && !fpicks.hidden && go.disabled && sumMin.textContent === '还没选范围', `${sNo._v} ${sName._v} ${go.disabled} ${sumMin.textContent}`);
+        testExpand = fpicks.querySelector('[data-fexp]')?.dataset.fexp || '';
+        const keyActivate = b => { b.focus(); b.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true})); b.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, detail: 0})); };
+        let keyA = testLesson && fpicks.querySelector(`[data-ftype="lesson"][data-fv="${CSS.escape(testLesson.name)}"]`);
+        keyActivate(keyA);
+        let keyB = testLevel && fpicks.querySelector(`[data-ftype="level"][data-fv="${CSS.escape(testLevel.name)}"]`);
+        keyActivate(keyB);
+        ck('fp-keyboard-multiselect', sNo._v === '2' && sName._v === '挑范围' &&
+          fpicks.querySelector(`[data-ftype="lesson"][data-fv="${CSS.escape(testLesson?.name || '')}"]`)?.getAttribute('aria-pressed') === 'true' &&
+          fpicks.querySelector(`[data-ftype="level"][data-fv="${CSS.escape(testLevel?.name || '')}"]`)?.getAttribute('aria-pressed') === 'true' &&
+          document.activeElement?.dataset?.fv === testLevel?.name, `${sNo._v} ${sName._v} ${document.activeElement?.dataset?.fv}`);
+        keyActivate(fpicks.querySelector(`[data-ftype="lesson"][data-fv="${CSS.escape(testLesson?.name || '')}"]`));
+        keyActivate(fpicks.querySelector(`[data-ftype="level"][data-fv="${CSS.escape(testLevel?.name || '')}"]`));
+        const expBtn = testExpand && fpicks.querySelector(`[data-fexp="${CSS.escape(testExpand)}"]`);
+        if (expBtn) { click(expBtn); await tick(20); }
+        const openExpBtn = [...fpicks.querySelectorAll('[data-fexp]')].find(b => b.dataset.fexp === testExpand);
+        const ptsBox = openExpBtn?.closest('.fp-grp')?.querySelector('.fp-pts');
+        ck('fp-expand', !!ptsBox && !ptsBox.hidden && ptsBox.querySelectorAll('.fp-pt').length > 0, ptsBox && ptsBox.querySelectorAll('.fp-pt').length);
+        for (const pid of testPoints) {
+          const grp = focusCat().groups.find(g => g.points.some(p => p.id === pid));
+          if (grp && !focusExpanded.has(grp.name)) {
+            const exp = [...fpicks.querySelectorAll('[data-fexp]')].find(b => b.dataset.fexp === grp.name);
+            if (exp) { click(exp); await tick(20); }
+          }
+          const pt = fpicks.querySelector(`[data-ftype="point"][data-fv="${CSS.escape(pid)}"]`);
+          if (pt) { click(pt); await tick(20); }
+        }
+        const unionTotal = focusCountOf(focusPointIds());
+        const selectedExact = focusPointIds().slice().sort().join() === testPoints.slice().sort().join();
+        const emptyPoint = content.points.find(p => !content.items.some(i => i.points.includes(p.id)));
+        const noPageOnlyPoints = !!emptyPoint && !fpicks.querySelector(`[data-fv="${CSS.escape(emptyPoint.id)}"]`);
+        const expectedScopeLabel = focusScopeLabel();
+        const expectedPhaseChips = expected.phases.map(p => `${p.name}${p.items.length}`);
+        ck('fp-checked', !go.disabled && sumMin.textContent === `一共 ${unionTotal} 题` && unionTotal > 0 && selectedExact && noPageOnlyPoints,
+          `${go.disabled} ${sumMin.textContent} ${focusScopeLabel()} emptyPoint=${emptyPoint?.id || '没有可用的无题知识点'} excluded=${noPageOnlyPoints}`);
+        // 下一步 -> 选挑好的长度 -> 确认 -> 跳过启动画面
+        click(go); await tick(OUT_MS + 60);
+        ck('fp-step3', sNo._v === '3' && sName._v === '选长度' && !picks.hidden && fpicks.hidden, `${sNo._v} ${sName._v}`);
+        click($$('.pick', picks)[Math.max(0, LEN_OPTS.findIndex(o => o.v === lenOpt))]); await tick(20);
+        click(go); await tick(AUTO_MS + 80);
+        ck('fp-launch', launching && lTitle.textContent === '专注范围' && !!expectedScopeLabel && lChips.textContent.startsWith(expectedScopeLabel) && expectedPhaseChips.every(x => lChips.textContent.includes(x)), `${launching} ${lTitle.textContent} ${lChips.textContent}`);
+        press('Enter'); await tick(80);
+        const expectedBar = [...expected.phases.map(p => p.name), '结算'].join(',');
+        ck('fp-play', mode === 'focusPick' && plan.total === expected.total && expected.total > 0 && barList() === expectedBar, `${mode} ${plan.total}/${expected.total} ${barList()} 应为 ${expectedBar}`);
+        // 逐题作答：第一道摸底题故意答错（不重问），第一道普通题故意答错（重问且重做仍是普通）
+        let wrongProbeDone = false, wrongNormalDone = false, wrongProbeId = null, wrongNormalId = null;
+        const fromLog = log.length;
+        for (let k = 0; cur && k < 50; k++) {
+          const it = cur.item, kind = focusKind(it);
+          const wrong = (!wrongProbeDone && kind === 'place') || (!wrongNormalDone && kind === 'normal');
+          if (wrong && kind === 'place') { wrongProbeDone = true; wrongProbeId = it.id; }
+          if (wrong && kind === 'normal') { wrongNormalDone = true; wrongNormalId = it.id; }
+          if (it.skill === 'listening') click(playBtn);
+          if (it.type === 'choice') click($$('.opt').find(b => (b.dataset.v === it.answer) !== wrong));
+          else { inBox.value = wrong ? 'まちがい' : it.accept[0]; inForm.requestSubmit(); }
+          click(nextBtn);
+        }
+        await tick(900);
+        await settle();
+        const runRecs = log.slice(fromLog);
+        const diskAfter = (await (await fetch('/api/state')).json()).log.slice(diskBefore);
+        const normalCount = Object.values(expKinds).filter(k => k === 'normal').length;
+        const expectedFirstOk = expected.total - (Object.values(expKinds).includes('normal') ? 1 : 0) - (Object.values(expKinds).includes('place') ? 1 : 0);
+        const markOk = recs => recs.length === expected.total + (normalCount ? 1 : 0) && recs.every(r => {
+          const k = expKinds[r.item];
+          if (k === 'normal') return r.drill === undefined && r.place === undefined;
+          if (k === 'drill') return r.drill === 1 && r.place === undefined;
+          if (k === 'place') return r.place === 1 && r.drill === undefined;
+          return false;
+        });
+        const wrongPathsOk = recs => {
+          const probeRecs = recs.filter(r => r.item === wrongProbeId), normalRecs = recs.filter(r => r.item === wrongNormalId);
+          return !!wrongProbeId && probeRecs.length === 1 && probeRecs[0].ok === false && probeRecs[0].place === 1 && probeRecs[0].drill === undefined &&
+            !!wrongNormalId && normalRecs.length === 2 && normalRecs[0].ok === false && normalRecs[1].ok === true;
+        };
+        ck('fp-done', sess.done && sess.cleared === expected.total && sess.distinct === expected.total && sess.firstOk === expectedFirstOk &&
+          qText.textContent === '这一组专注范围做完了' && !sumEl.hidden && !moreBtn.hidden && !wList.hidden,
+          `${sess.cleared}/${sess.total} ${qText.textContent} more=${!moreBtn.hidden}`);
+        ck('fp-marks-mem', markOk(runRecs) && wrongPathsOk(runRecs), JSON.stringify(runRecs.map(r => [expKinds[r.item], r.ok, r.drill, r.place])));
+        ck('fp-marks-disk', markOk(diskAfter) && wrongPathsOk(diskAfter), `disk=${diskAfter.length} wrongPaths=${wrongPathsOk(diskAfter)}`);
+        await toHome(toHomeBtn);
+        dayKept = dayRules(day0, daySnap(), runRecs);
+        const normalIds = Object.keys(expKinds).filter(id => expKinds[id] === 'normal');
+        const clearedInDay = normalIds.every(id => !queueOf(daySess).some(x => x.id === id));
+        ck('fp-day-kept', dayKept.ok && clearedInDay && dayState() === 'half' && goTxt.textContent === '继续',
+          `${dayKept.text}; 做过的普通题不在课表队列里=${clearedInDay} state=${dayState()} go=${goTxt.textContent}`);
+        // 半程课表：保存的是「全部」，第一步临时选专注；保存值不变，禁用卡片不能用确认键或回车前进
+        sel.scope = 'all'; localStorage.setItem('customSel', JSON.stringify(sel)); selSaved = true;
+        ck('fp-half-open', !eCustom.disabled);
+        click(eCustom); await tick(OUT_MS + 60);
+        const s1Btns = $$('.pick', picks), allScope = scopeKeys().indexOf('all'), focusScope = scopeKeys().indexOf('focus');
+        ck('fp-half-step1', sel.scope === 'focus' && s1Btns[focusScope]?.classList.contains('on') && !s1Btns[focusScope]?.disabled &&
+          s1Btns[allScope]?.disabled && !go.disabled && JSON.parse(localStorage.getItem('customSel')).scope === 'all',
+          `${s1Btns.map(b => `${b.classList.contains('on')}/${b.disabled}`).join(',')} saved=${JSON.parse(localStorage.getItem('customSel')).scope} go=${go.disabled}`);
+        click(s1Btns[focusScope]); await tick(20);
+        ck('fp-half-focus-not-saved', sel.scope === 'focus' && JSON.parse(localStorage.getItem('customSel')).scope === 'all',
+          `${sel.scope} saved=${JSON.parse(localStorage.getItem('customSel')).scope}`);
+        sel.scope = 'all'; s1Btns.forEach((b, i) => b.classList.toggle('on', i === allScope)); chrome();
+        // 页面的步骤读顶上的步骤号和步骤名（自检里另有一个叫 step 的函数，把页面的 step 变量遮住了，不能直接比它）
+        const pageStep = () => `${sNo._v} ${sName._v}`;
+        const stepBeforeEnter = pageStep(); document.activeElement.blur(); press('Enter'); await tick(20);
+        const stepAfterEnter = pageStep();
+        ck('fp-block-disabled-scope', go.disabled && stepBeforeEnter === '1 选范围' && stepAfterEnter === stepBeforeEnter && shown === 'steps' && view === 'steps' && !launching,
+          `go.disabled=${go.disabled} 回车前=${stepBeforeEnter} 回车后=${stepAfterEnter} shown=${shown} view=${view} launching=${launching}`);
+        click(back); await tick(OUT_MS + 60);
+        ck('fp-fallback-restored', sel.scope === 'all' && JSON.parse(localStorage.getItem('customSel')).scope === 'all', `${sel.scope} ${localStorage.getItem('customSel')}`);
+        // 课表做到一半（上面那组专注已经做掉课表里的一些题）再做一组专注：不经界面，照开始时同一个函数挑全部范围、照这一组的档位写记录。
+        // 之前做完的仍然算做完、进度数不倒退（第 4 条），其余三条照样查
+        {
+          const half0 = daySnap();
+          const g2 = focusPlanFor({lessons: [], levels: [], groups: [], points: focusCat().pointIds}, lenOpt);
+          let t2 = Date.now(); const recs2 = [];
+          for (const it of g2.phases.flatMap(p => p.items)) {
+            const k = g2.kinds[it.id], r = Object.assign({t: ++t2, d: today, item: it.id, ok: true, ans: it.answer, ms: 1000}, k === 'drill' ? {drill: 1} : k === 'place' ? {place: 1} : {});
+            addRec(r); recs2.push(r);
+          }
+          recompute(); renderHome();
+          halfKept = dayRules(half0, daySnap(), recs2);
+          ck('fp-half-day-kept', g2.total > 0 && half0.done.length > 0 && halfKept.ok, `这一组 ${g2.total} 题; ${halfKept.text}`);
+        }
+        const remainingDay = queueOf(daySess).slice(); let finishT = Date.now();
+        for (const it of remainingDay) log.push({t: ++finishT, d: today, item: it.id, ok: true, ans: it.answer, ms: 1000});
+        pickRecs = log; recompute(); renderHome();
+        ck('fp-halfday-finished', dayState() === 'done', `${dayState()} ${daySess.cleared}/${daySess.total}`);
+        click(eCustom); await tick(OUT_MS + 60);
+        const doneCards = $$('.pick', picks), doneAll = scopeKeys().indexOf('all');
+        ck('fp-done-saved-scope', doneCards[doneAll]?.classList.contains('on') && !doneCards[doneAll]?.disabled &&
+          !go.disabled && JSON.parse(localStorage.getItem('customSel')).scope === 'all',
+          `${doneCards.map(b => b.classList.contains('on')).join()} ${doneCards[doneAll]?.disabled} ${go.disabled}`);
+        click(back); await tick(OUT_MS + 60);
+        // localStorage 记住勾选，且过期知识点会被自动清掉
+        const savedFs = JSON.parse(localStorage.getItem('focusSel') || 'null');
+        const dirty = normFocusSel({lessons: [testLesson?.name || '', '不存在的课'], levels: ['不存在的级别'], groups: [testGroup?.name || ''], points: ['不存在的点']});
+        cleanFocusSel(dirty);
+        ck('fp-storage', !!savedFs && testPoints.every(pid => savedFs.points.includes(pid)) &&
+          dirty.lessons.length === (testLesson ? 1 : 0) && dirty.groups.length === (testGroup ? 1 : 0) && dirty.levels.length === 0 && dirty.points.length === 0, JSON.stringify({savedFs, dirty}));
+        out.focusPick = {ok: setupOk && focusChecks.filter(c => c.ok).length === focusChecks.length, checks: focusChecks.slice(), counts: kindCounts, recs: diskAfter.length, normal: normalCount, drill: kindCounts.drill, place: kindCounts.place,
+          scope: testPoints, len: lenOpt, makeup, newIn: chosen ? chosen.newIn : 0, newOut: chosen ? chosen.newOut : 0, tried: tried.length, triedMiss, dayKept, halfKept,
+          fallback: sel.scope === 'all', halfBlocked: go.disabled || dayState() === 'done'};
+      } finally {
+        log = keep.log; pickRecs = keep.pickRecs; extra = keep.extra; dayMin = keep.dayMin;
+        summaryFired = keep.summaryFired; answeredThisVisit = keep.answeredThisVisit; mode = keep.mode; group = keep.group;
+        sel = keep.sel; focusSel = keep.focusSel; lastFocusRun = keep.lastFocusRun;
+        if (keep.lsCustom === null) localStorage.removeItem('customSel'); else localStorage.setItem('customSel', keep.lsCustom);
+        if (keep.lsFocus === null) localStorage.removeItem('focusSel'); else localStorage.setItem('focusSel', keep.lsFocus);
+        recompute(); renderHome();
+      }
+    }
+    ck('prev-key-ran', prevKeyDone.none && prevKeyDone.main && prevKeyDone.input && prevKeyDone.readonly && prevKeyDone.readonlyEdit && prevKeyDone.readonlyListen && prevKeyDone.pend && prevKeyDone.listen && prevKeyDone.mapLearn, JSON.stringify(prevKeyDone));
     if (fails.length) out.fails = fails;
     out.ok = out.done && out.cleared === out.planned && out.firstRound === out.total && used.click > 0 && used.key > 0 && used.form > 0 && used.nextBtn > 0 && used.enter > 0 && used.listen > 0 && out.listenLogged && out.topOk && out.sumOk && out.flagOk && used.down > 0 && planShown &&
       wrongChoice && wrongTyped && digitIgnored === true && saveFail === true && out.onDisk && out.pending === 0 && out.wrong === 2 && out.mapShown &&
       out.mapCards === content.points.length && out.summary && out.clips && !out.alert && out.readOk && out.clipPick && out.linesOk &&
-      (out.place === 'off' || out.place.ok) && out.drill.ok && out.custom.ok && out.focus.ok && out.diskFields && out.skipOk && out.phaseOk && midDone && !fails.length;
+      (out.place === 'off' || out.place.ok) && out.drill.ok && out.custom.ok && out.focus.ok &&
+      (wantRescue ? (Core.rescueFirstOf(cfg.engine) > 0 && Core.pointCapOf(cfg.engine) > 0 && !!out.rescue && out.rescue.ok) : (!out.rescue || out.rescue.ok)) &&
+      out.diskFields && out.skipOk && out.phaseOk && midDone && !fails.length;
   } catch (e) { out.ok = false; out.error = e.message; }
   document.body.dataset.selftest = JSON.stringify(out);
 }

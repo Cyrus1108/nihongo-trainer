@@ -1,0 +1,21 @@
+主导的消息：第二批收到。`sessionOf` 的合并做对了。`fixSel` 改错了方向，是我上一条没把原文抄给你，这一批先纠正它，再做两件。做完提交一次就交；没有时间限制。只动 app/app.js、app/style.css、tests/focus.test.mjs。
+
+1. `fixSel` 纠正。你贴的 diff 里，b8f4a3e 原来的两行是：
+   ```
+   if (!ks.includes(sel.scope) || !scopePool(sel.scope).total) sel.scope = ks.find(k => scopePool(k).total) || ks[0];
+   if (!poolOf(sel.scope, sel.skill)) sel.skill = (SKILL_OPTS.find(o => poolOf(sel.scope, o.v)) || SKILL_OPTS[0]).v;
+   ```
+   原版里**没有** `drillOpen()` 这个条件（那是上一个写的人加的，评审挑出来的毛病正是它）。所以：原有的范围，不管开关开没开，`avail` 都是 `scopePool(k).total`；只有 `focus` 这个范围（只在开关开着时才在 `ks` 里）用 `focusScopeReady() ? focusAllCount() : 0`。改完以后，开关关着时这两行算出来的东西要和上面原版的两行逐字等价（`sel.scope !== 'focus' &&` 在关着时恒真，可以留）。把改完的 `fixSel` 整段贴进汇报。
+
+2. 说明第四节第 6 条，键盘焦点：每次勾选、展开都整块重写 `fpicks.innerHTML`，焦点掉回页面，再按空格或回车会直接进下一步。改成重绘以后把焦点放回刚才那个按钮（按 `data-ftype`、`data-fv`、`data-fexp` 找回来），用键盘能连着勾好几项。先看 b8f4a3e 里「鼠标点过的按钮不留焦点、接着按回车落到确认键」是怎么做的，只在**键盘触发**的勾选和展开以后找回焦点，鼠标点的照旧，别和它打架。`?selftest&focus` 里加一项：用键盘事件连着勾两项，核对两项都勾上了、还停在挑范围那一步。
+
+3. 说明第四节第 7 条，重复计算：一次渲染里 `focusPlanFor` 被 `selText`、`lenText`、`byTime`、`short`、`customTotal`、`minText`、`optOff` 各调一次，改成这一次渲染只算一次（按选的范围和长度记住结果，选的东西变了或记录变了就重算；想清楚什么时候该失效，写进汇报）。长度的解析（`'5m'`、`+len || 10`）在 `focusPlanFor` 和 `wantOf` 各写了一遍，并成一处。页面上显示的数一个不许变。
+
+证明：
+- `node --test tests/focus.test.mjs`、`node --test tests/core.test.mjs`，贴最后几行。
+- `?selftest&focus` 跑一次、`?selftest` 跑一次（各用一份干净的 `--data`；做法见 CLAUDE.md「怎么跑」，用 `node C:\Users\qjuna\.claude\skills\dongxiao-fankui\scripts\cdp.mjs tools/selftest_vt.mjs <输出文件夹> "http://127.0.0.1:<端口>/?selftest&focus"`），贴 ok 和失败的项（没有就写没有）。
+- 提交一次（中文提交说明），不合并、不推送。
+
+规矩：测试服务一律 `python server.py --data <你临时文件夹里的新文件夹> --no-open --port <8961 到 8969>`；自动打开页面地址带 `?selftest` 或 `?fakevoice`；只按你自己起的进程编号关进程（别拿 `$PID` 当变量名），关进程的命令列进汇报；不联网、不装工具、不加依赖；真的进度文件夹不许读写。
+
+汇报写到 `C:\Users\qjuna\.claude\jobs\8741b048\tmp\focus-fixC\汇报.md`（三处各改了什么；`fixSel` 整段；每条命令的实际输出最后几行；提交编号；没验证的；哪里不清楚；关进程命令），写完在同一个文件夹建空文件 完成.txt。最后一批（390 宽相叠、提示文案、三种页面自检和截图）我看完再发。

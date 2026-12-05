@@ -25,6 +25,7 @@
     </div>
 
     <div class="hd" data-v="map" hidden><p class="stepno"><b class="s-name">知识点地图</b></p></div>
+    <div class="hd" data-v="tables" hidden><p class="stepno"><b class="s-name" id="tablesTitle">对照表</b></p></div>
     <div class="hd" data-v="learn" hidden><p class="stepno"><b class="s-name" id="lName">知识点</b><span class="read" id="lHdr"></span></p></div>
     <div class="hd" data-v="progress" hidden><p class="stepno"><b class="s-name">我的进步</b></p></div>
 
@@ -89,16 +90,22 @@
     <section class="view" id="vSteps" hidden>
       <div class="picks-box">
         <div class="picks" id="picks"></div>
-        <div class="lockin" id="lockin" hidden><i class="lk-bg" id="lkBg"></i><span class="k">自选练习</span><p class="lk-title" id="lkTitle"></p><p class="read" id="lkMin"></p></div>
+        <div class="fpicks" id="fpicks" hidden></div>
+        <div class="lockin" id="lockin" hidden><i class="lk-bg" id="lkBg"></i><span class="k" id="lkKind">自选练习</span><p class="lk-title" id="lkTitle"></p><p class="read" id="lkMin"></p></div>
       </div>
     </section>
 
     <section class="view" id="viewMap" hidden>
       <div class="stage">
+        <section class="group"><div class="grid"><article class="card tap lv1" id="mTables" role="button" tabindex="0"><strong>对照表</strong><span class="k meta">动词变化 · 五十音</span><i class="glow"></i><i class="shine"></i></article></div></section>
         <section class="mapsum in" id="planBox" hidden><h2>对照计划</h2><ul class="sum" id="planSum"></ul><p class="k plan-note" id="planNote"></p></section>
         <section class="mapsum in"><ul class="sum" id="mapSum"></ul></section>
         <div class="stage" id="mapGroups"></div>
       </div>
+    </section>
+
+    <section class="view" id="viewTables" hidden>
+      <div class="stage" id="tablesStage"></div>
     </section>
 
     <section class="view" id="viewLearn" hidden><div class="learn" id="learn"></div></section>
