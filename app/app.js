@@ -568,7 +568,9 @@ function verbTableNext() {
     verbOptions = verbDefaults();
     verbTableNow = make();
   }
-  verbAttempts = new Map(); verbReveal = false; renderVerbTable();
+  verbAttempts = new Map();
+  verbReveal = false;
+  renderVerbTable();
 }
 // 一格的答案：有两种说法的（使役被动）都列出来，用「／」隔开；写法里有汉字、又和读音不同的，读音标在汉字上方
 // （Core.rubyParts 拆送假名，读音只落在汉字上；拆不开就整个词标）。给出的格子和亮出来的订正都用它，还没答的空格子不用
@@ -3205,7 +3207,8 @@ async function selfTest() {
         };
         const rts = el => [...el.querySelectorAll('rt')].map(x => x.textContent).join(',');
         // 每一格该标的读音：書く 的汉字念 か；来る 照形念 き、こ、く（使役被动两种写法时两个都要有）
-        const want = (row, cell) => (row.verb.cls === 'kuru' ? {masu: 'き', nai: 'こ', ba: 'く', imp: 'こ', cpass: 'こ'}[cell.form] : cell.w.map(() => 'か').join(','));
+        const kuruRead = {masu: 'き', nai: 'こ', ba: 'く', imp: 'こ', cpass: 'こ'};
+        const want = (row, cell) => (row.verb.cls === 'kuru' ? kuruRead[cell.form] : cell.w.map(() => 'か').join(','));
         const trs = () => tablesStage.querySelectorAll('.vt-table tbody tr');
         const cellsOf = () => verbTableNow.rows.flatMap((row, ri) => row.cells.map((cell, ci) => ({row, cell, td: trs()[ri]?.querySelectorAll('td')[ci]})));
         const bad = [];
