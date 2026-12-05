@@ -1312,7 +1312,7 @@ const SYN_CFGS = [
 ];
 const realCfg = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'config.json'), 'utf8'));
 // 和旧版核心比的测试用：仓库里的配置去掉旧版不认的开关（2026-11-17 起 config.json 打开了 firstGap、oneWord，旧版当没开，比出来就不一样了）
-const realCfgOld = () => { const c = realCfg(); if (c.engine) { c.engine = Object.assign({}, c.engine); for (const k of ['firstGap', 'oneWord', 'cover', 'probeWait', 'newFirst', 'placePerDay', 'focusPick']) delete c.engine[k]; } return c; };
+const realCfgOld = () => { const c = realCfg(); if (c.engine) { c.engine = Object.assign({}, c.engine); for (const k of ['firstGap', 'oneWord', 'cover', 'probeWait', 'newFirst', 'placePerDay', 'focusPick', 'rescueFirst', 'pointCap']) delete c.engine[k]; } return c; };
 
 test('晚到：认出来的就是「今天第一条后面、日期更早的」；不分正式、加练、摸底；坏的、重复的、日期比今天晚的不算', () => {
   const T = D3, Y = D2;
@@ -2974,4 +2974,349 @@ test('进步读数：同样的输入两次结果一样；传进去的 items、lo
   assert.deepEqual(a.meta.dropped, {bad: 2, dup: 1, future: 3});
   assert.deepEqual(Core.progress(items, log, D3).meta.dropped, {bad: 0, dup: 0, future: 0});
   assert.doesNotThrow(() => Core.progress(Object.freeze(items), Object.freeze(log), D3));
+});
+
+/* ==================== 一天三段（engine.rescueFirst）与文法同点限量（engine.pointCap） ==================== */
+const RP_SRC = srcAt('31963157859fcf2a7ae002e942fff3f125c0d6bb');   // 改之前 main 的 core.js（还没有 rescueFirst 和 pointCap）
+
+test('rescueFirstOf / pointCapOf 规整：只有正整数算开，其余一律当没开返回 0', () => {
+  assert.equal(typeof Core.rescueFirstOf, 'function');
+  assert.equal(typeof Core.pointCapOf, 'function');
+  const bad = [undefined, null, 0, -1, -20, 0.5, 2.5, '20', '3', true, false, NaN, Infinity, -Infinity, [], {}];
+  for (const v of bad) {
+    assert.equal(Core.rescueFirstOf({rescueFirst: v}), 0, `rescueFirst=${JSON.stringify(v)}`);
+    assert.equal(Core.pointCapOf({pointCap: v}), 0, `pointCap=${JSON.stringify(v)}`);
+  }
+  assert.equal(Core.rescueFirstOf(undefined), 0);
+  assert.equal(Core.rescueFirstOf(null), 0);
+  assert.equal(Core.pointCapOf(undefined), 0);
+  assert.equal(Core.pointCapOf(null), 0);
+  assert.equal(Core.rescueFirstOf({rescueFirst: 1}), 1);
+  assert.equal(Core.rescueFirstOf({rescueFirst: 20}), 20);
+  assert.equal(Core.pointCapOf({pointCap: 1}), 1);
+  assert.equal(Core.pointCapOf({pointCap: 3}), 3);
+});
+
+test('rescueFirst 和 pointCap 都关着（不写或无效值）时，和改之前（3196315）逐项一样', () => {
+  const Old = coreFrom(RP_SRC);
+  let n = 0, total = 0;
+  const bad = [undefined, 0, -3, 1.5, '20', false, true, null];
+  for (let k = 0; k < 24; k++) {
+    const base = SYN_CFGS[k % 3], days = 4 + (k * 5) % 18, today = Core.addDays(D1, days - 1);
+    const rf = bad[k % bad.length], pc = bad[(k + 3) % bad.length];
+    const eng = Object.assign({}, base.engine || {});
+    if (rf !== undefined) eng.rescueFirst = rf;
+    if (pc !== undefined) eng.pointCap = pc;
+    const cf = rf === undefined && pc === undefined ? base : Object.assign({}, base, {engine: eng});
+    const raw = genLog({items: SYN, cfg: base, seed: 8100 + k, days, start: D1, todayN: 2 + k % 7, places: k % 2 ? 3 : 0, drills: 0.15});
+    const r = compareCores({Old, New: Core, items: SYN, points: SYN_PTS, cfg: cf, raw, today});
+    assert.deepEqual(r.diffs, [], `第 ${k} 份（rf=${JSON.stringify(rf)} pc=${JSON.stringify(pc)}）`);
+    total += r.total; n++;
+  }
+  const itemsR = realItems(), cfgR = realCfg(), pts = [...new Set(itemsR.flatMap(i => i.points))].map(id => ({id, name: id, group: 'G'}));
+  const rawR = genLog({items: itemsR, cfg: cfgR, seed: 8199, days: 5, start: D1, todayN: 15, places: 20});
+  const td = Core.addDays(D1, 4);
+  for (const over of [{}, {rescueFirst: 0, pointCap: 0}, {rescueFirst: '20', pointCap: -1}]) {
+    const cf = Object.assign({}, cfgR, {engine: Object.assign({}, cfgR.engine, over)});
+    const r = compareCores({Old, New: Core, items: itemsR, points: pts, cfg: cf, raw: rawR, today: td});
+    assert.deepEqual(r.diffs, [], `真实题库 ${JSON.stringify(over)}`);
+    total += r.total; n++;
+  }
+  for (const m of [0, 15, 30, 60]) for (const ex of [0, 30]) {
+    assert.deepEqual(Core.buildPlan(itemsR, rawR, td, cfgR, ex, m), Old.buildPlan(itemsR, rawR, td, cfgR, ex, m), `m=${m} ex=${ex}`);
+  }
+  console.log(`rescueFirst/pointCap 没开：和 3196315 比了 ${n} 份记录、${total} 项`);
+});
+
+test('rescueFirst 排序：比值从大到小，间隔 0 当 1；并列先比到期日早，再比题号（字符串比较）', () => {
+  // today = 2026-11-20
+  const T = '2026-11-20';
+  const pool = [
+    mk('g-int3', 'pA'),    // 11-10 对(int=1, due=11-11), 11-11 对(int=3, due=11-14) -> overdue=6, int=3 -> ratio = 2.0, due=11-14
+    mk('g-int1', 'pB'),    // 11-17 对(int=1, due=11-18) -> overdue=2, int=1 -> ratio = 2.0, due=11-18
+    mk('g-int0-b', 'pC'),  // 11-17 错(int=0->当1, due=11-18) -> overdue=2, gap=1 -> ratio = 2.0, due=11-18
+    mk('g-int0-a', 'pD'),  // 11-17 错(int=0->当1, due=11-18) -> overdue=2, gap=1 -> ratio = 2.0, due=11-18
+    mk('g-int0-10', 'pE'), // 字符串比较：'g-int0-10' < 'g-int0-a' < 'g-int0-b' < 'g-int1'
+    mk('g-top0', 'pF'),    // 11-14 错(int=0->当1, due=11-15) -> overdue=5, gap=1 -> ratio = 5.0 (第一)
+    mk('g-old7', 'pG'),    // int=7, due=11-12 -> overdue=8, gap=7 -> ratio = 8/7 ≈ 1.14 (比值最小，但到期最早)
+  ];
+  const log = [
+    // g-old7: 11-01 对(1), 11-02 对(3, due 11-05), 11-05 对(7, due 11-12) -> overdue=8, gap=7 -> 8/7 ≈ 1.14
+    rx('2026-11-01', 'g-old7', true, {t: 1}), rx('2026-11-02', 'g-old7', true, {t: 2}), rx('2026-11-05', 'g-old7', true, {t: 3}),
+    // g-int3: 11-10 对(1), 11-11 对(3, due 11-14) -> overdue=6, gap=3 -> ratio=2.0, due=11-14
+    rx('2026-11-10', 'g-int3', true, {t: 4}), rx('2026-11-11', 'g-int3', true, {t: 5}),
+    // g-top0: 11-14 错(int=0, due 11-15) -> overdue=5, gap=1 -> ratio=5.0
+    rx('2026-11-14', 'g-top0', false, {t: 6}),
+    // 并列 ratio=2.0, due=11-18：g-int1 (int=1), g-int0-b/a/10 (int=0 当 1)
+    rx('2026-11-17', 'g-int1', true, {t: 7}),
+    rx('2026-11-17', 'g-int0-b', false, {t: 8}),
+    rx('2026-11-17', 'g-int0-a', false, {t: 9}),
+    rx('2026-11-17', 'g-int0-10', false, {t: 10}),
+  ];
+  // 校验重放状态确实是预期
+  const st = Core.replay(log);
+  assert.equal(st.get('g-top0').interval, 0); assert.equal(st.get('g-top0').due, '2026-11-15');
+  assert.equal(st.get('g-int3').interval, 3); assert.equal(st.get('g-int3').due, '2026-11-14');
+  assert.equal(st.get('g-int1').interval, 1); assert.equal(st.get('g-int1').due, '2026-11-18');
+  assert.equal(st.get('g-old7').interval, 7); assert.equal(st.get('g-old7').due, '2026-11-12');
+
+  // K=6：前 6 道全部进 rescue，最后 1 道（g-old7，到期最早 11-12 但比值最低）进 review
+  const plan = Core.buildPlan(pool, log, T, {newPerDay: 0, reviewCap: 40, engine: {rescueFirst: 6}}, 0);
+  assert.deepEqual(plan.phases.map(p => [p.key, p.name]), [['rescue', '快忘的'], ['review', '拖久的']]);
+  assert.deepEqual(ids(plan.phases[0].items), ['g-top0', 'g-int3', 'g-int0-10', 'g-int0-a', 'g-int0-b', 'g-int1']);
+  assert.deepEqual(ids(plan.phases[1].items), ['g-old7']);
+});
+
+test('rescueFirst：弱项和本周课堂提前不影响第一段，只影响第三段', () => {
+  const T = '2026-11-25';
+  const pool = [
+    mk('a1', 'pA'), mk('a2', 'pA'),   // pA 设为本周课堂（shift 提前）
+    mk('b1', 'pB'), mk('b2', 'pB'),   // pB 不提前
+    mk('c1', 'pC'), mk('c2', 'pC'),   // pC 高比值
+  ];
+  const log = [
+    // c1, c2：11-20 错 -> due=11-21, int=0 -> overdue=4, ratio=4.0（第一段）
+    rx('2026-11-20', 'c1', false, {t: 1}), rx('2026-11-20', 'c2', false, {t: 2}),
+    // b1, b2：11-10 对(1), 11-11 对(3, due 11-14), 11-14 对(7, due 11-21) -> due=11-21, int=7 -> ratio=4/7≈0.57
+    rx('2026-11-10', 'b1', true, {t: 3}), rx('2026-11-11', 'b1', true, {t: 4}), rx('2026-11-14', 'b1', true, {t: 5}),
+    rx('2026-11-10', 'b2', true, {t: 6}), rx('2026-11-11', 'b2', true, {t: 7}), rx('2026-11-14', 'b2', true, {t: 8}),
+    // a1, a2：11-12 对(1), 11-13 对(3, due 11-16), 11-16 对(7, due 11-23) -> due=11-23(比 b 晚), int=7 -> ratio=2/7≈0.29
+    rx('2026-11-12', 'a1', true, {t: 9}), rx('2026-11-13', 'a1', true, {t: 10}), rx('2026-11-16', 'a1', true, {t: 11}),
+    rx('2026-11-12', 'a2', true, {t: 12}), rx('2026-11-13', 'a2', true, {t: 13}), rx('2026-11-16', 'a2', true, {t: 14}),
+  ];
+  const noShift = Core.buildPlan(pool, log, T, {newPerDay: 0, reviewCap: 40, engine: {rescueFirst: 2}}, 0);
+  const withLesson = Core.buildPlan(pool, log, T, {newPerDay: 0, reviewCap: 40, engine: {rescueFirst: 2, lessons: [{points: ['pA'], from: '2026-11-20', until: '2026-11-30'}]}}, 0);
+  // 第一段完全不受本周课堂提前影响
+  assert.deepEqual(ids(noShift.phases[0].items), ['c1', 'c2']);
+  assert.deepEqual(ids(withLesson.phases[0].items), ['c1', 'c2']);
+  // 第三段：没提前时 due=11-21 的 b 在前；开了本周课堂以后 pA 提前到 b 前面
+  assert.deepEqual(ids(noShift.phases[1].items), ['b1', 'b2', 'a1', 'a2']);
+  assert.deepEqual(ids(withLesson.phases[1].items), ['a1', 'a2', 'b1', 'b2']);
+
+  // 再测 engine.weak：用 MONTH 构造真实弱项 pA，开 weak 不影响第一段，但改变第三段
+  const X = Core.addDays(M_END, 2), td = Core.addDays(X, 3);
+  const logW = MONTH.concat(POOL.filter(i => i.points[0] === 'pA').map(it => rx(X, it.id, true)));
+  const pWOff = Core.buildPlan(POOL, logW, td, {newPerDay: 0, reviewCap: 40, engine: {rescueFirst: 3}}, 0);
+  const pWOn = Core.buildPlan(POOL, logW, td, {newPerDay: 0, reviewCap: 40, engine: {rescueFirst: 3, weak: true}}, 0);
+  assert.deepEqual(ids(pWOn.phases[0].items), ids(pWOff.phases[0].items), 'weak 不影响第一段');
+  assert.notDeepEqual(ids(pWOn.phases[1].items), ids(pWOff.phases[1].items), 'weak 改变第三段顺序');
+});
+
+test('rescueFirst 阶段顺序与名字：有复习时 快忘的→(摸底)→新题→拖久的 且压过 newFirst；无复习时和关着一样；答过第一段后整天不变', () => {
+  const probeWords = Array.from({length: 6}, (_, i) => word3(`探${i}`, 'pW')).flat();
+  const pool = [
+    ...many('r', 'pR', 5), ...many('v', 'pV', 2, 'vocab'), ...many('g', 'pG', 6),
+    lis('l1', 'pL'), lis('l2', 'pL'), ...probeWords,
+  ];
+  const cfBase = {newPerDay: 8, reviewCap: 40, share: {vocab: 0.5, listening: 0.25}, engine: {placement: true, newFirst: 4, placePerDay: 3}};
+  const cfOn = Object.assign({}, cfBase, {engine: Object.assign({}, cfBase.engine, {rescueFirst: 3})});
+
+  // 1) 无复习题的日子：和关着时完全一样（没有 rescue，也没有 review）
+  assert.deepEqual(Core.buildPlan(pool, [], D1, cfOn, 0), Core.buildPlan(pool, [], D1, cfBase, 0));
+
+  // 2) 有 5 道到期复习，K=3 -> rescue(3) → place(2) → vocab(2) → grammar(2) → listening(2) → review(2)，没有 first
+  const log = ['r1', 'r2', 'r3', 'r4', 'r5'].map((id, i) => rx(D1, id, false, {t: i + 1}));
+  const morning = Core.buildPlan(pool, log, D2, cfOn, 0);
+  assert.deepEqual(morning.phases.map(p => [p.key, p.name]), [
+    ['rescue', '快忘的'], ['place', '摸底'], ['vocab', '单词'], ['grammar', '文法'], ['listening', '听力'], ['review', '拖久的'],
+  ]);
+  assert.equal(morning.phases[0].items.length, 3);
+  assert.equal(morning.phases[morning.phases.length - 1].items.length, 2);
+  assert.ok(!morning.phases.some(p => p.key === 'first'), '开着 rescueFirst 时不出 first');
+
+  // 3) 复习数 <= K：只有 rescue，没有空的 review
+  const fewLog = [rx(D1, 'r1', false, {t: 1}), rx(D1, 'r2', false, {t: 2})];
+  const pFew = Core.buildPlan(pool, fewLog, D2, cfOn, 0);
+  assert.equal(pFew.phases[0].key, 'rescue');
+  assert.equal(pFew.phases[0].items.length, 2);
+  assert.ok(!pFew.phases.some(p => p.key === 'review'), '复习不够 K 时不出空的拖久的');
+
+  // 4) 一天里答了第一段的几道（含答错重做）、再答新题，再重算：第一段和第三段的成员与先后一字不变
+  const r0 = morning.phases[0].items, rTail = morning.phases[morning.phases.length - 1].items;
+  let mid = log.concat([
+    rx(D2, r0[0].id, false, {t: 100}),
+    rx(D2, r0[0].id, true, {t: 101}),
+    rx(D2, r0[1].id, true, {t: 102}),
+  ]);
+  const midPlan1 = Core.buildPlan(pool, mid, D2, cfOn, 0);
+  assert.deepEqual(ids(midPlan1.phases[0].items), ids(r0));
+  assert.deepEqual(ids(midPlan1.phases[midPlan1.phases.length - 1].items), ids(rTail));
+  // 接着答完第一段和新文法题，第一、三段仍然不变
+  mid = mid.concat([
+    rx(D2, r0[2].id, true, {t: 103}),
+    rx(D2, morning.phases.find(p => p.key === 'grammar').items[0].id, true, {t: 104}),
+  ]);
+  const midPlan2 = Core.buildPlan(pool, mid, D2, cfOn, 0);
+  assert.deepEqual(ids(midPlan2.phases[0].items), ids(r0));
+  assert.deepEqual(ids(midPlan2.phases[midPlan2.phases.length - 1].items), ids(rTail));
+});
+
+test('rescueFirst 给了 minutes 预算：预算从总顺序前面取，第一段先吃预算；答过的第三段题改短时间后仍留在第三段', () => {
+  const T = '2026-11-25';
+  // 40 道复习：前 10 道高比值（int=0, overdue=4, ratio=4），后 30 道低比值（int=7, overdue=10, ratio=1.43）
+  const hi = Array.from({length: 10}, (_, i) => mk(`hi${String(i).padStart(2, '0')}`, `pH${i}`));
+  const lo = Array.from({length: 30}, (_, i) => mk(`lo${String(i).padStart(2, '0')}`, `pL${i}`));
+  const nw = Array.from({length: 20}, (_, i) => mk(`nw${i}`, `pN${i}`));
+  const pool = [...hi, ...lo, ...nw];
+  const log = [];
+  let t = 1;
+  for (const it of hi) log.push(rx('2026-11-20', it.id, false, {t: t++}));
+  for (const it of lo) {
+    log.push(rx('2026-11-01', it.id, true, {t: t++}), rx('2026-11-02', it.id, true, {t: t++}), rx('2026-11-05', it.id, true, {t: t++}));
+  }
+  const cf = {newPerDay: 10, reviewCap: 40, engine: {rescueFirst: 10}};
+  // 4 分钟 = 240 秒；grammar 每题 13 秒 -> 三成 72s 放 5 道新题(65s)，余 175s 放 13 道复习：先吃满 10 道第一段，再吃 3 道第三段
+  const p4 = Core.buildPlan(pool, log, T, cf, 0, 4);
+  const p4Rescue = p4.phases.find(p => p.key === 'rescue'), p4Rev = p4.phases.find(p => p.key === 'review');
+  assert.deepEqual(ids(p4Rescue.items), hi.map(i => i.id));
+  assert.equal(p4Rev.items.length, 3);
+  // 2 分钟 = 120 秒 -> 三成 36s 放 2 道新题(26s)，余 94s 放 7 道复习 -> 全进第一段，无第三段
+  const p2 = Core.buildPlan(pool, log, T, cf, 0, 2);
+  assert.deepEqual(ids(p2.phases.find(p => p.key === 'rescue').items), hi.slice(0, 7).map(i => i.id));
+  assert.ok(!p2.phases.some(p => p.key === 'review'));
+  // 若今天已经答过 1 道第三段的题（lo00），再改短到 2 分钟：lo00 照样留着且留在第三段 review，不跑进 rescue
+  const p2Tried = Core.buildPlan(pool, log.concat(rx(T, 'lo00', true, {t: 9999})), T, cf, 0, 2);
+  assert.deepEqual(ids(p2Tried.phases.find(p => p.key === 'rescue').items), hi.slice(0, 7).map(i => i.id));
+  assert.deepEqual(ids(p2Tried.phases.find(p => p.key === 'review').items), ['lo00']);
+});
+
+test('pointCap：同知识点超 N 让出、双知识点按任一满了算、今天答过留着且算数、单词听力新题不受影响', () => {
+  const gDual = (id, pts) => ({id, points: pts, skill: 'grammar', mode: 'recog', type: 'choice', q: 'q', options: ['a', 'b'], answer: 'a', why: 'w', src: 's'});
+  const pool = [
+    // 文法复习：pA 4 道，双知识点 [pA, pB] 1 道，pB 3 道
+    mk('a1', 'pA'), mk('a2', 'pA'), mk('a3', 'pA'), mk('a4', 'pA'),
+    gDual('ab1', ['pA', 'pB']),
+    mk('b1', 'pB'), mk('b2', 'pB'), mk('b3', 'pB'),
+    // 单词复习：同一个知识点 pV 下 5 个不同的词 -> pointCap 不管单词
+    wq('v1', '猫', 'pV'), wq('v2', '犬', 'pV'), wq('v3', '鳥', 'pV'), wq('v4', '魚', 'pV'), wq('v5', '馬', 'pV'),
+    // 听力复习：同一个知识点 pL 下 4 道 -> pointCap 不管听力
+    lis('l1', 'pL'), lis('l2', 'pL'), lis('l3', 'pL'), lis('l4', 'pL'),
+    // 新文法题：同一个知识点 pA 下 5 道 -> pointCap 不管新题
+    mk('na1', 'pA'), mk('na2', 'pA'), mk('na3', 'pA'), mk('na4', 'pA'), mk('na5', 'pA'),
+  ];
+  // 昨天全部做过（除 na1..na5）：到期顺序按题库先后
+  const dueIds = ['a1', 'a2', 'ab1', 'a3', 'a4', 'b1', 'b2', 'b3', 'v1', 'v2', 'v3', 'v4', 'v5', 'l1', 'l2', 'l3', 'l4'];
+  const log = dueIds.map((id, i) => rx(D1, id, false, {t: i + 1}));
+  const cf = {newPerDay: 5, reviewCap: 40, share: {vocab: 0, listening: 0}, engine: {pointCap: 2}};
+
+  // pointCap=2，顺序 a1(pA:1), a2(pA:2), ab1([pA,pB]因pA已满2跳过!), a3(跳), a4(跳), b1(pB:1), b2(pB:2), b3(跳)
+  const p1 = Core.buildPlan(pool, log, D2, cf, 0);
+  const rvIds1 = ids(p1.phases.find(p => p.key === 'review').items);
+  assert.deepEqual(rvIds1.filter(id => !id.startsWith('v') && !id.startsWith('l')), ['a1', 'a2', 'b1', 'b2']);
+  assert.equal(rvIds1.filter(id => id.startsWith('v')).length, 5, '单词不受 pointCap 影响');
+  assert.equal(rvIds1.filter(id => id.startsWith('l')).length, 4, '听力不受 pointCap 影响');
+  assert.equal(p1.phases.find(p => p.key === 'grammar').items.length, 5, '新文法题不受 pointCap 影响');
+
+  // 双知识点在未满时每个都算数：把 ab1 排在最前（早一天到期）-> ab1(pA:1,pB:1), a1(pA:2), a2(跳), b1(pB:2), b2(跳)
+  const logDualFirst = log.map(r => (r.item === 'ab1' ? Object.assign({}, r, {d: '2026-11-11'}) : r));
+  const pDual = Core.buildPlan(pool, logDualFirst, D2, cf, 0);
+  const gDualOut = ids(pDual.phases.find(p => p.key === 'review').items).filter(id => !id.startsWith('v') && !id.startsWith('l'));
+  assert.deepEqual(gDualOut, ['ab1', 'a1', 'b1']);
+
+  // 今天已经正式答过的题一律留着，且算进它各个知识点的数：今天答了 a3 和 a4（2 道 pA，把 pA 占满），再答一道新文法题 na1（不占 pA 的复习名额！）
+  const logTried = log.concat([rx(D2, 'a3', true, {t: 100}), rx(D2, 'a4', true, {t: 101}), rx(D2, 'na1', true, {t: 102})]);
+  const pTried = Core.buildPlan(pool, logTried, D2, cf, 0);
+  const gTried = ids(pTried.phases.find(p => p.key === 'review').items).filter(id => !id.startsWith('v') && !id.startsWith('l'));
+  assert.deepEqual(gTried, ['a3', 'a4', 'b1', 'b2']);
+  // 今天正式答过超过 N 道（a1,a2,a3 全答了）：3 道全留着，a4 和 ab1 照样跳过
+  const logOver = log.concat([rx(D2, 'a1', true, {t: 100}), rx(D2, 'a2', true, {t: 101}), rx(D2, 'a3', true, {t: 102})]);
+  const gOver = ids(Core.buildPlan(pool, logOver, D2, cf, 0).phases.find(p => p.key === 'review').items).filter(id => !id.startsWith('v') && !id.startsWith('l'));
+  assert.deepEqual(gOver, ['a1', 'a2', 'a3', 'b1', 'b2']);
+});
+
+test('rescueFirst + pointCap 两个都开：先截知识点再分段，第一段仍取满 K 道高比值题且不受第三段弱项提前干扰', () => {
+  const T = '2026-11-25';
+  const pool = [
+    // pA 4 道全高比值（overdue=5, int=0 -> ratio=5）
+    mk('a1', 'pA'), mk('a2', 'pA'), mk('a3', 'pA'), mk('a4', 'pA'),
+    // pB 1 道次高比值（overdue=4, int=0 -> ratio=4）
+    mk('b1', 'pB'),
+    // pC 1 道低比值但到期更早且有本周课堂提前（overdue=10, int=7 -> ratio=1.43）
+    mk('c1', 'pC'),
+    // pD 1 道更低比值（overdue=1, int=1 -> ratio=1）
+    mk('d1', 'pD'),
+  ];
+  const log = [
+    rx('2026-11-19', 'a1', false, {t: 1}), rx('2026-11-19', 'a2', false, {t: 2}),
+    rx('2026-11-19', 'a3', false, {t: 3}), rx('2026-11-19', 'a4', false, {t: 4}),
+    rx('2026-11-20', 'b1', false, {t: 5}),
+    rx('2026-11-01', 'c1', true, {t: 6}), rx('2026-11-02', 'c1', true, {t: 7}), rx('2026-11-05', 'c1', true, {t: 8}),
+    rx('2026-11-23', 'd1', true, {t: 9}),
+  ];
+  const cf = {newPerDay: 0, reviewCap: 40, engine: {rescueFirst: 3, pointCap: 2, lessons: [{points: ['pC'], from: '2026-11-20', until: '2026-11-30'}]}};
+  const plan = Core.buildPlan(pool, log, T, cf, 0);
+  // a3、a4 被 pointCap=2 截掉；第一段取满 K=3 道高比值题：a1, a2, b1（绝不能让低比值的 c1 溜进第一段）
+  assert.deepEqual(plan.phases.map(p => [p.key, ids(p.items)]), [
+    ['rescue', ['a1', 'a2', 'b1']],
+    ['review', ['c1', 'd1']],
+  ]);
+  // 答完第一段第 1 题和第 3 题后重算，分段和先后完全不变
+  const mid = log.concat([rx(T, 'a1', true, {t: 100}), rx(T, 'b1', false, {t: 101})]);
+  assert.deepEqual(Core.buildPlan(pool, mid, T, cf, 0).phases.map(p => [p.key, ids(p.items)]), [
+    ['rescue', ['a1', 'a2', 'b1']],
+    ['review', ['c1', 'd1']],
+  ]);
+});
+
+test('rescueFirst + oneWord：高比值区同词去重后第一段仍取满 K，被跳过的同词题不漏进第三段', () => {
+  const T = '2026-11-25';
+  const pool = [
+    // 同一个词「猫」有两道高比值到期题（due=11-20, overdue=5, int=0 -> ratio=5）
+    wq('cat1', '猫', 'pV'), wq('cat2', '猫', 'pV'),
+    // 另外两个词的高比值到期题（ratio=4、ratio=3）
+    wq('dog1', '犬', 'pV'), wq('bird1', '鳥', 'pV'),
+    // 低比值题：到期更早（due=11-12, int=7 -> overdue=13, ratio=13/7≈1.86），含一道同词「猫」
+    wq('fish1', '魚', 'pV'),
+    wq('cat3', '猫', 'pV'),
+  ];
+  const log = [
+    rx('2026-11-19', 'cat1', false, {t: 1}), rx('2026-11-19', 'cat2', false, {t: 2}),
+    rx('2026-11-20', 'dog1', false, {t: 3}),
+    rx('2026-11-21', 'bird1', false, {t: 4}),
+    rx('2026-11-01', 'fish1', true, {t: 5}), rx('2026-11-02', 'fish1', true, {t: 6}), rx('2026-11-05', 'fish1', true, {t: 7}),
+    rx('2026-11-01', 'cat3', true, {t: 8}), rx('2026-11-02', 'cat3', true, {t: 9}), rx('2026-11-05', 'cat3', true, {t: 10}),
+  ];
+  const cf = {newPerDay: 0, reviewCap: 40, engine: {rescueFirst: 3, oneWord: true}};
+  const plan = Core.buildPlan(pool, log, T, cf, 0);
+  // cat2 在高比值区因同词被跳过，第一段仍取满 K=3（cat1, dog1, bird1）；cat2 和 cat3 都不漏进第三段
+  assert.deepEqual(plan.phases.map(p => [p.key, ids(p.items)]), [
+    ['rescue', ['cat1', 'dog1', 'bird1']],
+    ['review', ['fish1']],
+  ]);
+  // 答完第一段第 1 题后重算，分段与成员不变，被跳过的同词题仍不漏进第三段
+  const mid = log.concat([rx(T, 'cat1', true, {t: 100})]);
+  assert.deepEqual(Core.buildPlan(pool, mid, T, cf, 0).phases.map(p => [p.key, ids(p.items)]), [
+    ['rescue', ['cat1', 'dog1', 'bird1']],
+    ['review', ['fish1']],
+  ]);
+  // 对照：关掉 oneWord 时 cat2 进第一段挤掉 bird1，cat3 和 bird1 进第三段
+  const planOff = Core.buildPlan(pool, log, T, {newPerDay: 0, reviewCap: 40, engine: {rescueFirst: 3, oneWord: false}}, 0);
+  assert.deepEqual(planOff.phases.map(p => [p.key, ids(p.items)]), [
+    ['rescue', ['cat1', 'cat2', 'dog1']],
+    ['review', ['fish1', 'cat3', 'bird1']],
+  ]);
+});
+
+test('rescueFirst / pointCap 不改重放和到期日；缓存（memoKey）跟着两个开关切', () => {
+  const base = SYN_CFGS[2], today = Core.addDays(D1, 10);
+  const log = genLog({items: SYN, cfg: base, seed: 8201, days: 10, start: D1, places: 4, drills: 0.1});
+  const onEng = Object.assign({}, base.engine, {rescueFirst: 5, pointCap: 2});
+  const stOff = Core.replay(log, undefined, base.engine, SYN);
+  const stOn = Core.replay(log, undefined, onEng, SYN);
+  assert.deepEqual(sorted(stOn), sorted(stOff), '每道题状态和到期日完全一致');
+  assert.deepEqual(Core.forecast(SYN, log, today, 14, onEng), Core.forecast(SYN, log, today, 14, base.engine));
+  // 同一份记录、同一个 Core 实例来回切开关，每次都和新建空白核心的结果一模一样
+  const cOff = base;
+  const cRf = Object.assign({}, base, {engine: Object.assign({}, base.engine, {rescueFirst: 5})});
+  const cPc = Object.assign({}, base, {engine: Object.assign({}, base.engine, {pointCap: 2})});
+  const cBoth = Object.assign({}, base, {engine: onEng});
+  const p0 = Core.buildPlan(SYN, log, today, cOff, 0);
+  const p1 = Core.buildPlan(SYN, log, today, cRf, 0);
+  const p2 = Core.buildPlan(SYN, log, today, cPc, 0);
+  const p3 = Core.buildPlan(SYN, log, today, cBoth, 0);
+  const p0b = Core.buildPlan(SYN, log, today, cOff, 0);
+  assert.deepEqual(p0b, p0);
+  for (const [got, cc] of [[p0, cOff], [p1, cRf], [p2, cPc], [p3, cBoth]]) {
+    assert.deepEqual(got, blankCore().buildPlan(SYN, log, today, cc, 0));
+  }
 });
