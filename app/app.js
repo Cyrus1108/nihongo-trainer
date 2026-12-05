@@ -3056,6 +3056,8 @@ async function selfTest() {
     };   // 中途抛错时也看得到前面哪几项没过
     {
       const before = (await (await fetch('/api/state')).json()).log.length;
+      // 练表不存记录：磁盘上的条数之外，页面内存里的作答记录、挑题用的那一份、等着存的那一份也都不能多（2026-12-05 加）
+      const memNow = () => `log=${log.length} pickRecs=${pickRecs.length} pending=${pending.length}`, memBefore = memNow();
       const saved = localStorage.getItem('verbTableOptions'), savedKana = localStorage.getItem('kanaTableOptions');
       {   // 主界面上没有对照表的入口；「今天能做多少分钟」五个按钮都点得到（按钮正中那一点落在按钮自己身上，不被入口或课表卡片盖住）
         const hits = $$('[data-m]', hTimeList).map(b => {
@@ -3116,10 +3118,48 @@ async function selfTest() {
       } else ck('tables-grade', false, `inputs=${inputs.length}`);
       click($('vtReveal'));
       await tick(10);
-      ck('tables-reveal', verbReveal);
-      click($('vtNew'));
-      await tick(10);
-      ck('tables-new', !verbReveal && !!verbTableNow);
+      {   // 对答案：每个还没答对的空格都亮出订正，个数对、内容对；答对了的不亮
+        const plainOf = el => {
+          const c = el.cloneNode(true);
+          c.querySelectorAll('rt').forEach(x => x.remove());
+          return c.textContent;
+        };
+        const trs = [...tablesStage.querySelectorAll('.vt-table tbody tr')], n = verbTableNow.forms.length, miss = [];
+        let want = 0;
+        verbTableNow.rows.forEach((row, ri) => row.cells.forEach((cell, ci) => {
+          if (!cell.blank) return;
+          const ok = verbAttempts.get(ri * n + ci)?.ok, a = trs[ri]?.querySelectorAll('td')[ci]?.querySelector('.vt-answer');
+          if (!ok) want++;
+          if (ok ? !!a : !a || plainOf(a) !== cell.w.join('／')) miss.push(`${row.verb.w}${cell.form}:${a ? plainOf(a) : '无'}`);
+        }));
+        const got = tablesStage.querySelectorAll('.vt-answer').length;
+        ck('tables-reveal', verbReveal && want > 0 && got === want && !miss.length, `want=${want} got=${got} ${miss.join(' ')}`);
+      }
+      {   // 换一张：真的换了（词或空格的位置和换之前不同；碰巧一样就再换一次），对答案、作答都清掉
+        const sig = () => verbTableNow.rows.map(r => `${r.verb.w}${r.verb.r}:${r.cells.map(c => (c.blank ? 1 : 0)).join('')}`).join('|');
+        const old = sig();
+        let tries = 0;
+        do {
+          click($('vtNew'));
+          await tick(10);
+          tries++;
+        } while (sig() === old && tries < 5);
+        const words = [...tablesStage.querySelectorAll('.vt-word')].map(x => x.textContent).join(',');
+        ck('tables-new', sig() !== old && !verbReveal && verbAttempts.size === 0 && !tablesStage.querySelector('.vt-answer, .vt-ok') &&
+          words === verbTableNow.rows.map(r => r.verb.w).join(','), `${tries} ${old} → ${sig()}`);
+      }
+      {   // 填了字按 Tab 离开（焦点移到下一格，这一格收到 blur）也判分：判错的亮出订正
+        const [a, b] = tablesStage.querySelectorAll('.vt-input'), id = Number(a?.dataset.vcell);
+        a?.focus();
+        if (a) a.value = 'まちがい';
+        b?.focus();
+        const how = verbAttempts.has(id) ? '焦点移走' : '手发 blur';
+        if (a && !verbAttempts.has(id)) a.dispatchEvent(new FocusEvent('blur'));   // 无界面浏览器的窗口没拿到焦点时，focus() 不一定发 blur
+        const at = verbAttempts.get(id);
+        ck('tables-tab-grade', !!a && !!b && at?.checked === true && at.value === 'まちがい' && !at.ok && !!a.closest('.vt-cell')?.querySelector('.vt-answer'),
+          `${how} ${JSON.stringify(at)}`);
+        out.tabGrade = how;
+      }
       {   // 形的名字只有 Core.FORMS 一份；取消一种形再点回来，它还在原来那一列（列的先后照 Core.FORMS，不照点的先后）
         const keep = verbOptions;
         const names = [...tablesStage.querySelectorAll('[data-vform]')].map(b => `${b.dataset.vform}:${b.textContent}`).join(',');
@@ -3247,7 +3287,7 @@ async function selfTest() {
       await tick(OUT_MS + 60);
       ck('tables-esc-map', view === 'map' && shown === 'map' && scrollY === 0, `${view} ${shown} ${scrollY}`);
       const after = (await (await fetch('/api/state')).json()).log.length;
-      ck('tables-no-record', before === after, `${before}→${after}`);
+      ck('tables-no-record', before === after && memNow() === memBefore, `${before}→${after} ${memBefore}→${memNow()}`);
       if (saved === null) localStorage.removeItem('verbTableOptions');
       else localStorage.setItem('verbTableOptions', saved);
       verbOptions = getVerbOptions();
@@ -3337,7 +3377,7 @@ async function selfTest() {
       click($('ktRenew'));
       ck('kana-renew', kanaAttempts.size === 0 && kanaSelected.size > 0);
       const kanaAfter = (await (await fetch('/api/state')).json()).log.length;
-      ck('kana-no-record', before === kanaAfter, `${before}→${kanaAfter}`);
+      ck('kana-no-record', before === kanaAfter && memNow() === memBefore, `${before}→${kanaAfter} ${memBefore}→${memNow()}`);
       if (savedKana === null) localStorage.removeItem('kanaTableOptions');
       else localStorage.setItem('kanaTableOptions', savedKana);
       kanaOptions = getKanaOptions();
