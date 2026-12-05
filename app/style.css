@@ -633,6 +633,7 @@ b.a{font-weight:700;color:var(--hot2)}
 /* 专注范围：挑范围（课、级别、分组与单个知识点）。只用现有三档字号、现有色块与边框，不加新动效关键帧 */
 #vSteps.focus-step{align-items:start}
 .fpicks{display:grid;gap:20px;align-content:start;min-width:0}
+@media (max-width:520px){#vSteps.focus-step .fpicks{padding-bottom:calc(var(--go-h) + 44px)}#vSteps.focus-step .fp-groups{gap:6px}}
 .fp-sec{display:grid;gap:10px;min-width:0}
 .fp-sec h2{font:700 var(--fs-body)/1.5 var(--zh)}
 .fp-chips{display:flex;flex-wrap:wrap;gap:10px;min-width:0}

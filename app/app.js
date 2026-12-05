@@ -587,6 +587,7 @@ const LEN_OPTS = [{v: '10', name: '10 题'}, {v: '20', name: '20 题'}, {v: '5m'
 const SKILL_NAME = {vocab: '单词', grammar: '文法', listening: '听力'};
 let sel = {scope: 'weak', skill: 'vocab', len: '10'}, selSaved = false;   // 第一次的默认；之后停在上次选的（存在这个浏览器里）
 try { const x = JSON.parse(localStorage.getItem('customSel') || 'null'); if (x && SCOPES[x.scope] && SKILL_NAME[x.skill] && LEN_OPTS.some(o => o.v === x.len)) { sel = x; selSaved = true; } } catch (e) {}
+let customScopeFallback = null;   // 半程课表时临时选中的专注范围；离开自选流程后还原用户保存的范围
 // 专注范围上次勾了什么，存在这个浏览器的 localStorage（focusSel）；题库里已经没有的知识点自动去掉
 let focusSel = {lessons: [], levels: [], groups: [], points: []};
 const normFocusSel = x => ({
@@ -753,7 +754,10 @@ function startGroup(kind) {
     g = focusPlanFor(run.sel, run.len);
     if (!g || !g.total) return;
     lastFocusRun = run;
-    try { localStorage.setItem('customSel', JSON.stringify(sel)); saveFocusSel(); selSaved = true; } catch (e) {}
+    if (customScopeFallback === null) {
+      try { localStorage.setItem('customSel', JSON.stringify(sel)); selSaved = true; } catch (e) {}
+    }
+    saveFocusSel();
   } else g = Core.buildPlacement(pool(), pickRecs, today, cfg);
   if (!g || !g.total) return;
   group = g; mode = kind; lastPhase = null; groupFired = false;
@@ -1747,6 +1751,7 @@ function showView(v) {
 }
 let streakRoll = null;   // 回到主界面时连续天数要不要当面加一：{from, to}
 function nav(v, {dir = 1, instant = false} = {}) {
+  if (v === 'home' && customScopeFallback !== null) { sel.scope = customScopeFallback; customScopeFallback = null; }
   const seq = ++navSeq; clearTimeout(navT);
   if (v !== 'learn' && replayOn) hush();   // 离开学习页：正在重听的那一句停下，喇叭恢复原样
   if (v !== 'play') disarmDk();            // 离开做题页：清掉「再按一次回车算不知道」
@@ -1781,7 +1786,8 @@ function chrome() {
     goWhy.textContent = p.n ? '' : p.why;   // 灰着时左下角写一句为什么
   } else {
     goTxt.textContent = step < 2 ? '下一步' : '开始';
-    if (view === 'steps' && isFocusSel() && step === 1) go.disabled = !focusCountOf(focusPointIds());
+    if (view === 'steps' && focusOn() && step === 0) go.disabled = optOff('scope', sel.scope);
+    else if (view === 'steps' && isFocusSel() && step === 1) go.disabled = !focusCountOf(focusPointIds());
     else if (view === 'steps' && isFocusSel() && step === 2) go.disabled = !focusPlanFor(focusSel, sel.len).total;
     else go.disabled = false;
   }
@@ -2128,6 +2134,7 @@ function stepDesc(key, o) {
   }
   if (key === 'skill') return [o.desc, poolOf(sel.scope, o.v) ? `${poolOf(sel.scope, o.v)} 题` : '这个范围里没有学过的题'];
   const s = {...sel, len: o.v};   // 卡片上写的和选中后左下角写的是同一句；题不够时两处都改说实际有几题
+  if (isFocusSel(s) && s.len === '5m' && short(s)) return ['', `范围内有 ${customTotal(s)} 题，实际${minText(s)}`];
   return ['', short(s) ? `只有 ${customTotal(s)} 题，${minText(s)}` : minText(s)];
 }
 function renderFocusPicker() {
@@ -2254,6 +2261,10 @@ function pick(i) {
   if (lockedIn || view !== 'steps' || shown !== 'steps') return;
   const s = STEPS()[step], o = s.opts[i]; if (!o || optOff(s.key, o.v)) return;
   sel[s.key] = o.v;
+  if (s.key === 'scope' && focusOn()) {
+    customScopeFallback = null;
+    try { localStorage.setItem('customSel', JSON.stringify(sel)); selSaved = true; } catch (e) {}
+  }
   $$('.pick', picks).forEach((b, k) => b.classList.toggle('on', k === i));
   sfx.tick(); chrome();
 }
@@ -2263,11 +2274,18 @@ function toStep(i, dir) {
 }
 function openCustom() {
   if (!customOpen()) return;
-  fixSel(); step = 0; put(sNo, 1); put(sName, STEPS()[0].name); nav('steps'); sfx.tick();
+  fixSel();
+  customScopeFallback = null;
+  if (focusOn() && !drillOpen() && sel.scope !== 'focus' && focusScopeReady()) {
+    customScopeFallback = sel.scope;
+    sel.scope = 'focus';
+  }
+  step = 0; put(sNo, 1); put(sName, STEPS()[0].name); nav('steps'); sfx.tick();
 }
 // 最后一步按下开始：选择区被盖住，左上角的返回变成取消；确认键里的线走满（1.2 秒）就开始，再按一次立刻开始
 function lockIn() {
   if (midnight()) return;
+  if (focusOn() && !drillOpen() && !isFocusSel()) return;
   if (isFocusSel() && !focusPlanFor(focusSel, sel.len).total) return;
   lockedIn = true; chrome();
   lkKind.textContent = isFocusSel() ? '专注范围' : '自选练习';
@@ -2367,6 +2385,7 @@ function primary() {
   if (view === 'learn') return startPractice();
   if (view === 'steps') {
     if (go.disabled) return;
+    if (focusOn() && step === 0 && optOff('scope', sel.scope)) return;
     if (lockedIn) { clearTimeout(lockT); return startCustom(); }
     if (step < 2) return toStep(step + 1, 1);
     return lockIn();
@@ -3818,11 +3837,29 @@ async function selfTest() {
         const clearedInDay = normalIds.every(id => !queueOf(daySess).some(x => x.id === id));
         ck('fp-day-kept', daySig1 === daySig0 && clearedInDay && dayState() === 'half' && goTxt.textContent === '继续',
           `same=${daySig1 === daySig0} cleared=${clearedInDay} state=${dayState()} go=${goTxt.textContent}`);
-        // 半程课表时入口照常可进，进第一步后旧卡片灰着、专注范围可点
+        // 半程课表：保存的是「全部」，第一步临时选专注；保存值不变，禁用卡片不能用确认键或回车前进
+        sel.scope = 'all'; localStorage.setItem('customSel', JSON.stringify(sel)); selSaved = true;
         ck('fp-half-open', !eCustom.disabled);
         click(eCustom); await tick(OUT_MS + 60);
-        const s1Btns = $$('.pick', picks);
-        ck('fp-half-step1', s1Btns[0].disabled && !s1Btns[scopeKeys().indexOf('focus')].disabled, s1Btns.map(b => b.disabled).join());
+        const s1Btns = $$('.pick', picks), allScope = scopeKeys().indexOf('all'), focusScope = scopeKeys().indexOf('focus');
+        ck('fp-half-step1', sel.scope === 'focus' && s1Btns[focusScope]?.classList.contains('on') && !s1Btns[focusScope]?.disabled &&
+          s1Btns[allScope]?.disabled && !go.disabled && JSON.parse(localStorage.getItem('customSel')).scope === 'all',
+          `${s1Btns.map(b => `${b.classList.contains('on')}/${b.disabled}`).join(',')} saved=${JSON.parse(localStorage.getItem('customSel')).scope} go=${go.disabled}`);
+        sel.scope = 'all'; s1Btns.forEach((b, i) => b.classList.toggle('on', i === allScope)); chrome();
+        const stepBeforeEnter = step; document.activeElement.blur(); press('Enter'); await tick(20);
+        ck('fp-block-disabled-scope', go.disabled && step === stepBeforeEnter && view === 'steps' && !launching,
+          `${go.disabled} step=${step} view=${view} launching=${launching}`);
+        click(back); await tick(OUT_MS + 60);
+        ck('fp-fallback-restored', sel.scope === 'all' && JSON.parse(localStorage.getItem('customSel')).scope === 'all', `${sel.scope} ${localStorage.getItem('customSel')}`);
+        const remainingDay = queueOf(daySess).slice(); let finishT = Date.now();
+        for (const it of remainingDay) log.push({t: ++finishT, d: today, item: it.id, ok: true, ans: it.answer, ms: 1000});
+        pickRecs = log; recompute(); renderHome();
+        ck('fp-halfday-finished', dayState() === 'done', `${dayState()} ${daySess.cleared}/${daySess.total}`);
+        click(eCustom); await tick(OUT_MS + 60);
+        const doneCards = $$('.pick', picks), doneAll = scopeKeys().indexOf('all');
+        ck('fp-done-saved-scope', doneCards[doneAll]?.classList.contains('on') && !doneCards[doneAll]?.disabled &&
+          !go.disabled && JSON.parse(localStorage.getItem('customSel')).scope === 'all',
+          `${doneCards.map(b => b.classList.contains('on')).join()} ${doneCards[doneAll]?.disabled} ${go.disabled}`);
         click(back); await tick(OUT_MS + 60);
         // localStorage 记住勾选，且过期知识点会被自动清掉
         const savedFs = JSON.parse(localStorage.getItem('focusSel') || 'null');
@@ -3830,7 +3867,8 @@ async function selfTest() {
         cleanFocusSel(dirty);
         ck('fp-storage', !!savedFs && savedFs.lessons.includes('TRY N3 第7课') && savedFs.groups.includes('N5 单词') &&
           dirty.lessons.length === 1 && dirty.levels.length === 0 && dirty.points.length === 0, JSON.stringify({savedFs, dirty}));
-        out.focusPick = {ok: true, recs: diskAfter.length, normal: 5, drill: 2, place: 3, daySame: daySig1 === daySig0};
+        out.focusPick = {ok: true, recs: diskAfter.length, normal: 5, drill: 2, place: 3, daySame: daySig1 === daySig0,
+          fallback: sel.scope === 'all', halfBlocked: go.disabled || dayState() === 'done'};
       } finally {
         log = keep.log; pickRecs = keep.pickRecs; extra = keep.extra; dayMin = keep.dayMin;
         summaryFired = keep.summaryFired; answeredThisVisit = keep.answeredThisVisit; mode = keep.mode; group = keep.group;
