@@ -36,7 +36,7 @@ const vDone = $('vDone'), barDone = $('barDone'), vCombo = $('vCombo'), vStreak 
       launchEl = $('launch'), lVeil = $('lVeil'), lPlate = $('lPlate'), lFlash = $('lFlash'), lStripe = $('lStripe'), lTitle = $('lTitle'), lNums = $('lNums'), lChips = $('lChips');
 // 错题诊所的两个入口（2026-12-05）：主界面一个（和摸底、加练同一种按钮，排在它们后面），结算一个（和「再来一组」同一种按钮，排在它前面）。
 // index.html 不动，照现成的样子在这里造出来；平时都藏着，开了才露出来
-eDrill.insertAdjacentHTML('afterend', '<button class="entry in x" id="eClinic" type="button" hidden><span class="e-name" id="eClinicName">错\u2060题诊\u2060所</span><span class="e-meta"><span class="read" id="eClinicA"></span></span></button>');
+eDrill.insertAdjacentHTML('afterend', '<button class="entry in x" id="eClinic" type="button" hidden><span class="e-name" id="eClinicName"><span class="nw">错题</span><span class="nw">诊所</span></span><span class="e-meta"><span class="read" id="eClinicA"></span></span></button>');
 moreBtn.insertAdjacentHTML('beforebegin', '<button class="btn" id="toClinic" type="button" hidden></button>');
 const eClinic = $('eClinic'), toClinicBtn = $('toClinic');
 
@@ -419,7 +419,7 @@ function speakQ(rate) {
 /* ---------- 事件横幅：进场、停留、退场，任何输入都能跳过 ---------- */
 let bAnims = [], bTimers = [];
 function skipBanner() { bTimers.forEach(clearTimeout); bTimers = []; bAnims.forEach(a => a.cancel()); bAnims = []; }
-// e：{t 标题, ja, zh, acc 'hot'|'ok', tag 读数, roll 会变的读数 [前缀, 旧值, 新值, 后缀], seal 四字印章, short 短横幅, clip 配音名, chime 响哪一段奖励音：'levelup' 升级、'combo' 连对}
+// e：{t 标题, tHtml 标题的写死的 HTML（只有诊所横幅用，有它就不用 t）, ja, zh, acc 'hot'|'ok', tag 读数, roll 会变的读数 [前缀, 旧值, 新值, 后缀], seal 四字印章, short 短横幅, clip 配音名, chime 响哪一段奖励音：'levelup' 升级、'combo' 连对}
 function fire(e) {
   skipBanner();
   const acc = e.acc || 'hot';
@@ -427,7 +427,8 @@ function fire(e) {
   banner.style.setProperty('--acc', `var(--${acc})`);
   banner.style.setProperty('--acc2', `var(--${acc}2)`);
   banner.style.setProperty('--on', `var(--on-${acc})`);
-  bTitle.textContent = e.t || ''; bJa.textContent = e.ja || ''; bJa.hidden = !e.ja;
+  if (e.tHtml) bTitle.innerHTML = e.tHtml; else bTitle.textContent = e.t || '';   // tHtml 只有诊所横幅用，是写死的字
+  bJa.textContent = e.ja || ''; bJa.hidden = !e.ja;
   if (e.roll && String(e.roll[1]) !== String(e.roll[2])) {   // 读数先显示旧值，落定约 0.35 秒后当面变成新值
     const [pre, from, to, post] = e.roll, n = document.createElement('b');
     n.className = 'n'; n.textContent = from;
@@ -863,8 +864,10 @@ let mode = 'day', group = null, dayPlan = plan, daySess = null, drillRound = 0, 
 let clinicRun = null;   // 错题诊所这一趟：{items, idx, step, curKind, results, done}。step 为真：现在看的学习页是诊所自己打开的那一道
 const inDrill = () => mode === 'drill' || mode === 'custom' || mode === 'focus';
 // 正在看诊所自己打开的那一道的学习页（或从它点进去的页）：确认键是「练这一道」，返回回主界面。做题时从上一题那一条进的学习页不算，照旧
-// 诊所打开那一下的横幅标题。「错题诊所」四个字之间夹不占宽的连字符（U+2060），窄屏折行只折在冒号后面，不会把「错题」「诊所」拆开
-const CLINIC_BANNER = '隐藏关卡：错\u2060题\u2060诊\u2060所';
+// 诊所打开那一下的横幅标题。CLINIC_BANNER 是纯文字（自检比它）；CLINIC_BANNER_HTML 是写死的同一句，「错题诊所」包在 .nw 里，窄屏折行只折在冒号后面
+// 只有这一个横幅用 tHtml，里面只放写死的字，不拼题库或作答里的内容
+const CLINIC_BANNER = '隐藏关卡：错题诊所';
+const CLINIC_BANNER_HTML = '隐藏关卡：<span class="nw">错题诊所</span>';
 const inClinicStep = () => mode === 'clinic' && !!clinicRun && !clinicRun.done && !!clinicRun.step;
 const clinicKind = () => (mode === 'clinic' && clinicRun ? clinicRun.curKind : null);
 const focusKind = it => (mode === 'focusPick' && group && group.kinds && it ? group.kinds[it.id] || 'normal' : null);
@@ -1585,7 +1588,7 @@ function answer(given, dk = false) {
   }
   fall();
   sayLead();   // 上面没有哪句台词把它带着念出来（答对又没有横幅）：单独念
-  if (clinicOpened) fire({t: CLINIC_BANNER, ja: '', acc: 'hot', tag: `${clNow.items.length} 道`, short: true, silent: true});
+  if (clinicOpened) fire({t: CLINIC_BANNER, tHtml: CLINIC_BANNER_HTML, ja: '', acc: 'hot', tag: `${clNow.items.length} 道`, short: true, silent: true});
   nextBtn.textContent = '下一题'; nextBtn.hidden = false;
   cur.given = rec.ans; showFlag(it);
   // 答对自动下一题。正确的说法还在念，就等它念完。
@@ -2349,8 +2352,8 @@ function renderHome() {
   if (left) { $('ePlaceA').textContent = `还剩 ${left} 个词`; $('ePlaceB').textContent = `一组 ${Math.min(left, Math.max(1, Math.floor(cfg.engine.placeSize) || 40))} 个`; }
   if (dr) { const q = queueOf(Core.drillState(dr.plan, log, today)); $('eDrillA').textContent = `${dr.left} 题`; $('eDrillB').textContent = `约 ${Core.minutesFor(q)} 分钟`; }
   // 入口照摸底、加练的写法：标题只写名字（窄格子里不折成三行），道数放到下面那行。结算那一行的按钮照旧写「错题诊所 · N 道」
-  // 窄格子（缩放 1.5 下和摸底并排）里折行：词中间夹不占宽的连字符（U+2060），名字只折成「错题 / 诊所」，下面那行只在「·」和「，」后面折，不剩一个字的行
-  if (cl.open) $('eClinicA').textContent = `${cl.items.length} 道 · 先\u2060看\u2060讲\u2060解，再\u2060练\u2060一\u2060道`;
+  // 窄格子（缩放 1.5 下和摸底并排）里折行：几段各包一个 .nw，名字只折成「错题 / 诊所」，下面那行只在「·」和「，」后面折，不剩一个字的行。插进去的只有道数（数字）
+  if (cl.open) $('eClinicA').innerHTML = `<span class="nw">${cl.items.length} 道 ·</span> <span class="nw">先看讲解，</span><span class="nw">再练一道</span>`;
   const extras = [left ? ePlace : null, dr ? eDrill : null, cl.open ? eClinic : null].filter(Boolean);
   for (const b of [ePlace, eDrill, eClinic]) b.classList.remove('solo');
   if (extras.length === 1) extras[0].classList.add('solo');
@@ -3234,7 +3237,6 @@ async function selfTest() {
     };   // 中途抛错时也看得到前面哪几项没过
     // 主界面的版面：.home 里的东西（今天的课表、各个入口）不超出 .home，下面的选时间、最该回头看的不和它们相叠。不管露出几个入口都查。
     // 先把进场动画（下移 14px、一个接一个）收到终点再量。没毛病返回空字符串，有毛病返回量到的数
-    const noWJ = t => String(t).replace(/\u2060/g, '');   // 去掉防折行用的 U+2060 再比文字
     const homeFit = () => {
       VIEWS.home.getAnimations({subtree: true}).forEach(an => an.finish());
       const homeEl = entriesEl.parentElement, hr = homeEl.getBoundingClientRect();
@@ -5352,7 +5354,7 @@ async function selfTest() {
           const sfxFrom = (document.body.dataset.sfxLog || '').length;
           ansItem(true);
           const st3 = clinicNow();
-          const bannerOk = bTitle.textContent === CLINIC_BANNER && bJa.hidden && bJa.textContent === '' && bTag.textContent === '2 道';
+          const bannerOk = bTitle.textContent === CLINIC_BANNER && !bTitle.textContent.includes('\u2060') && bTitle.querySelector('.nw')?.textContent === '错题诊所' && bJa.hidden && bJa.textContent === '' && bTag.textContent === '2 道';
           // 声音是「换阶段」那一声（面板打开：riser + impact + tail），没有奖励音；只有录好的音效读齐了（el）才看得到放了哪个文件
           const sfx3 = (document.body.dataset.sfxLog || '').slice(sfxFrom);
           const soundOk = document.body.dataset.sfx !== 'el' || (sfx3.includes('riser@') && sfx3.includes('impact@') && !/levelup@|combo@|fanfare@/.test(sfx3));
@@ -5360,7 +5362,9 @@ async function selfTest() {
             `wrongs=${st3.wrongs} open=${st3.open} n=${st3.items.length} title=${bTitle.textContent} jaHidden=${bJa.hidden} tag=${bTag.textContent} sfx=${document.body.dataset.sfx} ${sfx3.slice(0, 160)}`);
           click(nextBtn); await tick(20);
           await toHome(back);
-          const homeEntryOk = !eClinic.hidden && noWJ($('eClinicName').textContent) === '错题诊所' && noWJ($('eClinicA').textContent) === '2 道 · 先看讲解，再练一道';
+          const homeEntryOk = !eClinic.hidden && $('eClinicName').textContent === '错题诊所' && $('eClinicA').textContent === '2 道 · 先看讲解，再练一道';
+          // 防折行只靠 .nw，入口的文字里不夹不占宽的连字符（U+2060），复制出来、读屏读出来都是干净的字（横幅标题在上面 cl-wrong-3-banner 里查）
+          ck('cl-no-u2060', !eClinic.textContent.includes('\u2060') && eClinic.textContent.includes('错题诊所') && eClinic.textContent.includes('先看讲解'), JSON.stringify(eClinic.textContent));
           ck('cl-home-entry-2', homeEntryOk, `hidden=${eClinic.hidden} name=${$('eClinicName').textContent} meta=${$('eClinicA').textContent}`);
           { const bad = homeFit(); ck('cl-home-2-fit', !bad, bad); }   // 课表做到一半、诊所刚开（摸底、诊所两个入口）
           // 地图上永远没有错题诊所入口
@@ -5396,7 +5400,7 @@ async function selfTest() {
           press('Escape'); await tick(OUT_MS + 60);
           const afterEsc = clinicNow();
           ck('cl-esc-progress', view === 'home' && mode === 'day' && afterEsc.open && afterEsc.items.length === 1 &&
-            afterEsc.items[0].id === leechNotDue.id && !eClinic.hidden && noWJ($('eClinicName').textContent) === '错题诊所' && noWJ($('eClinicA').textContent) === '1 道 · 先看讲解，再练一道',
+            afterEsc.items[0].id === leechNotDue.id && !eClinic.hidden && $('eClinicName').textContent === '错题诊所' && $('eClinicA').textContent === '1 道 · 先看讲解，再练一道',
             `view=${view} n=${afterEsc.items.length} name=${$('eClinicName').textContent} meta=${$('eClinicA').textContent}`);
           // 做完今天课表到达结算 -> 结算出现入口「错题诊所 · 1 道」；点它进第二道
           await startVia(tCard, '今天的课表');
