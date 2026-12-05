@@ -29,12 +29,6 @@
     <div class="hd" data-v="learn" hidden><p class="stepno"><b class="s-name" id="lName">知识点</b><span class="read" id="lHdr"></span></p></div>
     <div class="hd" data-v="progress" hidden><p class="stepno"><b class="s-name">我的进步</b></p></div>
 
-    <div class="hd rd" data-v="play" hidden>
-      <div class="stat"><span class="k" id="kDone">今日进度</span><span class="vrow"><span class="v" id="vDone"><b class="n" id="nDone">0</b>/<span id="nTotal">0</span></span><span class="delta" id="dDone" hidden></span></span><i class="bar"><b id="barDone"></b></i></div>
-      <div class="stat"><span class="k">连对</span><span class="vrow"><span class="v" id="vCombo"><b class="n" id="nCombo">0</b></span><span class="delta" id="dCombo" hidden></span></span></div>
-      <div class="stat"><span class="k">连续天数</span><span class="v" id="vStreak">0</span></div>
-      <div class="stat"><span class="k" id="kDays">距离考试</span><span class="v" id="vDays">0</span></div>
-    </div>
     <div class="hd hd-r" data-v="play" hidden>
       <div class="tools">
         <span class="read" id="voiceName"></span>
@@ -146,11 +140,6 @@
       <div class="stage">
         <nav class="phases" aria-label="阶段"><ol id="phases"></ol><i class="ind" id="ind"></i></nav>
         <section class="q" id="q" aria-live="polite">
-          <aside class="voice" id="voice" aria-live="polite">
-            <span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-            <div class="lines" id="vLines"><p class="ja" lang="ja" id="vJa"></p><p class="zh" id="vZh"></p></div>
-            <button class="vprev" id="vPrev" type="button" hidden></button>
-          </aside>
           <div class="q-meta"><span class="tag" id="qTag" hidden></span><span class="q-src" id="qNo"></span></div>
           <p class="q-text" id="qText"></p>
           <p class="q-hint" id="qHint"></p>
@@ -193,6 +182,21 @@
             <button class="btn" id="next" type="button" hidden>下一题</button>
           </div>
         </section>
+        <!-- 右栏（电脑宽度，版面 7a）：读数、这道题的知识点卡、上一题（台词也在这一条里）。手机宽度（乙）里这一栏拆开：读数在阶段条上面，知识点卡和上一题在题目卡下面 -->
+        <div class="rail" id="rail">
+          <div class="rd" id="rd">
+            <div class="stat"><span class="k"><span class="kl" id="kDone">今日进度</span><span class="ks" id="kDoneS">今日</span></span><span class="vrow"><span class="v" id="vDone"><b class="n" id="nDone">0</b>/<span id="nTotal">0</span></span><span class="delta" id="dDone" hidden></span></span><i class="bar"><b id="barDone"></b></i></div>
+            <div class="stat"><span class="k">连对</span><span class="vrow"><span class="v" id="vCombo"><b class="n" id="nCombo">0</b></span><span class="delta" id="dCombo" hidden></span></span></div>
+            <div class="stat"><span class="k"><span class="kl">连续天数</span><span class="ks">连续</span></span><span class="v" id="vStreak">0</span></div>
+            <div class="stat"><span class="k"><span class="kl" id="kDays">距离考试</span><span class="ks">考试</span></span><span class="v" id="vDays">0</span></div>
+          </div>
+          <section class="pcard" id="pCard" aria-label="这道题的知识点" hidden></section>
+          <aside class="voice" id="voice" aria-live="polite">
+            <span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+            <div class="lines" id="vLines"><p class="ja" lang="ja" id="vJa"></p><p class="zh" id="vZh"></p></div>
+            <button class="vprev" id="vPrev" type="button" hidden></button>
+          </aside>
+        </div>
       </div>
     </section>
   </main>

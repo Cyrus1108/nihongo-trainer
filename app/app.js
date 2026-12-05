@@ -356,6 +356,7 @@ function prevHTML(r) {
 }
 function clearSub() {   // 台词收起：有上一题就换成上一题，没有就空着
   clearTimeout(subT); subT = 0;
+  clearTimeout(voiceT); voiceT = 0; voice.classList.remove('on');   // 音柱跟着收：不然字收了、音柱还在跳，框里只剩音柱
   vJa.textContent = ''; vZh.textContent = '';
   const html = prevRec ? prevHTML(prevRec) : '';
   const was = vPrev.hidden ? '' : vPrev.innerHTML;
@@ -1207,6 +1208,7 @@ function startClinicItem() {
 // 做到一半回主界面：作答都已经存了，进度不丢；再进来时今天的课表接着做，摸底、加练接着那一组，自选练习挑没做过的，错题诊所跳过已做过的
 function goHome() {
   clearTimeout(advT); hush(); stopAnnounce(); skipBanner(); stopCount(); disarmDk();
+  clearTimeout(voiceT); voiceT = 0; voice.classList.remove('on');   // 声音已经停了，音柱别带进下一组
   if (mode !== 'day') { mode = 'day'; group = null; clinicRun = null; recompute(); }
   cur = null; locked = false; lastPhase = null;
   nav('home', {dir: -1});
@@ -1268,13 +1270,40 @@ addEventListener('beforeunload', e => { if (pending.length) { e.preventDefault()
 function renderTop(live) {   // live：这次变化是刚答的一题引起的，数字滚动；打开页面、加练时直接写上
   const set = live ? setNum : put;
   $('kDone').textContent = mode === 'day' ? '今日进度' : '这一组';   // 做摸底、加练时顶上显示这一组的进度
+  $('kDoneS').textContent = mode === 'day' ? '今日' : '这一组';     // 手机宽度（版面乙）用的短标签
   set(nDone, sess.cleared); put(nTotal, sess.total);
   barDone.style.transform = `scaleX(${sess.total ? sess.cleared / sess.total : 0})`;
   set(nCombo, sess.combo); vCombo.classList.toggle('lit', sess.combo > 0);
   vStreak.textContent = Core.streak(log, today);
   vDays.textContent = Math.max(0, Core.dayDiff(today, cfg.examDate));
   kDays.textContent = cfg.examDateTentative ? '距离考试（暂定）' : '距离考试';
+  renderPCard();   // 答完那一题（answer 里先 locked 再调这里）知识点卡换成答完的样子，等级和进度也跟着更新
 }
+/* 做题页的知识点卡（2026-12-05 版面 7a、乙）：这道题属于哪个知识点，分组名、等级、进度。
+   答之前不剧透：只写分组名、等级、级别和进度，不写读音、意思、答案，也不出去学习页的链接（学习页的名字可能就是答案）。
+   答完（locked）多一块：单词写读法和意思，别的写知识点名；再出「学「…」」，和「上一题」走同一个 openPage，带着这一题的作答置顶。 */
+const pCardEl = $('pCard');
+function renderPCard() {
+  const it = cur && cur.item, p = it && pointById.get(it.points[0]);
+  if (!p) { pCardEl.hidden = true; pCardEl.innerHTML = ''; return; }
+  const s = stats.get(p.id), lv = s ? s.level : 1, pg = pageOf(it), word = pg.kind === 'w', done = locked;
+  let note = '';
+  if (done && word) {
+    const f = wordFacts(pg.id);
+    note = `<b lang="ja">${esc(pg.id)}${f.read ? `（${esc(f.read)}）` : ''}</b>${f.mean ? `<span class="k" lang="zh-Hans">${esc(f.mean)}</span>` : ''}`;
+  } else if (done) note = `<b lang="zh-Hans">${esc(p.name)}</b>`;
+  pCardEl.innerHTML = `<div class="pk-hd"><span class="pk-lv lv${lv}">L${lv}</span><span class="k">${word ? '当前词条' : '当前知识点'}</span><span class="read">${esc(p.level || '')}</span></div>
+    <strong class="pk-t">${esc(p.group || p.name)}</strong>
+    <i class="pk-bar"><b style="transform:scaleX(${s ? Core.levelProgress(s.m) : 0})"></b></i>${note ? `<div class="pk-note">${note}</div>` : ''}${
+    // 去学习页的链接答完才出：答前点进去就看得到答案，回来再答照样算第一次答对（2026-12-05 协调者定的）
+    done ? `<button class="pk-go" type="button"><span>学「${pageNameHTML(pg)}」</span><span aria-hidden="true">→</span></button>` : ''}`;
+  pCardEl.dataset.item = it.id; pCardEl.dataset.done = done ? '1' : '';
+  pCardEl.hidden = false;
+}
+pCardEl.addEventListener('click', e => {
+  if (!e.target.closest('.pk-go') || !cur || !locked || cur.item.id !== pCardEl.dataset.item) return;
+  openPage(pageOf(cur.item), lastAns && lastAns.id === cur.item.id ? lastAns : undefined);
+});
 /* 阶段条（2026-11-13 夜里照他画的改成三段）：做完的阶段靠左排，正在做的占中间一段、带「做了几题/共几题」和一条进度，还没到的排在右边。
    每个阶段一个颜色（热身黄、单词粉、文法紫、听力蓝、结算用底色的反色，绿色和橙红留给对错）。
    底色是当前那一格自己的，不再另外放一块色块去对齐：那样错位过两次，盖住了下一个阶段的名字，原因一直没找到。
@@ -1451,7 +1480,7 @@ function showCurrent() {
   locked = false; cur = null;
   prevRec = lastAns; autoAdv = false;
   if (!voice.classList.contains('on') && !subT) clearSub();   // 台词还在念、或者念完还在留着：等它自己换回上一题
-  renderPhases(); renderCards();
+  renderPhases(); renderCards(); renderPCard();   // cur 还是空的：结算、题库空时知识点卡收起
   if (!content.items.length) return message('题库是空的', 'content 文件夹里还没有题目。');
   if (sess.cur === -1) return mode === 'day' ? showSummary() : showGroupSummary();
   const ph = sess.phases[sess.cur], it = ph.queue[0];
@@ -1488,6 +1517,7 @@ function showCurrent() {
     enter([qText, qHint, inForm, dkRow]);
     if (view === 'play' && !launching) inBox.focus({preventScroll: true});
   }
+  renderPCard();   // 这一题没答时的知识点卡
 }
 // 题目真正露出来的那一刻：从这时起算用时（ms），听力题这时才自动播放
 function armQ() {
@@ -3120,8 +3150,50 @@ async function selfTest() {
       else used.read++;
     };
     let n = 0, wrongChoice = false, wrongTyped = false, digitIgnored = null, saveFail = null, slowItem = null, flaggedItem = null;
+    // 版面 7a、乙（2026-12-05）：每道题答之前，知识点卡上不能有这道题的读音、意思、答案；答完要有答完的那一块。
+    // 位置在第一次碰到的题上量一次：7a 量阶段条和题目卡同宽、右栏上沿和阶段条齐、右栏从上到下的先后；乙量读数在一行、知识点卡在题目卡和上一题之间
+    const lay = {bad: [], pre: 0, post: 0, pos: null, gPre: 0, gPost: 0, cPre: 0, cPost: 0, cPos: []};   // gPre、gPost：摸底、加练、自选、专注那几组（runGroup）里查过几次
+    const layPre = it => {
+      const p = pointById.get(it.points[0]); if (!p) return;
+      lay.pre++;
+      const pg = pageOf(it), word = pg.kind === 'w', t = pCardEl.textContent;
+      if (pCardEl.hidden || pCardEl.dataset.item !== it.id || pCardEl.dataset.done || pCardEl.querySelector('.pk-note')) { lay.bad.push(`${it.id} 答前卡片不对`); return; }
+      if (pCardEl.querySelector('.pk-go, a, button')) lay.bad.push(`${it.id} 答前卡片里有去学习页的链接`);
+      // 卡片上本来就写着的字（分组名、级别）里碰巧含着答案的，不算
+      const allowed = `${p.group || p.name}${p.level || ''}`;
+      const f = word ? wordFacts(pg.id) : {read: '', mean: ''};
+      for (const x of [it.answer, f.read, f.mean, readingOf(it)]) if (x && [...x].length >= 2 && t.includes(x) && !allowed.includes(x)) lay.bad.push(`${it.id} 答前露出「${x}」`);
+    };
+    const layPost = it => {
+      if (!pointById.get(it.points[0])) return;
+      lay.post++;
+      if (pCardEl.hidden || pCardEl.dataset.item !== it.id || pCardEl.dataset.done !== '1' || !pCardEl.querySelector('.pk-note')) lay.bad.push(`${it.id} 答后没有答完的那一块`);
+      if (!pCardEl.querySelector('.pk-go')) lay.bad.push(`${it.id} 答后卡片里没有去学习页的链接`);
+    };
+    const layPos = () => {
+      const r = el => el.getBoundingClientRect(), ph = r(phasesEl.parentElement), q = r(qBox), rd = r($('rd')), pc = r(pCardEl), vo = r(voice);
+      const wide = innerWidth > 760, near = (a, b) => Math.abs(a - b) < 2, o = {w: innerWidth, wide};
+      const vOk = getComputedStyle(voice).display === 'none' || pc.bottom <= vo.top + 1;   // 没有上一题也没有台词时那一条不出（错题诊所每一道都是这样），不比它的位置
+      if (wide) {
+        const rail = r($('rail'));
+        o.sameW = near(ph.width, q.width) && near(ph.left, q.left);
+        o.railTop = near(rail.top, ph.top);
+        o.order = rd.bottom <= pc.top + 1 && vOk && rail.left >= q.right;
+        o.detail = `ph ${Math.round(ph.left)}+${Math.round(ph.width)} q ${Math.round(q.left)}+${Math.round(q.width)} rail ${Math.round(rail.top)} ph ${Math.round(ph.top)} rd ${Math.round(rd.top)} pc ${Math.round(pc.top)} v ${Math.round(vo.top)}`;
+      } else {
+        const st = $$('.stat', $('rd')).map(r);
+        o.oneRow = st.length === 4 && Math.max(...st.map(b => b.top)) < Math.min(...st.map(b => b.bottom)) && rd.bottom <= ph.top + 1;
+        o.order = q.bottom <= pc.top + 1 && vOk;
+        o.detail = `rd ${Math.round(rd.top)}-${Math.round(rd.bottom)} ph ${Math.round(ph.top)} q -${Math.round(q.bottom)} pc ${Math.round(pc.top)}-${Math.round(pc.bottom)} v ${Math.round(vo.top)} stats ${st.map(b => Math.round(b.top)).join('/')}`;
+      }
+      o.noOverflow = document.documentElement.scrollWidth <= innerWidth + 1;
+      o.ok = o.noOverflow && (wide ? o.sameW && o.railTop && o.order : o.oneRow && o.order);
+      return o;
+    };
     const step = async () => {
       const it = cur.item, before = log.length;
+      layPre(it);
+      if (!lay.pos && mode === 'day' && !launching && n >= 1) lay.pos = layPos();
       delete document.body.dataset.read;
       if (it.skill === 'listening') {
         if (listenEl.hidden) throw new Error('听力题没有显示播放按钮');
@@ -3170,6 +3242,7 @@ async function selfTest() {
         if (!wrongTyped) {
           wrongTyped = true; inBox.value = 'まちがい'; inForm.requestSubmit();
           if (qWhy.hidden || !inBox.classList.contains('no')) throw new Error('输入题答错后的显示不对');
+          layPost(it);   // 这一支提前 return，答完的知识点卡在这里查
           if (!prevKeyDone.readonly && mode === 'day' && prevRec) await checkReadonlyKey();
           else inForm.requestSubmit();
           used.enter++; n++; return;          // 答错后在输入框里按回车，应该进下一题
@@ -3178,6 +3251,7 @@ async function selfTest() {
       }
       if (log.length !== before + 1) throw new Error(`第 ${n + 1} 步没有记下作答`);
       checkRead(it);
+      layPost(it);
       if (it.skill === 'listening' && qScript.hidden) throw new Error('听力题答完没有显示原文');
       if (it.skill === 'listening') {   // 句子的题带 furi：原文上要有注音，去掉读音以后一个字不差；单个词的题不注（2026-11-15）
         const b = qScript.querySelector('b'), c = b.cloneNode(true);
@@ -3219,9 +3293,12 @@ async function selfTest() {
         if (it.skill === 'listening') click(playBtn);
         const wrong = wrongFirst && k === 0;
         delete document.body.dataset.read;
+        const p0 = lay.pre, q0 = lay.post;
+        layPre(it);   // 知识点卡：答之前不剧透、没有去学习页的链接；答完有
         if (it.type === 'choice') click($$('.opt').find(b => (b.dataset.v === it.answer) !== wrong));
         else { inBox.value = wrong ? 'まちがい' : it.accept[0]; inForm.requestSubmit(); }
         checkRead(it);   // 摸底、加练答完也要念一遍读法
+        layPost(it); lay.gPre += lay.pre - p0; lay.gPost += lay.post - q0;
         if (nextBtn.hidden) throw new Error('答完没有「下一题」');
         if (kind === 'place' && wrong && qWhy.hidden) throw new Error('摸底答错后没显示答案');
         click(nextBtn);
@@ -4023,6 +4100,9 @@ async function selfTest() {
     await settle();
     await tick(900);   // 等最后一次数字滚动和结算计数走完
     // 顶栏显示的数和实际的一样；结算第一行数到了做完的题数
+    // 版面 7a、乙：位置量过一次、每道题答前不剧透答后有那一块
+    out.layout = {pos: lay.pos, pre: lay.pre, post: lay.post, bad: lay.bad.slice(0, 8)};
+    ck('layout', !!lay.pos && lay.pos.ok && lay.pre > 0 && lay.post > 0 && !lay.bad.length, JSON.stringify(out.layout).slice(0, 400));
     out.topOk = vDone.textContent === `${sess.cleared}/${sess.total}` && nCombo.textContent === String(sess.combo);
     out.sumOk = !sumEl.hidden && sumEl.firstChild.firstChild.textContent === String(sess.distinct) && !toHomeBtn.hidden && curText() === '结算';
     Object.assign(out, {done: sess.done, cleared: sess.cleared, planned: plan.total, answered: sess.answered, wrong: sess.wrongItems.length, summary: !sumEl.hidden});
@@ -5329,6 +5409,14 @@ async function selfTest() {
           log = seedLog.slice(); pickRecs = log; extra = 0; dayMin = 0; summaryFired = false; answeredThisVisit = false;
           mode = 'day'; group = null; clinicRun = null;
           recompute(); renderHome();
+          // 诊所的做题页也照 7a、乙排：答前知识点卡不剧透、没有链接，答完有；每一道量一次位置
+          const clLay = async wrong => {
+            const it = cur.item, p0 = lay.pre, q0 = lay.post;
+            layPre(it); const pos = layPos(); lay.cPos.push(pos);
+            if (!pos.ok) lay.bad.push(`${it.id} 诊所做题页版面不对：${pos.detail}`);
+            ansItem(wrong); await tick(20);
+            layPost(it); lay.cPre += lay.pre - p0; lay.cPost += lay.post - q0;
+          };
           const st0 = clinicNow();
           ck('cl-seed', !!leechDue && !!leechNotDue && otherNonLeech.length === 2 && !st0.open && st0.wrongs === 0 && eClinic.hidden,
             `due=${leechDue?.id} notDue=${leechNotDue?.id} open=${st0.open} hidden=${eClinic.hidden}`);
@@ -5386,7 +5474,7 @@ async function selfTest() {
           click(go); await tick(40);
           const ask1Ok = view === 'play' && mode === 'clinic' && cur && cur.item.id === leechDue.id;
           ck('cl-ask-first', ask1Ok, `view=${view} mode=${mode} cur=${cur?.item?.id}`);
-          ansItem(true); await tick(20);
+          await clLay(true);
           await settle();
           const rec1 = postedRecs[recFrom1];
           const rec1Ok = !!rec1 && rec1.item === leechDue.id && rec1.ok === false && rec1.drill === undefined && rec1.place === undefined && !qWhy.hidden && !nextBtn.hidden;
@@ -5422,7 +5510,7 @@ async function selfTest() {
           const recFrom2 = postedRecs.length;
           click(go); await tick(40);
           ck('cl-ask-second', view === 'play' && mode === 'clinic' && cur && cur.item.id === leechNotDue.id, `cur=${cur?.item?.id}`);
-          ansItem(false); await tick(20);
+          await clLay(false);
           await settle();
           const rec2 = postedRecs[recFrom2];
           ck('cl-second-drill-rec', !!rec2 && rec2.item === leechNotDue.id && rec2.ok === true && rec2.drill === 1 && rec2.place === undefined, JSON.stringify(rec2));
@@ -5455,6 +5543,9 @@ async function selfTest() {
       }
     }
     ck('prev-key-ran', prevKeyDone.none && prevKeyDone.main && prevKeyDone.input && prevKeyDone.readonly && prevKeyDone.readonlyEdit && prevKeyDone.readonlyListen && prevKeyDone.pend && prevKeyDone.listen && prevKeyDone.mapLearn, JSON.stringify(prevKeyDone));
+    // 知识点卡在 runGroup 那几组里也查过（加练、自选、专注排在上面 layout 那一项之后，要在这里再看一次）
+    out.layoutGroups = {pre: lay.gPre, post: lay.gPost, clinic: {pre: lay.cPre, post: lay.cPost, pos: lay.cPos.map(o => o.ok)}, bad: lay.bad.slice(0, 8)};
+    ck('layout-groups', lay.gPre > 0 && lay.gPost > 0 && !lay.bad.length && (!out.clinic || lay.cPre === 2 && lay.cPost === 2 && lay.cPos.every(o => o.ok)), JSON.stringify(out.layoutGroups).slice(0, 400));
     if (fails.length) out.fails = fails;
     out.ok = out.done && out.cleared === out.planned && out.firstRound === out.total && used.click > 0 && used.key > 0 && used.form > 0 && used.nextBtn > 0 && used.enter > 0 && used.listen > 0 && out.listenLogged && out.topOk && out.sumOk && out.flagOk && used.down > 0 && planShown &&
       wrongChoice && wrongTyped && digitIgnored === true && saveFail === true && out.onDisk && out.pending === 0 && out.wrong === 2 && out.mapShown &&

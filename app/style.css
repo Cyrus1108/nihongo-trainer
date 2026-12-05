@@ -79,17 +79,10 @@ ol,ul{list-style:none}
 .bar{display:block;height:6px;background:var(--line);overflow:hidden}
 .bar b{display:block;height:100%;background:linear-gradient(90deg,var(--ok),var(--ok2));transform-origin:left;transform:scaleX(0);transition:transform .5s var(--ease)}
 .tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-/* 做题页顶上的读数带（2026-11-15 他要的：更小、更紧凑）：标签是读数那一档的灰字，数字是正文那一档加粗的等宽数字，一行排开。
-   读数之间留 56px：连对断掉时的「-N」贴在数字右边，落在这段空里，三位数（-100）也不压到下一个读数 */
-.hdr:has(>.rd:not([hidden])){min-height:44px}
-.hd.rd{align-self:flex-start;align-items:center;min-height:44px;gap:4px 56px}
-.rd .stat{flex:none;display:flex;align-items:baseline;gap:8px;min-width:0}
-.rd .stat .v{font:700 var(--fs-body)/1.5 var(--mono);font-variant-numeric:tabular-nums;transform-origin:left center}
-.rd .k{white-space:nowrap}
-.rd .delta{top:2px}
-.rd .bar{position:absolute;left:0;right:0;bottom:-5px;height:3px}
+/* 做题页的顶栏只留返回、语音名和两个开关（2026-12-05 版面 7a、乙）。读数挪到了做题页里（.rd，样子在文件末尾「做题页的版面」） */
+.hdr:has(>.hd-r[data-v=play]:not([hidden])){min-height:44px}
 .hd-r[data-v=play]{align-self:center}
-.rd ~ .hd-r .tools{flex-wrap:nowrap;min-width:0}
+.hd-r[data-v=play] .tools{flex-wrap:nowrap;min-width:0}
 #voiceName{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* 音效、语音的开关：小的图标按钮，透明底、没有边框（2026-11-15 他要的，原来开着是深色实心底）。
    开着是实心的图标；关着是空心的图标，加一道斜线 */
@@ -227,7 +220,7 @@ button{font:inherit;color:inherit}
 
 /* 语音字幕 */
 /* 字幕贴在题目卡最上面一条（2026-11-14 他在样张里选的）：日语、中文各一行，空着也留这两行的高度，台词来了不推动题目 */
-.voice{display:flex;align-items:stretch;margin:-22px -22px 0;min-width:0;min-height:calc(var(--fs-body)*3.5 + 18px);background:var(--panel2);border-bottom:1px solid var(--line)}
+.voice{display:flex;align-items:stretch;min-width:0;min-height:calc(var(--fs-body)*3.5 + 18px);background:var(--panel);border:1px solid var(--line)}
 .bars{display:flex;gap:3px;align-items:center;flex:none;padding:0 14px;background:var(--hot)}
 .bars i{width:3px;height:22px;background:var(--on-fill);transform:scaleY(.2)}
 .voice.on .bars i{animation:bar .45s ease-in-out infinite alternate}
@@ -239,7 +232,7 @@ button{font:inherit;color:inherit}
 .voice .zh{color:var(--dim)}
 /* 没有台词时，字幕条显示上一题（2026-11-14 他定的）：左边一块写对错，右边两行是题干和答案、去它的学习页。整条都能点 */
 .vprev{display:flex;align-items:stretch;flex:1;min-width:0;padding:0;border:0;background:transparent;text-align:left;cursor:pointer;transition:background-color .12s}
-.vprev:hover{background:var(--panel)}
+.vprev:hover{background:var(--panel2)}
 .vprev:active .pv-l{transform:scale(.98)}
 .vprev .mk{flex:none;display:flex;align-items:center;justify-content:center;width:52px;font:700 var(--fs-body)/1 var(--ja);background:var(--ok);color:var(--on-ok)}
 .vprev .mk.no{background:var(--no);color:#fff}
@@ -363,13 +356,13 @@ b.a{font-weight:700;color:var(--hot2)}
 
 /* 卡牌 */
 /* 知识点卡片：做题时收起，结算时放在结算卡右边那一块（2026-11-14 他定的）。结算时题目卡分两栏：左边是标题和几个数，右边是卡片 */
-.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;align-content:start;overflow-y:auto;max-height:440px;min-width:0;padding:2px}
-.q.end{grid-template-columns:minmax(0,20em) minmax(0,1fr);grid-template-rows:auto auto auto auto minmax(0,1fr) auto;column-gap:28px;grid-template-areas:"v v" "m m" "t c" "s c" "w c" "f f"}
-.q.end.has-prog{grid-template-rows:auto auto auto auto minmax(0,1fr) auto auto;grid-template-areas:"v v" "m m" "t c" "s c" "w c" "p p" "f f"}
-.q.end>.voice{grid-area:v}.q.end>.q-meta{grid-area:m}.q.end>.q-text{grid-area:t}.q.end>.sum{grid-area:s}.q.end>.weak{grid-area:w}.q.end>.endside{grid-area:c}.q.end.has-prog>.endprog{grid-area:p}.q.end>.q-foot{grid-area:f}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(150px,100%),1fr));gap:10px;align-content:start;overflow-y:auto;max-height:440px;min-width:0;padding:2px}
+.q.end{grid-template-columns:minmax(0,20em) minmax(0,1fr);grid-template-rows:auto auto auto minmax(0,1fr) auto;column-gap:28px;grid-template-areas:"m m" "t c" "s c" "w c" "f f"}
+.q.end.has-prog{grid-template-rows:auto auto auto minmax(0,1fr) auto auto;grid-template-areas:"m m" "t c" "s c" "w c" "p p" "f f"}
+.q.end>.q-meta{grid-area:m}.q.end>.q-text{grid-area:t}.q.end>.sum{grid-area:s}.q.end>.weak{grid-area:w}.q.end>.endside{grid-area:c}.q.end.has-prog>.endprog{grid-area:p}.q.end>.q-foot{grid-area:f}
 .q.end>.q-hint{display:none}
 .card .up{font:700 var(--fs-read)/1.4 var(--zh);background:var(--on);color:var(--c);padding:1px 8px;margin-left:auto}
-@media (max-width:760px){.q.end{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-template-areas:"v" "m" "t" "s" "w" "c" "f"}.q.end.has-prog{grid-template-rows:none;grid-template-areas:"v" "m" "t" "s" "w" "c" "p" "f"}.cards{max-height:none}}
+@media (max-width:760px){.q.end{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-template-areas:"m" "t" "s" "w" "c" "f"}.q.end.has-prog{grid-template-rows:none;grid-template-areas:"m" "t" "s" "w" "c" "p" "f"}.cards{max-height:none}}
 
 /* 乙：今天课表结算页的「这周的长进」（照 style-sample/progress.html，跨两栏排在操作按钮上方；摸底/加练/自选/练这 N 题不出） */
 .endprog{border-top:2px solid var(--line);padding-top:16px;display:grid;gap:12px;min-width:0}
@@ -706,8 +699,6 @@ b.a{font-weight:700;color:var(--hot2)}
 
 @media (max-width:820px){.band{height:124px}}
 @media (max-width:520px){:root{--go-w:184px;--go-h:56px}.opts{grid-template-columns:1fr}.inform{flex-direction:column}.hdr,.hd{column-gap:24px}.t-nums{column-gap:28px}
-  /* 手机宽度：第一行是返回和两个开关，读数带另起一行（最多折成两行） */
-  .hd.rd{order:2;flex-basis:100%;column-gap:56px}
   .hd-r[data-v=play]{flex:1 1 0;min-width:0;justify-content:flex-end}
   .hd-r[data-v=play] .tools{margin-left:auto}
   .btn.ico{width:44px;height:44px}
@@ -785,3 +776,97 @@ button.kt-cell:active{transform:scale(.96)}
 /* 手机宽度：两张表上面的控制区排成一栏，每组是小标签一行、按钮在下面横排（放不下才折行），读数单占一行。
    「打罗马字」的读数在电脑宽度放第二栏；手机上不放第二栏，不然整个控制区会被撑成两栏。 */
 @media(max-width:520px){.kt-control-group,.vt-options,.vt-actions{grid-template-columns:minmax(0,1fr);gap:6px}.kt-label,.vt-label{padding-top:0}.kt-readout,.vt-action-buttons{grid-column:auto}}
+/* ---------- 做题页的版面（2026-12-05 他在 CYR-35 定的：宽度大于 760 用 7a，760 以下用 6m-乙） ----------
+   只动排法，题目卡里面照旧。读数（.rd）、这道题的知识点卡（.pcard）、上一题（.voice，台词也在这一条里）放在一个右栏（.rail）里。
+   7a：顶栏只留返回、语音名和两个开关；阶段条在题目卡正上方、和它同宽；右栏从阶段条那一行起，从上到下是读数、知识点卡、上一题。
+   乙：右栏拆开（display:contents），读数一行排在阶段条上面，知识点卡和上一题排在题目卡下面。
+   .stage 是好几屏共用的，这里只管 #viewTrain 的那一个 */
+#viewTrain .phases{grid-area:ph}
+#viewTrain .q{grid-area:q}
+/* 结算右边的卡片：题目卡比原来窄，卡片排成两栏、行数变多。卡片带 overflow:hidden，最小高度会被算成 0，
+   行数一多就被 .cards 的 max-height 压扁、底下一截被裁掉。每一行按内容高，放不下就在 .cards 里滚 */
+#viewTrain .cards{grid-auto-rows:max-content}
+.rail{min-width:0}
+.rd{position:relative;min-width:0;background:var(--panel);border:1px solid var(--line);display:grid}
+.rd .stat{min-width:0;line-height:1.5}
+.rd .stat .v{font:700 var(--fs-body)/1.5 var(--mono);font-variant-numeric:tabular-nums;transform-origin:left center}
+.rd .k{white-space:nowrap}
+.rd .ks{display:none}
+.rd .delta{top:2px}
+/* 上一题那一条：没有上一题、也没有台词时整个框不出（第一题答之前）。只看有没有字：听力题放声音时没有字，也不出一个只有音柱的空框 */
+#viewTrain .voice:not(.pv):has(#vJa:empty){display:none}
+@media (min-width:761px){
+  /* 右栏 336 宽；窗口窄时跟着收，题目卡至少留 440 左右 */
+  #viewTrain .stage{grid-template-columns:minmax(0,1fr) clamp(260px,30vw,336px);grid-template-rows:auto minmax(0,1fr);grid-template-areas:"ph rail" "q rail";column-gap:22px;align-items:start}
+  .rail{grid-area:rail;display:grid;gap:14px;align-content:start}
+  /* 读数：第一行今日进度（数字靠右，底下一条进度），第二行连对、连续天数、距离考试 */
+  .rd{grid-template-columns:repeat(3,auto);justify-content:space-between;gap:10px 12px;padding:12px 16px 14px}
+  .rd .stat{display:grid;gap:2px;align-content:start}
+  .rd .stat:first-child{grid-column:1/-1;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;row-gap:6px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+  .rd .stat:first-child .bar{grid-column:1/-1;height:4px}
+  .rd .stat:first-child .delta{left:auto;right:calc(100% + 6px)}   /* 数字靠右：+1 贴在数字左边 */
+  /* 上一题：题干长的折成几行，不省略 */
+  .rail .vprev .pv-q{flex-wrap:wrap;white-space:normal;overflow:visible}
+  .rail .vprev .pv-q>*{flex:0 1 auto;min-width:0;overflow-wrap:anywhere}
+  .rail .vprev .pv-q>.pv-m{white-space:normal}
+}
+@media (min-width:761px) and (max-width:900px){
+  /* 题目卡这时只剩四五百宽（原来手机宽度那么宽）：选项排一栏；结算左边几个数、右边卡片排不下，叠成一栏（和手机宽度一样） */
+  #viewTrain .opts{grid-template-columns:1fr}
+  .q.end{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-template-areas:"m" "t" "s" "w" "c" "f"}
+  .q.end.has-prog{grid-template-rows:none;grid-template-areas:"m" "t" "s" "w" "c" "p" "f"}
+  /* 右栏缩到 260 左右，连对和连续天数之间放不下 -N：挪到连对的数字底下（数字上面是「连对」两个字），读数底边多留几像素 */
+  .rd{padding-bottom:20px}
+  .rd .stat:nth-child(2) .delta{top:calc(100% + 1px);left:0;line-height:1.25}
+}
+@media (max-width:760px){
+  #viewTrain .stage{grid-template-areas:"rd" "ph" "q" "pc" "v"}
+  /* 结算时台词那一条照旧贴在结算卡上面 */
+  #viewTrain .stage:has(.q.end){grid-template-areas:"rd" "ph" "v" "q" "pc"}
+  .rail{display:contents}
+  .rd{grid-area:rd}
+  .pcard{grid-area:pc}
+  .voice{grid-area:v}
+  /* 读数排成一行：今日、连对、连续、考试，中间细竖线隔开 */
+  .rd{grid-template-columns:repeat(4,auto);justify-content:space-between;align-items:center;padding:8px 14px 10px}
+  .rd .kl{display:none}
+  .rd .ks{display:inline}
+  .rd .stat{position:relative;display:flex;align-items:baseline;gap:6px}
+  .rd .stat+.stat{padding-left:12px;border-left:1px solid var(--line)}
+  .rd .stat:first-child .bar{position:absolute;left:0;right:0;bottom:-5px;height:3px}
+  /* +1、-N 放在数字正上方：四个读数挤在一行，放右边会压到下一个读数 */
+  .rd .delta{top:auto;bottom:calc(100% + 1px);left:0}
+  /* 普通题的上一题要整条落在一屏里（390×844）：题目卡底部那段空的收掉（没答时 q-foot 里什么都没有）；知识点卡的收紧在文件最后 */
+  #viewTrain .q-foot{min-height:0}
+  #viewTrain .q-foot:not(:has(>:not([hidden]))){display:none}
+}
+
+/* 这道题的知识点卡：分组名、等级、进度、去学习页。答之前不出读音、意思和答案；答完多一块（.pk-note） */
+.pcard{position:relative;min-width:0;background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--hot2);padding:12px 16px 14px;display:grid;gap:8px;align-content:start;
+  clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,0 100%)}
+.pk-hd{display:flex;align-items:center;gap:8px;min-width:0}
+.pk-hd .read{margin-left:auto}
+.pk-lv{flex:none;font:700 var(--fs-read)/1.4 var(--mono);padding:1px 8px;background:var(--lv1);color:var(--ink)}
+.pk-lv.lv2{background:var(--lv2);color:var(--on-fill)}
+.pk-lv.lv3{background:var(--lv3);color:var(--on-fill)}
+.pk-lv.lv4{background:var(--lv4);color:var(--on-fill)}
+.pk-t{font:700 var(--fs-body)/1.5 var(--zh);overflow-wrap:anywhere}
+.pk-bar{display:block;height:5px;background:var(--panel2);overflow:hidden}
+.pk-bar b{display:block;height:100%;background:var(--hot2);transform-origin:left}
+.pk-note{display:grid;gap:2px;padding:8px 12px;background:var(--panel2);border-left:3px solid var(--hot2);min-width:0;overflow-wrap:anywhere}
+.pk-note b{font:700 var(--fs-body)/1.5 var(--ja)}
+.pk-note b[lang^=zh]{font-family:var(--zh)}
+.pk-go{display:flex;align-items:baseline;justify-content:space-between;gap:12px;width:100%;padding:2px 0 0;border:0;background:none;text-align:left;cursor:pointer;color:var(--hot2);font:700 var(--fs-read)/1.4 var(--zh)}
+.pk-go:hover{text-decoration:underline;text-underline-offset:3px}
+/* 760 以下的知识点卡（版面乙）：要排在上面 .pcard、.pk-* 的基本样式后面才盖得住。
+   收紧内边距和行距；等级、「当前词条」、分组名并成一行（分组名太长就省略号），级别照旧靠右。
+   普通题的上一题要整条落在 390×844 的一屏里 */
+@media (max-width:760px){
+  .pcard{padding:9px 14px 10px;gap:6px;grid-template-columns:auto auto minmax(0,1fr) auto;align-items:center;column-gap:8px}
+  .pk-hd{display:contents}
+  .pk-lv{grid-row:1;grid-column:1}
+  .pk-hd .k{grid-row:1;grid-column:2;white-space:nowrap}
+  .pk-t{grid-row:1;grid-column:3;min-width:0;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal}
+  .pk-hd .read{grid-row:1;grid-column:4;margin-left:0;justify-self:end}
+  .pk-bar,.pk-note,.pk-go{grid-column:1/-1}
+}
