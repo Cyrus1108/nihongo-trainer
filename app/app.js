@@ -36,7 +36,7 @@ const vDone = $('vDone'), barDone = $('barDone'), vCombo = $('vCombo'), vStreak 
       launchEl = $('launch'), lVeil = $('lVeil'), lPlate = $('lPlate'), lFlash = $('lFlash'), lStripe = $('lStripe'), lTitle = $('lTitle'), lNums = $('lNums'), lChips = $('lChips');
 // 错题诊所的两个入口（2026-12-05）：主界面一个（和摸底、加练同一种按钮，排在它们后面），结算一个（和「再来一组」同一种按钮，排在它前面）。
 // index.html 不动，照现成的样子在这里造出来；平时都藏着，开了才露出来
-eDrill.insertAdjacentHTML('afterend', '<button class="entry in x" id="eClinic" type="button" hidden><span class="e-name" id="eClinicName">错题诊所</span><span class="e-meta"><span class="read" id="eClinicA"></span></span></button>');
+eDrill.insertAdjacentHTML('afterend', '<button class="entry in x" id="eClinic" type="button" hidden><span class="e-name" id="eClinicName">错\u2060题诊\u2060所</span><span class="e-meta"><span class="read" id="eClinicA"></span></span></button>');
 moreBtn.insertAdjacentHTML('beforebegin', '<button class="btn" id="toClinic" type="button" hidden></button>');
 const eClinic = $('eClinic'), toClinicBtn = $('toClinic');
 
@@ -2348,7 +2348,9 @@ function renderHome() {
   ePlace.hidden = !left; eDrill.hidden = !dr; eClinic.hidden = !cl.open;
   if (left) { $('ePlaceA').textContent = `还剩 ${left} 个词`; $('ePlaceB').textContent = `一组 ${Math.min(left, Math.max(1, Math.floor(cfg.engine.placeSize) || 40))} 个`; }
   if (dr) { const q = queueOf(Core.drillState(dr.plan, log, today)); $('eDrillA').textContent = `${dr.left} 题`; $('eDrillB').textContent = `约 ${Core.minutesFor(q)} 分钟`; }
-  if (cl.open) { $('eClinicName').textContent = `错题诊所 · ${cl.items.length} 道`; $('eClinicA').textContent = '先看讲解，再练一道'; }
+  // 入口照摸底、加练的写法：标题只写名字（窄格子里不折成三行），道数放到下面那行。结算那一行的按钮照旧写「错题诊所 · N 道」
+  // 窄格子（缩放 1.5 下和摸底并排）里折行：词中间夹不占宽的连字符（U+2060），名字只折成「错题 / 诊所」，下面那行只在「·」和「，」后面折，不剩一个字的行
+  if (cl.open) $('eClinicA').textContent = `${cl.items.length} 道 · 先\u2060看\u2060讲\u2060解，再\u2060练\u2060一\u2060道`;
   const extras = [left ? ePlace : null, dr ? eDrill : null, cl.open ? eClinic : null].filter(Boolean);
   for (const b of [ePlace, eDrill, eClinic]) b.classList.remove('solo');
   if (extras.length === 1) extras[0].classList.add('solo');
@@ -3232,6 +3234,7 @@ async function selfTest() {
     };   // 中途抛错时也看得到前面哪几项没过
     // 主界面的版面：.home 里的东西（今天的课表、各个入口）不超出 .home，下面的选时间、最该回头看的不和它们相叠。不管露出几个入口都查。
     // 先把进场动画（下移 14px、一个接一个）收到终点再量。没毛病返回空字符串，有毛病返回量到的数
+    const noWJ = t => String(t).replace(/\u2060/g, '');   // 去掉防折行用的 U+2060 再比文字
     const homeFit = () => {
       VIEWS.home.getAnimations({subtree: true}).forEach(an => an.finish());
       const homeEl = entriesEl.parentElement, hr = homeEl.getBoundingClientRect();
@@ -5357,8 +5360,8 @@ async function selfTest() {
             `wrongs=${st3.wrongs} open=${st3.open} n=${st3.items.length} title=${bTitle.textContent} jaHidden=${bJa.hidden} tag=${bTag.textContent} sfx=${document.body.dataset.sfx} ${sfx3.slice(0, 160)}`);
           click(nextBtn); await tick(20);
           await toHome(back);
-          const homeEntryOk = !eClinic.hidden && $('eClinicName').textContent === '错题诊所 · 2 道';
-          ck('cl-home-entry-2', homeEntryOk, `hidden=${eClinic.hidden} name=${$('eClinicName').textContent}`);
+          const homeEntryOk = !eClinic.hidden && noWJ($('eClinicName').textContent) === '错题诊所' && noWJ($('eClinicA').textContent) === '2 道 · 先看讲解，再练一道';
+          ck('cl-home-entry-2', homeEntryOk, `hidden=${eClinic.hidden} name=${$('eClinicName').textContent} meta=${$('eClinicA').textContent}`);
           { const bad = homeFit(); ck('cl-home-2-fit', !bad, bad); }   // 课表做到一半、诊所刚开（摸底、诊所两个入口）
           // 地图上永远没有错题诊所入口
           click(eMap); await tick(OUT_MS + 60);
@@ -5393,8 +5396,8 @@ async function selfTest() {
           press('Escape'); await tick(OUT_MS + 60);
           const afterEsc = clinicNow();
           ck('cl-esc-progress', view === 'home' && mode === 'day' && afterEsc.open && afterEsc.items.length === 1 &&
-            afterEsc.items[0].id === leechNotDue.id && !eClinic.hidden && $('eClinicName').textContent === '错题诊所 · 1 道',
-            `view=${view} n=${afterEsc.items.length} name=${$('eClinicName').textContent}`);
+            afterEsc.items[0].id === leechNotDue.id && !eClinic.hidden && noWJ($('eClinicName').textContent) === '错题诊所' && noWJ($('eClinicA').textContent) === '1 道 · 先看讲解，再练一道',
+            `view=${view} n=${afterEsc.items.length} name=${$('eClinicName').textContent} meta=${$('eClinicA').textContent}`);
           // 做完今天课表到达结算 -> 结算出现入口「错题诊所 · 1 道」；点它进第二道
           await startVia(tCard, '今天的课表');
           for (let g = 0; cur && g < 300; g++) { ansItem(false); click(nextBtn); }
