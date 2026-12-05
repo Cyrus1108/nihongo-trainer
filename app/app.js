@@ -24,7 +24,7 @@ const vDone = $('vDone'), barDone = $('barDone'), vCombo = $('vCombo'), vStreak 
       flagBox = $('flagBox'), flagBtn = $('flag'), flagDone = $('flagDone'),
       // 主界面、自选练习、启动画面（照主界面样张 style-sample/home.html）
       back = $('back'), backTxt = $('backTxt'), go = $('go'), goTxt = $('goTxt'), goFill = $('goFill'), foot = $('foot'), screenEl = $('screen'),
-      sum3 = $('sum3'), sumMin = $('sumMin'), tCard = $('tCard'), entriesEl = $('entries'), eCustom = $('eCustom'), eMap = $('eMap'), eTables = $('eTables'),
+      sum3 = $('sum3'), sumMin = $('sumMin'), tCard = $('tCard'), entriesEl = $('entries'), eCustom = $('eCustom'), eMap = $('eMap'), mTables = $('mTables'),
       ePlace = $('ePlace'), eDrill = $('eDrill'), hStreak = $('hStreak'), dStreak = $('dStreak'), vPlan = $('vPlan'),
       syncBox = $('syncBox'), syncLine = $('syncLine'), syncForm = $('syncForm'), syncEmail = $('syncEmail'), syncPass = $('syncPass'),
       syncGo = $('syncGo'), syncNow = $('syncNow'), syncMsg = $('syncMsg'),
@@ -557,7 +557,7 @@ function renderVerbTable() {
   tablesStage.querySelectorAll('[data-vgap]').forEach(el=>el.addEventListener('click',()=>{verbOptions.gaps=el.dataset.vgap;sfx.tick();saveVerbOptions();verbTableNext();}));
   $('vtNew').addEventListener('click',()=>{sfx.tick();verbTableNext();});
   $('vtReveal').addEventListener('click',()=>{sfx.tick();verbReveal=true;renderVerbTable();});
-  tablesStage.querySelectorAll('[data-vcell]').forEach(el=>{el.addEventListener('compositionstart',()=>{el.dataset.composing='1';});el.addEventListener('compositionend',()=>{el.dataset.composing='';});el.addEventListener('keydown',e=>{if(e.key==='Enter'){if(e.isComposing||el.dataset.composing==='1')return;e.preventDefault();gradeVerbCell(el);}});el.addEventListener('blur',()=>gradeVerbCell(el));});
+  tablesStage.querySelectorAll('[data-vcell]').forEach(el=>{el.addEventListener('compositionstart',()=>{el.dataset.composing='1';});el.addEventListener('compositionend',()=>{el.dataset.composing='';});el.addEventListener('keydown',e=>{if(e.key==='Enter'){if(e.isComposing||el.dataset.composing==='1')return;e.preventDefault();gradeVerbCell(el);}});el.addEventListener('blur',()=>{if(el.value.trim())gradeVerbCell(el);});});   // 空着离开等于没答：不判、不亮答案；填了字离开或按回车才判
 }
 function gradeVerbCell(el) {
   if (!el.isConnected) return;
@@ -601,7 +601,7 @@ function renderKanaTable(){
   $('ktRenew')?.addEventListener('click',()=>{sfx.tick();renewKana();});
   $('ktOpenAll')?.addEventListener('click',()=>{kanaRevealed=new Set(kanaSelected);renderKanaTable();});
   tablesStage.querySelectorAll('[data-kcover]').forEach(b=>b.addEventListener('click',()=>{const id=b.dataset.kcover;kanaRevealed.has(id)?kanaRevealed.delete(id):kanaRevealed.add(id);renderKanaTable();tablesStage.querySelector(`[data-kcover="${CSS.escape(id)}"]`)?.focus();}));
-  tablesStage.querySelectorAll('[data-kinput]').forEach(inp=>{inp.addEventListener('compositionstart',()=>inp.dataset.composing='1');inp.addEventListener('compositionend',()=>inp.dataset.composing='');inp.addEventListener('keydown',e=>{if(e.key==='Enter'){if(e.isComposing||inp.dataset.composing==='1')return;e.preventDefault();gradeKana(inp);}});inp.addEventListener('blur',()=>gradeKana(inp));});
+  tablesStage.querySelectorAll('[data-kinput]').forEach(inp=>{inp.addEventListener('compositionstart',()=>inp.dataset.composing='1');inp.addEventListener('compositionend',()=>inp.dataset.composing='');inp.addEventListener('keydown',e=>{if(e.key==='Enter'){if(e.isComposing||inp.dataset.composing==='1')return;e.preventDefault();gradeKana(inp);}});inp.addEventListener('blur',()=>{if(inp.value.trim())gradeKana(inp);});});   // 空着离开等于没答：不判、不亮答案（按 Tab 走一遍不等于全看了）；填了字离开或按回车才判
 }
 function gradeKana(inp){if(!inp.isConnected)return;const id=inp.dataset.kinput,cell=Core.KANA_CELLS.find(c=>c.id===id);if(!cell)return;const value=inp.value,ok=Core.checkKana(cell,value);kanaAttempts.set(id,{value,ok,checked:true});const box=inp.closest('.kt-cell');box.classList.toggle('is-ok',ok);box.classList.toggle('is-no',!ok&&!!value.trim());if(ok){const s=document.createElement('span');s.className='kt-confirm';s.textContent=value;inp.replaceWith(s);}else{let answer=box.querySelector('.kt-answer');if(!answer){answer=document.createElement('span');answer.className='kt-answer';answer.textContent=cell.romaji.join(' / ');box.append(answer);}}const p=kanaProgress(),count=$('ktCount');if(count)count.innerHTML=`打了 <b>${p.filled}</b> 格 · 对了 <b>${p.correct}</b> 格`;}
 // mode：'day' 今天的课表；'place' 摸底的一组；'drill' 加练的一组；'custom' 自选练习的一组（就是按他选的范围和技能来的加练，记录同样带 drill: 1）；
@@ -1973,7 +1973,7 @@ function renderHome() {
   }
   const taught = content.points.filter(p => !pageOnly(p.id)), mastered = taught.filter(p => stats.get(p.id).level >= 4).length;
   $('eMapA').textContent = `${taught.length} 个知识点 · ${mastered} 个到了 L4`;
-  $('eMapB').textContent = `${Core.wordStats(content.items, state).collected} 个词`;
+  $('eMapB').innerHTML = `${Core.wordStats(content.items, state).collected} 个词 · <span class="nw">对照表</span>`;   // 对照表的入口在地图里；窄屏折行时「对照表」三个字不拆开
   const left = placeLeft(), dr = drillOpen() ? nextDrill() : null;
   ePlace.hidden = !left; eDrill.hidden = !dr;
   if (left) { $('ePlaceA').textContent = `还剩 ${left} 个词`; $('ePlaceB').textContent = `一组 ${Math.min(left, Math.max(1, Math.floor(cfg.engine.placeSize) || 40))} 个`; }
@@ -2502,7 +2502,7 @@ function backAct() {
     sfx.tick(); return nav('home', {dir: -1});
   }
   if (view === 'map') { sfx.tick(); return nav('home', {dir: -1}); }
-  if (view === 'tables') { sfx.tick(); return tablesPage !== 'list' ? (tablesPage = 'list', renderTables()) : nav('home', {dir: -1}); }
+  if (view === 'tables') { sfx.tick(); return tablesPage !== 'list' ? (tablesPage = 'list', renderTables()) : nav('map', {dir: -1}); }   // 从地图进来的，回地图
   if (view === 'progress') { sfx.tick(); return leaveProgress(); }
   if (view === 'learn') { sfx.tick(); return learnBack(); }
   if (view === 'play') { sfx.tick(); return goHome(); }
@@ -2514,7 +2514,7 @@ back.addEventListener('click', backAct);
 tCard.addEventListener('click', () => { if (view === 'home') startDay(); });
 eCustom.addEventListener('click', () => { if (view === 'home') openCustom(); });
 eMap.addEventListener('click', () => { if (view === 'home') { sfx.tick(); nav('map'); } });
-eTables.addEventListener('click', () => { if (view === 'home') { sfx.tick(); tablesPage = 'list'; nav('tables'); } });
+mTables.addEventListener('click', () => { if (view === 'map') { sfx.tick(); tablesPage = 'list'; nav('tables'); } });   // 对照表的入口在知识点地图最上面（主界面放不下，2026-12-05 主导定的）
 pStrip.addEventListener('click', openProgress);
 hWeakList.addEventListener('click', e => { const b = e.target.closest('.hw'); if (b && view === 'home') openPage({kind: 'p', id: b.dataset.p}); });
 hTimeList.addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (b && view === 'home' && ready) { sfx.tick(); setDayMin(+b.dataset.m); } });
@@ -2813,9 +2813,18 @@ async function selfTest() {
     };   // 中途抛错时也看得到前面哪几项没过
     {
       const before = (await (await fetch('/api/state')).json()).log.length, saved = localStorage.getItem('verbTableOptions'), savedKana = localStorage.getItem('kanaTableOptions');
-      click(eTables); await tick(OUT_MS + 60); ck('tables-entry', view === 'tables' && tablesPage === 'list');
+      {   // 主界面上没有对照表的入口；「今天能做多少分钟」五个按钮都点得到（按钮正中那一点落在按钮自己身上，不被入口或课表卡片盖住）
+        const hits = $$('[data-m]', hTimeList).map(b => { b.scrollIntoView({block: 'center'}); const r = b.getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!e && (e === b || b.contains(e)) ? 'ok' : `${b.textContent}:${e ? (e.id || e.className) : 'null'}`; });
+        scrollTo(0, 0);
+        ck('home-no-tables', !entriesEl.querySelector('#eTables') && ![...entriesEl.querySelectorAll('.e-name')].some(e => e.textContent.includes('对照表')) && hits.length === 5 && hits.every(h => h === 'ok') && $('eMapB').textContent.endsWith(' 个词 · 对照表'),
+          `${innerWidth}x${innerHeight} 摸底${ePlace.hidden ? '没亮' : '亮着'} ${hits.join(',')} ${$('eMapB').textContent}`);
+      }
+      click(eMap); await tick(OUT_MS + 60); ck('tables-map-entry', view === 'map' && !mTables.hidden && mTables.getClientRects().length > 0 && mTables.closest('.stage').firstElementChild.contains(mTables) && mTables.matches('.card.tap[tabindex="0"]'), view);
+      mTables.focus(); press('Enter', mTables); await tick(OUT_MS + 60); ck('tables-entry', view === 'tables' && tablesPage === 'list', `${view} ${tablesPage}`);   // 键盘：Tab 到这一张、回车进去
       click($('pickVerbTable')); await tick(20); ck('tables-verb', tablesPage === 'verb' && !!verbTableNow?.rows.length);
       const inputs = tablesStage.querySelectorAll('.vt-input');
+      [...inputs].slice(0, 2).forEach(i => { i.value = ''; i.dispatchEvent(new FocusEvent('blur')); });   // 空着离开（按 Tab 走过）：不判、不亮答案
+      ck('tables-blank-blur', inputs.length >= 2 && verbAttempts.size === 0 && !tablesStage.querySelector('.vt-answer') && tablesStage.querySelectorAll('.vt-input').length === inputs.length, `${verbAttempts.size} ${tablesStage.querySelectorAll('.vt-answer').length}`);
       if (inputs.length >= 2) {
         const first = inputs[0], id = Number(first.dataset.vcell), cell = verbTableNow.rows[Math.floor(id / verbTableNow.forms.length)].cells[id % verbTableNow.forms.length];
         first.value = cell.w[0]; first.dispatchEvent(new KeyboardEvent('keydown', {key:'Enter',bubbles:true,cancelable:true}));
@@ -2825,26 +2834,31 @@ async function selfTest() {
       } else ck('tables-grade', false, `inputs=${inputs.length}`);
       click($('vtReveal')); await tick(10); ck('tables-reveal', verbReveal);
       click($('vtNew')); await tick(10); ck('tables-new', !verbReveal && !!verbTableNow);
-      press('Escape'); await tick(20); press('Escape'); await tick(OUT_MS + 60);
+      press('Escape'); await tick(20); ck('tables-esc-list', view === 'tables' && tablesPage === 'list', `${view} ${tablesPage}`);
+      press('Escape'); await tick(OUT_MS + 60); ck('tables-esc-map', view === 'map' && shown === 'map' && scrollY === 0, `${view} ${shown} ${scrollY}`);   // 两张表之间照旧回列表，列表再返回回到地图（最上面）
       const after=(await (await fetch('/api/state')).json()).log.length;
       ck('tables-no-record', before===after, `${before}→${after}`);
       if(saved===null)localStorage.removeItem('verbTableOptions');else localStorage.setItem('verbTableOptions',saved);
       verbOptions=getVerbOptions();
       out.tables={before,after,inputs:inputs.length};
       localStorage.setItem('kanaTableOptions',JSON.stringify({script:'hira',mode:'show',amount:'all'}));kanaOptions={script:'hira',mode:'show',amount:'all'};
-      click(eTables);await tick(OUT_MS+40);click($('pickKanaTable'));await tick(20);
+      click(mTables);await tick(OUT_MS+40);click($('pickKanaTable'));await tick(20);   // 鼠标点地图上的入口
       ck('kana-entry',tablesPage==='kana'&&tablesStage.querySelectorAll('.kt-section').length===3&&Core.KANA_CELLS.length===104);
       ck('kana-show',kanaOptions.mode==='show'&&tablesStage.querySelectorAll('.kt-romaji').length===104);
       ck('kana-amount-show',tablesStage.querySelectorAll('[data-kamount]').length===0&&![...tablesStage.querySelectorAll('.kt-label')].some(l=>l.textContent==='遮多少'),tablesStage.querySelectorAll('[data-kamount]').length);   // 「看」不遮，不出「遮多少」
       tablesStage.querySelector('[data-kmode="cover"]').click();ck('kana-amount-cover',tablesStage.querySelectorAll('[data-kamount]').length===3&&!!$('ktRenew'),tablesStage.querySelectorAll('[data-kamount]').length);const covered=tablesStage.querySelector('[data-kcover]');
       if(covered){const id=covered.dataset.kcover;covered.click();ck('kana-uncover',kanaRevealed.has(id));tablesStage.querySelector(`[data-kcover="${CSS.escape(id)}"]`)?.click();ck('kana-cover-again',!kanaRevealed.has(id));}else ck('kana-uncover',false,'没有遮住的格子');
       tablesStage.querySelector('[data-kmode="type"]').click();ck('kana-amount-type',tablesStage.querySelectorAll('[data-kamount]').length===3,tablesStage.querySelectorAll('[data-kamount]').length);
+      {const kis=[...tablesStage.querySelectorAll('.kt-input')].slice(0,2);kis.forEach(i=>{i.value='';i.dispatchEvent(new FocusEvent('blur'));});   // 空着离开（按 Tab 走过两格）：不判、不亮答案
+        ck('kana-blank-blur',kis.length===2&&kanaAttempts.size===0&&!tablesStage.querySelector('.kt-answer')&&!tablesStage.querySelector('.kt-cell.is-no'),`${kis.length} ${kanaAttempts.size} ${tablesStage.querySelectorAll('.kt-answer').length}`);}
       const ki=tablesStage.querySelector('.kt-input');if(ki){const id=ki.dataset.kinput,cell=Core.KANA_CELLS.find(c=>c.id===id);ki.value=cell.romaji[0];ki.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));const wrong=tablesStage.querySelector('.kt-input');if(wrong){wrong.value='wrong';wrong.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));}ck('kana-grade',!!tablesStage.querySelector('.kt-confirm')&&!!tablesStage.querySelector('.kt-answer')&&kanaProgress().correct===1,JSON.stringify(kanaProgress()));}else ck('kana-grade',false,'没有输入格');
       click($('ktRenew'));ck('kana-renew',kanaAttempts.size===0&&kanaSelected.size>0);
       const kanaAfter=(await(await fetch('/api/state')).json()).log.length;ck('kana-no-record',before===kanaAfter,`${before}→${kanaAfter}`);
       if(savedKana===null)localStorage.removeItem('kanaTableOptions');else localStorage.setItem('kanaTableOptions',savedKana);kanaOptions=(()=>{try{return JSON.parse(savedKana)||{script:'hira',mode:'show',amount:'half'};}catch(_){return{script:'hira',mode:'show',amount:'half'};}})();
       out.kana={before,after:kanaAfter,cells:Core.KANA_CELLS.length};
-      click(back);await tick(OUT_MS+60);click(back);await tick(OUT_MS+60);ck('kana-home',view==='home'&&shown==='home',`${view} ${shown}`);
+      click(back);await tick(OUT_MS+60);ck('kana-back-list',view==='tables'&&tablesPage==='list',`${view} ${tablesPage}`);
+      click(back);await tick(OUT_MS+60);ck('kana-back-map',view==='map'&&shown==='map',`${view} ${shown}`);
+      click(back);await tick(OUT_MS+60);ck('kana-home',view==='home'&&shown==='home',`${view} ${shown}`);
     }
     ck('sync-hidden', !syncSt && !syncBox.getClientRects().length && !syncLine.offsetHeight, `${syncBox.getClientRects().length} ${JSON.stringify(syncSt)}`);   // 测试进度里没有 sync.json：同步那一行实际上没显示出来
     const curLi = () => phasesEl.querySelector('li.cur');
@@ -2867,7 +2881,7 @@ async function selfTest() {
       if (streakChecked) return;
       streakChecked = true;
       ck('streak-old', hStreak.textContent === '0', hStreak.textContent);
-      for (let i = 0; i < 30 && hStreak.textContent !== String(Core.streak(log, today)); i++) await tick(100);
+      await tick(1100);
       ck('streak-roll', hStreak.textContent === String(Core.streak(log, today)) && dStreak.textContent === '+1' && !dStreak.hidden, hStreak.textContent + dStreak.textContent);
     };
 

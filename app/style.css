@@ -531,6 +531,7 @@ b.a{font-weight:700;color:var(--hot2)}
 .home{display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
 .entries{display:grid;gap:16px;grid-template-columns:repeat(2,minmax(0,1fr))}
 .entries .x.solo{grid-column:1/-1}
+#eMapB .nw{white-space:nowrap}   /* 「N 个词 · 对照表」折行时「对照表」不拆开 */
 /* 主界面最底下一行小字：同步的情况（只在服务说有同步这回事时出现），点开是登录的小表单。字号只用正文和读数两档 */
 .sync{position:relative;display:grid;justify-items:start;margin:14px 0 12px;min-width:0}   /* 底下留一点：确认键那一条往上有 20 像素的底色，会盖住贴着它的字 */
 .sync-line{background:none;border:0;padding:2px 0;cursor:pointer;text-align:left;max-width:100%;overflow-wrap:anywhere}
@@ -751,7 +752,7 @@ b.a{font-weight:700;color:var(--hot2)}
 .kt-section{display:grid;gap:8px;min-width:0}
 .kt-section h2{font:700 var(--fs-body)/1.5 var(--zh)}
 .kt-grid{width:100%;min-width:0;border-top:1px solid var(--line)}
-.kt-row{display:grid;grid-template-columns:minmax(3.2em,4.4em) repeat(var(--cols),minmax(0,1fr));min-width:0;border-bottom:1px solid var(--line)}
+.kt-row{display:grid;grid-template-columns:minmax(3.2rem,4.4rem) repeat(var(--cols),minmax(0,1fr));min-width:0;border-bottom:1px solid var(--line)}
 .kt-head{background:var(--panel2);font:var(--fs-read)/1.4 var(--zh);color:var(--dim)}
 .kt-rowname,.kt-head>span,.kt-slot{display:flex;align-items:center;justify-content:center;min-width:0;min-height:50px;padding:4px 2px;border-right:1px solid var(--line);text-align:center}
 .kt-rowname{font:var(--fs-read)/1.4 var(--zh);color:var(--dim);overflow-wrap:anywhere}
@@ -770,4 +771,4 @@ button.kt-cell:active{transform:scale(.96)}
 .kt-cell.is-no .kt-input,.kt-answer{color:var(--no)}
 .kt-answer{font:var(--fs-read)/1.2 var(--mono)}
 .kt-empty{display:block;width:100%;min-height:48px}
-@media(max-width:520px){.kt-row{grid-template-columns:2.8em repeat(var(--cols),minmax(0,1fr))}.kt-rowname,.kt-head>span,.kt-slot{min-height:42px;padding:2px 0}.kt-cell{min-height:40px}.kt-glyph{font-size:var(--fs-body)}.kt-both{gap:1px;font-size:var(--fs-read)}.kt-cover{height:32px}.kt-input{width:100%;font-size:var(--fs-read)}}
+@media(max-width:520px){.kt-row{grid-template-columns:2.8rem repeat(var(--cols),minmax(0,1fr))}.kt-rowname,.kt-head>span,.kt-slot{min-height:42px;padding:2px 0}.kt-cell{min-height:40px}.kt-glyph{font-size:var(--fs-body)}.kt-both{gap:1px;font-size:var(--fs-read)}.kt-cover{height:32px}.kt-input{width:100%;font-size:var(--fs-read)}}
