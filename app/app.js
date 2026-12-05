@@ -1210,7 +1210,6 @@ function renderPCard() {
   const it = cur && cur.item, p = it && pointById.get(it.points[0]);
   if (!p) { pCardEl.hidden = true; pCardEl.innerHTML = ''; return; }
   const s = stats.get(p.id), lv = s ? s.level : 1, pg = pageOf(it), word = pg.kind === 'w', done = locked;
-  const named = !word || done || (!it.qz && it.skill !== 'listening' && it.q.includes(pg.id));   // 链接上写出名字也不剧透
   let note = '';
   if (done && word) {
     const f = wordFacts(pg.id);
@@ -1218,14 +1217,15 @@ function renderPCard() {
   } else if (done) note = `<b lang="zh-Hans">${esc(p.name)}</b>`;
   pCardEl.innerHTML = `<div class="pk-hd"><span class="pk-lv lv${lv}">L${lv}</span><span class="k">${word ? '当前词条' : '当前知识点'}</span><span class="read">${esc(p.level || '')}</span></div>
     <strong class="pk-t">${esc(p.group || p.name)}</strong>
-    <i class="pk-bar"><b style="transform:scaleX(${s ? Core.levelProgress(s.m) : 0})"></b></i>${note ? `<div class="pk-note">${note}</div>` : ''}
-    <button class="pk-go" type="button"><span>${named ? `学「${pageNameHTML(pg)}」` : '学这个词'}</span><span aria-hidden="true">→</span></button>`;
+    <i class="pk-bar"><b style="transform:scaleX(${s ? Core.levelProgress(s.m) : 0})"></b></i>${note ? `<div class="pk-note">${note}</div>` : ''}${
+    // 去学习页的链接答完才出：答前点进去就看得到答案，回来再答照样算第一次答对（2026-12-05 协调者定的）
+    done ? `<button class="pk-go" type="button"><span>学「${pageNameHTML(pg)}」</span><span aria-hidden="true">→</span></button>` : ''}`;
   pCardEl.dataset.item = it.id; pCardEl.dataset.done = done ? '1' : '';
   pCardEl.hidden = false;
 }
 pCardEl.addEventListener('click', e => {
-  if (!e.target.closest('.pk-go') || !cur || cur.item.id !== pCardEl.dataset.item) return;
-  openPage(pageOf(cur.item), locked && lastAns && lastAns.id === cur.item.id ? lastAns : undefined);
+  if (!e.target.closest('.pk-go') || !cur || !locked || cur.item.id !== pCardEl.dataset.item) return;
+  openPage(pageOf(cur.item), lastAns && lastAns.id === cur.item.id ? lastAns : undefined);
 });
 /* 阶段条（2026-11-13 夜里照他画的改成三段）：做完的阶段靠左排，正在做的占中间一段、带「做了几题/共几题」和一条进度，还没到的排在右边。
    每个阶段一个颜色（热身黄、单词粉、文法紫、听力蓝、结算用底色的反色，绿色和橙红留给对错）。
@@ -3025,8 +3025,9 @@ async function selfTest() {
       lay.pre++;
       const pg = pageOf(it), word = pg.kind === 'w', t = pCardEl.textContent;
       if (pCardEl.hidden || pCardEl.dataset.item !== it.id || pCardEl.dataset.done || pCardEl.querySelector('.pk-note')) { lay.bad.push(`${it.id} 答前卡片不对`); return; }
-      // 卡片上本来就写着的字（分组名、级别、没剧透时链接上的名字）里碰巧含着答案的，不算
-      const allowed = `${p.group || p.name}${p.level || ''}${!word ? p.name : !it.qz && it.q.includes(pg.id) ? pg.id : ''}`;
+      if (pCardEl.querySelector('.pk-go, a, button')) lay.bad.push(`${it.id} 答前卡片里有去学习页的链接`);
+      // 卡片上本来就写着的字（分组名、级别）里碰巧含着答案的，不算
+      const allowed = `${p.group || p.name}${p.level || ''}`;
       const f = word ? wordFacts(pg.id) : {read: '', mean: ''};
       for (const x of [it.answer, f.read, f.mean, readingOf(it)]) if (x && [...x].length >= 2 && t.includes(x) && !allowed.includes(x)) lay.bad.push(`${it.id} 答前露出「${x}」`);
     };
@@ -3034,6 +3035,7 @@ async function selfTest() {
       if (!pointById.get(it.points[0])) return;
       lay.post++;
       if (pCardEl.hidden || pCardEl.dataset.item !== it.id || pCardEl.dataset.done !== '1' || !pCardEl.querySelector('.pk-note')) lay.bad.push(`${it.id} 答后没有答完的那一块`);
+      if (!pCardEl.querySelector('.pk-go')) lay.bad.push(`${it.id} 答后卡片里没有去学习页的链接`);
     };
     const layPos = () => {
       const r = el => el.getBoundingClientRect(), ph = r(phasesEl.parentElement), q = r(qBox), rd = r($('rd')), pc = r(pCardEl), vo = r(voice);

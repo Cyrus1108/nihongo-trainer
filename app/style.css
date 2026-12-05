@@ -793,6 +793,8 @@ button.kt-cell:active{transform:scale(.96)}
 .rd .k{white-space:nowrap}
 .rd .ks{display:none}
 .rd .delta{top:2px}
+/* 上一题那一条：没有上一题、也没有台词时整个框不出（第一题答之前） */
+#viewTrain .voice:not(.pv):not(.on):has(#vJa:empty){display:none}
 @media (min-width:761px){
   /* 右栏 336 宽；窗口窄时跟着收，题目卡至少留 440 左右 */
   #viewTrain .stage{grid-template-columns:minmax(0,1fr) clamp(260px,30vw,336px);grid-template-rows:auto minmax(0,1fr);grid-template-areas:"ph rail" "q rail";column-gap:22px;align-items:start}
@@ -831,6 +833,11 @@ button.kt-cell:active{transform:scale(.96)}
   .rd .stat:first-child .bar{position:absolute;left:0;right:0;bottom:-5px;height:3px}
   /* +1、-N 放在数字正上方：四个读数挤在一行，放右边会压到下一个读数 */
   .rd .delta{top:auto;bottom:calc(100% + 1px);left:0}
+  /* 普通题的上一题要整条落在一屏里（390×844）：题目卡底部那段空的收掉（没答时 q-foot 里什么都没有），知识点卡收紧 */
+  #viewTrain .q-foot{min-height:0}
+  #viewTrain .q-foot:not(:has(>:not([hidden]))){display:none}
+  .pcard{padding:9px 14px 10px;gap:5px}
+  .pk-t{line-height:1.35}
 }
 
 /* 这道题的知识点卡：分组名、等级、进度、去学习页。答之前不出读音、意思和答案；答完多一块（.pk-note） */
