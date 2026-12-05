@@ -833,11 +833,9 @@ button.kt-cell:active{transform:scale(.96)}
   .rd .stat:first-child .bar{position:absolute;left:0;right:0;bottom:-5px;height:3px}
   /* +1、-N 放在数字正上方：四个读数挤在一行，放右边会压到下一个读数 */
   .rd .delta{top:auto;bottom:calc(100% + 1px);left:0}
-  /* 普通题的上一题要整条落在一屏里（390×844）：题目卡底部那段空的收掉（没答时 q-foot 里什么都没有），知识点卡收紧 */
+  /* 普通题的上一题要整条落在一屏里（390×844）：题目卡底部那段空的收掉（没答时 q-foot 里什么都没有）；知识点卡的收紧在文件最后 */
   #viewTrain .q-foot{min-height:0}
   #viewTrain .q-foot:not(:has(>:not([hidden]))){display:none}
-  .pcard{padding:9px 14px 10px;gap:5px}
-  .pk-t{line-height:1.35}
 }
 
 /* 这道题的知识点卡：分组名、等级、进度、去学习页。答之前不出读音、意思和答案；答完多一块（.pk-note） */
@@ -857,3 +855,15 @@ button.kt-cell:active{transform:scale(.96)}
 .pk-note b[lang^=zh]{font-family:var(--zh)}
 .pk-go{display:flex;align-items:baseline;justify-content:space-between;gap:12px;width:100%;padding:2px 0 0;border:0;background:none;text-align:left;cursor:pointer;color:var(--hot2);font:700 var(--fs-read)/1.4 var(--zh)}
 .pk-go:hover{text-decoration:underline;text-underline-offset:3px}
+/* 760 以下的知识点卡（版面乙）：要排在上面 .pcard、.pk-* 的基本样式后面才盖得住。
+   收紧内边距和行距；等级、「当前词条」、分组名并成一行（分组名太长就省略号），级别照旧靠右。
+   普通题的上一题要整条落在 390×844 的一屏里 */
+@media (max-width:760px){
+  .pcard{padding:9px 14px 10px;gap:6px;grid-template-columns:auto auto minmax(0,1fr) auto;align-items:center;column-gap:8px}
+  .pk-hd{display:contents}
+  .pk-lv{grid-row:1;grid-column:1}
+  .pk-hd .k{grid-row:1;grid-column:2;white-space:nowrap}
+  .pk-t{grid-row:1;grid-column:3;min-width:0;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal}
+  .pk-hd .read{grid-row:1;grid-column:4;margin-left:0;justify-self:end}
+  .pk-bar,.pk-note,.pk-go{grid-column:1/-1}
+}
