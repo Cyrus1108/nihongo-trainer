@@ -769,7 +769,7 @@ button.kt-cell:active{transform:scale(.96)}
 .kt-input{box-sizing:border-box;width:min(4.5em,100%);min-width:0;padding:2px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:var(--fs-read)/1.3 var(--mono);text-align:center}
 .kt-input:focus{outline:2px solid var(--ink);outline-offset:1px}
 .kt-confirm{font:var(--fs-read)/1.3 var(--mono);color:var(--ok-ink)}
-.kt-cell.is-no .kt-input,.kt-answer{color:var(--no)}
+.kt-cell.is-no .kt-input,.kt-cell.is-no .kt-answer{color:var(--no)}
 .kt-answer{font:var(--fs-read)/1.2 var(--mono)}
 .kt-empty{display:block;width:100%;min-height:48px}
 @media(max-width:520px){.kt-row{grid-template-columns:2.8rem repeat(var(--cols),minmax(0,1fr))}.kt-rowname,.kt-head>span,.kt-slot{min-height:42px;padding:2px 0}.kt-cell{min-height:40px}.kt-glyph{font-size:var(--fs-body)}.kt-both{gap:1px;font-size:var(--fs-read)}.kt-cover{height:32px}.kt-input{width:100%;font-size:var(--fs-read)}}
