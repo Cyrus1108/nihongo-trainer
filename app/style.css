@@ -772,3 +772,6 @@ button.kt-cell:active{transform:scale(.96)}
 .kt-answer{font:var(--fs-read)/1.2 var(--mono)}
 .kt-empty{display:block;width:100%;min-height:48px}
 @media(max-width:520px){.kt-row{grid-template-columns:2.8rem repeat(var(--cols),minmax(0,1fr))}.kt-rowname,.kt-head>span,.kt-slot{min-height:42px;padding:2px 0}.kt-cell{min-height:40px}.kt-glyph{font-size:var(--fs-body)}.kt-both{gap:1px;font-size:var(--fs-read)}.kt-cover{height:32px}.kt-input{width:100%;font-size:var(--fs-read)}}
+/* 手机宽度：两张表上面的控制区排成一栏，每组是小标签一行、按钮在下面横排（放不下才折行），读数单占一行。
+   「打罗马字」的读数在电脑宽度放第二栏；手机上不放第二栏，不然整个控制区会被撑成两栏。 */
+@media(max-width:520px){.kt-control-group,.vt-options,.vt-actions{grid-template-columns:minmax(0,1fr);gap:6px}.kt-label,.vt-label{padding-top:0}.kt-readout,.vt-action-buttons{grid-column:auto}}
