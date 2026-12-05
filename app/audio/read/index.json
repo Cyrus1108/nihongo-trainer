@@ -1,4 +1,154 @@
 {
+ "A：あの件、部長に言ったの？B：うん…。でも、やめとけばよかった。逆に、いろいろ注意されたよ。": {
+  "file": "7b7e1217994b.mp3",
+  "said": "[confident] A：あの件、部長に言ったの？B：うん…。でも、やめとけばよかった。逆に、いろいろ注意されたよ。",
+  "kind": "sentence"
+ },
+ "A：あー、めんどくさいな。B：仕事なんだからやるしかないでしょ。": {
+  "file": "85865f277c62.mp3",
+  "said": "[confident] A：あー、めんどくさいな。B：仕事なんだからやるしかないでしょ。",
+  "kind": "sentence"
+ },
+ "A：あー、疲れた。B：さっき休憩したばかりでしょ。": {
+  "file": "6f328a368187.mp3",
+  "said": "[confident] A：あー、疲れた。B：さっき休憩したばかりでしょ。",
+  "kind": "sentence"
+ },
+ "A：この問題は初級の学生でもわかるでしょうか。B：いいえ、難しいので、初級の学生だったら、わからないと思います。": {
+  "file": "2e103a1550a5.mp3",
+  "said": "[confident] A：この問題は初級の学生でもわかるでしょうか。B：いいえ、難しいので、初級の学生だったら、わからないと思います。",
+  "kind": "sentence"
+ },
+ "A：ごちそうさまでした。B：食後にコーヒーなんかいかがですか。": {
+  "file": "d263e6bc07d6.mp3",
+  "said": "[confident] A：ごちそうさまでした。B：食後にコーヒーなんかいかがですか。",
+  "kind": "sentence"
+ },
+ "A：どうせやるしかないなら、早く終わらせよう。B：そうだね。": {
+  "file": "3e4cdd3a136f.mp3",
+  "said": "[confident] A：どうせやるしかないなら、早く終わらせよう。B：そうだね。",
+  "kind": "sentence"
+ },
+ "A：まだ熱があるんだから、外出はやめといたら？B：そうだね。": {
+  "file": "ff3348445a90.mp3",
+  "said": "[confident] A：まだ熱があるんだから、外出はやめといたら？B：そうだね。",
+  "kind": "sentence"
+ },
+ "A：もうやめとく？B：ここまできたら、やるしかないよ。": {
+  "file": "150495a31674.mp3",
+  "said": "[confident] A：もうやめとく？B：ここまできたら、やるしかないよ。",
+  "kind": "sentence"
+ },
+ "A：もう一軒どう？B：いや、明日も早いからやめとくよ。": {
+  "file": "249fc9fcedf6.mp3",
+  "said": "[confident] A：もう一軒どう？B：いや、明日も早いからやめとくよ。",
+  "kind": "sentence"
+ },
+ "A：やるしかないのはわかってるけど、どうもやる気が出ないんだ。B：そういう時もあるよね。": {
+  "file": "e465fe8b8e9f.mp3",
+  "said": "[confident] A：やるしかないのはわかってるけど、どうもやる気が出ないんだ。B：そういう時もあるよね。",
+  "kind": "sentence"
+ },
+ "A：ケーキ、いかがですか。B：さっきご飯を食べたばかりなので…。": {
+  "file": "89e153f9ea75.mp3",
+  "said": "[confident] A：ケーキ、いかがですか。B：さっきご飯を食べたばかりなので…。",
+  "kind": "sentence"
+ },
+ "A：プレゼン、内容はよかったんだけど、もう少し大きい声で話したほうがよかったんじゃないかな。B：わかってるんだけど、英語は自信がないもんだから…。": {
+  "file": "3ddab15afb59.mp3",
+  "said": "[confident] A：プレゼン、内容はよかったんだけど、もう少し大きい声で話したほうがよかったんじゃないかな。B：わかってるんだけど、英語は自信がないもんだから…。",
+  "kind": "sentence"
+ },
+ "A：京都で桜を見たいんですが、何月に行ったらいいでしょうか。B：そうですね。山田さんは京都の出身ですから、山田さんに聞いたらいいと思いますよ。": {
+  "file": "fcf27ea85000.mp3",
+  "said": "[confident] A：京都で桜を見たいんですが、何月に行ったらいいでしょうか。B：そうですね。山田さんは京都の出身ですから、山田さんに聞いたらいいと思いますよ。",
+  "kind": "sentence"
+ },
+ "A：京都はいかがでしたか。B：あまりゆっくりできなかったんですよ。時間がなかったものですから…。": {
+  "file": "12e49dbc7cd0.mp3",
+  "said": "[confident] A：京都はいかがでしたか。B：あまりゆっくりできなかったんですよ。時間がなかったものですから…。",
+  "kind": "sentence"
+ },
+ "A：仕事、やっと終わったね。もう8時だし、晩ご飯食べていかない？B：ごめん、今日はこれで帰るよ。明日出張で、朝が早いもんで…。": {
+  "file": "c2da41a24f76.mp3",
+  "said": "[confident] A：仕事、やっと終わったね。もう8時だし、晩ご飯食べていかない？B：ごめん、今日はこれで帰るよ。明日出張で、朝が早いもんで…。",
+  "kind": "sentence"
+ },
+ "A：制服も問題ないですね。B：はい、昨日みんなに渡しておきました。": {
+  "file": "1cba26a7dfef.mp3",
+  "said": "[confident] A：制服も問題ないですね。B：はい、昨日みんなに渡しておきました。",
+  "kind": "sentence"
+ },
+ "A：友達が結婚するんですが、何をあげたらいいでしょうか。B：そうですね。記念になる物をあげたらいいと思いますよ。": {
+  "file": "4a61ea465af1.mp3",
+  "said": "[confident] A：友達が結婚するんですが、何をあげたらいいでしょうか。B：そうですね。記念になる物をあげたらいいと思いますよ。",
+  "kind": "sentence"
+ },
+ "A：安かったら、この本を買いますか。B：いいえ、この本は内容が古いので、安くても買いません。": {
+  "file": "419ade56a583.mp3",
+  "said": "[confident] A：安かったら、この本を買いますか。B：いいえ、この本は内容が古いので、安くても買いません。",
+  "kind": "sentence"
+ },
+ "A：旅行に行きたいなあ。B：先月沖縄に行ったばかりじゃない。": {
+  "file": "5ac7a6fc0f0f.mp3",
+  "said": "[confident] A：旅行に行きたいなあ。B：先月沖縄に行ったばかりじゃない。",
+  "kind": "sentence"
+ },
+ "A：日本語が上手になりたいんですが、どうしたらいいでしょうか。B：そうですね。何度も練習したらいいと思いますよ。": {
+  "file": "068ecaff9e33.mp3",
+  "said": "[confident] A：日本語が上手になりたいんですが、どうしたらいいでしょうか。B：そうですね。何度も練習したらいいと思いますよ。",
+  "kind": "sentence"
+ },
+ "A：株でもやって儲けようかな。B：やめといたほうがいいよ。大損するかもしれないよ。": {
+  "file": "66729e58da9a.mp3",
+  "said": "[confident] A：株でもやって儲けようかな。B：やめといたほうがいいよ。大損するかもしれないよ。",
+  "kind": "sentence"
+ },
+ "A：洗ったら、きれいになりますか。B：いいえ、洗ってもきれいになりません。": {
+  "file": "fc70f621fcdc.mp3",
+  "said": "[confident] A：洗ったら、きれいになりますか。B：いいえ、洗ってもきれいになりません。",
+  "kind": "sentence"
+ },
+ "A：結婚したら、仕事を辞めますか。B：いいえ、この仕事が好きなので、結婚しても辞めないつもりです。": {
+  "file": "f7a8692acd29.mp3",
+  "said": "[confident] A：結婚したら、仕事を辞めますか。B：いいえ、この仕事が好きなので、結婚しても辞めないつもりです。",
+  "kind": "sentence"
+ },
+ "A：薬を飲んだら、熱が下がりますか。B：いいえ、薬を飲んでも熱が下がりません。": {
+  "file": "e90f0d94e5de.mp3",
+  "said": "[confident] A：薬を飲んだら、熱が下がりますか。B：いいえ、薬を飲んでも熱が下がりません。",
+  "kind": "sentence"
+ },
+ "A：電球、また切れちゃった。B：え？替えたばかりなのに？": {
+  "file": "4b61b0cd9938.mp3",
+  "said": "[confident] A：電球、また切れちゃった。B：え？替えたばかりなのに？",
+  "kind": "sentence"
+ },
+ "A：静かだったら、寝られますか。B：いいえ、静かでも寝られません。": {
+  "file": "4183c5c3bd93.mp3",
+  "said": "[confident] A：静かだったら、寝られますか。B：いいえ、静かでも寝られません。",
+  "kind": "sentence"
+ },
+ "あ、こんなところにさいふが落ちていますよ。": {
+  "file": "b4fb23c9bdce.mp3",
+  "said": "[confident] あ、こんなところにさいふが落ちていますよ。",
+  "kind": "sentence"
+ },
+ "あさって木村さんの歓迎会をするんですが、何をしておいたらいいでしょうか。": {
+  "file": "e01307c1fcaa.mp3",
+  "said": "[confident] あさって木村さんの歓迎会をするんですが、何をしておいたらいいでしょうか。",
+  "kind": "sentence"
+ },
+ "あした暇だったら、遊びに来てください。": {
+  "file": "071eb107e888.mp3",
+  "said": "[confident] あした暇だったら、遊びに来てください。",
+  "kind": "sentence"
+ },
+ "あそんで": {
+  "file": "125cc500132b.mp3",
+  "said": "[confident] あそんで",
+  "kind": "sentence"
+ },
  "あった！": {
   "file": "457aa4558ce3.mp3",
   "said": "[confident] あった！",
@@ -14,9 +164,19 @@
   "said": "[confident] あなたが読んだ本の名前を教えてください。",
   "kind": "sentence"
  },
+ "あなたは富士山に登ったことがありますか。": {
+  "file": "27f2d7c4aded.mp3",
+  "said": "[confident] あなたは富士山に登ったことがありますか。",
+  "kind": "sentence"
+ },
  "あのレストランをどう思いますか。": {
   "file": "081fb7f91e41.mp3",
   "said": "[confident] あのレストランをどう思いますか。",
+  "kind": "sentence"
+ },
+ "あの人はさっきからドアの前を行ったり来たりしていますよ。": {
+  "file": "73b29d5be9c1.mp3",
+  "said": "[confident] あの人はさっきからドアの前を行ったり来たりしていますよ。",
   "kind": "sentence"
  },
  "あの店はちょっと高いと思います。": {
@@ -24,9 +184,29 @@
   "said": "[confident] あの店はちょっと高いと思います。",
   "kind": "sentence"
  },
+ "いそがなかったら": {
+  "file": "58d8f0e06460.mp3",
+  "said": "[confident] いそがなかったら",
+  "kind": "sentence"
+ },
  "いった": {
   "file": "ba8cf3e49022.mp3",
   "said": "[confident] いった",
+  "kind": "sentence"
+ },
+ "いったら": {
+  "file": "4dfc42405cad.mp3",
+  "said": "[confident] いったら",
+  "kind": "sentence"
+ },
+ "いつかこのうるさい街から離れて、静かな所に住みたいな。": {
+  "file": "152694879f79.mp3",
+  "said": "[confident] いつかこのうるさい街から離れて、静かな所に住みたいな。",
+  "kind": "sentence"
+ },
+ "いて": {
+  "file": "557e2fc77d3c.mp3",
+  "said": "[confident] いて",
   "kind": "sentence"
  },
  "いろいろな国の人と話すのは楽しいです。": {
@@ -60,6 +240,11 @@
   "said": "おくれる",
   "kind": "word"
  },
+ "おなかが痛いので、冷たい水は飲まないことにした。": {
+  "file": "5fffc3f7a2c6.mp3",
+  "said": "[confident] おなかが痛いので、冷たい水は飲まないことにした。",
+  "kind": "sentence"
+ },
  "おぼえる": {
   "file": "a908a3c42bdc.mp3",
   "said": "おぼえる",
@@ -80,6 +265,21 @@
   "said": "おんせん",
   "kind": "word"
  },
+ "お客さまが来るから、ビールを冷やしておきましょう。": {
+  "file": "a3857280c231.mp3",
+  "said": "[confident] お客さまが来るから、ビールを冷やしておきましょう。",
+  "kind": "sentence"
+ },
+ "お支払いに当店のカードを利用されますと、全商品、いつでも5%お安くなります。": {
+  "file": "34b77ebb212f.mp3",
+  "said": "[confident] お支払いに当店のカードを利用されますと、全商品、いつでも5%お安くなります。",
+  "kind": "sentence"
+ },
+ "お酒を飲んだら、運転してはいけません。": {
+  "file": "b323e7c6e5d3.mp3",
+  "said": "[confident] お酒を飲んだら、運転してはいけません。",
+  "kind": "sentence"
+ },
  "お金が要ります。": {
   "file": "a345a4bdef0f.mp3",
   "said": "[confident] お金が要ります。",
@@ -95,6 +295,11 @@
   "said": "[confident] かいて",
   "kind": "sentence"
  },
+ "かえば": {
+  "file": "f45d17d02865.mp3",
+  "said": "[confident] かえば",
+  "kind": "sentence"
+ },
  "かかなかった": {
   "file": "498c98df2e7f.mp3",
   "said": "[confident] かかなかった",
@@ -105,15 +310,35 @@
   "said": "[confident] かかれる",
   "kind": "sentence"
  },
+ "かぎがない。電車の中で落としたかもしれない": {
+  "file": "a28ba2f42696.mp3",
+  "said": "[confident] かぎがない。電車の中で落としたかもしれない",
+  "kind": "sentence"
+ },
+ "かわいそう": {
+  "file": "440e714c0aa3.mp3",
+  "said": "[confident] かわいそう",
+  "kind": "sentence"
+ },
  "が": {
   "file": "a142816563b3.mp3",
   "said": "[confident] が",
+  "kind": "sentence"
+ },
+ "きたら": {
+  "file": "4c50a25e0832.mp3",
+  "said": "[confident] きたら",
   "kind": "sentence"
  },
  "きっさてん": {
   "file": "8755c0574f02.mp3",
   "said": "きっさてん",
   "kind": "word"
+ },
+ "きて": {
+  "file": "84452006558d.mp3",
+  "said": "[confident] きて",
+  "kind": "sentence"
  },
  "きれいだ": {
   "file": "2834016fea8b.mp3",
@@ -140,6 +365,11 @@
   "said": "くもり",
   "kind": "word"
  },
+ "けど": {
+  "file": "9827cb3df674.mp3",
+  "said": "[confident] けど",
+  "kind": "sentence"
+ },
  "げんきではなかった": {
   "file": "fb501db4a2f5.mp3",
   "said": "[confident] げんきではなかった",
@@ -160,9 +390,99 @@
   "said": "こくばん",
   "kind": "word"
  },
+ "ここでたばこを吸ってもいいですか。": {
+  "file": "8b6895269b1e.mp3",
+  "said": "[confident] ここでたばこを吸ってもいいですか。",
+  "kind": "sentence"
+ },
+ "ここをまっすぐ行かれますと、右手に受付がございます。": {
+  "file": "629156ccf138.mp3",
+  "said": "[confident] ここをまっすぐ行かれますと、右手に受付がございます。",
+  "kind": "sentence"
+ },
+ "こちらのプランで問題はないかと思いますが、いかがでしょうか。": {
+  "file": "753fc11b21a4.mp3",
+  "said": "[confident] こちらのプランで問題はないかと思いますが、いかがでしょうか。",
+  "kind": "sentence"
+ },
+ "ことにする": {
+  "file": "b3369eefa721.mp3",
+  "said": "[confident] ことにする",
+  "kind": "sentence"
+ },
+ "このお茶を飲んでみたいです。": {
+  "file": "f6e6ee3b24b6.mp3",
+  "said": "[confident] このお茶を飲んでみたいです。",
+  "kind": "sentence"
+ },
+ "このかばん、高すぎるよ。半額ならいいのになあ。": {
+  "file": "fba23d7a5109.mp3",
+  "said": "[confident] このかばん、高すぎるよ。半額ならいいのになあ。",
+  "kind": "sentence"
+ },
+ "このかばんが安ければ、買いたいです。": {
+  "file": "efa53a5690bf.mp3",
+  "said": "[confident] このかばんが安ければ、買いたいです。",
+  "kind": "sentence"
+ },
  "このカメラは重いし、色もよくないから、売れないかもしれません。": {
   "file": "4d4e6db14c81.mp3",
   "said": "[confident] このカメラは重いし、色もよくないから、売れないかもしれません。",
+  "kind": "sentence"
+ },
+ "このシャツ、着てみてもいいですか。": {
+  "file": "c00fe821a8ea.mp3",
+  "said": "[confident] このシャツ、着てみてもいいですか。",
+  "kind": "sentence"
+ },
+ "このバイト、時給がもう少し高ければいいのになあ。": {
+  "file": "0b59f04cb3e5.mp3",
+  "said": "[confident] このバイト、時給がもう少し高ければいいのになあ。",
+  "kind": "sentence"
+ },
+ "この問題は子どもには少し難しいかもしれません。": {
+  "file": "284b8a890091.mp3",
+  "said": "[confident] この問題は子どもには少し難しいかもしれません。",
+  "kind": "sentence"
+ },
+ "この図書館は静かなので、よくここで勉強します。": {
+  "file": "730a326d292c.mp3",
+  "said": "[confident] この図書館は静かなので、よくここで勉強します。",
+  "kind": "sentence"
+ },
+ "この場合、何と言ったらいいでしょうか。": {
+  "file": "fc8d3d5f16cd.mp3",
+  "said": "[confident] この場合、何と言ったらいいでしょうか。",
+  "kind": "sentence"
+ },
+ "この店は高いけど、おいしい。": {
+  "file": "9b0de708b9cd.mp3",
+  "said": "[confident] この店は高いけど、おいしい。",
+  "kind": "sentence"
+ },
+ "この本はおもしろくて、一晩で読んでしまった": {
+  "file": "6a283ff4f55c.mp3",
+  "said": "[confident] この本はおもしろくて、一晩で読んでしまった",
+  "kind": "sentence"
+ },
+ "この町は夜も静かなんです。": {
+  "file": "f6964cf288e7.mp3",
+  "said": "[confident] この町は夜も静かなんです。",
+  "kind": "sentence"
+ },
+ "この道をまっすぐ行けば、駅に着きます。": {
+  "file": "3c3b37a7afcb.mp3",
+  "said": "[confident] この道をまっすぐ行けば、駅に着きます。",
+  "kind": "sentence"
+ },
+ "この部屋は少し狭いけど、駅から近くて便利です。": {
+  "file": "f92d4f564fc5.mp3",
+  "said": "[confident] この部屋は少し狭いけど、駅から近くて便利です。",
+  "kind": "sentence"
+ },
+ "この靴、履いてみてもいいですか。": {
+  "file": "0c150e0e817c.mp3",
+  "said": "[confident] この靴、履いてみてもいいですか。",
   "kind": "sentence"
  },
  "こられる": {
@@ -170,9 +490,39 @@
   "said": "[confident] こられる",
   "kind": "sentence"
  },
+ "これ、わたしの国のおかしです。食べてみてください。": {
+  "file": "a1e1c4155356.mp3",
+  "said": "[confident] これ、わたしの国のおかしです。食べてみてください。",
+  "kind": "sentence"
+ },
+ "これ、日本語に訳してみたんだけど、見てもらってもいいかな？": {
+  "file": "88aadd70102b.mp3",
+  "said": "[confident] これ、日本語に訳してみたんだけど、見てもらってもいいかな？",
+  "kind": "sentence"
+ },
+ "これからこの国の人口も減っていくのでしょうか。": {
+  "file": "016387bf60cb.mp3",
+  "said": "[confident] これからこの国の人口も減っていくのでしょうか。",
+  "kind": "sentence"
+ },
+ "これの使い方、よくわからないんですが、だれに聞いたらいいでしょうか。": {
+  "file": "d5d2246060a4.mp3",
+  "said": "[confident] これの使い方、よくわからないんですが、だれに聞いたらいいでしょうか。",
+  "kind": "sentence"
+ },
  "これは子供が描いた絵です。": {
   "file": "3beb6bff848b.mp3",
   "said": "[confident] これは子供が描いた絵です。",
+  "kind": "sentence"
+ },
+ "これ以上迷惑メールが続くようだったら、アドレス変えたら？": {
+  "file": "9e96e85fd8f9.mp3",
+  "said": "[confident] これ以上迷惑メールが続くようだったら、アドレス変えたら？",
+  "kind": "sentence"
+ },
+ "ごめん。ちょっと切符買ってくるから、この荷物持っててもらってもいい？": {
+  "file": "fc8b4d55531b.mp3",
+  "said": "[confident] ごめん。ちょっと切符買ってくるから、この荷物持っててもらってもいい？",
   "kind": "sentence"
  },
  "ごめんなさい": {
@@ -185,10 +535,25 @@
   "said": "さいふ",
   "kind": "word"
  },
+ "さっき昼ご飯を食べたばかりなのに、もうおなかがすいてしまいました。": {
+  "file": "11e9bc4ecb71.mp3",
+  "said": "[confident] さっき昼ご飯を食べたばかりなのに、もうおなかがすいてしまいました。",
+  "kind": "sentence"
+ },
  "さんぽ": {
   "file": "b2a2c7fef240.mp3",
   "said": "さんぽ",
   "kind": "word"
+ },
+ "しずかなら": {
+  "file": "88530e1daed4.mp3",
+  "said": "[confident] しずかなら",
+  "kind": "sentence"
+ },
+ "した": {
+  "file": "98502b144336.mp3",
+  "said": "[confident] した",
+  "kind": "sentence"
  },
  "しつもん": {
   "file": "086aff3156b3.mp3",
@@ -215,6 +580,36 @@
   "said": "じゅぎょう",
   "kind": "word"
  },
+ "すみません、ここに荷物を置いてはいけませんか。": {
+  "file": "1f7be58765fd.mp3",
+  "said": "[confident] すみません、ここに荷物を置いてはいけませんか。",
+  "kind": "sentence"
+ },
+ "すみません、今日は早く帰ります。子どもが病気なんです。": {
+  "file": "322f2912d25c.mp3",
+  "said": "[confident] すみません、今日は早く帰ります。子どもが病気なんです。",
+  "kind": "sentence"
+ },
+ "すみません、少し聞きたいことがあるんですけど、今いいですか。": {
+  "file": "4a4c58e043c9.mp3",
+  "said": "[confident] すみません、少し聞きたいことがあるんですけど、今いいですか。",
+  "kind": "sentence"
+ },
+ "すみません、遅れました。電車が止まっていたんです": {
+  "file": "1d554c9ea60e.mp3",
+  "said": "[confident] すみません、遅れました。電車が止まっていたんです",
+  "kind": "sentence"
+ },
+ "すみません、駅に行きたいんですけど、どう行けばいいですか": {
+  "file": "683622aee158.mp3",
+  "said": "[confident] すみません、駅に行きたいんですけど、どう行けばいいですか",
+  "kind": "sentence"
+ },
+ "する": {
+  "file": "4aa34648b67c.mp3",
+  "said": "[confident] する",
+  "kind": "sentence"
+ },
  "せつめいかい": {
   "file": "2f34f7e27652.mp3",
   "said": "せつめいかい",
@@ -225,10 +620,40 @@
   "said": "そつぎょう",
   "kind": "word"
  },
+ "そのカレー、辛そうだね。": {
+  "file": "471fd8e2c6b4.mp3",
+  "said": "[confident] そのカレー、辛そうだね。",
+  "kind": "sentence"
+ },
+ "その仕事、今日終わらせるのが無理なようなら、明日でもかまいませんよ。": {
+  "file": "ed35b080b60a.mp3",
+  "said": "[confident] その仕事、今日終わらせるのが無理なようなら、明日でもかまいませんよ。",
+  "kind": "sentence"
+ },
+ "その時計は高かったので、買わないことにしました。": {
+  "file": "966a1714bc23.mp3",
+  "said": "[confident] その時計は高かったので、買わないことにしました。",
+  "kind": "sentence"
+ },
+ "その話は本当かもしれない。": {
+  "file": "b7882b590070.mp3",
+  "said": "[confident] その話は本当かもしれない。",
+  "kind": "sentence"
+ },
+ "そんなに調子が悪いなら、今日は仕事を休めばいいのに。": {
+  "file": "4ef9391a2898.mp3",
+  "said": "[confident] そんなに調子が悪いなら、今日は仕事を休めばいいのに。",
+  "kind": "sentence"
+ },
  "たいふう": {
   "file": "e0c90900fc75.mp3",
   "said": "たいふう",
   "kind": "word"
+ },
+ "たばこ吸わなければいいのに。せきがもっとひどくなるよ。": {
+  "file": "cb157f2779f7.mp3",
+  "said": "[confident] たばこ吸わなければいいのに。せきがもっとひどくなるよ。",
+  "kind": "sentence"
  },
  "たべて": {
   "file": "0b4c4185ac08.mp3",
@@ -254,6 +679,16 @@
   "file": "5e03737abb16.mp3",
   "said": "つくえ",
   "kind": "word"
+ },
+ "つくってみる": {
+  "file": "b3c72a35390b.mp3",
+  "said": "[confident] つくってみる",
+  "kind": "sentence"
+ },
+ "つもりですか": {
+  "file": "62b2ba3c432c.mp3",
+  "said": "[confident] つもりですか",
+  "kind": "sentence"
  },
  "ている": {
   "file": "e729f773fb7f.mp3",
@@ -290,6 +725,11 @@
   "said": "とくい",
   "kind": "word"
  },
+ "となりの部屋の騒音が気になるようなら、大家さんに相談したほうがいいですよ。": {
+  "file": "d575f857a668.mp3",
+  "said": "[confident] となりの部屋の騒音が気になるようなら、大家さんに相談したほうがいいですよ。",
+  "kind": "sentence"
+ },
  "と思っています": {
   "file": "4bf23281df94.mp3",
   "said": "[confident] と思っています",
@@ -303,6 +743,16 @@
  "ない": {
   "file": "9fccc80054f5.mp3",
   "said": "[confident] ない",
+  "kind": "sentence"
+ },
+ "ないて": {
+  "file": "48ec4e159b85.mp3",
+  "said": "[confident] ないて",
+  "kind": "sentence"
+ },
+ "なくても": {
+  "file": "9cbf6bdfdad7.mp3",
+  "said": "[confident] なくても",
   "kind": "sentence"
  },
  "ならう": {
@@ -320,6 +770,11 @@
   "said": "[confident] について",
   "kind": "sentence"
  },
+ "ねえ、お姉ちゃん。今度、友だちの結婚式があるんだけど、お姉ちゃんの服借りてもいい？": {
+  "file": "fe9648b1faf1.mp3",
+  "said": "[confident] ねえ、お姉ちゃん。今度、友だちの結婚式があるんだけど、お姉ちゃんの服借りてもいい？",
+  "kind": "sentence"
+ },
  "ねる": {
   "file": "e6ef98832920.mp3",
   "said": "ねる",
@@ -333,6 +788,16 @@
  "のち": {
   "file": "59ebc8e840a2.mp3",
   "said": "[confident] のち",
+  "kind": "sentence"
+ },
+ "ので": {
+  "file": "d2107d302675.mp3",
+  "said": "[confident] ので",
+  "kind": "sentence"
+ },
+ "のどが渇いていたので、水を全部飲んじゃった。": {
+  "file": "3a4256ac5664.mp3",
+  "said": "[confident] のどが渇いていたので、水を全部飲んじゃった。",
   "kind": "sentence"
  },
  "のまない": {
@@ -400,14 +865,79 @@
   "said": "まじめ",
   "kind": "word"
  },
+ "まだ暑いから、窓は開けておいてください。": {
+  "file": "a0e2217ea5b4.mp3",
+  "said": "[confident] まだ暑いから、窓は開けておいてください。",
+  "kind": "sentence"
+ },
+ "まった": {
+  "file": "5d32e6bd6e26.mp3",
+  "said": "[confident] まった",
+  "kind": "sentence"
+ },
  "まにあう": {
   "file": "ca36aeaa3856.mp3",
   "said": "まにあう",
   "kind": "word"
  },
+ "みんな笑っているから、問題はなさそうですね。": {
+  "file": "99955791252e.mp3",
+  "said": "[confident] みんな笑っているから、問題はなさそうですね。",
+  "kind": "sentence"
+ },
+ "もう帰るの？もっとゆっくりしていけばいいのに。": {
+  "file": "c73c34875755.mp3",
+  "said": "[confident] もう帰るの？もっとゆっくりしていけばいいのに。",
+  "kind": "sentence"
+ },
+ "もう遅いから、タクシーで帰ることにしよう": {
+  "file": "2318708e0ca0.mp3",
+  "said": "[confident] もう遅いから、タクシーで帰ることにしよう",
+  "kind": "sentence"
+ },
+ "もし分からない言葉があったら、先生に聞いてください。": {
+  "file": "fc9d34aa43ea.mp3",
+  "said": "[confident] もし分からない言葉があったら、先生に聞いてください。",
+  "kind": "sentence"
+ },
+ "もし明日雨だったら、家で映画を見よう。": {
+  "file": "dcbeb794084b.mp3",
+  "said": "[confident] もし明日雨だったら、家で映画を見よう。",
+  "kind": "sentence"
+ },
+ "やめておいたら？": {
+  "file": "4fb157766fed.mp3",
+  "said": "[confident] やめておいたら？",
+  "kind": "sentence"
+ },
+ "やめておけばよかった": {
+  "file": "24726a8cb1d8.mp3",
+  "said": "[confident] やめておけばよかった",
+  "kind": "sentence"
+ },
+ "ゆうべは暑かったので、窓を開けたまま寝てしまいました。": {
+  "file": "c56a26065cf1.mp3",
+  "said": "[confident] ゆうべは暑かったので、窓を開けたまま寝てしまいました。",
+  "kind": "sentence"
+ },
+ "よかったら": {
+  "file": "08ffbf813190.mp3",
+  "said": "[confident] よかったら",
+  "kind": "sentence"
+ },
  "よかった！": {
   "file": "f7a6b59336cc.mp3",
   "said": "[confident] よかった！",
+  "kind": "sentence"
+ },
+ "よくても": {
+  "file": "5c80bd5b2bff.mp3",
+  "said": "[confident] よくても",
+  "kind": "sentence"
+ },
+ "よんだ": {
+  "file": "bc1cb04632f3.mp3",
+  "said": "[confident] よんだ",
   "kind": "sentence"
  },
  "らいげつ": {
@@ -415,14 +945,89 @@
   "said": "らいげつ",
   "kind": "word"
  },
+ "わあ、おいしそう。食べてもいい？": {
+  "file": "33a22f02068f.mp3",
+  "said": "[confident] わあ、おいしそう。食べてもいい？",
+  "kind": "sentence"
+ },
+ "わたしの部屋のかべには花のカレンダーがはってあります。": {
+  "file": "872ffc86f252.mp3",
+  "said": "[confident] わたしの部屋のかべには花のカレンダーがはってあります。",
+  "kind": "sentence"
+ },
+ "わたしはずっと一人でこの子を育ててきました。": {
+  "file": "f73cf9748efc.mp3",
+  "said": "[confident] わたしはずっと一人でこの子を育ててきました。",
+  "kind": "sentence"
+ },
+ "わたしは一度だけ東京ディズニーランドへ行ったことがあります。": {
+  "file": "60b95d0640c5.mp3",
+  "said": "[confident] わたしは一度だけ東京ディズニーランドへ行ったことがあります。",
+  "kind": "sentence"
+ },
+ "アンケートにお答えいただきますと、抽選で豪華な賞品が当たります。": {
+  "file": "e73ff1db64b8.mp3",
+  "said": "[confident] アンケートにお答えいただきますと、抽選で豪華な賞品が当たります。",
+  "kind": "sentence"
+ },
+ "エアコンはつけておいてください": {
+  "file": "4b765dcbc5c1.mp3",
+  "said": "[confident] エアコンはつけておいてください",
+  "kind": "sentence"
+ },
  "カナダへの旅行は楽しかったです。": {
   "file": "093b13fde0a9.mp3",
   "said": "[confident] カナダへの旅行は楽しかったです。",
   "kind": "sentence"
  },
+ "スリッパをはいたままたたみの部屋に入らないでください。": {
+  "file": "29767023d5d6.mp3",
+  "said": "[confident] スリッパをはいたままたたみの部屋に入らないでください。",
+  "kind": "sentence"
+ },
+ "スープにするなら、この肉なんかいいと思いますよ。": {
+  "file": "fa7792c53a2e.mp3",
+  "said": "[confident] スープにするなら、この肉なんかいいと思いますよ。",
+  "kind": "sentence"
+ },
+ "ドライブに行く前に、ガソリンを入れておきます。": {
+  "file": "71df911da419.mp3",
+  "said": "[confident] ドライブに行く前に、ガソリンを入れておきます。",
+  "kind": "sentence"
+ },
+ "バスが来なくて、駅まで歩いたんだ。": {
+  "file": "6cc9b15d2390.mp3",
+  "said": "[confident] バスが来なくて、駅まで歩いたんだ。",
+  "kind": "sentence"
+ },
+ "バスが行ってしまったので、タクシーで帰りました。": {
+  "file": "50280e6430c8.mp3",
+  "said": "[confident] バスが行ってしまったので、タクシーで帰りました。",
+  "kind": "sentence"
+ },
+ "パーティーにはいろいろな国の人が来て、歌を歌ったり、おどったりしました。": {
+  "file": "0e978ed40f23.mp3",
+  "said": "[confident] パーティーにはいろいろな国の人が来て、歌を歌ったり、おどったりしました。",
+  "kind": "sentence"
+ },
+ "パーティーのために、飲み物を冷やしておいた。": {
+  "file": "01cd76c42fbb.mp3",
+  "said": "[confident] パーティーのために、飲み物を冷やしておいた。",
+  "kind": "sentence"
+ },
+ "ファイルで送りますから、アドレス教えてもらってもいいですか。": {
+  "file": "50f665a964fb.mp3",
+  "said": "[confident] ファイルで送りますから、アドレス教えてもらってもいいですか。",
+  "kind": "sentence"
+ },
  "ランニングマシンで走る。": {
   "file": "cacdaf47132b.mp3",
   "said": "[confident] ランニングマシンで走る。",
+  "kind": "sentence"
+ },
+ "レポートは金曜日までに出してください。": {
+  "file": "efb7860b230a.mp3",
+  "said": "[confident] レポートは金曜日までに出してください。",
   "kind": "sentence"
  },
  "一人で旅行に来ました。": {
@@ -435,9 +1040,19 @@
   "said": "[confident] 三冊で500円です。",
   "kind": "sentence"
  },
+ "久しぶりに会った祖父は元気そうだった。": {
+  "file": "ab4eb095ea79.mp3",
+  "said": "[confident] 久しぶりに会った祖父は元気そうだった。",
+  "kind": "sentence"
+ },
  "乗せる": {
   "file": "3b248c34a296.mp3",
   "said": "[confident] 乗せる",
+  "kind": "sentence"
+ },
+ "交通が便利でも行きたくないです。": {
+  "file": "020ec4e0d42f.mp3",
+  "said": "[confident] 交通が便利でも行きたくないです。",
   "kind": "sentence"
  },
  "交通事故で会社に遅れました。": {
@@ -445,9 +1060,84 @@
   "said": "[confident] 交通事故で会社に遅れました。",
   "kind": "sentence"
  },
+ "今からそちらに向かいます。もうしばらくお待ちください。": {
+  "file": "e44cfc98f247.mp3",
+  "said": "[confident] 今からそちらに向かいます。もうしばらくお待ちください。",
+  "kind": "sentence"
+ },
+ "今からスーパーへ行って、材料を買っておきます。": {
+  "file": "d93b3b3b546a.mp3",
+  "said": "[confident] 今からスーパーへ行って、材料を買っておきます。",
+  "kind": "sentence"
+ },
+ "今から期末レポートについて説明しますので、よく聞いてくださいね。": {
+  "file": "c53484efbac8.mp3",
+  "said": "[confident] 今から期末レポートについて説明しますので、よく聞いてくださいね。",
+  "kind": "sentence"
+ },
+ "今の仕事が好きなので、会社をやめるつもりはありません。": {
+  "file": "ae40d62875c2.mp3",
+  "said": "[confident] 今の仕事が好きなので、会社をやめるつもりはありません。",
+  "kind": "sentence"
+ },
+ "今日はお酒を飲まないつもりです。": {
+  "file": "7f82ece1dfd3.mp3",
+  "said": "[confident] 今日はお酒を飲まないつもりです。",
+  "kind": "sentence"
+ },
+ "今日は時間がないので、タクシーで行きましょう。": {
+  "file": "0bbbf420d7fd.mp3",
+  "said": "[confident] 今日は時間がないので、タクシーで行きましょう。",
+  "kind": "sentence"
+ },
+ "今週はちょっと難しいですが、来週なら時間が取れるかと思います。": {
+  "file": "86a3a094ff8c.mp3",
+  "said": "[confident] 今週はちょっと難しいですが、来週なら時間が取れるかと思います。",
+  "kind": "sentence"
+ },
  "会議で色々質問をしました。": {
   "file": "e367011b6756.mp3",
   "said": "[confident] 会議で色々質問をしました。",
+  "kind": "sentence"
+ },
+ "何回も紙に書いて単語を覚えました": {
+  "file": "60e6e406b867.mp3",
+  "said": "[confident] 何回も紙に書いて単語を覚えました",
+  "kind": "sentence"
+ },
+ "何度も会っているうちに、相手のことがよくわかるようになった。": {
+  "file": "72ad934cc33c.mp3",
+  "said": "[confident] 何度も会っているうちに、相手のことがよくわかるようになった。",
+  "kind": "sentence"
+ },
+ "何度も電話したけれども、誰も出なかった。": {
+  "file": "4b487168ce84.mp3",
+  "said": "[confident] 何度も電話したけれども、誰も出なかった。",
+  "kind": "sentence"
+ },
+ "余計なことを言わなければいいのに。言うからけんかになるんだよ。": {
+  "file": "e222ec511405.mp3",
+  "said": "[confident] 余計なことを言わなければいいのに。言うからけんかになるんだよ。",
+  "kind": "sentence"
+ },
+ "作る": {
+  "file": "eb27f636d2c3.mp3",
+  "said": "[confident] 作る",
+  "kind": "sentence"
+ },
+ "使ってみて具合が悪いようでしたら、また修理にうかがいます。": {
+  "file": "b74e5c8ff51d.mp3",
+  "said": "[confident] 使ってみて具合が悪いようでしたら、また修理にうかがいます。",
+  "kind": "sentence"
+ },
+ "借りる": {
+  "file": "5ba9a2f65988.mp3",
+  "said": "[confident] 借りる",
+  "kind": "sentence"
+ },
+ "健康のために、毎朝歩くことにした。": {
+  "file": "08742a64604d.mp3",
+  "said": "[confident] 健康のために、毎朝歩くことにした。",
   "kind": "sentence"
  },
  "先生かもしれません": {
@@ -460,9 +1150,79 @@
   "said": "[confident] 先生だったかもしれません",
   "kind": "sentence"
  },
+ "先輩にレポートを見てもらった": {
+  "file": "635e1b495f6b.mp3",
+  "said": "[confident] 先輩にレポートを見てもらった",
+  "kind": "sentence"
+ },
+ "先週わたしはかぜをひいて、会社を休みました。": {
+  "file": "335b8340e1d0.mp3",
+  "said": "[confident] 先週わたしはかぜをひいて、会社を休みました。",
+  "kind": "sentence"
+ },
+ "入る": {
+  "file": "31de7e1fb2bf.mp3",
+  "said": "[confident] 入る",
+  "kind": "sentence"
+ },
  "公園を散歩する。": {
   "file": "9731adf4f6b2.mp3",
   "said": "[confident] 公園を散歩する。",
+  "kind": "sentence"
+ },
+ "六時までに家に帰らなければならない。": {
+  "file": "a9bce01fc7b2.mp3",
+  "said": "[confident] 六時までに家に帰らなければならない。",
+  "kind": "sentence"
+ },
+ "六時までに帰る": {
+  "file": "c4706c01870d.mp3",
+  "said": "[confident] 六時までに帰る",
+  "kind": "sentence"
+ },
+ "写真を見ると、このかばんは軽くてよさそうですね。": {
+  "file": "ea8c8e55dd04.mp3",
+  "said": "[confident] 写真を見ると、このかばんは軽くてよさそうですね。",
+  "kind": "sentence"
+ },
+ "出張中だったもので、先日の会議に出席できなくて、申し訳ございませんでした。": {
+  "file": "dcf5438072db.mp3",
+  "said": "[confident] 出張中だったもので、先日の会議に出席できなくて、申し訳ございませんでした。",
+  "kind": "sentence"
+ },
+ "出発する前に、車のガソリンを入れとく。": {
+  "file": "8614b06989c6.mp3",
+  "said": "[confident] 出発する前に、車のガソリンを入れとく。",
+  "kind": "sentence"
+ },
+ "分からないことがあれば、いつでも聞いてください。": {
+  "file": "c1385e8975ec.mp3",
+  "said": "[confident] 分からないことがあれば、いつでも聞いてください。",
+  "kind": "sentence"
+ },
+ "分かる": {
+  "file": "08cea58f80ca.mp3",
+  "said": "[confident] 分かる",
+  "kind": "sentence"
+ },
+ "切る": {
+  "file": "b375332a2082.mp3",
+  "said": "[confident] 切る",
+  "kind": "sentence"
+ },
+ "初めは慣れない仕事でも、やっているうちにだんだん慣れますよ。": {
+  "file": "4db03e8457f9.mp3",
+  "said": "[confident] 初めは慣れない仕事でも、やっているうちにだんだん慣れますよ。",
+  "kind": "sentence"
+ },
+ "前もってちゃんと準備しておけばいいのに。今からじゃ間に合わないよ。": {
+  "file": "0dd5b309080d.mp3",
+  "said": "[confident] 前もってちゃんと準備しておけばいいのに。今からじゃ間に合わないよ。",
+  "kind": "sentence"
+ },
+ "前日のキャンセルですと、50%のキャンセル料金をいただくことになります。": {
+  "file": "6ccc2848305d.mp3",
+  "said": "[confident] 前日のキャンセルですと、50%のキャンセル料金をいただくことになります。",
   "kind": "sentence"
  },
  "勉強で忙しいです。": {
@@ -470,9 +1230,34 @@
   "said": "[confident] 勉強で忙しいです。",
   "kind": "sentence"
  },
+ "午後5時前にご来店いただきますと、ドリンクを1杯サービスいたします。": {
+  "file": "c0f974fdb7c1.mp3",
+  "said": "[confident] 午後5時前にご来店いただきますと、ドリンクを1杯サービスいたします。",
+  "kind": "sentence"
+ },
+ "午後から雨が降るかもしれません。": {
+  "file": "d924f5b1eebd.mp3",
+  "said": "[confident] 午後から雨が降るかもしれません。",
+  "kind": "sentence"
+ },
+ "友だちの旅行の写真を見ながら、話を聞いているうちに、私もそこへ行きたくなった。": {
+  "file": "30d0c2351e8d.mp3",
+  "said": "[confident] 友だちの旅行の写真を見ながら、話を聞いているうちに、私もそこへ行きたくなった。",
+  "kind": "sentence"
+ },
+ "友達が引っ越しを手伝ってくれた。": {
+  "file": "c04c99b3b431.mp3",
+  "said": "[confident] 友達が引っ越しを手伝ってくれた。",
+  "kind": "sentence"
+ },
  "図書館で勉強します。": {
   "file": "184fbe1b42e0.mp3",
   "said": "[confident] 図書館で勉強します。",
+  "kind": "sentence"
+ },
+ "地震が起きたら、まず火の元を確認します。": {
+  "file": "4dd3dfbc9628.mp3",
+  "said": "[confident] 地震が起きたら、まず火の元を確認します。",
   "kind": "sentence"
  },
  "売れる": {
@@ -485,9 +1270,44 @@
   "said": "[confident] 夏休みに行った所",
   "kind": "sentence"
  },
+ "夏休みは北海道を旅行するつもりです。": {
+  "file": "e2ac2acea994.mp3",
+  "said": "[confident] 夏休みは北海道を旅行するつもりです。",
+  "kind": "sentence"
+ },
+ "夜遅いから、甘いものは食べないつもりです。": {
+  "file": "d5639d3944f8.mp3",
+  "said": "[confident] 夜遅いから、甘いものは食べないつもりです。",
+  "kind": "sentence"
+ },
+ "大きいサイズの靴が欲しいんですが、どこで買ったらいいでしょうか。": {
+  "file": "623414a11513.mp3",
+  "said": "[confident] 大きいサイズの靴が欲しいんですが、どこで買ったらいいでしょうか。",
+  "kind": "sentence"
+ },
  "大きい声で読んでください。": {
   "file": "b94b1cbf4480.mp3",
   "said": "[confident] 大きい声で読んでください。",
+  "kind": "sentence"
+ },
+ "好きでも": {
+  "file": "5da53f2b6b85.mp3",
+  "said": "[confident] 好きでも",
+  "kind": "sentence"
+ },
+ "姉が私に傘を貸してくれました。": {
+  "file": "76ea6ba1bf7c.mp3",
+  "said": "[confident] 姉が私に傘を貸してくれました。",
+  "kind": "sentence"
+ },
+ "姉に宿題を手伝ってもらいました。": {
+  "file": "6a72543afae4.mp3",
+  "said": "[confident] 姉に宿題を手伝ってもらいました。",
+  "kind": "sentence"
+ },
+ "子どもたちが寝た後で、ゆっくりビデオを見ましょう。": {
+  "file": "e8a8f9ef8b69.mp3",
+  "said": "[confident] 子どもたちが寝た後で、ゆっくりビデオを見ましょう。",
   "kind": "sentence"
  },
  "学校を卒業する。": {
@@ -500,9 +1320,24 @@
   "said": "[confident] 学生じゃない",
   "kind": "sentence"
  },
+ "学生じゃなかったら": {
+  "file": "2c8362c901a0.mp3",
+  "said": "[confident] 学生じゃなかったら",
+  "kind": "sentence"
+ },
+ "家に帰ったら、すぐ手を洗ってください。": {
+  "file": "756a6170e0aa.mp3",
+  "said": "[confident] 家に帰ったら、すぐ手を洗ってください。",
+  "kind": "sentence"
+ },
  "家族は香港にいます。": {
   "file": "510182df709e.mp3",
   "said": "[confident] 家族は香港にいます。",
+  "kind": "sentence"
+ },
+ "寝る": {
+  "file": "bba9fee5bef0.mp3",
+  "said": "[confident] 寝る",
   "kind": "sentence"
  },
  "小林さんは目が大きいです。": {
@@ -510,9 +1345,29 @@
   "said": "[confident] 小林さんは目が大きいです。",
   "kind": "sentence"
  },
+ "届かないんだけど、あの棚の上の箱、取ってもらってもいい？": {
+  "file": "ebf0b9101454.mp3",
+  "said": "[confident] 届かないんだけど、あの棚の上の箱、取ってもらってもいい？",
+  "kind": "sentence"
+ },
  "山で写真を撮る。": {
   "file": "904bbc2e93dd.mp3",
   "said": "[confident] 山で写真を撮る。",
+  "kind": "sentence"
+ },
+ "市役所へ行きたいんですが、どのバスに乗ったらいいでしょうか。": {
+  "file": "a950c9f6e177.mp3",
+  "said": "[confident] 市役所へ行きたいんですが、どのバスに乗ったらいいでしょうか。",
+  "kind": "sentence"
+ },
+ "席を離れる時は、必ず貴重品を持っていってください。": {
+  "file": "424b1f5aa23e.mp3",
+  "said": "[confident] 席を離れる時は、必ず貴重品を持っていってください。",
+  "kind": "sentence"
+ },
+ "帰る": {
+  "file": "3a9f9a5edc18.mp3",
+  "said": "[confident] 帰る",
   "kind": "sentence"
  },
  "帰れない": {
@@ -530,6 +1385,11 @@
   "said": "[confident] 店員はあまり親切じゃないと思います。",
   "kind": "sentence"
  },
+ "弟が朝出かけたまま、まだ帰りません。": {
+  "file": "53c7fc9c567d.mp3",
+  "said": "[confident] 弟が朝出かけたまま、まだ帰りません。",
+  "kind": "sentence"
+ },
  "彼はテニスが上手かもしれない。": {
   "file": "cbbddff95c40.mp3",
   "said": "[confident] 彼はテニスが上手かもしれない。",
@@ -545,6 +1405,61 @@
   "said": "[confident] 待て",
   "kind": "sentence"
  },
+ "忙しかったものですからお返事が遅れて申し訳ありません。": {
+  "file": "f530ff78b360.mp3",
+  "said": "[confident] 忙しかったものですからお返事が遅れて申し訳ありません。",
+  "kind": "sentence"
+ },
+ "手荷物が荷物入れに入らないようでしたら、客室乗務員にお知らせください。": {
+  "file": "f46557bb8825.mp3",
+  "said": "[confident] 手荷物が荷物入れに入らないようでしたら、客室乗務員にお知らせください。",
+  "kind": "sentence"
+ },
+ "授業の前に、このページを読んどくね。": {
+  "file": "9c0dbcc3b447.mp3",
+  "said": "[confident] 授業の前に、このページを読んどくね。",
+  "kind": "sentence"
+ },
+ "料理が全部食べきれないようなら残りは持って帰ってください。": {
+  "file": "8fa35e67542f.mp3",
+  "said": "[confident] 料理が全部食べきれないようなら残りは持って帰ってください。",
+  "kind": "sentence"
+ },
+ "料理を作る前に、材料を揃えておきます。": {
+  "file": "38c88a5329a4.mp3",
+  "said": "[confident] 料理を作る前に、材料を揃えておきます。",
+  "kind": "sentence"
+ },
+ "料理番組を見ていたら、おなかがすいてきた。": {
+  "file": "4c15d10c9134.mp3",
+  "said": "[confident] 料理番組を見ていたら、おなかがすいてきた。",
+  "kind": "sentence"
+ },
+ "新しくできたラーメン屋に行ってみた。": {
+  "file": "9908fd825a30.mp3",
+  "said": "[confident] 新しくできたラーメン屋に行ってみた。",
+  "kind": "sentence"
+ },
+ "旅行の前に、ホテルを予約しておきます。": {
+  "file": "4410d59b1105.mp3",
+  "said": "[confident] 旅行の前に、ホテルを予約しておきます。",
+  "kind": "sentence"
+ },
+ "日曜日、もし暇だったら、一緒に買い物に行きませんか。": {
+  "file": "2a34569610cc.mp3",
+  "said": "[confident] 日曜日、もし暇だったら、一緒に買い物に行きませんか。",
+  "kind": "sentence"
+ },
+ "日本に着いたら、すぐ電話くださいね。": {
+  "file": "8270d49e1e11.mp3",
+  "said": "[confident] 日本に着いたら、すぐ電話くださいね。",
+  "kind": "sentence"
+ },
+ "日本の料理を自分で作ってみたいです": {
+  "file": "1a0bf7804dc2.mp3",
+  "said": "[confident] 日本の料理を自分で作ってみたいです",
+  "kind": "sentence"
+ },
  "日本料理について、どう思いますか。": {
   "file": "5f1f1d6c5d28.mp3",
   "said": "[confident] 日本料理について、どう思いますか。",
@@ -555,9 +1470,24 @@
   "said": "[confident] 日本語が分かります。",
   "kind": "sentence"
  },
+ "日本語で手紙を書きたいんですが、手伝ってくれませんか。": {
+  "file": "04259a04e699.mp3",
+  "said": "[confident] 日本語で手紙を書きたいんですが、手伝ってくれませんか。",
+  "kind": "sentence"
+ },
+ "日本語の作文を日本人の友達に直してもらいました。": {
+  "file": "d4d8122e06ea.mp3",
+  "said": "[confident] 日本語の作文を日本人の友達に直してもらいました。",
+  "kind": "sentence"
+ },
  "日本語の本": {
   "file": "21fbe1265435.mp3",
   "said": "[confident] 日本語の本",
+  "kind": "sentence"
+ },
+ "明日はテストなので、今夜は勉強します。": {
+  "file": "f8601a984bee.mp3",
+  "said": "[confident] 明日はテストなので、今夜は勉強します。",
   "kind": "sentence"
  },
  "明日は晴れると思います。": {
@@ -575,9 +1505,19 @@
   "said": "[confident] 明日は雨でしょう。",
   "kind": "sentence"
  },
+ "明日は雨なら、家にいます。": {
+  "file": "f831c94f5d06.mp3",
+  "said": "[confident] 明日は雨なら、家にいます。",
+  "kind": "sentence"
+ },
  "明日ロビーで説明会があります。": {
   "file": "a6d2b1f0138f.mp3",
   "said": "[confident] 明日ロビーで説明会があります。",
+  "kind": "sentence"
+ },
+ "昨日は疲れて、九時に寝ちゃった。": {
+  "file": "5e6dc11eaa3a.mp3",
+  "said": "[confident] 昨日は疲れて、九時に寝ちゃった。",
   "kind": "sentence"
  },
  "昨日は雨だったでしょう。": {
@@ -605,6 +1545,11 @@
   "said": "[confident] 晴れ時々曇り",
   "kind": "sentence"
  },
+ "暇だったら": {
+  "file": "031267d0727d.mp3",
+  "said": "[confident] 暇だったら",
+  "kind": "sentence"
+ },
  "暑い": {
   "file": "2f7806f919a5.mp3",
   "said": "[confident] 暑い",
@@ -613,6 +1558,11 @@
  "暑かった": {
   "file": "89ea3c97e741.mp3",
   "said": "[confident] 暑かった",
+  "kind": "sentence"
+ },
+ "暗くなるまでに山を下りよう。": {
+  "file": "4c80a9ac4375.mp3",
+  "said": "[confident] 暗くなるまでに山を下りよう。",
   "kind": "sentence"
  },
  "曇りのち晴れ": {
@@ -655,6 +1605,11 @@
   "said": "[confident] 書かれる",
   "kind": "sentence"
  },
+ "書く": {
+  "file": "5ae29a233ea9.mp3",
+  "said": "[confident] 書く",
+  "kind": "sentence"
+ },
  "書け": {
   "file": "c119df27bb61.mp3",
   "said": "[confident] 書け",
@@ -680,9 +1635,29 @@
   "said": "[confident] 書こう",
   "kind": "sentence"
  },
+ "最初は変な歌だと思ったが、聞いているうちに、この歌が好きになった。": {
+  "file": "248086a66f2c.mp3",
+  "said": "[confident] 最初は変な歌だと思ったが、聞いているうちに、この歌が好きになった。",
+  "kind": "sentence"
+ },
+ "机の上にあるかも": {
+  "file": "1eddbccf2d6e.mp3",
+  "said": "[confident] 机の上にあるかも",
+  "kind": "sentence"
+ },
  "机の上に本があります。": {
   "file": "eb66a2be2a54.mp3",
   "said": "[confident] 机の上に本があります。",
+  "kind": "sentence"
+ },
+ "来る": {
+  "file": "71400c113af9.mp3",
+  "said": "[confident] 来る",
+  "kind": "sentence"
+ },
+ "来月、友達と京都へ行くことにしました。": {
+  "file": "d0cf254fe49d.mp3",
+  "said": "[confident] 来月、友達と京都へ行くことにしました。",
   "kind": "sentence"
  },
  "来月、村で運動会があります。": {
@@ -710,9 +1685,29 @@
   "said": "[confident] 母が作りました。",
   "kind": "sentence"
  },
+ "母が毎朝お弁当を作ってくれます": {
+  "file": "064cb8d6f2ec.mp3",
+  "said": "[confident] 母が毎朝お弁当を作ってくれます",
+  "kind": "sentence"
+ },
+ "母に朝六時に起こしてもらった。": {
+  "file": "51bf531e60cd.mp3",
+  "said": "[confident] 母に朝六時に起こしてもらった。",
+  "kind": "sentence"
+ },
+ "母はいつも立ってテレビを見ます": {
+  "file": "4f896fbe133c.mp3",
+  "said": "[confident] 母はいつも立ってテレビを見ます",
+  "kind": "sentence"
+ },
  "母を車に乗せて駅まで行く。": {
   "file": "1ea921529136.mp3",
   "said": "[confident] 母を車に乗せて駅まで行く。",
+  "kind": "sentence"
+ },
+ "毎日六時まで働きます。": {
+  "file": "412f88775fd5.mp3",
+  "said": "[confident] 毎日六時まで働きます。",
   "kind": "sentence"
  },
  "毎日自転車で会社へ行きます。": {
@@ -725,14 +1720,74 @@
   "said": "[confident] 泳いで",
   "kind": "sentence"
  },
+ "海外旅行に行く前に、お金を換えておきます。": {
+  "file": "31b0af27edcc.mp3",
+  "said": "[confident] 海外旅行に行く前に、お金を換えておきます。",
+  "kind": "sentence"
+ },
+ "海外旅行に行く前に、ビザを取っておきます。": {
+  "file": "64a1644d17f3.mp3",
+  "said": "[confident] 海外旅行に行く前に、ビザを取っておきます。",
+  "kind": "sentence"
+ },
+ "海外旅行に行く前に、地図を見ておきます。": {
+  "file": "f6f2f1521795.mp3",
+  "said": "[confident] 海外旅行に行く前に、地図を見ておきます。",
+  "kind": "sentence"
+ },
+ "準備運動をしてから、プールに入ってください。": {
+  "file": "7617ad7e50e7.mp3",
+  "said": "[confident] 準備運動をしてから、プールに入ってください。",
+  "kind": "sentence"
+ },
  "漢字が覚えられない。": {
   "file": "ac5465069d73.mp3",
   "said": "[confident] 漢字が覚えられない。",
   "kind": "sentence"
  },
+ "熱があって、起きられません。": {
+  "file": "a7807e44e89e.mp3",
+  "said": "[confident] 熱があって、起きられません。",
+  "kind": "sentence"
+ },
+ "父は昨日退院したばかりなのに、今日から会社に出ている。": {
+  "file": "97d71c6cc096.mp3",
+  "said": "[confident] 父は昨日退院したばかりなのに、今日から会社に出ている。",
+  "kind": "sentence"
+ },
+ "疲れたようですね。少し休んだほうがいいですよ。": {
+  "file": "f999dcf9f452.mp3",
+  "said": "[confident] 疲れたようですね。少し休んだほうがいいですよ。",
+  "kind": "sentence"
+ },
+ "疲れていたので、本を読んでいるうちに、寝てしまった。": {
+  "file": "bf0a28ea9a41.mp3",
+  "said": "[confident] 疲れていたので、本を読んでいるうちに、寝てしまった。",
+  "kind": "sentence"
+ },
+ "着る": {
+  "file": "94959c02dce1.mp3",
+  "said": "[confident] 着る",
+  "kind": "sentence"
+ },
+ "知る": {
+  "file": "1e4792083f53.mp3",
+  "said": "[confident] 知る",
+  "kind": "sentence"
+ },
  "社長は何時に来ますか。": {
   "file": "11264b6aafa3.mp3",
   "said": "[confident] 社長は何時に来ますか。",
+  "kind": "sentence"
+ },
+ "私は分からないところを先生に説明してもらいました。": {
+  "file": "b3eaeaf031cf.mp3",
+  "said": "[confident] 私は分からないところを先生に説明してもらいました。",
+  "kind": "sentence"
+ },
+ "私は友達に写真を撮ってもらった。": {
+  "file": "e889ed1568ed.mp3",
+  "said": "[confident] 私は友達に写真を撮ってもらった。",
   "kind": "sentence"
  },
  "私は子供が描いた絵を見ました。": {
@@ -760,6 +1815,11 @@
   "said": "[confident] 私は電気をつけました。",
   "kind": "sentence"
  },
+ "空が暗いですね。雨が降りそうです。": {
+  "file": "29144341db06.mp3",
+  "said": "[confident] 空が暗いですね。雨が降りそうです。",
+  "kind": "sentence"
+ },
  "空を飛ぶ": {
   "file": "6f52a1b4c88e.mp3",
   "said": "[confident] 空を飛ぶ",
@@ -768,6 +1828,21 @@
  "窓から山が見えます。": {
   "file": "bd539ceaf3e3.mp3",
   "said": "[confident] 窓から山が見えます。",
+  "kind": "sentence"
+ },
+ "窓ガラスのそばから離れて、机の下に隠れます。": {
+  "file": "484315bafbbd.mp3",
+  "said": "[confident] 窓ガラスのそばから離れて、机の下に隠れます。",
+  "kind": "sentence"
+ },
+ "航空便ですと、1週間くらいで届きます。": {
+  "file": "1f3112a0b9c0.mp3",
+  "said": "[confident] 航空便ですと、1週間くらいで届きます。",
+  "kind": "sentence"
+ },
+ "船に乗る前に、酔い止めを飲んどく。": {
+  "file": "f8f2e9f38e63.mp3",
+  "said": "[confident] 船に乗る前に、酔い止めを飲んどく。",
   "kind": "sentence"
  },
  "行く": {
@@ -780,14 +1855,34 @@
   "said": "[confident] 行って",
   "kind": "sentence"
  },
+ "要る": {
+  "file": "9b66b809cff1.mp3",
+  "said": "[confident] 要る",
+  "kind": "sentence"
+ },
+ "見る": {
+  "file": "c88ba17eb422.mp3",
+  "said": "[confident] 見る",
+  "kind": "sentence"
+ },
  "話して": {
   "file": "af0104b6dd2c.mp3",
   "said": "[confident] 話して",
   "kind": "sentence"
  },
+ "話し合いを続けるうちに、何を決めるために話していたのかわからなくなってしまった。": {
+  "file": "76f873de15e3.mp3",
+  "said": "[confident] 話し合いを続けるうちに、何を決めるために話していたのかわからなくなってしまった。",
+  "kind": "sentence"
+ },
  "話せる": {
   "file": "20d4cfc2f641.mp3",
   "said": "[confident] 話せる",
+  "kind": "sentence"
+ },
+ "誕生日に、兄が時計を買ってくれました。": {
+  "file": "fc4cc108cde2.mp3",
+  "said": "[confident] 誕生日に、兄が時計を買ってくれました。",
   "kind": "sentence"
  },
  "誰が三時に来ますか。": {
@@ -800,9 +1895,19 @@
   "said": "[confident] 象は鼻が長い。",
   "kind": "sentence"
  },
+ "財布がない。店に忘れたかもしれない。": {
+  "file": "f3599904caad.mp3",
+  "said": "[confident] 財布がない。店に忘れたかもしれない。",
+  "kind": "sentence"
+ },
  "財布がない！": {
   "file": "b6b9c1a78411.mp3",
   "said": "[confident] 財布がない！",
+  "kind": "sentence"
+ },
+ "買う": {
+  "file": "3dcc92b12e28.mp3",
+  "said": "[confident] 買う",
   "kind": "sentence"
  },
  "買った": {
@@ -815,9 +1920,49 @@
   "said": "[confident] 買って",
   "kind": "sentence"
  },
+ "走る": {
+  "file": "d8b32a6fe7fa.mp3",
+  "said": "[confident] 走る",
+  "kind": "sentence"
+ },
+ "起きたら、もう午後2時でした。": {
+  "file": "43b237d41749.mp3",
+  "said": "[confident] 起きたら、もう午後2時でした。",
+  "kind": "sentence"
+ },
+ "起きる": {
+  "file": "5f1ce3d353de.mp3",
+  "said": "[confident] 起きる",
+  "kind": "sentence"
+ },
  "車が欲しいです。": {
   "file": "2e50f45e902b.mp3",
   "said": "[confident] 車が欲しいです。",
+  "kind": "sentence"
+ },
+ "週末は家でゆっくり休むつもりです。": {
+  "file": "170711c1fc16.mp3",
+  "said": "[confident] 週末は家でゆっくり休むつもりです。",
+  "kind": "sentence"
+ },
+ "道がこんでいたので、少し遅れました。": {
+  "file": "8283fc283012.mp3",
+  "said": "[confident] 道がこんでいたので、少し遅れました。",
+  "kind": "sentence"
+ },
+ "道が分からなかったとき、店の人が教えてくれた。": {
+  "file": "d944f90c44d9.mp3",
+  "said": "[confident] 道が分からなかったとき、店の人が教えてくれた。",
+  "kind": "sentence"
+ },
+ "道で財布を落としてしまいました。": {
+  "file": "663b254ec4b6.mp3",
+  "said": "[confident] 道で財布を落としてしまいました。",
+  "kind": "sentence"
+ },
+ "部屋が暑かったら、窓を開けてもいいですよ。": {
+  "file": "ac7b8b00202d.mp3",
+  "said": "[confident] 部屋が暑かったら、窓を開けてもいいですよ。",
   "kind": "sentence"
  },
  "部屋を出る": {
@@ -828,6 +1973,11 @@
  "部屋を出る。": {
   "file": "a7002044ec2c.mp3",
   "said": "[confident] 部屋を出る。",
+  "kind": "sentence"
+ },
+ "部屋を掃除しておきました。": {
+  "file": "fb45c014bf5f.mp3",
+  "said": "[confident] 部屋を掃除しておきました。",
   "kind": "sentence"
  },
  "鈴木さんは真面目だと思います。": {
@@ -845,9 +1995,49 @@
   "said": "[confident] 隣の部屋から音楽が聞こえます。",
   "kind": "sentence"
  },
+ "雨がやんだら、出掛けましょう。": {
+  "file": "4ba1f0c912ca.mp3",
+  "said": "[confident] 雨がやんだら、出掛けましょう。",
+  "kind": "sentence"
+ },
+ "雨の日、父が私を駅まで車で送ってくれたので、「ありがとう」と言いました。": {
+  "file": "b5bd97ec5c55.mp3",
+  "said": "[confident] 雨の日、父が私を駅まで車で送ってくれたので、「ありがとう」と言いました。",
+  "kind": "sentence"
+ },
  "電気がついている。": {
   "file": "11a87d066bc1.mp3",
   "said": "[confident] 電気がついている。",
+  "kind": "sentence"
+ },
+ "電気つければいいのに。暗いところで本読むと目が悪くなるよ。": {
+  "file": "d2a9d579ae95.mp3",
+  "said": "[confident] 電気つければいいのに。暗いところで本読むと目が悪くなるよ。",
+  "kind": "sentence"
+ },
+ "電車が来るまでに切符を買おう。": {
+  "file": "8fd787ec71a4.mp3",
+  "said": "[confident] 電車が来るまでに切符を買おう。",
+  "kind": "sentence"
+ },
+ "電車に傘を忘れてしまいました。どうしよう。": {
+  "file": "b8c01e916291.mp3",
+  "said": "[confident] 電車に傘を忘れてしまいました。どうしよう。",
+  "kind": "sentence"
+ },
+ "頭が痛いので、今日は早く帰ります。": {
+  "file": "f62d03468d28.mp3",
+  "said": "[confident] 頭が痛いので、今日は早く帰ります。",
+  "kind": "sentence"
+ },
+ "風邪を引いたら、薬を飲んだほうがいいです。": {
+  "file": "c60346d1722a.mp3",
+  "said": "[confident] 風邪を引いたら、薬を飲んだほうがいいです。",
+  "kind": "sentence"
+ },
+ "食べてしまった": {
+  "file": "1ca9753a7206.mp3",
+  "said": "[confident] 食べてしまった",
   "kind": "sentence"
  },
  "食べない": {
@@ -865,6 +2055,11 @@
   "said": "[confident] 食べられる",
   "kind": "sentence"
  },
+ "食べる": {
+  "file": "21dac0842106.mp3",
+  "said": "[confident] 食べる",
+  "kind": "sentence"
+ },
  "食べろ": {
   "file": "c50667c149be.mp3",
   "said": "[confident] 食べろ",
@@ -875,9 +2070,19 @@
   "said": "[confident] 飲んで",
   "kind": "sentence"
  },
+ "駅に着いたら、電話してください": {
+  "file": "18a3747dcd34.mp3",
+  "said": "[confident] 駅に着いたら、電話してください",
+  "kind": "sentence"
+ },
  "駅の前に喫茶店がたくさんある。": {
   "file": "dbbc17db5cc4.mp3",
   "said": "[confident] 駅の前に喫茶店がたくさんある。",
+  "kind": "sentence"
+ },
+ "高かったら、買わないつもりです。": {
+  "file": "1bcaae7fc668.mp3",
+  "said": "[confident] 高かったら、買わないつもりです。",
   "kind": "sentence"
  },
  "鳥が水を飲んでいる。": {
@@ -893,6 +2098,11 @@
  "黒板に字が書いてある。": {
   "file": "e6001188a378.mp3",
   "said": "[confident] 黒板に字が書いてある。",
+  "kind": "sentence"
+ },
+ "Ａ：「顔色が悪いですよ。どうしたんですか。」Ｂ：「ええ、朝から頭が痛いんです。」": {
+  "file": "62a2b5e4d1df.mp3",
+  "said": "[confident] Ａ：「顔色が悪いですよ。どうしたんですか。」Ｂ：「ええ、朝から頭が痛いんです。」",
   "kind": "sentence"
  }
 }
