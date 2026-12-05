@@ -12,6 +12,10 @@
 //   --limit N                            只录前 N 句
 //   --ab N                               对照：挑前 N 个写得出汉字的词，假名录一遍（照常登记），汉字再录一遍（放 _ab/，不登记进正式的表）。
 //                                        只写 --ab 就只做对照；和 --only、--limit 一起写就两样都做
+//   --redo <读法>                         只把这个词改成给汉字重录（假名那一遍中间停了的时候用），可以写好几次：--redo うんどう --redo ...
+//                                        交出去的是这个词在题库里唯一的汉字写法；录好的覆盖正式文件夹里的同名文件，原来那个改名成 <名字>.kana.mp3 留在 _ab/，
+//                                        登记表那一条的 said 改成汉字、加一条 note。一个读法对着几种写法、没有汉字写法、还没录过的，一句都不发。
+//                                        不能和 --only、--limit、--ab、--try、--list 一起写。加 --dry 只打印要重录什么，不联网
 //   --ask                                不用电脑里存着的那把密钥，运行时另外贴一把（存着的那把不是这个帐号的、或者失效了的时候用）
 //   --log <作答记录>                      他做过的题排在前面先录。不写就自己去主文件夹的 progress/reviews.jsonl 找（只读）
 //   --list <文件>                         把要念的清单写成 JSON（核对用），不联网
@@ -42,6 +46,17 @@ const API = FAKE ? process.env.TTS_API : 'https://api.elevenlabs.io/v1';
 const args = process.argv.slice(2), flag = n => args.includes(n), val = n => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
 const num = n => val(n) ? Math.max(1, parseInt(val(n), 10) || 1) : 0;
 const dry = flag('--dry'), only = val('--only'), listFile = val('--list'), limit = num('--limit'), ab = num('--ab');
+// --redo 可以写好几次，所以不能用 val（它只认第一个）
+const redo = [];
+for (let i = 0; i < args.length; i++) if (args[i] === '--redo') {
+  const v = args[i + 1];
+  if (!v || v.startsWith('--')) { console.error('--redo 后面要写一个读法，例如 --redo うんどう。什么都没发。'); process.exit(5); }
+  if (!redo.includes(v.trim())) redo.push(v.trim());
+}
+if (redo.length) {
+  const clash = ['--only', '--limit', '--ab', '--try', '--list'].filter(flag);
+  if (clash.length) { console.error(`--redo 不能和 ${clash.join('、')} 一起写（不猜你的意思）。什么都没发。`); process.exit(5); }
+}
 
 // ---------- 念什么 ----------
 const packs = readdirSync(path.join(root, 'content')).filter(f => f.endsWith('.json')).sort().map(f => JSON.parse(readFileSync(path.join(root, 'content', f), 'utf8')));
@@ -102,13 +117,37 @@ const count = (a, k) => a.filter(x => x.kind === k).length;
 console.log(`题库里要念的：单词读法 ${count(list, 'word')} 句，文法整句 ${count(list, 'sentence')} 句，其中他做过的题里有 ${list.filter(x => x.met).length} 句。已经录了 ${list.length - todo.length} 句。`);
 console.log(`还没录的：单词读法 ${count(todo, 'word')} 句，文法整句 ${count(todo, 'sentence')} 句，连语气标记共 ${todo.reduce((n, x) => n + len(sayOf(x)), 0)} 个字。`);
 if (listFile) { writeFileSync(listFile, JSON.stringify(list.map(x => ({text: x.text, kind: x.kind, met: x.met, said: sayOf(x), forms: x.forms, done: !!done(main, x.text)})), null, 1), 'utf8'); console.log(`清单写在 ${listFile}`); }
+// ---------- --redo：只把某几个词改成给汉字重录 ----------
+// 文件名还是按假名算（页面按要念的文字找录音）；原来假名那一遍改名留在 _ab/。先全部核对，有一个不行就一句都不发
+const fileOf = t => createHash('sha1').update(t, 'utf8').digest('hex').slice(0, 12) + '.mp3';
+const kanaOf = name => name.replace(/\.mp3$/, '') + '.kana.mp3';
+const pad = n => String(n).padStart(2, '0');
+const today = (d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`)(new Date());   // 本地日期（toISOString 是 UTC，早上八点前会差一天）
+const redoJobs = [];
+if (redo.length) {
+  const bad = [];
+  for (const t of redo) {
+    const x = want.get(t), name = fileOf(t), cur = main.index[t];
+    if (!x) bad.push(`「${t}」：题库里没有要念这个读法的题。`);
+    else if (x.kind !== 'word') bad.push(`「${t}」：文法题也念这几个字，登记的是整句那一种（带语气标记），不在这里改。`);
+    else if (!x.forms.length) bad.push(`「${t}」：题库里没有带汉字的写法，没有汉字可以交出去。`);
+    else if (x.forms.length > 1) bad.push(`「${t}」：一个读法对着好几种写法（${x.forms.join('、')}），不知道该交哪一个。`);
+    else if (!cur || !existsSync(path.join(dir, cur.file))) bad.push(`「${t}」：${dir} 里还没有它的录音，没有可以换的。`);
+    else if (cur.file !== name) bad.push(`「${t}」：登记表里的文件名是 ${cur.file}，不是按读法算出来的 ${name}，先查清楚再换。`);
+    else if (cur.said === x.forms[0]) bad.push(`「${t}」：已经是给汉字「${x.forms[0]}」录的了。`);
+    else if (existsSync(path.join(abDir, kanaOf(name)))) bad.push(`「${t}」：${path.join(abDir, kanaOf(name))} 已经有了（以前留下的假名那一遍），不覆盖它。`);
+    else redoJobs.push({text: t, said: x.forms[0], kind: 'word', book: main, redo: true, name});
+  }
+  if (bad.length) { console.error(`这一次不重录，什么都没发：\n${bad.map(s => '  ' + s).join('\n')}`); process.exit(6); }
+  for (const j of redoJobs) console.log(`重录「${j.text}」：交出去的字是「${j.said}」，覆盖 ${path.join(dir, j.name)}，原来那个改名留成 ${path.join(abDir, kanaOf(j.name))}`);
+}
 if (dry || listFile) process.exit(0);
 
 // ---------- 这一次录哪些 ----------
 const job = (x, said, b) => ({text: x.text, said, kind: x.kind, book: b});
-const usual = flag('--try') ? [...todo.filter(x => x.kind === 'word').slice(0, 3), ...todo.filter(x => x.kind === 'sentence').slice(0, 3)]
+const usual = redo.length ? [] : flag('--try') ? [...todo.filter(x => x.kind === 'word').slice(0, 3), ...todo.filter(x => x.kind === 'sentence').slice(0, 3)]
   : ab && !only && !limit ? [] : limit ? todo.slice(0, limit) : todo;
-const jobs = usual.map(x => job(x, sayOf(x), main));
+const jobs = [...usual.map(x => job(x, sayOf(x), main)), ...redoJobs];
 if (ab) {
   // 对照：同一个词，假名一遍（正式的，照常登记），汉字一遍（放 _ab/）。只挑读法和写法一对一的词
   const pick = [...want].map(([text, v]) => ({text, ...v})).filter(x => x.kind === 'word' && x.forms.length === 1);
@@ -156,13 +195,22 @@ for (const j of jobs) {
   const bytes = Buffer.from(await r.arrayBuffer());
   const isMp3 = bytes.subarray(0, 3).toString('latin1') === 'ID3' || (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0);
   if (!isMp3 || bytes.length < 1000) { console.error(`${at}拿到的不是 MP3（${bytes.length} 字节）。停在这里，没有重试。`); break; }
-  const name = createHash('sha1').update(j.text, 'utf8').digest('hex').slice(0, 12) + '.mp3';
+  const name = fileOf(j.text);
   mkdirSync(j.book.dir, {recursive: true});
+  let kept = '';
+  if (j.redo) {
+    // 录音已经拿到了才动原来的文件：先把假名那一遍改名挪进 _ab/，再写新的
+    kept = path.join(abDir, kanaOf(name));
+    if (existsSync(kept)) { console.error(`${at}：${kept} 已经有了，不覆盖它。停在这里，原来的文件没动。`); break; }
+    mkdirSync(abDir, {recursive: true});
+    renameSync(path.join(j.book.dir, name), kept);
+  }
   writeFileSync(path.join(j.book.dir, name), bytes);
-  j.book.index[j.text] = {file: name, said: j.said, kind: j.kind};
+  j.book.index[j.text] = j.redo ? {...j.book.index[j.text], file: name, said: j.said, kind: j.kind, note: `假名那一遍中间停了，换成了给汉字录的这一遍（${today}）`}
+    : {file: name, said: j.said, kind: j.kind};
   save(j.book);
   ok++; sent += len(j.said);
-  if (jobs.length <= 10) console.log(`录好：${j.said}  →  ${path.join(j.book.dir, name)}`);
+  if (jobs.length <= 10) console.log(`录好：${j.said}  →  ${path.join(j.book.dir, name)}${kept ? `（原来那个留在 ${kept}）` : ''}`);
   else if (ok % 25 === 0 || ok === jobs.length) console.log(`录好 ${ok} / ${jobs.length}（刚才这一句：${j.said}）`);
   await new Promise(res => setTimeout(res, 350));   // 一句一句来，中间歇一下
 }
