@@ -134,30 +134,180 @@
   "said": "[confident] あ、こんなところにさいふが落ちていますよ。",
   "kind": "sentence"
  },
+ "ああ": {
+  "file": "43d5711688b8.mp3",
+  "said": "ああ",
+  "kind": "word"
+ },
+ "あいだ": {
+  "file": "25a8596526d6.mp3",
+  "said": "あいだ",
+  "kind": "word"
+ },
+ "あう": {
+  "file": "f59fa14c0c97.mp3",
+  "said": "あう",
+  "kind": "word"
+ },
+ "あお": {
+  "file": "2ecb71d9dc91.mp3",
+  "said": "あお",
+  "kind": "word"
+ },
+ "あおい": {
+  "file": "e9b0c313e141.mp3",
+  "said": "あおい",
+  "kind": "word"
+ },
+ "あか": {
+  "file": "40df09fa674c.mp3",
+  "said": "あか",
+  "kind": "word"
+ },
+ "あかい": {
+  "file": "dd450823cddf.mp3",
+  "said": "あかい",
+  "kind": "word"
+ },
+ "あかるい": {
+  "file": "e5fff82246e9.mp3",
+  "said": "あかるい",
+  "kind": "word"
+ },
+ "あき": {
+  "file": "4b61956523fd.mp3",
+  "said": "あき",
+  "kind": "word"
+ },
+ "あく": {
+  "file": "f7406f24800a.mp3",
+  "said": "あく",
+  "kind": "word"
+ },
+ "あける": {
+  "file": "058005a1662f.mp3",
+  "said": "あける",
+  "kind": "word"
+ },
+ "あげる": {
+  "file": "1cd72882c51d.mp3",
+  "said": "あげる",
+  "kind": "word"
+ },
+ "あさ": {
+  "file": "4dcc6bc4aacb.mp3",
+  "said": "あさ",
+  "kind": "word"
+ },
+ "あさい": {
+  "file": "b959099d2670.mp3",
+  "said": "あさい",
+  "kind": "word"
+ },
+ "あさごはん": {
+  "file": "4d59411a111e.mp3",
+  "said": "あさごはん",
+  "kind": "word"
+ },
+ "あさって": {
+  "file": "5aa4954b69b1.mp3",
+  "said": "あさって",
+  "kind": "word"
+ },
  "あさって木村さんの歓迎会をするんですが、何をしておいたらいいでしょうか。": {
   "file": "e01307c1fcaa.mp3",
   "said": "[confident] あさって木村さんの歓迎会をするんですが、何をしておいたらいいでしょうか。",
   "kind": "sentence"
+ },
+ "あし": {
+  "file": "07edf881b7d9.mp3",
+  "said": "あし",
+  "kind": "word"
+ },
+ "あした": {
+  "file": "542cc28807b4.mp3",
+  "said": "あした",
+  "kind": "word"
  },
  "あした暇だったら、遊びに来てください。": {
   "file": "071eb107e888.mp3",
   "said": "[confident] あした暇だったら、遊びに来てください。",
   "kind": "sentence"
  },
+ "あそこ": {
+  "file": "b1f9df0f3075.mp3",
+  "said": "あそこ",
+  "kind": "word"
+ },
+ "あそび": {
+  "file": "010cf020891b.mp3",
+  "said": "あそび",
+  "kind": "word"
+ },
+ "あそぶ": {
+  "file": "bfa547ffc769.mp3",
+  "said": "あそぶ",
+  "kind": "word"
+ },
  "あそんで": {
   "file": "125cc500132b.mp3",
   "said": "[confident] あそんで",
   "kind": "sentence"
+ },
+ "あたたかい": {
+  "file": "d13aa1e57ee3.mp3",
+  "said": "あたたかい",
+  "kind": "word"
+ },
+ "あたま": {
+  "file": "ffcae03e6057.mp3",
+  "said": "あたま",
+  "kind": "word"
+ },
+ "あたらしい": {
+  "file": "51073ad2e497.mp3",
+  "said": "あたらしい",
+  "kind": "word"
+ },
+ "あたる": {
+  "file": "ea0b7b6db9b4.mp3",
+  "said": "あたる",
+  "kind": "word"
+ },
+ "あちら": {
+  "file": "1de5a9729510.mp3",
+  "said": "あちら",
+  "kind": "word"
  },
  "あった！": {
   "file": "457aa4558ce3.mp3",
   "said": "[confident] あった！",
   "kind": "sentence"
  },
+ "あっち": {
+  "file": "2d1a5863890e.mp3",
+  "said": "あっち",
+  "kind": "word"
+ },
+ "あつい": {
+  "file": "f2bb1e2a7a1d.mp3",
+  "said": "あつい",
+  "kind": "word"
+ },
  "あつくなかった": {
   "file": "385a4693778b.mp3",
   "said": "[confident] あつくなかった",
   "kind": "sentence"
+ },
+ "あと": {
+  "file": "0d930149329d.mp3",
+  "said": "あと",
+  "kind": "word"
+ },
+ "あなた": {
+  "file": "91cb5276610f.mp3",
+  "said": "あなた",
+  "kind": "word"
  },
  "あなたが読んだ本の名前を教えてください。": {
   "file": "82ff7fd7bc97.mp3",
@@ -168,6 +318,21 @@
   "file": "27f2d7c4aded.mp3",
   "said": "[confident] あなたは富士山に登ったことがありますか。",
   "kind": "sentence"
+ },
+ "あに": {
+  "file": "4205b176ccb4.mp3",
+  "said": "あに",
+  "kind": "word"
+ },
+ "あね": {
+  "file": "be83b76cc2a4.mp3",
+  "said": "あね",
+  "kind": "word"
+ },
+ "あの": {
+  "file": "9d05d4a1b1d0.mp3",
+  "said": "あの",
+  "kind": "word"
  },
  "あのレストランをどう思いますか。": {
   "file": "081fb7f91e41.mp3",
@@ -184,10 +349,175 @@
   "said": "[confident] あの店はちょっと高いと思います。",
   "kind": "sentence"
  },
+ "あびる": {
+  "file": "fd7cbc1d60d5.mp3",
+  "said": "あびる",
+  "kind": "word"
+ },
+ "あぶない": {
+  "file": "4fe91493828e.mp3",
+  "said": "あぶない",
+  "kind": "word"
+ },
+ "あまい": {
+  "file": "54a98b039322.mp3",
+  "said": "あまい",
+  "kind": "word"
+ },
+ "あまり": {
+  "file": "1d2fcffa225f.mp3",
+  "said": "あまり",
+  "kind": "word"
+ },
+ "あめ": {
+  "file": "d81b8564264c.mp3",
+  "said": "あめ",
+  "kind": "word"
+ },
+ "あらう": {
+  "file": "7ff64df47ce4.mp3",
+  "said": "あらう",
+  "kind": "word"
+ },
+ "ありがとう": {
+  "file": "42d0969029e9.mp3",
+  "said": "ありがとう",
+  "kind": "word"
+ },
+ "ある": {
+  "file": "0ddba9c153c6.mp3",
+  "said": "ある",
+  "kind": "word"
+ },
+ "あるいは": {
+  "file": "68ebeae5e751.mp3",
+  "said": "あるいは",
+  "kind": "word"
+ },
+ "あるく": {
+  "file": "4c92dbe45146.mp3",
+  "said": "あるく",
+  "kind": "word"
+ },
+ "あれ": {
+  "file": "01dd1d4130bb.mp3",
+  "said": "あれ",
+  "kind": "word"
+ },
+ "いい": {
+  "file": "46b255d3a847.mp3",
+  "said": "いい",
+  "kind": "word"
+ },
+ "いいえ": {
+  "file": "f901585367d6.mp3",
+  "said": "いいえ",
+  "kind": "word"
+ },
+ "いう": {
+  "file": "aceb263ec79a.mp3",
+  "said": "いう",
+  "kind": "word"
+ },
+ "いえ": {
+  "file": "bf4e36ec4238.mp3",
+  "said": "いえ",
+  "kind": "word"
+ },
+ "いか": {
+  "file": "eda9dcc5477a.mp3",
+  "said": "いか",
+  "kind": "word"
+ },
+ "いかが": {
+  "file": "d61613449f28.mp3",
+  "said": "いかが",
+  "kind": "word"
+ },
+ "いきる": {
+  "file": "0770853a61c3.mp3",
+  "said": "いきる",
+  "kind": "word"
+ },
+ "いく": {
+  "file": "3bfd96ad5e62.mp3",
+  "said": "いく",
+  "kind": "word"
+ },
+ "いくつ": {
+  "file": "0105b5ca5d3f.mp3",
+  "said": "いくつ",
+  "kind": "word"
+ },
+ "いくら": {
+  "file": "b90e2e1a940b.mp3",
+  "said": "いくら",
+  "kind": "word"
+ },
+ "いけ": {
+  "file": "49a64b7c7597.mp3",
+  "said": "いけ",
+  "kind": "word"
+ },
+ "いしゃ": {
+  "file": "b68960b205eb.mp3",
+  "said": "いしゃ",
+  "kind": "word"
+ },
+ "いじめる": {
+  "file": "55c8a39a63f8.mp3",
+  "said": "いじめる",
+  "kind": "word"
+ },
+ "いす": {
+  "file": "c5197e840132.mp3",
+  "said": "いす",
+  "kind": "word"
+ },
+ "いそがしい": {
+  "file": "2b241e099ef8.mp3",
+  "said": "いそがしい",
+  "kind": "word"
+ },
  "いそがなかったら": {
   "file": "58d8f0e06460.mp3",
   "said": "[confident] いそがなかったら",
   "kind": "sentence"
+ },
+ "いたい": {
+  "file": "822eda79df50.mp3",
+  "said": "いたい",
+  "kind": "word"
+ },
+ "いただきます": {
+  "file": "25567f8581d3.mp3",
+  "said": "いただきます",
+  "kind": "word"
+ },
+ "いち": {
+  "file": "e0ef1ee214c0.mp3",
+  "said": "いち",
+  "kind": "word"
+ },
+ "いちにち": {
+  "file": "a70466e1a280.mp3",
+  "said": "いちにち",
+  "kind": "word"
+ },
+ "いちばん": {
+  "file": "419d11f5e0ff.mp3",
+  "said": "いちばん",
+  "kind": "word"
+ },
+ "いっしょ": {
+  "file": "5cd112204972.mp3",
+  "said": "いっしょ",
+  "kind": "word"
+ },
+ "いっしょうけんめい": {
+  "file": "c71c70203107.mp3",
+  "said": "いっしょうけんめい",
+  "kind": "word"
  },
  "いった": {
   "file": "ba8cf3e49022.mp3",
@@ -199,24 +529,199 @@
   "said": "[confident] いったら",
   "kind": "sentence"
  },
+ "いつ": {
+  "file": "2d6221baa73f.mp3",
+  "said": "いつ",
+  "kind": "word"
+ },
+ "いつか": {
+  "file": "325bbd592cf3.mp3",
+  "said": "いつか",
+  "kind": "word"
+ },
  "いつかこのうるさい街から離れて、静かな所に住みたいな。": {
   "file": "152694879f79.mp3",
   "said": "[confident] いつかこのうるさい街から離れて、静かな所に住みたいな。",
   "kind": "sentence"
+ },
+ "いつつ": {
+  "file": "9a4151395fe1.mp3",
+  "said": "いつつ",
+  "kind": "word"
+ },
+ "いつも": {
+  "file": "f1c91811d480.mp3",
+  "said": "いつも",
+  "kind": "word"
  },
  "いて": {
   "file": "557e2fc77d3c.mp3",
   "said": "[confident] いて",
   "kind": "sentence"
  },
+ "いと": {
+  "file": "dd96e7240fe3.mp3",
+  "said": "いと",
+  "kind": "word"
+ },
+ "いない": {
+  "file": "d56865b62ad8.mp3",
+  "said": "いない",
+  "kind": "word"
+ },
+ "いぬ": {
+  "file": "7269c3d52902.mp3",
+  "said": "いぬ",
+  "kind": "word"
+ },
+ "いま": {
+  "file": "23a32f106a4e.mp3",
+  "said": "いま",
+  "kind": "word"
+ },
+ "いみ": {
+  "file": "344f44c618ec.mp3",
+  "said": "いみ",
+  "kind": "word"
+ },
+ "いもうと": {
+  "file": "3f5b4e6556fa.mp3",
+  "said": "いもうと",
+  "kind": "word"
+ },
+ "いや": {
+  "file": "c9177450298c.mp3",
+  "said": "いや",
+  "kind": "word"
+ },
+ "いよいよ": {
+  "file": "0848c6e98ac6.mp3",
+  "said": "いよいよ",
+  "kind": "word"
+ },
+ "いりぐち": {
+  "file": "43c0172ad9a5.mp3",
+  "said": "いりぐち",
+  "kind": "word"
+ },
+ "いる": {
+  "file": "c7d693c51cc1.mp3",
+  "said": "いる",
+  "kind": "word"
+ },
+ "いれる": {
+  "file": "9ebfcf3f2e60.mp3",
+  "said": "いれる",
+  "kind": "word"
+ },
+ "いろ": {
+  "file": "2b4861b6770c.mp3",
+  "said": "いろ",
+  "kind": "word"
+ },
+ "いろいろ": {
+  "file": "0173abb167e5.mp3",
+  "said": "いろいろ",
+  "kind": "word"
+ },
  "いろいろな国の人と話すのは楽しいです。": {
   "file": "100979b32ef1.mp3",
   "said": "[confident] いろいろな国の人と話すのは楽しいです。",
   "kind": "sentence"
  },
+ "うえ": {
+  "file": "bae8a4bd8e8f.mp3",
+  "said": "うえ",
+  "kind": "word"
+ },
+ "うけつけ": {
+  "file": "0a1544d65547.mp3",
+  "said": "うけつけ",
+  "kind": "word"
+ },
+ "うごく": {
+  "file": "72e3d76517d2.mp3",
+  "said": "うごく",
+  "kind": "word"
+ },
+ "うしろ": {
+  "file": "8ee358d8870d.mp3",
+  "said": "うしろ",
+  "kind": "word"
+ },
+ "うすい": {
+  "file": "78a4c8f4e80b.mp3",
+  "said": "うすい",
+  "kind": "word"
+ },
+ "うた": {
+  "file": "47e97c8fbf0a.mp3",
+  "said": "うた",
+  "kind": "word"
+ },
+ "うたう": {
+  "file": "dc2e655d5662.mp3",
+  "said": "うたう",
+  "kind": "word"
+ },
+ "うち": {
+  "file": "1d25d18f1a3f.mp3",
+  "said": "うち",
+  "kind": "word"
+ },
+ "うつす": {
+  "file": "26ff9bbd009b.mp3",
+  "said": "うつす",
+  "kind": "word"
+ },
+ "うまれる": {
+  "file": "7a63e4b1a3ec.mp3",
+  "said": "うまれる",
+  "kind": "word"
+ },
+ "うみ": {
+  "file": "20efa2e0e457.mp3",
+  "said": "うみ",
+  "kind": "word"
+ },
+ "うる": {
+  "file": "f228a2852b21.mp3",
+  "said": "うる",
+  "kind": "word"
+ },
+ "うるさい": {
+  "file": "dfd293206114.mp3",
+  "said": "うるさい",
+  "kind": "word"
+ },
+ "うれしい": {
+  "file": "543030e0a63b.mp3",
+  "said": "うれしい",
+  "kind": "word"
+ },
  "うれる": {
   "file": "8afe2a0b4f13.mp3",
   "said": "うれる",
+  "kind": "word"
+ },
+ "うわぎ": {
+  "file": "33c65427683a.mp3",
+  "said": "うわぎ",
+  "kind": "word"
+ },
+ "うん": {
+  "file": "22f503aaf294.mp3",
+  "said": "うん",
+  "kind": "word"
+ },
+ "うんてん": {
+  "file": "48d56933894b.mp3",
+  "said": "うんてん",
+  "kind": "word"
+ },
+ "うんどう": {
+  "file": "239070e8876d.mp3",
+  "said": "うんどう",
   "kind": "word"
  },
  "うんどうかい": {
@@ -225,9 +730,59 @@
   "kind": "word",
   "note": "假名那一遍中间停了 0.3 秒，换成了给汉字录的这一遍（2026-11-14）"
  },
+ "え": {
+  "file": "a60311a2fc88.mp3",
+  "said": "え",
+  "kind": "word"
+ },
+ "えいが": {
+  "file": "e29f00262e76.mp3",
+  "said": "えいが",
+  "kind": "word"
+ },
+ "えいがかん": {
+  "file": "a56d9474c7a8.mp3",
+  "said": "えいがかん",
+  "kind": "word"
+ },
+ "えいご": {
+  "file": "b2319674cf34.mp3",
+  "said": "えいご",
+  "kind": "word"
+ },
+ "ええ": {
+  "file": "a3eac9936b0a.mp3",
+  "said": "ええ",
+  "kind": "word"
+ },
+ "えき": {
+  "file": "1f819272ac2b.mp3",
+  "said": "えき",
+  "kind": "word"
+ },
  "えだ": {
   "file": "a7c172e8f284.mp3",
   "said": "えだ",
+  "kind": "word"
+ },
+ "えん": {
+  "file": "b54e1f4e4113.mp3",
+  "said": "えん",
+  "kind": "word"
+ },
+ "えんぴつ": {
+  "file": "d3d3e4e3d160.mp3",
+  "said": "えんぴつ",
+  "kind": "word"
+ },
+ "えんりょ": {
+  "file": "031fb60e3abf.mp3",
+  "said": "えんりょ",
+  "kind": "word"
+ },
+ "おいしい": {
+  "file": "ac15ff145286.mp3",
+  "said": "おいしい",
   "kind": "word"
  },
  "おいしいコーヒーが飲める店": {
@@ -235,9 +790,164 @@
   "said": "[confident] おいしいコーヒーが飲める店",
   "kind": "sentence"
  },
+ "おおい": {
+  "file": "5ab8b66eb8bf.mp3",
+  "said": "おおい",
+  "kind": "word"
+ },
+ "おおきい": {
+  "file": "8638ff4445f2.mp3",
+  "said": "おおきい",
+  "kind": "word"
+ },
+ "おおきな": {
+  "file": "e92155ac3ab2.mp3",
+  "said": "おおきな",
+  "kind": "word"
+ },
+ "おおぜい": {
+  "file": "a333d4ad13ab.mp3",
+  "said": "おおぜい",
+  "kind": "word"
+ },
+ "おかあさん": {
+  "file": "a2a755f4c07f.mp3",
+  "said": "おかあさん",
+  "kind": "word"
+ },
+ "おかし": {
+  "file": "f0bfbff4725b.mp3",
+  "said": "おかし",
+  "kind": "word"
+ },
+ "おかしい": {
+  "file": "6ac30f6868d5.mp3",
+  "said": "おかしい",
+  "kind": "word"
+ },
+ "おかね": {
+  "file": "9fadedc0cac8.mp3",
+  "said": "おかね",
+  "kind": "word"
+ },
+ "おきる": {
+  "file": "92bd468284ea.mp3",
+  "said": "おきる",
+  "kind": "word"
+ },
+ "おく": {
+  "file": "b3d739ce4803.mp3",
+  "said": "おく",
+  "kind": "word"
+ },
+ "おくさん": {
+  "file": "9205624fde3b.mp3",
+  "said": "おくさん",
+  "kind": "word"
+ },
+ "おくじょう": {
+  "file": "4d1c120c6f2c.mp3",
+  "said": "おくじょう",
+  "kind": "word"
+ },
+ "おくりもの": {
+  "file": "eaf36d0db80e.mp3",
+  "said": "おくりもの",
+  "kind": "word"
+ },
  "おくれる": {
   "file": "0bb444ff42f6.mp3",
   "said": "おくれる",
+  "kind": "word"
+ },
+ "おさけ": {
+  "file": "defeea498e36.mp3",
+  "said": "おさけ",
+  "kind": "word"
+ },
+ "おさら": {
+  "file": "615a3a4b869a.mp3",
+  "said": "おさら",
+  "kind": "word"
+ },
+ "おしいれ": {
+  "file": "b4076fda4084.mp3",
+  "said": "おしいれ",
+  "kind": "word"
+ },
+ "おしえる": {
+  "file": "0fae16ccb30c.mp3",
+  "said": "おしえる",
+  "kind": "word"
+ },
+ "おじいさん": {
+  "file": "f309e91869f7.mp3",
+  "said": "おじいさん",
+  "kind": "word"
+ },
+ "おす": {
+  "file": "0f40454243d0.mp3",
+  "said": "おす",
+  "kind": "word"
+ },
+ "おそい": {
+  "file": "d40fbf8a4594.mp3",
+  "said": "おそい",
+  "kind": "word"
+ },
+ "おちゃ": {
+  "file": "23d07bd2dd9e.mp3",
+  "said": "おちゃ",
+  "kind": "word"
+ },
+ "おっしゃる": {
+  "file": "65cab626d358.mp3",
+  "said": "おっしゃる",
+  "kind": "word"
+ },
+ "おてあらい": {
+  "file": "8b8ccdbe3855.mp3",
+  "said": "おてあらい",
+  "kind": "word"
+ },
+ "おとうさん": {
+  "file": "35e78f55d014.mp3",
+  "said": "おとうさん",
+  "kind": "word"
+ },
+ "おとうと": {
+  "file": "f4b1936b0927.mp3",
+  "said": "おとうと",
+  "kind": "word"
+ },
+ "おとこ": {
+  "file": "66d7061aba2f.mp3",
+  "said": "おとこ",
+  "kind": "word"
+ },
+ "おとこのこ": {
+  "file": "e06d5c5fd1ce.mp3",
+  "said": "おとこのこ",
+  "kind": "word"
+ },
+ "おととい": {
+  "file": "d236a1dc0fee.mp3",
+  "said": "おととい",
+  "kind": "word"
+ },
+ "おととし": {
+  "file": "cc8b39872172.mp3",
+  "said": "おととし",
+  "kind": "word"
+ },
+ "おとな": {
+  "file": "2c340115d3b1.mp3",
+  "said": "おとな",
+  "kind": "word"
+ },
+ "おなか": {
+  "file": "a3a37e953808.mp3",
+  "said": "おなか",
   "kind": "word"
  },
  "おなかが痛いので、冷たい水は飲まないことにした。": {
@@ -245,9 +955,79 @@
   "said": "[confident] おなかが痛いので、冷たい水は飲まないことにした。",
   "kind": "sentence"
  },
+ "おなじ": {
+  "file": "6c49211d949f.mp3",
+  "said": "おなじ",
+  "kind": "word"
+ },
+ "おにいさん": {
+  "file": "ecaf215b0381.mp3",
+  "said": "おにいさん",
+  "kind": "word"
+ },
+ "おねえさん": {
+  "file": "8cf44fafbf93.mp3",
+  "said": "おねえさん",
+  "kind": "word"
+ },
+ "おねがいします": {
+  "file": "eab3d932d73e.mp3",
+  "said": "おねがいします",
+  "kind": "word"
+ },
+ "おはよう": {
+  "file": "2d6e22246673.mp3",
+  "said": "おはよう",
+  "kind": "word"
+ },
+ "おばあさん": {
+  "file": "55ab764826fe.mp3",
+  "said": "おばあさん",
+  "kind": "word"
+ },
+ "おばさん": {
+  "file": "e25d9407dc58.mp3",
+  "said": "おばさん",
+  "kind": "word"
+ },
+ "おふろ": {
+  "file": "e14380c172d7.mp3",
+  "said": "おふろ",
+  "kind": "word"
+ },
+ "おべんとう": {
+  "file": "ca561a6e956c.mp3",
+  "said": "おべんとう",
+  "kind": "word"
+ },
  "おぼえる": {
   "file": "a908a3c42bdc.mp3",
   "said": "おぼえる",
+  "kind": "word"
+ },
+ "おまわりさん": {
+  "file": "c6b62de86ee3.mp3",
+  "said": "おまわりさん",
+  "kind": "word"
+ },
+ "おもい": {
+  "file": "3d1f93b1214f.mp3",
+  "said": "おもい",
+  "kind": "word"
+ },
+ "おもう": {
+  "file": "52fdea2cb03a.mp3",
+  "said": "おもう",
+  "kind": "word"
+ },
+ "おもしろい": {
+  "file": "e02d95623306.mp3",
+  "said": "おもしろい",
+  "kind": "word"
+ },
+ "おもて": {
+  "file": "3b7bce49996f.mp3",
+  "said": "おもて",
   "kind": "word"
  },
  "およいで": {
@@ -255,14 +1035,49 @@
   "said": "[confident] およいで",
   "kind": "sentence"
  },
+ "およぐ": {
+  "file": "940c48b49332.mp3",
+  "said": "およぐ",
+  "kind": "word"
+ },
+ "おりる": {
+  "file": "e0898c819be5.mp3",
+  "said": "おりる",
+  "kind": "word"
+ },
+ "おる": {
+  "file": "a171fa91014a.mp3",
+  "said": "おる",
+  "kind": "word"
+ },
  "おれる": {
   "file": "c62222b9926f.mp3",
   "said": "[confident] おれる",
   "kind": "sentence"
  },
+ "おわる": {
+  "file": "6c6eaa15aea9.mp3",
+  "said": "おわる",
+  "kind": "word"
+ },
+ "おんがく": {
+  "file": "0c9a3f852968.mp3",
+  "said": "おんがく",
+  "kind": "word"
+ },
  "おんせん": {
   "file": "0953db75f2a7.mp3",
   "said": "おんせん",
+  "kind": "word"
+ },
+ "おんな": {
+  "file": "a08f153eb608.mp3",
+  "said": "おんな",
+  "kind": "word"
+ },
+ "おんなのこ": {
+  "file": "1efb98c7bad0.mp3",
+  "said": "おんなのこ",
   "kind": "word"
  },
  "お客さまが来るから、ビールを冷やしておきましょう。": {
@@ -285,45 +1100,320 @@
   "said": "[confident] お金が要ります。",
   "kind": "sentence"
  },
+ "かいぎ": {
+  "file": "dfae52c3373b.mp3",
+  "said": "かいぎ",
+  "kind": "word"
+ },
+ "かいぎしつ": {
+  "file": "3f7911cf11a1.mp3",
+  "said": "かいぎしつ",
+  "kind": "word"
+ },
+ "かいしゃ": {
+  "file": "605cbfae5612.mp3",
+  "said": "かいしゃ",
+  "kind": "word"
+ },
  "かいた": {
   "file": "43b2d8f1286e.mp3",
   "said": "[confident] かいた",
   "kind": "sentence"
+ },
+ "かいだん": {
+  "file": "0187ae27c711.mp3",
+  "said": "かいだん",
+  "kind": "word"
  },
  "かいて": {
   "file": "ae7b559e909b.mp3",
   "said": "[confident] かいて",
   "kind": "sentence"
  },
+ "かいてん": {
+  "file": "e3f23408d25f.mp3",
+  "said": "かいてん",
+  "kind": "word"
+ },
+ "かいもの": {
+  "file": "d5e991c5fef6.mp3",
+  "said": "かいもの",
+  "kind": "word"
+ },
+ "かいわ": {
+  "file": "9206edf7d598.mp3",
+  "said": "かいわ",
+  "kind": "word"
+ },
+ "かう": {
+  "file": "ba7fcc21bc06.mp3",
+  "said": "かう",
+  "kind": "word"
+ },
+ "かえす": {
+  "file": "5474f959fbaf.mp3",
+  "said": "かえす",
+  "kind": "word"
+ },
  "かえば": {
   "file": "f45d17d02865.mp3",
   "said": "[confident] かえば",
   "kind": "sentence"
+ },
+ "かえる": {
+  "file": "f979a1270d31.mp3",
+  "said": "かえる",
+  "kind": "word"
  },
  "かかなかった": {
   "file": "498c98df2e7f.mp3",
   "said": "[confident] かかなかった",
   "kind": "sentence"
  },
+ "かかる": {
+  "file": "f20a1d9292fe.mp3",
+  "said": "かかる",
+  "kind": "word"
+ },
  "かかれる": {
   "file": "84bcb7dc9c0a.mp3",
   "said": "[confident] かかれる",
   "kind": "sentence"
+ },
+ "かぎ": {
+  "file": "2aa878d72ad6.mp3",
+  "said": "かぎ",
+  "kind": "word"
  },
  "かぎがない。電車の中で落としたかもしれない": {
   "file": "a28ba2f42696.mp3",
   "said": "[confident] かぎがない。電車の中で落としたかもしれない",
   "kind": "sentence"
  },
+ "かく": {
+  "file": "f3e764dadfe0.mp3",
+  "said": "かく",
+  "kind": "word"
+ },
+ "かくにんする": {
+  "file": "45237f446291.mp3",
+  "said": "かくにんする",
+  "kind": "word"
+ },
+ "かくほする": {
+  "file": "e4388f0a8151.mp3",
+  "said": "かくほする",
+  "kind": "word"
+ },
+ "かくれる": {
+  "file": "19d409069601.mp3",
+  "said": "かくれる",
+  "kind": "word"
+ },
+ "かける": {
+  "file": "74c9dfb76b5e.mp3",
+  "said": "かける",
+  "kind": "word"
+ },
+ "かこ": {
+  "file": "733b65434058.mp3",
+  "said": "かこ",
+  "kind": "word"
+ },
+ "かさ": {
+  "file": "4eb7b7e8dd3a.mp3",
+  "said": "かさ",
+  "kind": "word"
+ },
+ "かす": {
+  "file": "996592780727.mp3",
+  "said": "かす",
+  "kind": "word"
+ },
+ "かぜ": {
+  "file": "eeae999e9ad7.mp3",
+  "said": "かぜ",
+  "kind": "word"
+ },
+ "かぞく": {
+  "file": "710a4d550b6e.mp3",
+  "said": "かぞく",
+  "kind": "word"
+ },
+ "かた": {
+  "file": "24d7060bada9.mp3",
+  "said": "かた",
+  "kind": "word"
+ },
+ "かてい": {
+  "file": "104a020151c2.mp3",
+  "said": "かてい",
+  "kind": "word"
+ },
+ "かど": {
+  "file": "9b006a96d574.mp3",
+  "said": "かど",
+  "kind": "word"
+ },
+ "かのじょ": {
+  "file": "0d3b68ee13e8.mp3",
+  "said": "かのじょ",
+  "kind": "word"
+ },
+ "かばん": {
+  "file": "090c4c1158c0.mp3",
+  "said": "かばん",
+  "kind": "word"
+ },
+ "かびん": {
+  "file": "63f4a1a0a7d0.mp3",
+  "said": "かびん",
+  "kind": "word"
+ },
+ "かみ": {
+  "file": "8fc5be8946b3.mp3",
+  "said": "かみ",
+  "kind": "word"
+ },
+ "かようび": {
+  "file": "f99c2b5c538a.mp3",
+  "said": "かようび",
+  "kind": "word"
+ },
+ "からい": {
+  "file": "7d2943b223c9.mp3",
+  "said": "からい",
+  "kind": "word"
+ },
+ "からだ": {
+  "file": "f81ed7a6a985.mp3",
+  "said": "からだ",
+  "kind": "word"
+ },
+ "かりる": {
+  "file": "ee9be82a5ccb.mp3",
+  "said": "かりる",
+  "kind": "word"
+ },
+ "かるい": {
+  "file": "07be28f2ef02.mp3",
+  "said": "かるい",
+  "kind": "word"
+ },
+ "かれら": {
+  "file": "82f2c0c24433.mp3",
+  "said": "かれら",
+  "kind": "word"
+ },
+ "かわ": {
+  "file": "1d9015bd0f17.mp3",
+  "said": "かわ",
+  "kind": "word"
+ },
+ "かわいい": {
+  "file": "cdb471abd4fa.mp3",
+  "said": "かわいい",
+  "kind": "word"
+ },
  "かわいそう": {
   "file": "440e714c0aa3.mp3",
   "said": "[confident] かわいそう",
   "kind": "sentence"
  },
+ "かわる": {
+  "file": "5592ae0d29c8.mp3",
+  "said": "かわる",
+  "kind": "word"
+ },
+ "かんけい": {
+  "file": "7461d09af9fd.mp3",
+  "said": "かんけい",
+  "kind": "word"
+ },
+ "かんごふ": {
+  "file": "8c7605966d42.mp3",
+  "said": "かんごふ",
+  "kind": "word"
+ },
+ "かんじ": {
+  "file": "32686218f109.mp3",
+  "said": "かんじ",
+  "kind": "word"
+ },
  "が": {
   "file": "a142816563b3.mp3",
   "said": "[confident] が",
   "kind": "sentence"
+ },
+ "がいこく": {
+  "file": "7892548ea0bc.mp3",
+  "said": "がいこく",
+  "kind": "word"
+ },
+ "がいこくじん": {
+  "file": "9ae667187f46.mp3",
+  "said": "がいこくじん",
+  "kind": "word"
+ },
+ "がくせい": {
+  "file": "58f16b7e1247.mp3",
+  "said": "がくせい",
+  "kind": "word"
+ },
+ "がっこう": {
+  "file": "d969bf3c1164.mp3",
+  "said": "がっこう",
+  "kind": "word"
+ },
+ "き": {
+  "file": "27acc76c0055.mp3",
+  "said": "き",
+  "kind": "word"
+ },
+ "きいろ": {
+  "file": "f58b6102120c.mp3",
+  "said": "きいろ",
+  "kind": "word"
+ },
+ "きいろい": {
+  "file": "8a3c3c156936.mp3",
+  "said": "きいろい",
+  "kind": "word"
+ },
+ "きえる": {
+  "file": "1cf92d0c1113.mp3",
+  "said": "きえる",
+  "kind": "word"
+ },
+ "きく": {
+  "file": "1114ac602d26.mp3",
+  "said": "きく",
+  "kind": "word"
+ },
+ "きけん": {
+  "file": "07f0dc914ce2.mp3",
+  "said": "きけん",
+  "kind": "word"
+ },
+ "きこえる": {
+  "file": "62031404aa30.mp3",
+  "said": "きこえる",
+  "kind": "word"
+ },
+ "きそく": {
+  "file": "e41cc7681423.mp3",
+  "said": "きそく",
+  "kind": "word"
+ },
+ "きた": {
+  "file": "3fa23df0c3af.mp3",
+  "said": "きた",
+  "kind": "word"
+ },
+ "きたない": {
+  "file": "967ca050c23e.mp3",
+  "said": "きたない",
+  "kind": "word"
  },
  "きたら": {
   "file": "4c50a25e0832.mp3",
@@ -335,10 +1425,95 @@
   "said": "きっさてん",
   "kind": "word"
  },
+ "きって": {
+  "file": "e72b7d7266eb.mp3",
+  "said": "きって",
+  "kind": "word"
+ },
+ "きっと": {
+  "file": "ce5cc2bb34dd.mp3",
+  "said": "きっと",
+  "kind": "word"
+ },
+ "きっぷ": {
+  "file": "635a52a3cb17.mp3",
+  "said": "きっぷ",
+  "kind": "word"
+ },
  "きて": {
   "file": "84452006558d.mp3",
   "said": "[confident] きて",
   "kind": "sentence"
+ },
+ "きねん": {
+  "file": "b3b73e6ad645.mp3",
+  "said": "きねん",
+  "kind": "word"
+ },
+ "きねんになる": {
+  "file": "88cd3ff71cf1.mp3",
+  "said": "きねんになる",
+  "kind": "word"
+ },
+ "きのう": {
+  "file": "c1da8370349b.mp3",
+  "said": "きのう",
+  "kind": "word"
+ },
+ "きゃく": {
+  "file": "c9378644db6b.mp3",
+  "said": "きゃく",
+  "kind": "word"
+ },
+ "きゅう": {
+  "file": "850ea8378a58.mp3",
+  "said": "きゅう",
+  "kind": "word"
+ },
+ "きょう": {
+  "file": "858a1996f848.mp3",
+  "said": "きょう",
+  "kind": "word"
+ },
+ "きょういく": {
+  "file": "89bfc3277baa.mp3",
+  "said": "きょういく",
+  "kind": "word"
+ },
+ "きょうしつ": {
+  "file": "7e12821a5ba3.mp3",
+  "said": "きょうしつ",
+  "kind": "word"
+ },
+ "きょうだい": {
+  "file": "8a0c119f7254.mp3",
+  "said": "きょうだい",
+  "kind": "word"
+ },
+ "きょねん": {
+  "file": "9f810066c735.mp3",
+  "said": "きょねん",
+  "kind": "word"
+ },
+ "きらい": {
+  "file": "1b81d16460de.mp3",
+  "said": "きらい",
+  "kind": "word"
+ },
+ "きりん": {
+  "file": "abc2ec6d7ce1.mp3",
+  "said": "きりん",
+  "kind": "word"
+ },
+ "きる": {
+  "file": "ec463e1bea94.mp3",
+  "said": "きる",
+  "kind": "word"
+ },
+ "きれい": {
+  "file": "2b8c515b4475.mp3",
+  "said": "きれい",
+  "kind": "word"
  },
  "きれいだ": {
   "file": "2834016fea8b.mp3",
@@ -355,6 +1530,76 @@
   "said": "[confident] きれいな花",
   "kind": "sentence"
  },
+ "きんようび": {
+  "file": "0cbed1b75501.mp3",
+  "said": "きんようび",
+  "kind": "word"
+ },
+ "ぎじゅつ": {
+  "file": "079f7ec569d1.mp3",
+  "said": "ぎじゅつ",
+  "kind": "word"
+ },
+ "ぎゅうにく": {
+  "file": "6700b1a8c210.mp3",
+  "said": "ぎゅうにく",
+  "kind": "word"
+ },
+ "ぎゅうにゅう": {
+  "file": "309edf148b9c.mp3",
+  "said": "ぎゅうにゅう",
+  "kind": "word"
+ },
+ "ぎんこう": {
+  "file": "8ea2b1a28df9.mp3",
+  "said": "ぎんこう",
+  "kind": "word"
+ },
+ "くうこう": {
+  "file": "b61d3a1d519a.mp3",
+  "said": "くうこう",
+  "kind": "word"
+ },
+ "くさ": {
+  "file": "577e31239e62.mp3",
+  "said": "くさ",
+  "kind": "word"
+ },
+ "くすり": {
+  "file": "8ab591415a2f.mp3",
+  "said": "くすり",
+  "kind": "word"
+ },
+ "ください": {
+  "file": "1982d3de8a85.mp3",
+  "said": "ください",
+  "kind": "word"
+ },
+ "くだもの": {
+  "file": "f5a2cde1bf5a.mp3",
+  "said": "くだもの",
+  "kind": "word"
+ },
+ "くち": {
+  "file": "08c26b98ba98.mp3",
+  "said": "くち",
+  "kind": "word"
+ },
+ "くつ": {
+  "file": "412905de624a.mp3",
+  "said": "くつ",
+  "kind": "word"
+ },
+ "くつした": {
+  "file": "8bed37e6fd35.mp3",
+  "said": "くつした",
+  "kind": "word"
+ },
+ "くに": {
+  "file": "7b473f28b399.mp3",
+  "said": "くに",
+  "kind": "word"
+ },
  "くび": {
   "file": "22deaaa84f7a.mp3",
   "said": "くび",
@@ -365,19 +1610,169 @@
   "said": "くもり",
   "kind": "word"
  },
+ "くもる": {
+  "file": "4e00388f902e.mp3",
+  "said": "くもる",
+  "kind": "word"
+ },
+ "くらい": {
+  "file": "63a45f719f92.mp3",
+  "said": "くらい",
+  "kind": "word"
+ },
+ "くる": {
+  "file": "f9d2806efb3c.mp3",
+  "said": "くる",
+  "kind": "word"
+ },
+ "くるま": {
+  "file": "d4af6eb1ccdc.mp3",
+  "said": "くるま",
+  "kind": "word"
+ },
+ "くろ": {
+  "file": "cf934f3ce6a0.mp3",
+  "said": "くろ",
+  "kind": "word"
+ },
+ "くろい": {
+  "file": "5b0f8b645612.mp3",
+  "said": "くろい",
+  "kind": "word"
+ },
+ "ぐあい": {
+  "file": "6c778d16cbb0.mp3",
+  "said": "ぐあい",
+  "kind": "word"
+ },
+ "けいかん": {
+  "file": "69cf3e7999dd.mp3",
+  "said": "けいかん",
+  "kind": "word"
+ },
+ "けさ": {
+  "file": "a070399dbfce.mp3",
+  "said": "けさ",
+  "kind": "word"
+ },
+ "けす": {
+  "file": "e85587b1264f.mp3",
+  "said": "けす",
+  "kind": "word"
+ },
+ "けっこう": {
+  "file": "7092d41991b5.mp3",
+  "said": "けっこう",
+  "kind": "word"
+ },
+ "けっこん": {
+  "file": "392da4e7d891.mp3",
+  "said": "けっこん",
+  "kind": "word"
+ },
+ "けっして": {
+  "file": "730404608b50.mp3",
+  "said": "けっして",
+  "kind": "word"
+ },
  "けど": {
   "file": "9827cb3df674.mp3",
   "said": "[confident] けど",
   "kind": "sentence"
+ },
+ "けれど": {
+  "file": "05c0e437c614.mp3",
+  "said": "けれど",
+  "kind": "word"
+ },
+ "げしゅく": {
+  "file": "c6a750254f29.mp3",
+  "said": "げしゅく",
+  "kind": "word"
+ },
+ "げつようび": {
+  "file": "13856bbf7c54.mp3",
+  "said": "げつようび",
+  "kind": "word"
+ },
+ "げんかん": {
+  "file": "1d20a2ecf1b3.mp3",
+  "said": "げんかん",
+  "kind": "word"
+ },
+ "げんき": {
+  "file": "8ae359757660.mp3",
+  "said": "げんき",
+  "kind": "word"
  },
  "げんきではなかった": {
   "file": "fb501db4a2f5.mp3",
   "said": "[confident] げんきではなかった",
   "kind": "sentence"
  },
+ "げんざい": {
+  "file": "11b05a66d4c9.mp3",
+  "said": "げんざい",
+  "kind": "word"
+ },
+ "こうえん": {
+  "file": "89db3626278c.mp3",
+  "said": "こうえん",
+  "kind": "word"
+ },
+ "こうぎ": {
+  "file": "0df50107351c.mp3",
+  "said": "こうぎ",
+  "kind": "word"
+ },
+ "こうぎょう": {
+  "file": "8217adb87df8.mp3",
+  "said": "こうぎょう",
+  "kind": "word"
+ },
+ "こうさてん": {
+  "file": "a53997648063.mp3",
+  "said": "こうさてん",
+  "kind": "word"
+ },
+ "こうちゃ": {
+  "file": "e1b97f478a62.mp3",
+  "said": "こうちゃ",
+  "kind": "word"
+ },
+ "こうちょう": {
+  "file": "5932c5739634.mp3",
+  "said": "こうちょう",
+  "kind": "word"
+ },
+ "こうつう": {
+  "file": "369e23f6e7f0.mp3",
+  "said": "こうつう",
+  "kind": "word"
+ },
  "こうつうじこ": {
   "file": "0e989a50e9e6.mp3",
   "said": "こうつうじこ",
+  "kind": "word"
+ },
+ "こうてい": {
+  "file": "d327b901878c.mp3",
+  "said": "こうてい",
+  "kind": "word"
+ },
+ "こうどう": {
+  "file": "89fbcef8c1f7.mp3",
+  "said": "こうどう",
+  "kind": "word"
+ },
+ "こうばん": {
+  "file": "d0dfae87b141.mp3",
+  "said": "こうばん",
+  "kind": "word"
+ },
+ "こうむいん": {
+  "file": "c6986d79623e.mp3",
+  "said": "こうむいん",
   "kind": "word"
  },
  "こえ": {
@@ -390,25 +1785,85 @@
   "said": "こくばん",
   "kind": "word"
  },
+ "ここ": {
+  "file": "c92a9d33a651.mp3",
+  "said": "ここ",
+  "kind": "word"
+ },
  "ここでたばこを吸ってもいいですか。": {
   "file": "8b6895269b1e.mp3",
   "said": "[confident] ここでたばこを吸ってもいいですか。",
   "kind": "sentence"
+ },
+ "ここのか": {
+  "file": "653cb7badef7.mp3",
+  "said": "ここのか",
+  "kind": "word"
+ },
+ "ここのつ": {
+  "file": "54178e61dc94.mp3",
+  "said": "ここのつ",
+  "kind": "word"
  },
  "ここをまっすぐ行かれますと、右手に受付がございます。": {
   "file": "629156ccf138.mp3",
   "said": "[confident] ここをまっすぐ行かれますと、右手に受付がございます。",
   "kind": "sentence"
  },
+ "こしょう": {
+  "file": "ed9b22b72e50.mp3",
+  "said": "こしょう",
+  "kind": "word"
+ },
+ "こたえ": {
+  "file": "08e364f3e2a3.mp3",
+  "said": "こたえ",
+  "kind": "word"
+ },
+ "こたえる": {
+  "file": "1772c5c6c219.mp3",
+  "said": "こたえる",
+  "kind": "word"
+ },
+ "こちら": {
+  "file": "8e357a093d6d.mp3",
+  "said": "こちら",
+  "kind": "word"
+ },
  "こちらのプランで問題はないかと思いますが、いかがでしょうか。": {
   "file": "753fc11b21a4.mp3",
   "said": "[confident] こちらのプランで問題はないかと思いますが、いかがでしょうか。",
   "kind": "sentence"
  },
+ "こっち": {
+  "file": "da3d11ea5511.mp3",
+  "said": "こっち",
+  "kind": "word"
+ },
+ "ことし": {
+  "file": "137570996a66.mp3",
+  "said": "ことし",
+  "kind": "word"
+ },
  "ことにする": {
   "file": "b3369eefa721.mp3",
   "said": "[confident] ことにする",
   "kind": "sentence"
+ },
+ "ことば": {
+  "file": "bb1285baf0fb.mp3",
+  "said": "ことば",
+  "kind": "word"
+ },
+ "こども": {
+  "file": "bd26a6703971.mp3",
+  "said": "こども",
+  "kind": "word"
+ },
+ "この": {
+  "file": "dc3e61880d43.mp3",
+  "said": "この",
+  "kind": "word"
  },
  "このお茶を飲んでみたいです。": {
   "file": "f6e6ee3b24b6.mp3",
@@ -485,10 +1940,20 @@
   "said": "[confident] この靴、履いてみてもいいですか。",
   "kind": "sentence"
  },
+ "こまる": {
+  "file": "3ab79418a353.mp3",
+  "said": "こまる",
+  "kind": "word"
+ },
  "こられる": {
   "file": "70300f96b35d.mp3",
   "said": "[confident] こられる",
   "kind": "sentence"
+ },
+ "これ": {
+  "file": "ac62cbc2adad.mp3",
+  "said": "これ",
+  "kind": "word"
  },
  "これ、わたしの国のおかしです。食べてみてください。": {
   "file": "a1e1c4155356.mp3",
@@ -520,6 +1985,81 @@
   "said": "[confident] これ以上迷惑メールが続くようだったら、アドレス変えたら？",
   "kind": "sentence"
  },
+ "こわれる": {
+  "file": "7e44211968bd.mp3",
+  "said": "こわれる",
+  "kind": "word"
+ },
+ "こんげつ": {
+  "file": "81b989c177ad.mp3",
+  "said": "こんげつ",
+  "kind": "word"
+ },
+ "こんしゅう": {
+  "file": "c7f92dac1d13.mp3",
+  "said": "こんしゅう",
+  "kind": "word"
+ },
+ "こんど": {
+  "file": "6badb30428d3.mp3",
+  "said": "こんど",
+  "kind": "word"
+ },
+ "こんな": {
+  "file": "67aae75bbf63.mp3",
+  "said": "こんな",
+  "kind": "word"
+ },
+ "こんにちは": {
+  "file": "20427a708c3f.mp3",
+  "said": "こんにちは",
+  "kind": "word"
+ },
+ "こんばん": {
+  "file": "a94007a0a981.mp3",
+  "said": "こんばん",
+  "kind": "word"
+ },
+ "こんばんは": {
+  "file": "eabdada4abd0.mp3",
+  "said": "こんばんは",
+  "kind": "word"
+ },
+ "ご": {
+  "file": "27a87259d93f.mp3",
+  "said": "ご",
+  "kind": "word"
+ },
+ "ごご": {
+  "file": "8338e52c2a4e.mp3",
+  "said": "ごご",
+  "kind": "word"
+ },
+ "ごしゅじん": {
+  "file": "bcae670a1852.mp3",
+  "said": "ごしゅじん",
+  "kind": "word"
+ },
+ "ごぜん": {
+  "file": "172aebba3ba3.mp3",
+  "said": "ごぜん",
+  "kind": "word"
+ },
+ "ごちそう": {
+  "file": "c0d6910abcd3.mp3",
+  "said": "ごちそう",
+  "kind": "word"
+ },
+ "ごちそうさま": {
+  "file": "dbfaca1e30f8.mp3",
+  "said": "ごちそうさま",
+  "kind": "word"
+ },
+ "ごはん": {
+  "file": "35206e78999e.mp3",
+  "said": "ごはん",
+  "kind": "word"
+ },
  "ごめん。ちょっと切符買ってくるから、この荷物持っててもらってもいい？": {
   "file": "fc8b4d55531b.mp3",
   "said": "[confident] ごめん。ちょっと切符買ってくるから、この荷物持っててもらってもいい？",
@@ -530,9 +2070,59 @@
   "said": "[confident] ごめんなさい",
   "kind": "sentence"
  },
+ "さあ": {
+  "file": "ff9f14ca0a0b.mp3",
+  "said": "さあ",
+  "kind": "word"
+ },
+ "さいきん": {
+  "file": "746e2dac67f0.mp3",
+  "said": "さいきん",
+  "kind": "word"
+ },
+ "さいご": {
+  "file": "384487d7298a.mp3",
+  "said": "さいご",
+  "kind": "word"
+ },
  "さいふ": {
   "file": "297a563fe997.mp3",
   "said": "さいふ",
+  "kind": "word"
+ },
+ "さかな": {
+  "file": "c9a3ad83d0ca.mp3",
+  "said": "さかな",
+  "kind": "word"
+ },
+ "さかん": {
+  "file": "c88115ff2bcb.mp3",
+  "said": "さかん",
+  "kind": "word"
+ },
+ "さき": {
+  "file": "215da46947dd.mp3",
+  "said": "さき",
+  "kind": "word"
+ },
+ "さく": {
+  "file": "f5884a069628.mp3",
+  "said": "さく",
+  "kind": "word"
+ },
+ "さくぶん": {
+  "file": "b0b1f1ee874b.mp3",
+  "said": "さくぶん",
+  "kind": "word"
+ },
+ "さげる": {
+  "file": "61bcc7aa1858.mp3",
+  "said": "さげる",
+  "kind": "word"
+ },
+ "さす": {
+  "file": "45604af9e184.mp3",
+  "said": "さす",
   "kind": "word"
  },
  "さっき昼ご飯を食べたばかりなのに、もうおなかがすいてしまいました。": {
@@ -540,9 +2130,109 @@
   "said": "[confident] さっき昼ご飯を食べたばかりなのに、もうおなかがすいてしまいました。",
   "kind": "sentence"
  },
+ "さとう": {
+  "file": "e546ed0adf99.mp3",
+  "said": "さとう",
+  "kind": "word"
+ },
+ "さむい": {
+  "file": "5ff1c21752cc.mp3",
+  "said": "さむい",
+  "kind": "word"
+ },
+ "さようなら": {
+  "file": "800001ba2441.mp3",
+  "said": "さようなら",
+  "kind": "word"
+ },
+ "さらいげつ": {
+  "file": "8c84de305e45.mp3",
+  "said": "さらいげつ",
+  "kind": "word"
+ },
+ "さらいしゅう": {
+  "file": "dd4c49744145.mp3",
+  "said": "さらいしゅう",
+  "kind": "word"
+ },
+ "さらいねん": {
+  "file": "3891a365ab23.mp3",
+  "said": "さらいねん",
+  "kind": "word"
+ },
+ "さわる": {
+  "file": "cb7e3e17893b.mp3",
+  "said": "さわる",
+  "kind": "word"
+ },
+ "さん": {
+  "file": "0d0fd2531ac7.mp3",
+  "said": "さん",
+  "kind": "word"
+ },
+ "さんぎょう": {
+  "file": "0cac1de96349.mp3",
+  "said": "さんぎょう",
+  "kind": "word"
+ },
+ "さんばん": {
+  "file": "330e5a4d0431.mp3",
+  "said": "さんばん",
+  "kind": "word"
+ },
  "さんぽ": {
   "file": "b2a2c7fef240.mp3",
   "said": "さんぽ",
+  "kind": "word"
+ },
+ "ざいりょう": {
+  "file": "eba917e63e55.mp3",
+  "said": "ざいりょう",
+  "kind": "word"
+ },
+ "ざっし": {
+  "file": "597e19a6ad28.mp3",
+  "said": "ざっし",
+  "kind": "word"
+ },
+ "し": {
+  "file": "812f45bfcf7e.mp3",
+  "said": "し",
+  "kind": "word"
+ },
+ "しあい": {
+  "file": "8cacd02a0f12.mp3",
+  "said": "しあい",
+  "kind": "word"
+ },
+ "しあわせ": {
+  "file": "b276dfeef63b.mp3",
+  "said": "しあわせ",
+  "kind": "word"
+ },
+ "しお": {
+  "file": "b369d1f35571.mp3",
+  "said": "しお",
+  "kind": "word"
+ },
+ "しかし": {
+  "file": "e3005625a310.mp3",
+  "said": "しかし",
+  "kind": "word"
+ },
+ "しけん": {
+  "file": "f2cf157b4103.mp3",
+  "said": "しけん",
+  "kind": "word"
+ },
+ "しごと": {
+  "file": "f0b539cb324f.mp3",
+  "said": "しごと",
+  "kind": "word"
+ },
+ "しずか": {
+  "file": "75d440e93bca.mp3",
+  "said": "しずか",
   "kind": "word"
  },
  "しずかなら": {
@@ -555,9 +2245,39 @@
   "said": "[confident] した",
   "kind": "sentence"
  },
+ "しち": {
+  "file": "032c8901930a.mp3",
+  "said": "しち",
+  "kind": "word"
+ },
  "しつもん": {
   "file": "086aff3156b3.mp3",
   "said": "しつもん",
+  "kind": "word"
+ },
+ "しぬ": {
+  "file": "fd29a091b521.mp3",
+  "said": "しぬ",
+  "kind": "word"
+ },
+ "しばらく": {
+  "file": "24067a59bc4c.mp3",
+  "said": "しばらく",
+  "kind": "word"
+ },
+ "しまる": {
+  "file": "3b79b30ead63.mp3",
+  "said": "しまる",
+  "kind": "word"
+ },
+ "しめる": {
+  "file": "4a0d1e21929c.mp3",
+  "said": "しめる",
+  "kind": "word"
+ },
+ "しゃしん": {
+  "file": "99b7c3e66e4b.mp3",
+  "said": "しゃしん",
   "kind": "word"
  },
  "しゃちょう": {
@@ -565,9 +2285,94 @@
   "said": "しゃちょう",
   "kind": "word"
  },
+ "しゅくだい": {
+  "file": "fd5e3b08dbd9.mp3",
+  "said": "しゅくだい",
+  "kind": "word"
+ },
+ "しゅっぱつ": {
+  "file": "33422fb46dfd.mp3",
+  "said": "しゅっぱつ",
+  "kind": "word"
+ },
+ "しょうたいじょう": {
+  "file": "c67824a5ba89.mp3",
+  "said": "しょうたいじょう",
+  "kind": "word"
+ },
+ "しょうち": {
+  "file": "bd4d4760f0d0.mp3",
+  "said": "しょうち",
+  "kind": "word"
+ },
+ "しょうゆ": {
+  "file": "317e77631478.mp3",
+  "said": "しょうゆ",
+  "kind": "word"
+ },
+ "しょきゅう": {
+  "file": "f7358ff6f9e5.mp3",
+  "said": "しょきゅう",
+  "kind": "word"
+ },
+ "しょくどう": {
+  "file": "813a882206dc.mp3",
+  "said": "しょくどう",
+  "kind": "word"
+ },
+ "しょくりょうひん": {
+  "file": "3bdca66564ac.mp3",
+  "said": "しょくりょうひん",
+  "kind": "word"
+ },
+ "しらべる": {
+  "file": "72335f198475.mp3",
+  "said": "しらべる",
+  "kind": "word"
+ },
+ "しる": {
+  "file": "9d8906f09b2b.mp3",
+  "said": "しる",
+  "kind": "word"
+ },
+ "しろ": {
+  "file": "353f16aa7569.mp3",
+  "said": "しろ",
+  "kind": "word"
+ },
+ "しろい": {
+  "file": "b9be63dcb45f.mp3",
+  "said": "しろい",
+  "kind": "word"
+ },
  "しんせつ": {
   "file": "016a1142ef7d.mp3",
   "said": "しんせつ",
+  "kind": "word"
+ },
+ "しんど": {
+  "file": "d1b1ac771306.mp3",
+  "said": "しんど",
+  "kind": "word"
+ },
+ "しんぶん": {
+  "file": "4c1993fed88c.mp3",
+  "said": "しんぶん",
+  "kind": "word"
+ },
+ "じ": {
+  "file": "41f11fe610d4.mp3",
+  "said": "じ",
+  "kind": "word"
+ },
+ "じかん": {
+  "file": "43528285458d.mp3",
+  "said": "じかん",
+  "kind": "word"
+ },
+ "じしょ": {
+  "file": "97666def0ea0.mp3",
+  "said": "じしょ",
   "kind": "word"
  },
  "じしん": {
@@ -575,9 +2380,114 @@
   "said": "じしん",
   "kind": "word"
  },
+ "じてんしゃ": {
+  "file": "211dddf921a2.mp3",
+  "said": "じてんしゃ",
+  "kind": "word"
+ },
+ "じどうしゃ": {
+  "file": "4da1b76781b9.mp3",
+  "said": "じどうしゃ",
+  "kind": "word"
+ },
+ "じびき": {
+  "file": "10f40908ca48.mp3",
+  "said": "じびき",
+  "kind": "word"
+ },
+ "じぶん": {
+  "file": "bcf787ffd5a9.mp3",
+  "said": "じぶん",
+  "kind": "word"
+ },
+ "じむしょ": {
+  "file": "90e6a2f3d8c7.mp3",
+  "said": "じむしょ",
+  "kind": "word"
+ },
+ "じゃ": {
+  "file": "d91490197bd6.mp3",
+  "said": "じゃ",
+  "kind": "word"
+ },
+ "じゅう": {
+  "file": "c3c54579ea2a.mp3",
+  "said": "じゅう",
+  "kind": "word"
+ },
+ "じゅうしょ": {
+  "file": "61623cb55ca7.mp3",
+  "said": "じゅうしょ",
+  "kind": "word"
+ },
  "じゅぎょう": {
   "file": "ed45f312edd5.mp3",
   "said": "じゅぎょう",
+  "kind": "word"
+ },
+ "じょうず": {
+  "file": "5a563cde3c6e.mp3",
+  "said": "じょうず",
+  "kind": "word"
+ },
+ "じょうぶ": {
+  "file": "d1e044a86f08.mp3",
+  "said": "じょうぶ",
+  "kind": "word"
+ },
+ "すいえい": {
+  "file": "df7bda0811f4.mp3",
+  "said": "すいえい",
+  "kind": "word"
+ },
+ "すいようび": {
+  "file": "18d9cd747a1b.mp3",
+  "said": "すいようび",
+  "kind": "word"
+ },
+ "すう": {
+  "file": "0160ec37fdcb.mp3",
+  "said": "すう",
+  "kind": "word"
+ },
+ "すき": {
+  "file": "01f5cef4b0aa.mp3",
+  "said": "すき",
+  "kind": "word"
+ },
+ "すくない": {
+  "file": "b145583db7aa.mp3",
+  "said": "すくない",
+  "kind": "word"
+ },
+ "すぐ": {
+  "file": "b0bb17f269df.mp3",
+  "said": "すぐ",
+  "kind": "word"
+ },
+ "すこし": {
+  "file": "586ffebb6982.mp3",
+  "said": "すこし",
+  "kind": "word"
+ },
+ "すずしい": {
+  "file": "3f3faecf4445.mp3",
+  "said": "すずしい",
+  "kind": "word"
+ },
+ "すべる": {
+  "file": "471394416d50.mp3",
+  "said": "すべる",
+  "kind": "word"
+ },
+ "すみ": {
+  "file": "37967ebb40ea.mp3",
+  "said": "すみ",
+  "kind": "word"
+ },
+ "すみません": {
+  "file": "cce1862bcbd9.mp3",
+  "said": "すみません",
   "kind": "word"
  },
  "すみません、ここに荷物を置いてはいけませんか。": {
@@ -605,19 +2515,149 @@
   "said": "[confident] すみません、駅に行きたいんですけど、どう行けばいいですか",
   "kind": "sentence"
  },
+ "すむ": {
+  "file": "d8476040368f.mp3",
+  "said": "すむ",
+  "kind": "word"
+ },
  "する": {
   "file": "4aa34648b67c.mp3",
   "said": "[confident] する",
   "kind": "sentence"
+ },
+ "すわる": {
+  "file": "bb011d236837.mp3",
+  "said": "すわる",
+  "kind": "word"
+ },
+ "ずいぶん": {
+  "file": "de5f05ddda59.mp3",
+  "said": "ずいぶん",
+  "kind": "word"
+ },
+ "せ": {
+  "file": "e1c730bd83c3.mp3",
+  "said": "せ",
+  "kind": "word"
+ },
+ "せいと": {
+  "file": "fb40637776d9.mp3",
+  "said": "せいと",
+  "kind": "word"
+ },
+ "せいりする": {
+  "file": "90d9c3dba1fd.mp3",
+  "said": "せいりする",
+  "kind": "word"
  },
  "せつめいかい": {
   "file": "2f34f7e27652.mp3",
   "said": "せつめいかい",
   "kind": "word"
  },
+ "せびろ": {
+  "file": "979fbb55639b.mp3",
+  "said": "せびろ",
+  "kind": "word"
+ },
+ "せまい": {
+  "file": "a4f2d194cc2d.mp3",
+  "said": "せまい",
+  "kind": "word"
+ },
+ "せわ": {
+  "file": "726b31b9a79d.mp3",
+  "said": "せわ",
+  "kind": "word"
+ },
+ "せん": {
+  "file": "9d8b7f0ee360.mp3",
+  "said": "せん",
+  "kind": "word"
+ },
+ "せんきゅうひゃくはちじゅうごねんもの": {
+  "file": "ba1c3ed53efb.mp3",
+  "said": "せんきゅうひゃくはちじゅうごねんもの",
+  "kind": "word"
+ },
+ "せんげつ": {
+  "file": "4268d7bd5031.mp3",
+  "said": "せんげつ",
+  "kind": "word"
+ },
+ "せんしゅう": {
+  "file": "815d3b877575.mp3",
+  "said": "せんしゅう",
+  "kind": "word"
+ },
+ "せんせい": {
+  "file": "4ca0d0546bc2.mp3",
+  "said": "せんせい",
+  "kind": "word"
+ },
+ "せんそう": {
+  "file": "712239ef126c.mp3",
+  "said": "せんそう",
+  "kind": "word"
+ },
+ "せんたく": {
+  "file": "131cca8a7a63.mp3",
+  "said": "せんたく",
+  "kind": "word"
+ },
+ "せんぱい": {
+  "file": "67f74db94315.mp3",
+  "said": "せんぱい",
+  "kind": "word"
+ },
+ "ぜんぜん": {
+  "file": "ac5c6da656f4.mp3",
+  "said": "ぜんぜん",
+  "kind": "word"
+ },
+ "ぜんぶ": {
+  "file": "dbcedef26053.mp3",
+  "said": "ぜんぶ",
+  "kind": "word"
+ },
+ "そうして": {
+  "file": "32eb2de104ee.mp3",
+  "said": "そうして",
+  "kind": "word"
+ },
+ "そうじ": {
+  "file": "58473c53d010.mp3",
+  "said": "そうじ",
+  "kind": "word"
+ },
+ "そこ": {
+  "file": "4114d1351d54.mp3",
+  "said": "そこ",
+  "kind": "word"
+ },
+ "そちら": {
+  "file": "3180684101aa.mp3",
+  "said": "そちら",
+  "kind": "word"
+ },
+ "そっち": {
+  "file": "d8ad323e5797.mp3",
+  "said": "そっち",
+  "kind": "word"
+ },
  "そつぎょう": {
   "file": "f0efa5092e46.mp3",
   "said": "そつぎょう",
+  "kind": "word"
+ },
+ "そと": {
+  "file": "a8f7560f87fb.mp3",
+  "said": "そと",
+  "kind": "word"
+ },
+ "その": {
+  "file": "d671d977f512.mp3",
+  "said": "その",
   "kind": "word"
  },
  "そのカレー、辛そうだね。": {
@@ -640,14 +2680,149 @@
   "said": "[confident] その話は本当かもしれない。",
   "kind": "sentence"
  },
+ "そば": {
+  "file": "aea7b4707315.mp3",
+  "said": "そば",
+  "kind": "word"
+ },
+ "そぼ": {
+  "file": "8ab28d9b2e2d.mp3",
+  "said": "そぼ",
+  "kind": "word"
+ },
+ "そら": {
+  "file": "9ea4233c327b.mp3",
+  "said": "そら",
+  "kind": "word"
+ },
+ "それ": {
+  "file": "41fa8f054626.mp3",
+  "said": "それ",
+  "kind": "word"
+ },
+ "それから": {
+  "file": "43fd70d51bf2.mp3",
+  "said": "それから",
+  "kind": "word"
+ },
+ "それで": {
+  "file": "a6ca232c3677.mp3",
+  "said": "それで",
+  "kind": "word"
+ },
+ "それでは": {
+  "file": "9ce951aa8e51.mp3",
+  "said": "それでは",
+  "kind": "word"
+ },
+ "それほど": {
+  "file": "d5aaa3477192.mp3",
+  "said": "それほど",
+  "kind": "word"
+ },
+ "そろえる": {
+  "file": "193a4d142015.mp3",
+  "said": "そろえる",
+  "kind": "word"
+ },
+ "そんちょうする": {
+  "file": "1a51ce18a966.mp3",
+  "said": "そんちょうする",
+  "kind": "word"
+ },
+ "そんな": {
+  "file": "9dfa72cb76f2.mp3",
+  "said": "そんな",
+  "kind": "word"
+ },
+ "そんなに": {
+  "file": "3525a87845ec.mp3",
+  "said": "そんなに",
+  "kind": "word"
+ },
  "そんなに調子が悪いなら、今日は仕事を休めばいいのに。": {
   "file": "4ef9391a2898.mp3",
   "said": "[confident] そんなに調子が悪いなら、今日は仕事を休めばいいのに。",
   "kind": "sentence"
  },
+ "ぞう": {
+  "file": "0823f63d0084.mp3",
+  "said": "ぞう",
+  "kind": "word"
+ },
+ "たいしかん": {
+  "file": "da2d097a239e.mp3",
+  "said": "たいしかん",
+  "kind": "word"
+ },
+ "たいせつ": {
+  "file": "d1acef67c8c4.mp3",
+  "said": "たいせつ",
+  "kind": "word"
+ },
  "たいふう": {
   "file": "e0c90900fc75.mp3",
   "said": "たいふう",
+  "kind": "word"
+ },
+ "たいへん": {
+  "file": "b084a6a04d5d.mp3",
+  "said": "たいへん",
+  "kind": "word"
+ },
+ "たおれる": {
+  "file": "881da106bac7.mp3",
+  "said": "たおれる",
+  "kind": "word"
+ },
+ "たかい": {
+  "file": "3b4cc3f02fb1.mp3",
+  "said": "たかい",
+  "kind": "word"
+ },
+ "たからくじ": {
+  "file": "414240a7e280.mp3",
+  "said": "たからくじ",
+  "kind": "word"
+ },
+ "たくさん": {
+  "file": "1ba4f4acf00f.mp3",
+  "said": "たくさん",
+  "kind": "word"
+ },
+ "たつ": {
+  "file": "0b60a07fb44b.mp3",
+  "said": "たつ",
+  "kind": "word"
+ },
+ "たて": {
+  "file": "54bc084c3109.mp3",
+  "said": "たて",
+  "kind": "word"
+ },
+ "たてもの": {
+  "file": "2d83275ee7a2.mp3",
+  "said": "たてもの",
+  "kind": "word"
+ },
+ "たな": {
+  "file": "a84b8cfcc2de.mp3",
+  "said": "たな",
+  "kind": "word"
+ },
+ "たのしい": {
+  "file": "e2ed223cac40.mp3",
+  "said": "たのしい",
+  "kind": "word"
+ },
+ "たのむ": {
+  "file": "75ae2b2a464e.mp3",
+  "said": "たのむ",
+  "kind": "word"
+ },
+ "たばこ": {
+  "file": "8b6b06a85157.mp3",
+  "said": "たばこ",
   "kind": "word"
  },
  "たばこ吸わなければいいのに。せきがもっとひどくなるよ。": {
@@ -655,10 +2830,20 @@
   "said": "[confident] たばこ吸わなければいいのに。せきがもっとひどくなるよ。",
   "kind": "sentence"
  },
+ "たぶん": {
+  "file": "fd3b626b8476.mp3",
+  "said": "たぶん",
+  "kind": "word"
+ },
  "たべて": {
   "file": "0b4c4185ac08.mp3",
   "said": "[confident] たべて",
   "kind": "sentence"
+ },
+ "たべもの": {
+  "file": "791c549738ea.mp3",
+  "said": "たべもの",
+  "kind": "word"
  },
  "たべる": {
   "file": "2e65baf82e33.mp3",
@@ -670,10 +2855,180 @@
   "said": "[confident] たべれば",
   "kind": "sentence"
  },
+ "たまご": {
+  "file": "7446c97eeae7.mp3",
+  "said": "たまご",
+  "kind": "word"
+ },
+ "たりる": {
+  "file": "84dbb9c5d1db.mp3",
+  "said": "たりる",
+  "kind": "word"
+ },
+ "たんじょうび": {
+  "file": "099732e9eb0c.mp3",
+  "said": "たんじょうび",
+  "kind": "word"
+ },
  "だ": {
   "file": "b3d236275fac.mp3",
   "said": "[confident] だ",
   "kind": "sentence"
+ },
+ "だいがく": {
+  "file": "04d5f579ed3d.mp3",
+  "said": "だいがく",
+  "kind": "word"
+ },
+ "だいじ": {
+  "file": "958af885922c.mp3",
+  "said": "だいじ",
+  "kind": "word"
+ },
+ "だいじょうぶ": {
+  "file": "54640dc1d65f.mp3",
+  "said": "だいじょうぶ",
+  "kind": "word"
+ },
+ "だいすき": {
+  "file": "0c82da5e8dea.mp3",
+  "said": "だいすき",
+  "kind": "word"
+ },
+ "だいどころ": {
+  "file": "4ab7e0a6330a.mp3",
+  "said": "だいどころ",
+  "kind": "word"
+ },
+ "だから": {
+  "file": "c57ba9103d21.mp3",
+  "said": "だから",
+  "kind": "word"
+ },
+ "だす": {
+  "file": "7df1995ec75d.mp3",
+  "said": "だす",
+  "kind": "word"
+ },
+ "だれ": {
+  "file": "2fb84bb825f8.mp3",
+  "said": "だれ",
+  "kind": "word"
+ },
+ "だんだん": {
+  "file": "232cb07d995d.mp3",
+  "said": "だんだん",
+  "kind": "word"
+ },
+ "ち": {
+  "file": "e022bea2e9d6.mp3",
+  "said": "ち",
+  "kind": "word"
+ },
+ "ちいさい": {
+  "file": "c8584afcd2d0.mp3",
+  "said": "ちいさい",
+  "kind": "word"
+ },
+ "ちいさな": {
+  "file": "4848aece109a.mp3",
+  "said": "ちいさな",
+  "kind": "word"
+ },
+ "ちかい": {
+  "file": "49c98b6f70fe.mp3",
+  "said": "ちかい",
+  "kind": "word"
+ },
+ "ちかく": {
+  "file": "96c2c5085215.mp3",
+  "said": "ちかく",
+  "kind": "word"
+ },
+ "ちかてつ": {
+  "file": "42062237a675.mp3",
+  "said": "ちかてつ",
+  "kind": "word"
+ },
+ "ちがう": {
+  "file": "e2f071c6b2a3.mp3",
+  "said": "ちがう",
+  "kind": "word"
+ },
+ "ちず": {
+  "file": "a12b39180817.mp3",
+  "said": "ちず",
+  "kind": "word"
+ },
+ "ちっとも": {
+  "file": "f5f1ce28b3fa.mp3",
+  "said": "ちっとも",
+  "kind": "word"
+ },
+ "ちゃいろ": {
+  "file": "73e12cd2065f.mp3",
+  "said": "ちゃいろ",
+  "kind": "word"
+ },
+ "ちゃわん": {
+  "file": "578f0b66d9ab.mp3",
+  "said": "ちゃわん",
+  "kind": "word"
+ },
+ "ちゃん": {
+  "file": "8d00450c5d27.mp3",
+  "said": "ちゃん",
+  "kind": "word"
+ },
+ "ちゅうがっこう": {
+  "file": "7a726a6b02b4.mp3",
+  "said": "ちゅうがっこう",
+  "kind": "word"
+ },
+ "ちょうせんする": {
+  "file": "1911d47e6348.mp3",
+  "said": "ちょうせんする",
+  "kind": "word"
+ },
+ "ちょうど": {
+  "file": "c663aa8496ae.mp3",
+  "said": "ちょうど",
+  "kind": "word"
+ },
+ "ちょっと": {
+  "file": "f7b0201b3f0e.mp3",
+  "said": "ちょっと",
+  "kind": "word"
+ },
+ "つうじる": {
+  "file": "fd423794a201.mp3",
+  "said": "つうじる",
+  "kind": "word"
+ },
+ "つかう": {
+  "file": "1dbe4eb74b5d.mp3",
+  "said": "つかう",
+  "kind": "word"
+ },
+ "つかまえる": {
+  "file": "eee4d7532f2d.mp3",
+  "said": "つかまえる",
+  "kind": "word"
+ },
+ "つかれる": {
+  "file": "abfd26b31802.mp3",
+  "said": "つかれる",
+  "kind": "word"
+ },
+ "つぎ": {
+  "file": "1863eae7cfba.mp3",
+  "said": "つぎ",
+  "kind": "word"
+ },
+ "つく": {
+  "file": "d7321d4ea417.mp3",
+  "said": "つく",
+  "kind": "word"
  },
  "つくえ": {
   "file": "5e03737abb16.mp3",
@@ -685,19 +3040,109 @@
   "said": "[confident] つくってみる",
   "kind": "sentence"
  },
+ "つくる": {
+  "file": "848fff571296.mp3",
+  "said": "つくる",
+  "kind": "word"
+ },
+ "つける": {
+  "file": "2f698f8c709a.mp3",
+  "said": "つける",
+  "kind": "word"
+ },
+ "つたえる": {
+  "file": "91b7dd7c067a.mp3",
+  "said": "つたえる",
+  "kind": "word"
+ },
+ "つつむ": {
+  "file": "9ab861c29325.mp3",
+  "said": "つつむ",
+  "kind": "word"
+ },
+ "つとめる": {
+  "file": "6e41dd34ff45.mp3",
+  "said": "つとめる",
+  "kind": "word"
+ },
+ "つまらない": {
+  "file": "b2e4d02fabe3.mp3",
+  "said": "つまらない",
+  "kind": "word"
+ },
+ "つめたい": {
+  "file": "44e650f65879.mp3",
+  "said": "つめたい",
+  "kind": "word"
+ },
  "つもりですか": {
   "file": "62b2ba3c432c.mp3",
   "said": "[confident] つもりですか",
   "kind": "sentence"
+ },
+ "つもる": {
+  "file": "eb1f1cea7270.mp3",
+  "said": "つもる",
+  "kind": "word"
+ },
+ "つよい": {
+  "file": "2a305bf2c671.mp3",
+  "said": "つよい",
+  "kind": "word"
+ },
+ "つる": {
+  "file": "026657df790e.mp3",
+  "said": "つる",
+  "kind": "word"
+ },
+ "て": {
+  "file": "e2d970611589.mp3",
+  "said": "て",
+  "kind": "word"
  },
  "ている": {
   "file": "e729f773fb7f.mp3",
   "said": "[confident] ている",
   "kind": "sentence"
  },
+ "てがみ": {
+  "file": "150b0dab8a45.mp3",
+  "said": "てがみ",
+  "kind": "word"
+ },
+ "てきとう": {
+  "file": "5a6034c8f559.mp3",
+  "said": "てきとう",
+  "kind": "word"
+ },
+ "てつだう": {
+  "file": "eaa7a0d64122.mp3",
+  "said": "てつだう",
+  "kind": "word"
+ },
+ "てら": {
+  "file": "946eff4b4d5e.mp3",
+  "said": "てら",
+  "kind": "word"
+ },
+ "てん": {
+  "file": "3c148a4e060b.mp3",
+  "said": "てん",
+  "kind": "word"
+ },
  "てんいん": {
   "file": "cc9caa983496.mp3",
   "said": "てんいん",
+  "kind": "word"
+ },
+ "てんき": {
+  "file": "8171cbe9a4f1.mp3",
+  "said": "てんき",
+  "kind": "word"
+ },
+ "てんこう": {
+  "file": "5a9b2e2ce944.mp3",
+  "said": "てんこう",
   "kind": "word"
  },
  "て形": {
@@ -710,10 +3155,75 @@
   "said": "[confident] て形、ます形",
   "kind": "sentence"
  },
+ "でかける": {
+  "file": "d5044b5404ee.mp3",
+  "said": "でかける",
+  "kind": "word"
+ },
  "できる": {
   "file": "4279ccf9d87d.mp3",
   "said": "[confident] できる",
   "kind": "sentence"
+ },
+ "でぐち": {
+  "file": "3ca6e73dde08.mp3",
+  "said": "でぐち",
+  "kind": "word"
+ },
+ "では": {
+  "file": "ce4a37e9b366.mp3",
+  "said": "では",
+  "kind": "word"
+ },
+ "でも": {
+  "file": "c1a550b9136f.mp3",
+  "said": "でも",
+  "kind": "word"
+ },
+ "でる": {
+  "file": "cc3a966fed1a.mp3",
+  "said": "でる",
+  "kind": "word"
+ },
+ "でんき": {
+  "file": "e9247487df58.mp3",
+  "said": "でんき",
+  "kind": "word"
+ },
+ "でんしゃ": {
+  "file": "c5b48d951de5.mp3",
+  "said": "でんしゃ",
+  "kind": "word"
+ },
+ "でんとう": {
+  "file": "496924422271.mp3",
+  "said": "でんとう",
+  "kind": "word"
+ },
+ "でんわ": {
+  "file": "78b47ae41b4f.mp3",
+  "said": "でんわ",
+  "kind": "word"
+ },
+ "と": {
+  "file": "a986a7bc9e03.mp3",
+  "said": "と",
+  "kind": "word"
+ },
+ "とうきょう": {
+  "file": "058b6f147da6.mp3",
+  "said": "とうきょう",
+  "kind": "word"
+ },
+ "とおい": {
+  "file": "429a9494df3b.mp3",
+  "said": "とおい",
+  "kind": "word"
+ },
+ "とおか": {
+  "file": "3061a0812422.mp3",
+  "said": "とおか",
+  "kind": "word"
  },
  "ときどき": {
   "file": "744151957479.mp3",
@@ -725,20 +3235,165 @@
   "said": "とくい",
   "kind": "word"
  },
+ "とけい": {
+  "file": "554662dab345.mp3",
+  "said": "とけい",
+  "kind": "word"
+ },
+ "ところ": {
+  "file": "fbff90a9ddcd.mp3",
+  "said": "ところ",
+  "kind": "word"
+ },
+ "とし": {
+  "file": "f8feb30582ce.mp3",
+  "said": "とし",
+  "kind": "word"
+ },
+ "としょかん": {
+  "file": "36f9f83211c1.mp3",
+  "said": "としょかん",
+  "kind": "word"
+ },
+ "とちゅう": {
+  "file": "a51a149cc1b2.mp3",
+  "said": "とちゅう",
+  "kind": "word"
+ },
+ "とても": {
+  "file": "b4831cdd1062.mp3",
+  "said": "とても",
+  "kind": "word"
+ },
+ "となり": {
+  "file": "2d67074e11e6.mp3",
+  "said": "となり",
+  "kind": "word"
+ },
  "となりの部屋の騒音が気になるようなら、大家さんに相談したほうがいいですよ。": {
   "file": "d575f857a668.mp3",
   "said": "[confident] となりの部屋の騒音が気になるようなら、大家さんに相談したほうがいいですよ。",
   "kind": "sentence"
+ },
+ "とぶ": {
+  "file": "74f6c230c44d.mp3",
+  "said": "とぶ",
+  "kind": "word"
+ },
+ "とまる": {
+  "file": "2d52509f9fa3.mp3",
+  "said": "とまる",
+  "kind": "word"
+ },
+ "ともだち": {
+  "file": "fa04cb341f01.mp3",
+  "said": "ともだち",
+  "kind": "word"
+ },
+ "とり": {
+  "file": "519b726becc6.mp3",
+  "said": "とり",
+  "kind": "word"
+ },
+ "とりにく": {
+  "file": "1739a21f4ab5.mp3",
+  "said": "とりにく",
+  "kind": "word"
+ },
+ "とる": {
+  "file": "fc3694d67978.mp3",
+  "said": "とる",
+  "kind": "word"
  },
  "と思っています": {
   "file": "4bf23281df94.mp3",
   "said": "[confident] と思っています",
   "kind": "sentence"
  },
+ "どう": {
+  "file": "95f7d9ec06d8.mp3",
+  "said": "どう",
+  "kind": "word"
+ },
+ "どうぐ": {
+  "file": "28ff689ec944.mp3",
+  "said": "どうぐ",
+  "kind": "word"
+ },
+ "どうして": {
+  "file": "0dfa61bfb6d7.mp3",
+  "said": "どうして",
+  "kind": "word"
+ },
+ "どうぞ": {
+  "file": "0c5589abf72d.mp3",
+  "said": "どうぞ",
+  "kind": "word"
+ },
+ "どうぞよろしく": {
+  "file": "02f1153ecf53.mp3",
+  "said": "どうぞよろしく",
+  "kind": "word"
+ },
+ "どうぶつ": {
+  "file": "13035a844ccc.mp3",
+  "said": "どうぶつ",
+  "kind": "word"
+ },
+ "どうぶつえん": {
+  "file": "239adef7d37a.mp3",
+  "said": "どうぶつえん",
+  "kind": "word"
+ },
+ "どうも": {
+  "file": "a481ff73f54d.mp3",
+  "said": "どうも",
+  "kind": "word"
+ },
+ "どこ": {
+  "file": "27b6a68a3360.mp3",
+  "said": "どこ",
+  "kind": "word"
+ },
  "どこがいいですか。": {
   "file": "acc077e1de74.mp3",
   "said": "[confident] どこがいいですか。",
   "kind": "sentence"
+ },
+ "どちら": {
+  "file": "92e9d13dac68.mp3",
+  "said": "どちら",
+  "kind": "word"
+ },
+ "どっち": {
+  "file": "26360c940fff.mp3",
+  "said": "どっち",
+  "kind": "word"
+ },
+ "どなた": {
+  "file": "45985db25602.mp3",
+  "said": "どなた",
+  "kind": "word"
+ },
+ "どの": {
+  "file": "88d5e5900e84.mp3",
+  "said": "どの",
+  "kind": "word"
+ },
+ "どようび": {
+  "file": "d9ccde3f8f77.mp3",
+  "said": "どようび",
+  "kind": "word"
+ },
+ "どれ": {
+  "file": "793b833d8a25.mp3",
+  "said": "どれ",
+  "kind": "word"
+ },
+ "どんどん": {
+  "file": "59b7bd7e6a70.mp3",
+  "said": "どんどん",
+  "kind": "word"
  },
  "ない": {
   "file": "9fccc80054f5.mp3",
@@ -750,14 +3405,124 @@
   "said": "[confident] ないて",
   "kind": "sentence"
  },
+ "ないよう": {
+  "file": "5e4fa2c654f7.mp3",
+  "said": "ないよう",
+  "kind": "word"
+ },
+ "なおる": {
+  "file": "cf9f1f39b2c7.mp3",
+  "said": "なおる",
+  "kind": "word"
+ },
+ "なか": {
+  "file": "ba6a92ca9ac8.mp3",
+  "said": "なか",
+  "kind": "word"
+ },
+ "ながい": {
+  "file": "87154448a3f5.mp3",
+  "said": "ながい",
+  "kind": "word"
+ },
+ "なく": {
+  "file": "dedf73cf953a.mp3",
+  "said": "なく",
+  "kind": "word"
+ },
+ "なくす": {
+  "file": "f85cf9291762.mp3",
+  "said": "なくす",
+  "kind": "word"
+ },
  "なくても": {
   "file": "9cbf6bdfdad7.mp3",
   "said": "[confident] なくても",
   "kind": "sentence"
  },
+ "なさる": {
+  "file": "4be77d419e3b.mp3",
+  "said": "なさる",
+  "kind": "word"
+ },
+ "なぜ": {
+  "file": "0971a54fbc31.mp3",
+  "said": "なぜ",
+  "kind": "word"
+ },
+ "なつ": {
+  "file": "52663976e01a.mp3",
+  "said": "なつ",
+  "kind": "word"
+ },
+ "なつやすみ": {
+  "file": "1a5e85544619.mp3",
+  "said": "なつやすみ",
+  "kind": "word"
+ },
+ "など": {
+  "file": "ea684c3e8d55.mp3",
+  "said": "など",
+  "kind": "word"
+ },
+ "ななつ": {
+  "file": "3d15e9f5daa9.mp3",
+  "said": "ななつ",
+  "kind": "word"
+ },
+ "なのか": {
+  "file": "0206a74112de.mp3",
+  "said": "なのか",
+  "kind": "word"
+ },
+ "なまえ": {
+  "file": "17d0cfcdf57e.mp3",
+  "said": "なまえ",
+  "kind": "word"
+ },
  "ならう": {
   "file": "310e9076617a.mp3",
   "said": "ならう",
+  "kind": "word"
+ },
+ "ならぶ": {
+  "file": "d763983631ab.mp3",
+  "said": "ならぶ",
+  "kind": "word"
+ },
+ "ならべる": {
+  "file": "aa1553a537c3.mp3",
+  "said": "ならべる",
+  "kind": "word"
+ },
+ "なる": {
+  "file": "e8acc67c48f0.mp3",
+  "said": "なる",
+  "kind": "word"
+ },
+ "なんじ": {
+  "file": "8acf078cd9d5.mp3",
+  "said": "なんじ",
+  "kind": "word"
+ },
+ "に": {
+  "file": "de3d1ecc94b2.mp3",
+  "said": "に",
+  "kind": "word"
+ },
+ "におい": {
+  "file": "8ddcec6f37fe.mp3",
+  "said": "におい",
+  "kind": "word"
+ },
+ "にかいだて": {
+  "file": "7dc4c2555ebc.mp3",
+  "said": "にかいだて",
+  "kind": "word"
+ },
+ "にがい": {
+  "file": "7f59f4541259.mp3",
+  "said": "にがい",
   "kind": "word"
  },
  "にがて": {
@@ -765,15 +3530,80 @@
   "said": "にがて",
   "kind": "word"
  },
+ "にぎやか": {
+  "file": "462bd1618e91.mp3",
+  "said": "にぎやか",
+  "kind": "word"
+ },
+ "にく": {
+  "file": "03fbadfbb041.mp3",
+  "said": "にく",
+  "kind": "word"
+ },
+ "にし": {
+  "file": "666f5a3c4d0a.mp3",
+  "said": "にし",
+  "kind": "word"
+ },
+ "にちようび": {
+  "file": "8254487a7be4.mp3",
+  "said": "にちようび",
+  "kind": "word"
+ },
  "について": {
   "file": "b01fdc5e1ac4.mp3",
   "said": "[confident] について",
   "kind": "sentence"
  },
+ "にほん": {
+  "file": "01b64b5814b8.mp3",
+  "said": "にほん",
+  "kind": "word"
+ },
+ "にもつ": {
+  "file": "ff4f9f849a81.mp3",
+  "said": "にもつ",
+  "kind": "word"
+ },
+ "にゅういん": {
+  "file": "d0139bcaff1c.mp3",
+  "said": "にゅういん",
+  "kind": "word"
+ },
+ "にわ": {
+  "file": "f5e08e5101ec.mp3",
+  "said": "にわ",
+  "kind": "word"
+ },
+ "ぬぐ": {
+  "file": "327ac7faa070.mp3",
+  "said": "ぬぐ",
+  "kind": "word"
+ },
+ "ぬる": {
+  "file": "4b1d12e7afd3.mp3",
+  "said": "ぬる",
+  "kind": "word"
+ },
+ "ぬるい": {
+  "file": "2e62029a1787.mp3",
+  "said": "ぬるい",
+  "kind": "word"
+ },
  "ねえ、お姉ちゃん。今度、友だちの結婚式があるんだけど、お姉ちゃんの服借りてもいい？": {
   "file": "fe9648b1faf1.mp3",
   "said": "[confident] ねえ、お姉ちゃん。今度、友だちの結婚式があるんだけど、お姉ちゃんの服借りてもいい？",
   "kind": "sentence"
+ },
+ "ねこ": {
+  "file": "d1ca85a1f5c8.mp3",
+  "said": "ねこ",
+  "kind": "word"
+ },
+ "ねつがさがる": {
+  "file": "0758701a1816.mp3",
+  "said": "ねつがさがる",
+  "kind": "word"
  },
  "ねる": {
   "file": "e6ef98832920.mp3",
@@ -800,10 +3630,20 @@
   "said": "[confident] のどが渇いていたので、水を全部飲んじゃった。",
   "kind": "sentence"
  },
+ "のぼる": {
+  "file": "cbc9cf6d70bf.mp3",
+  "said": "のぼる",
+  "kind": "word"
+ },
  "のまない": {
   "file": "612e9c38df19.mp3",
   "said": "[confident] のまない",
   "kind": "sentence"
+ },
+ "のみもの": {
+  "file": "ff998bd5e84b.mp3",
+  "said": "のみもの",
+  "kind": "word"
  },
  "のむ": {
   "file": "12bf65896f99.mp3",
@@ -815,6 +3655,16 @@
   "said": "[confident] のもう",
   "kind": "sentence"
  },
+ "のりもの": {
+  "file": "cd67d9a36c15.mp3",
+  "said": "のりもの",
+  "kind": "word"
+ },
+ "のる": {
+  "file": "94a066131cf0.mp3",
+  "said": "のる",
+  "kind": "word"
+ },
  "のんだ": {
   "file": "f25dc5a4b51f.mp3",
   "said": "[confident] のんだ",
@@ -825,19 +3675,274 @@
   "said": "[confident] は",
   "kind": "sentence"
  },
+ "はい": {
+  "file": "c92b4cda8bdf.mp3",
+  "said": "はい",
+  "kind": "word"
+ },
+ "はいざら": {
+  "file": "38daef150e9b.mp3",
+  "said": "はいざら",
+  "kind": "word"
+ },
+ "はいしゃ": {
+  "file": "e7617345fefa.mp3",
+  "said": "はいしゃ",
+  "kind": "word"
+ },
+ "はいる": {
+  "file": "78b67aa602bf.mp3",
+  "said": "はいる",
+  "kind": "word"
+ },
+ "はがき": {
+  "file": "d9fce18767bd.mp3",
+  "said": "はがき",
+  "kind": "word"
+ },
+ "はく": {
+  "file": "e525f5d38642.mp3",
+  "said": "はく",
+  "kind": "word"
+ },
+ "はこ": {
+  "file": "4b1288c85eaa.mp3",
+  "said": "はこ",
+  "kind": "word"
+ },
+ "はし": {
+  "file": "646b771596fa.mp3",
+  "said": "はし",
+  "kind": "word"
+ },
+ "はしる": {
+  "file": "1294ac309a56.mp3",
+  "said": "はしる",
+  "kind": "word"
+ },
+ "はじまる": {
+  "file": "860eaf275008.mp3",
+  "said": "はじまる",
+  "kind": "word"
+ },
+ "はじめ": {
+  "file": "871e749bee56.mp3",
+  "said": "はじめ",
+  "kind": "word"
+ },
+ "はじめて": {
+  "file": "69873d7587ac.mp3",
+  "said": "はじめて",
+  "kind": "word"
+ },
+ "はじめまして": {
+  "file": "75f97f586024.mp3",
+  "said": "はじめまして",
+  "kind": "word"
+ },
+ "はじめる": {
+  "file": "2ad3eddc09d1.mp3",
+  "said": "はじめる",
+  "kind": "word"
+ },
+ "はず": {
+  "file": "66376eabac69.mp3",
+  "said": "はず",
+  "kind": "word"
+ },
+ "はたち": {
+  "file": "8d87abccdd0d.mp3",
+  "said": "はたち",
+  "kind": "word"
+ },
+ "はたらく": {
+  "file": "5f2df93aa0a4.mp3",
+  "said": "はたらく",
+  "kind": "word"
+ },
+ "はち": {
+  "file": "17728bef111e.mp3",
+  "said": "はち",
+  "kind": "word"
+ },
+ "はつおん": {
+  "file": "81339a27e238.mp3",
+  "said": "はつおん",
+  "kind": "word"
+ },
+ "はつか": {
+  "file": "bcaea1130826.mp3",
+  "said": "はつか",
+  "kind": "word"
+ },
+ "はな": {
+  "file": "e37121deba2f.mp3",
+  "said": "はな",
+  "kind": "word"
+ },
+ "はなし": {
+  "file": "1526c3039855.mp3",
+  "said": "はなし",
+  "kind": "word"
+ },
  "はなして": {
   "file": "42fa48acd8a1.mp3",
   "said": "[confident] はなして",
   "kind": "sentence"
+ },
+ "はなす": {
+  "file": "9910ed03a62c.mp3",
+  "said": "はなす",
+  "kind": "word"
  },
  "はなせる": {
   "file": "a8d42fce63b9.mp3",
   "said": "[confident] はなせる",
   "kind": "sentence"
  },
+ "はなれる": {
+  "file": "acc1dc1dc6de.mp3",
+  "said": "はなれる",
+  "kind": "word"
+ },
+ "はは": {
+  "file": "0ef29b925c1d.mp3",
+  "said": "はは",
+  "kind": "word"
+ },
+ "はやい": {
+  "file": "7c06baecbed8.mp3",
+  "said": "はやい",
+  "kind": "word"
+ },
+ "はる": {
+  "file": "3f2dd2588db6.mp3",
+  "said": "はる",
+  "kind": "word"
+ },
  "はれ": {
   "file": "d1405ec935a4.mp3",
   "said": "はれ",
+  "kind": "word"
+ },
+ "はれる": {
+  "file": "7a064fa0f8f2.mp3",
+  "said": "はれる",
+  "kind": "word"
+ },
+ "はん": {
+  "file": "cc64850fe97d.mp3",
+  "said": "はん",
+  "kind": "word"
+ },
+ "はんぶん": {
+  "file": "71dd0cb1d284.mp3",
+  "said": "はんぶん",
+  "kind": "word"
+ },
+ "ばしょ": {
+  "file": "08ec8b09dd66.mp3",
+  "said": "ばしょ",
+  "kind": "word"
+ },
+ "ばん": {
+  "file": "0f3003428c75.mp3",
+  "said": "ばん",
+  "kind": "word"
+ },
+ "ばんぐみ": {
+  "file": "498402e1d0ec.mp3",
+  "said": "ばんぐみ",
+  "kind": "word"
+ },
+ "ばんごう": {
+  "file": "78fc285b999a.mp3",
+  "said": "ばんごう",
+  "kind": "word"
+ },
+ "ばんごはん": {
+  "file": "4486b10e4fb7.mp3",
+  "said": "ばんごはん",
+  "kind": "word"
+ },
+ "ひ": {
+  "file": "469e92c9cf65.mp3",
+  "said": "ひ",
+  "kind": "word"
+ },
+ "ひかり": {
+  "file": "9d9c61248029.mp3",
+  "said": "ひかり",
+  "kind": "word"
+ },
+ "ひがし": {
+  "file": "bdd2e2e80aee.mp3",
+  "said": "ひがし",
+  "kind": "word"
+ },
+ "ひきだし": {
+  "file": "fe06d5ed418b.mp3",
+  "said": "ひきだし",
+  "kind": "word"
+ },
+ "ひく": {
+  "file": "a2d3fe43375c.mp3",
+  "said": "ひく",
+  "kind": "word"
+ },
+ "ひくい": {
+  "file": "56f665ffd316.mp3",
+  "said": "ひくい",
+  "kind": "word"
+ },
+ "ひこうき": {
+  "file": "e199a05a667b.mp3",
+  "said": "ひこうき",
+  "kind": "word"
+ },
+ "ひさしぶり": {
+  "file": "37ff7d60681f.mp3",
+  "said": "ひさしぶり",
+  "kind": "word"
+ },
+ "ひだり": {
+  "file": "162849cc94da.mp3",
+  "said": "ひだり",
+  "kind": "word"
+ },
+ "ひっこし": {
+  "file": "1aa287aafc45.mp3",
+  "said": "ひっこし",
+  "kind": "word"
+ },
+ "ひてい": {
+  "file": "7e30d5332eb1.mp3",
+  "said": "ひてい",
+  "kind": "word"
+ },
+ "ひと": {
+  "file": "2fb460b79529.mp3",
+  "said": "ひと",
+  "kind": "word"
+ },
+ "ひとつ": {
+  "file": "b9a975d70cb6.mp3",
+  "said": "ひとつ",
+  "kind": "word"
+ },
+ "ひとつき": {
+  "file": "d2bda7abb9c7.mp3",
+  "said": "ひとつき",
+  "kind": "word"
+ },
+ "ひとり": {
+  "file": "a724db40a081.mp3",
+  "said": "ひとり",
+  "kind": "word"
+ },
+ "ひのもと": {
+  "file": "c77f1cd1f5ae.mp3",
+  "said": "ひのもと",
   "kind": "word"
  },
  "ひま": {
@@ -845,9 +3950,164 @@
   "said": "ひま",
   "kind": "word"
  },
+ "ひゃく": {
+  "file": "1119c7bdbd3b.mp3",
+  "said": "ひゃく",
+  "kind": "word"
+ },
+ "ひょうげん": {
+  "file": "ad9621e9c743.mp3",
+  "said": "ひょうげん",
+  "kind": "word"
+ },
+ "ひる": {
+  "file": "b20c67bcce59.mp3",
+  "said": "ひる",
+  "kind": "word"
+ },
+ "ひるごはん": {
+  "file": "396b000ef163.mp3",
+  "said": "ひるごはん",
+  "kind": "word"
+ },
+ "ひるやすみ": {
+  "file": "a06093cec8ad.mp3",
+  "said": "ひるやすみ",
+  "kind": "word"
+ },
+ "ひろい": {
+  "file": "376c54bdcf12.mp3",
+  "said": "ひろい",
+  "kind": "word"
+ },
+ "びょういん": {
+  "file": "0cad0571d44b.mp3",
+  "said": "びょういん",
+  "kind": "word"
+ },
+ "びょうき": {
+  "file": "bae2a731c887.mp3",
+  "said": "びょうき",
+  "kind": "word"
+ },
+ "ふうとう": {
+  "file": "5a2aff2b1bbd.mp3",
+  "said": "ふうとう",
+  "kind": "word"
+ },
+ "ふく": {
+  "file": "c72639f29ef0.mp3",
+  "said": "ふく",
+  "kind": "word"
+ },
+ "ふたつ": {
+  "file": "c9ffe5da8047.mp3",
+  "said": "ふたつ",
+  "kind": "word"
+ },
+ "ふたり": {
+  "file": "864b1bb2e9ac.mp3",
+  "said": "ふたり",
+  "kind": "word"
+ },
+ "ふつか": {
+  "file": "08006d48544c.mp3",
+  "said": "ふつか",
+  "kind": "word"
+ },
+ "ふとい": {
+  "file": "7fd19f8357b3.mp3",
+  "said": "ふとい",
+  "kind": "word"
+ },
+ "ふとる": {
+  "file": "f41084ed3693.mp3",
+  "said": "ふとる",
+  "kind": "word"
+ },
+ "ふむ": {
+  "file": "95c765cab83a.mp3",
+  "said": "ふむ",
+  "kind": "word"
+ },
+ "ふゆ": {
+  "file": "f7e47c223ebd.mp3",
+  "said": "ふゆ",
+  "kind": "word"
+ },
+ "ふる": {
+  "file": "64e07da0f397.mp3",
+  "said": "ふる",
+  "kind": "word"
+ },
+ "ふるい": {
+  "file": "0bb21d384d51.mp3",
+  "said": "ふるい",
+  "kind": "word"
+ },
+ "ふろ": {
+  "file": "582e986f34fc.mp3",
+  "said": "ふろ",
+  "kind": "word"
+ },
  "ふんいき": {
   "file": "071a042ae961.mp3",
   "said": "ふんいき",
+  "kind": "word"
+ },
+ "ぶたにく": {
+  "file": "b9489e33bed6.mp3",
+  "said": "ぶたにく",
+  "kind": "word"
+ },
+ "ぶんしょう": {
+  "file": "5011234a1066.mp3",
+  "said": "ぶんしょう",
+  "kind": "word"
+ },
+ "ぶんぽう": {
+  "file": "fcb1ca925dc8.mp3",
+  "said": "ぶんぽう",
+  "kind": "word"
+ },
+ "へた": {
+  "file": "222124393fed.mp3",
+  "said": "へた",
+  "kind": "word"
+ },
+ "へや": {
+  "file": "3cf1c4713c0d.mp3",
+  "said": "へや",
+  "kind": "word"
+ },
+ "へん": {
+  "file": "56a6a0e0ff81.mp3",
+  "said": "へん",
+  "kind": "word"
+ },
+ "べんきょう": {
+  "file": "e8abf361a861.mp3",
+  "said": "べんきょう",
+  "kind": "word"
+ },
+ "べんり": {
+  "file": "c4ac0a1c73c5.mp3",
+  "said": "べんり",
+  "kind": "word"
+ },
+ "ほか": {
+  "file": "4d70bc68497f.mp3",
+  "said": "ほか",
+  "kind": "word"
+ },
+ "ほし": {
+  "file": "0a63d58c2990.mp3",
+  "said": "ほし",
+  "kind": "word"
+ },
+ "ほしい": {
+  "file": "833f924dd584.mp3",
+  "said": "ほしい",
   "kind": "word"
  },
  "ほそい": {
@@ -855,9 +4115,94 @@
   "said": "ほそい",
   "kind": "word"
  },
+ "ほとんど": {
+  "file": "591b71735d6c.mp3",
+  "said": "ほとんど",
+  "kind": "word"
+ },
+ "ほめる": {
+  "file": "88809a51e9f9.mp3",
+  "said": "ほめる",
+  "kind": "word"
+ },
+ "ほん": {
+  "file": "85e03a8cd4d1.mp3",
+  "said": "ほん",
+  "kind": "word"
+ },
  "ほんこん": {
   "file": "d99f637668c0.mp3",
   "said": "ほんこん",
+  "kind": "word"
+ },
+ "ほんだな": {
+  "file": "85b5a9b9e7f6.mp3",
+  "said": "ほんだな",
+  "kind": "word"
+ },
+ "ほんとう": {
+  "file": "06b273db9078.mp3",
+  "said": "ほんとう",
+  "kind": "word"
+ },
+ "ぼうし": {
+  "file": "266341094f59.mp3",
+  "said": "ぼうし",
+  "kind": "word"
+ },
+ "ぼうねんかい": {
+  "file": "6c232690352a.mp3",
+  "said": "ぼうねんかい",
+  "kind": "word"
+ },
+ "ぼく": {
+  "file": "b92fad9758da.mp3",
+  "said": "ぼく",
+  "kind": "word"
+ },
+ "まいあさ": {
+  "file": "060e4ff1772d.mp3",
+  "said": "まいあさ",
+  "kind": "word"
+ },
+ "まいげつ": {
+  "file": "05b8a51eda76.mp3",
+  "said": "まいげつ",
+  "kind": "word"
+ },
+ "まいしゅう": {
+  "file": "e11df8f7950a.mp3",
+  "said": "まいしゅう",
+  "kind": "word"
+ },
+ "まいにち": {
+  "file": "aa5d1844038c.mp3",
+  "said": "まいにち",
+  "kind": "word"
+ },
+ "まいねん": {
+  "file": "27f94c295eba.mp3",
+  "said": "まいねん",
+  "kind": "word"
+ },
+ "まいばん": {
+  "file": "a03eecb8e3be.mp3",
+  "said": "まいばん",
+  "kind": "word"
+ },
+ "まえ": {
+  "file": "10de514f7558.mp3",
+  "said": "まえ",
+  "kind": "word"
+ },
+ "まがる": {
+  "file": "001231e16256.mp3",
+  "said": "まがる",
+  "kind": "word"
+ },
+ "まける": {
+  "file": "b853bb94ac6b.mp3",
+  "said": "まける",
   "kind": "word"
  },
  "まじめ": {
@@ -865,25 +4210,245 @@
   "said": "まじめ",
   "kind": "word"
  },
+ "まずい": {
+  "file": "b022c64d51e2.mp3",
+  "said": "まずい",
+  "kind": "word"
+ },
+ "また": {
+  "file": "190d5ef7a888.mp3",
+  "said": "また",
+  "kind": "word"
+ },
+ "まだ": {
+  "file": "5a1cd1429025.mp3",
+  "said": "まだ",
+  "kind": "word"
+ },
  "まだ暑いから、窓は開けておいてください。": {
   "file": "a0e2217ea5b4.mp3",
   "said": "[confident] まだ暑いから、窓は開けておいてください。",
   "kind": "sentence"
+ },
+ "まち": {
+  "file": "75fb0ca0a3a4.mp3",
+  "said": "まち",
+  "kind": "word"
+ },
+ "まっすぐ": {
+  "file": "3729cf98eb6d.mp3",
+  "said": "まっすぐ",
+  "kind": "word"
  },
  "まった": {
   "file": "5d32e6bd6e26.mp3",
   "said": "[confident] まった",
   "kind": "sentence"
  },
+ "まつ": {
+  "file": "0b898e3031a0.mp3",
+  "said": "まつ",
+  "kind": "word"
+ },
+ "まど": {
+  "file": "ed40559ac192.mp3",
+  "said": "まど",
+  "kind": "word"
+ },
+ "まどガラス": {
+  "file": "78f186084558.mp3",
+  "said": "まどガラス",
+  "kind": "word"
+ },
  "まにあう": {
   "file": "ca36aeaa3856.mp3",
   "said": "まにあう",
+  "kind": "word"
+ },
+ "まるい": {
+  "file": "81d640ab9fe4.mp3",
+  "said": "まるい",
+  "kind": "word"
+ },
+ "まわり": {
+  "file": "3c307a266be3.mp3",
+  "said": "まわり",
+  "kind": "word"
+ },
+ "まわる": {
+  "file": "7159cadc0733.mp3",
+  "said": "まわる",
+  "kind": "word"
+ },
+ "まん": {
+  "file": "3260608ec7bb.mp3",
+  "said": "まん",
+  "kind": "word"
+ },
+ "まんねんひつ": {
+  "file": "7b013d860348.mp3",
+  "said": "まんねんひつ",
+  "kind": "word"
+ },
+ "みえる": {
+  "file": "55241051c604.mp3",
+  "said": "みえる",
+  "kind": "word"
+ },
+ "みがく": {
+  "file": "9f8c45b674b2.mp3",
+  "said": "みがく",
+  "kind": "word"
+ },
+ "みぎ": {
+  "file": "85780a204de7.mp3",
+  "said": "みぎ",
+  "kind": "word"
+ },
+ "みじかい": {
+  "file": "1afe719fcd2d.mp3",
+  "said": "みじかい",
+  "kind": "word"
+ },
+ "みず": {
+  "file": "1a3d0aa360f2.mp3",
+  "said": "みず",
+  "kind": "word"
+ },
+ "みせ": {
+  "file": "6b25a3bc2621.mp3",
+  "said": "みせ",
+  "kind": "word"
+ },
+ "みせる": {
+  "file": "3cb94a8783c7.mp3",
+  "said": "みせる",
+  "kind": "word"
+ },
+ "みち": {
+  "file": "bd487055ce67.mp3",
+  "said": "みち",
+  "kind": "word"
+ },
+ "みっか": {
+  "file": "94fae99f7c2c.mp3",
+  "said": "みっか",
+  "kind": "word"
+ },
+ "みっつ": {
+  "file": "a51025928299.mp3",
+  "said": "みっつ",
+  "kind": "word"
+ },
+ "みどり": {
+  "file": "f8e84e4cf775.mp3",
+  "said": "みどり",
+  "kind": "word"
+ },
+ "みなさん": {
+  "file": "a93d767c4708.mp3",
+  "said": "みなさん",
+  "kind": "word"
+ },
+ "みなと": {
+  "file": "70f02f79db49.mp3",
+  "said": "みなと",
+  "kind": "word"
+ },
+ "みなみ": {
+  "file": "40acf731d4bf.mp3",
+  "said": "みなみ",
+  "kind": "word"
+ },
+ "みみ": {
+  "file": "ff4b34926500.mp3",
+  "said": "みみ",
+  "kind": "word"
+ },
+ "みらい": {
+  "file": "76b8063e106d.mp3",
+  "said": "みらい",
+  "kind": "word"
+ },
+ "みる": {
+  "file": "f9d31780d729.mp3",
+  "said": "みる",
+  "kind": "word"
+ },
+ "みんな": {
+  "file": "a5686da371e8.mp3",
+  "said": "みんな",
   "kind": "word"
  },
  "みんな笑っているから、問題はなさそうですね。": {
   "file": "99955791252e.mp3",
   "said": "[confident] みんな笑っているから、問題はなさそうですね。",
   "kind": "sentence"
+ },
+ "むいか": {
+  "file": "6cd7fb86722e.mp3",
+  "said": "むいか",
+  "kind": "word"
+ },
+ "むかう": {
+  "file": "403b77ae779f.mp3",
+  "said": "むかう",
+  "kind": "word"
+ },
+ "むかえる": {
+  "file": "5e87fad203f5.mp3",
+  "said": "むかえる",
+  "kind": "word"
+ },
+ "むかし": {
+  "file": "d618bd088dd0.mp3",
+  "said": "むかし",
+  "kind": "word"
+ },
+ "むこう": {
+  "file": "30cf531a31f1.mp3",
+  "said": "むこう",
+  "kind": "word"
+ },
+ "むずかしい": {
+  "file": "a5ccde9361fb.mp3",
+  "said": "むずかしい",
+  "kind": "word"
+ },
+ "むっつ": {
+  "file": "90e3a4ab0658.mp3",
+  "said": "むっつ",
+  "kind": "word"
+ },
+ "むら": {
+  "file": "03511daa466e.mp3",
+  "said": "むら",
+  "kind": "word"
+ },
+ "むりする": {
+  "file": "6c84a1230f5d.mp3",
+  "said": "むりする",
+  "kind": "word"
+ },
+ "め": {
+  "file": "634540f05d98.mp3",
+  "said": "め",
+  "kind": "word"
+ },
+ "めがね": {
+  "file": "525401495012.mp3",
+  "said": "めがね",
+  "kind": "word"
+ },
+ "もう": {
+  "file": "1b7f8e02008e.mp3",
+  "said": "もう",
+  "kind": "word"
+ },
+ "もういちど": {
+  "file": "fbd554ad1185.mp3",
+  "said": "もういちど",
+  "kind": "word"
  },
  "もう帰るの？もっとゆっくりしていけばいいのに。": {
   "file": "c73c34875755.mp3",
@@ -895,6 +4460,11 @@
   "said": "[confident] もう遅いから、タクシーで帰ることにしよう",
   "kind": "sentence"
  },
+ "もくようび": {
+  "file": "561867c6f768.mp3",
+  "said": "もくようび",
+  "kind": "word"
+ },
  "もし分からない言葉があったら、先生に聞いてください。": {
   "file": "fc9d34aa43ea.mp3",
   "said": "[confident] もし分からない言葉があったら、先生に聞いてください。",
@@ -904,6 +4474,116 @@
   "file": "dcbeb794084b.mp3",
   "said": "[confident] もし明日雨だったら、家で映画を見よう。",
   "kind": "sentence"
+ },
+ "もっと": {
+  "file": "2aaee3bd06df.mp3",
+  "said": "もっと",
+  "kind": "word"
+ },
+ "もっとも": {
+  "file": "fed41efd93a4.mp3",
+  "said": "もっとも",
+  "kind": "word"
+ },
+ "もつ": {
+  "file": "1b971550b823.mp3",
+  "said": "もつ",
+  "kind": "word"
+ },
+ "もとせん": {
+  "file": "8dd544ade1db.mp3",
+  "said": "もとせん",
+  "kind": "word"
+ },
+ "もの": {
+  "file": "6ff4cf0d35bd.mp3",
+  "said": "もの",
+  "kind": "word"
+ },
+ "もらう": {
+  "file": "70851a939cbe.mp3",
+  "said": "もらう",
+  "kind": "word"
+ },
+ "もん": {
+  "file": "6e29b4747f26.mp3",
+  "said": "もん",
+  "kind": "word"
+ },
+ "もんだい": {
+  "file": "6b4e06328759.mp3",
+  "said": "もんだい",
+  "kind": "word"
+ },
+ "やおや": {
+  "file": "b020f9fa49c6.mp3",
+  "said": "やおや",
+  "kind": "word"
+ },
+ "やく": {
+  "file": "1b7df364167f.mp3",
+  "said": "やく",
+  "kind": "word"
+ },
+ "やくそく": {
+  "file": "63b69307dea6.mp3",
+  "said": "やくそく",
+  "kind": "word"
+ },
+ "やさい": {
+  "file": "33fb5c3a814f.mp3",
+  "said": "やさい",
+  "kind": "word"
+ },
+ "やさしい": {
+  "file": "c8368ca4826b.mp3",
+  "said": "やさしい",
+  "kind": "word"
+ },
+ "やすい": {
+  "file": "ae7eb22455fe.mp3",
+  "said": "やすい",
+  "kind": "word"
+ },
+ "やすみ": {
+  "file": "c1765bab9e89.mp3",
+  "said": "やすみ",
+  "kind": "word"
+ },
+ "やすむ": {
+  "file": "d1e61f2de960.mp3",
+  "said": "やすむ",
+  "kind": "word"
+ },
+ "やせる": {
+  "file": "fc8e468bd93d.mp3",
+  "said": "やせる",
+  "kind": "word"
+ },
+ "やっつ": {
+  "file": "88e3abac66bc.mp3",
+  "said": "やっつ",
+  "kind": "word"
+ },
+ "やっと": {
+  "file": "d20b80fd8ce2.mp3",
+  "said": "やっと",
+  "kind": "word"
+ },
+ "やはり": {
+  "file": "12d5f798beb3.mp3",
+  "said": "やはり",
+  "kind": "word"
+ },
+ "やま": {
+  "file": "5abad1d33be1.mp3",
+  "said": "やま",
+  "kind": "word"
+ },
+ "やむ": {
+  "file": "c4ce660a1395.mp3",
+  "said": "やむ",
+  "kind": "word"
  },
  "やめておいたら？": {
   "file": "4fb157766fed.mp3",
@@ -915,10 +4595,80 @@
   "said": "[confident] やめておけばよかった",
   "kind": "sentence"
  },
+ "やる": {
+  "file": "0bd0bce439c1.mp3",
+  "said": "やる",
+  "kind": "word"
+ },
+ "やわらかい": {
+  "file": "5e0de008364f.mp3",
+  "said": "やわらかい",
+  "kind": "word"
+ },
+ "ゆうがた": {
+  "file": "81feba2dc169.mp3",
+  "said": "ゆうがた",
+  "kind": "word"
+ },
+ "ゆうはん": {
+  "file": "32ac7ec0e38c.mp3",
+  "said": "ゆうはん",
+  "kind": "word"
+ },
+ "ゆうびんきょく": {
+  "file": "022b7bdd1855.mp3",
+  "said": "ゆうびんきょく",
+  "kind": "word"
+ },
+ "ゆうべ": {
+  "file": "e6d3a557f85c.mp3",
+  "said": "ゆうべ",
+  "kind": "word"
+ },
  "ゆうべは暑かったので、窓を開けたまま寝てしまいました。": {
   "file": "c56a26065cf1.mp3",
   "said": "[confident] ゆうべは暑かったので、窓を開けたまま寝てしまいました。",
   "kind": "sentence"
+ },
+ "ゆうめい": {
+  "file": "c829449c5bdd.mp3",
+  "said": "ゆうめい",
+  "kind": "word"
+ },
+ "ゆき": {
+  "file": "fa6dfc8e60a1.mp3",
+  "said": "ゆき",
+  "kind": "word"
+ },
+ "ゆび": {
+  "file": "2dae3c3a3ef7.mp3",
+  "said": "ゆび",
+  "kind": "word"
+ },
+ "ゆびわ": {
+  "file": "54349157ad75.mp3",
+  "said": "ゆびわ",
+  "kind": "word"
+ },
+ "ゆれる": {
+  "file": "6d382d623042.mp3",
+  "said": "ゆれる",
+  "kind": "word"
+ },
+ "よいどめ": {
+  "file": "90175c6d135d.mp3",
+  "said": "よいどめ",
+  "kind": "word"
+ },
+ "ようか": {
+  "file": "fd475f59137b.mp3",
+  "said": "ようか",
+  "kind": "word"
+ },
+ "ようふく": {
+  "file": "fbed71840904.mp3",
+  "said": "ようふく",
+  "kind": "word"
  },
  "よかったら": {
   "file": "08ffbf813190.mp3",
@@ -930,10 +4680,70 @@
   "said": "[confident] よかった！",
   "kind": "sentence"
  },
+ "よく": {
+  "file": "fe5522a0dd0b.mp3",
+  "said": "よく",
+  "kind": "word"
+ },
  "よくても": {
   "file": "5c80bd5b2bff.mp3",
   "said": "[confident] よくても",
   "kind": "sentence"
+ },
+ "よこ": {
+  "file": "bcceb99d027c.mp3",
+  "said": "よこ",
+  "kind": "word"
+ },
+ "よっか": {
+  "file": "9513786f2995.mp3",
+  "said": "よっか",
+  "kind": "word"
+ },
+ "よっつ": {
+  "file": "50df20e65716.mp3",
+  "said": "よっつ",
+  "kind": "word"
+ },
+ "よてい": {
+  "file": "41c045e97d81.mp3",
+  "said": "よてい",
+  "kind": "word"
+ },
+ "よぶ": {
+  "file": "3bfaa7c076de.mp3",
+  "said": "よぶ",
+  "kind": "word"
+ },
+ "よむ": {
+  "file": "c9f65b24e99d.mp3",
+  "said": "よむ",
+  "kind": "word"
+ },
+ "よめい": {
+  "file": "dfba251e4718.mp3",
+  "said": "よめい",
+  "kind": "word"
+ },
+ "より": {
+  "file": "93cbe1a63be8.mp3",
+  "said": "より",
+  "kind": "word"
+ },
+ "よる": {
+  "file": "fdf618195ba6.mp3",
+  "said": "よる",
+  "kind": "word"
+ },
+ "よろしい": {
+  "file": "4698b004adf3.mp3",
+  "said": "よろしい",
+  "kind": "word"
+ },
+ "よわい": {
+  "file": "d3bcee4d73fa.mp3",
+  "said": "よわい",
+  "kind": "word"
  },
  "よんだ": {
   "file": "bc1cb04632f3.mp3",
@@ -945,10 +4755,130 @@
   "said": "らいげつ",
   "kind": "word"
  },
+ "らいしゅう": {
+  "file": "9d52e342379a.mp3",
+  "said": "らいしゅう",
+  "kind": "word"
+ },
+ "らいねん": {
+  "file": "1ecc559ba6b9.mp3",
+  "said": "らいねん",
+  "kind": "word"
+ },
+ "りっぱ": {
+  "file": "5bb2b839dfcc.mp3",
+  "said": "りっぱ",
+  "kind": "word"
+ },
+ "りゅうがくせい": {
+  "file": "c424b9b709c2.mp3",
+  "said": "りゅうがくせい",
+  "kind": "word"
+ },
+ "りょうしん": {
+  "file": "6d01d02cd792.mp3",
+  "said": "りょうしん",
+  "kind": "word"
+ },
+ "りょうり": {
+  "file": "e437be4fbe8f.mp3",
+  "said": "りょうり",
+  "kind": "word"
+ },
+ "りょこう": {
+  "file": "a17d5f880e2d.mp3",
+  "said": "りょこう",
+  "kind": "word"
+ },
+ "りょこうがいしゃ": {
+  "file": "0953a0d98d1a.mp3",
+  "said": "りょこうがいしゃ",
+  "kind": "word"
+ },
+ "れい": {
+  "file": "0754a262e6a3.mp3",
+  "said": "れい",
+  "kind": "word"
+ },
+ "れいぞうこ": {
+  "file": "276531918947.mp3",
+  "said": "れいぞうこ",
+  "kind": "word"
+ },
+ "れんしゅう": {
+  "file": "e9f587e0d42e.mp3",
+  "said": "れんしゅう",
+  "kind": "word"
+ },
+ "れんらく": {
+  "file": "c621ca74b05c.mp3",
+  "said": "れんらく",
+  "kind": "word"
+ },
+ "ろうか": {
+  "file": "0433421652f9.mp3",
+  "said": "ろうか",
+  "kind": "word"
+ },
+ "ろく": {
+  "file": "ea67c234af27.mp3",
+  "said": "ろく",
+  "kind": "word"
+ },
  "わあ、おいしそう。食べてもいい？": {
   "file": "33a22f02068f.mp3",
   "said": "[confident] わあ、おいしそう。食べてもいい？",
   "kind": "sentence"
+ },
+ "わかい": {
+  "file": "0db75c20df45.mp3",
+  "said": "わかい",
+  "kind": "word"
+ },
+ "わかす": {
+  "file": "392b0f532df8.mp3",
+  "said": "わかす",
+  "kind": "word"
+ },
+ "わかる": {
+  "file": "278ac6fcc5b8.mp3",
+  "said": "わかる",
+  "kind": "word"
+ },
+ "わき": {
+  "file": "ccee992817f8.mp3",
+  "said": "わき",
+  "kind": "word"
+ },
+ "わく": {
+  "file": "c513ebcc4cec.mp3",
+  "said": "わく",
+  "kind": "word"
+ },
+ "わけ": {
+  "file": "872d149cf21b.mp3",
+  "said": "わけ",
+  "kind": "word"
+ },
+ "わすれもの": {
+  "file": "c71c58df70f3.mp3",
+  "said": "わすれもの",
+  "kind": "word"
+ },
+ "わすれる": {
+  "file": "c018979ffc48.mp3",
+  "said": "わすれる",
+  "kind": "word"
+ },
+ "わた": {
+  "file": "5f7daf90d4a3.mp3",
+  "said": "わた",
+  "kind": "word"
+ },
+ "わたし": {
+  "file": "b8020da03ae5.mp3",
+  "said": "わたし",
+  "kind": "word"
  },
  "わたしの部屋のかべには花のカレンダーがはってあります。": {
   "file": "872ffc86f252.mp3",
@@ -965,6 +4895,61 @@
   "said": "[confident] わたしは一度だけ東京ディズニーランドへ行ったことがあります。",
   "kind": "sentence"
  },
+ "わたす": {
+  "file": "fea90a9096b9.mp3",
+  "said": "わたす",
+  "kind": "word"
+ },
+ "わたる": {
+  "file": "c73f53f0957d.mp3",
+  "said": "わたる",
+  "kind": "word"
+ },
+ "わらう": {
+  "file": "014936b0ba0d.mp3",
+  "said": "わらう",
+  "kind": "word"
+ },
+ "わりあい": {
+  "file": "e7ee39bb91d3.mp3",
+  "said": "わりあい",
+  "kind": "word"
+ },
+ "わるい": {
+  "file": "778a277d96b4.mp3",
+  "said": "わるい",
+  "kind": "word"
+ },
+ "アクセサリー": {
+  "file": "56301c76c130.mp3",
+  "said": "アクセサリー",
+  "kind": "word"
+ },
+ "アナウンサー": {
+  "file": "efe3390fc621.mp3",
+  "said": "アナウンサー",
+  "kind": "word"
+ },
+ "アパート": {
+  "file": "410cbef3e768.mp3",
+  "said": "アパート",
+  "kind": "word"
+ },
+ "アメリカ": {
+  "file": "2dcbf2a36cf1.mp3",
+  "said": "アメリカ",
+  "kind": "word"
+ },
+ "アメリカじん": {
+  "file": "542b9a32d9b3.mp3",
+  "said": "アメリカじん",
+  "kind": "word"
+ },
+ "アルコール": {
+  "file": "d3f58f20aced.mp3",
+  "said": "アルコール",
+  "kind": "word"
+ },
  "アンケートにお答えいただきますと、抽選で豪華な賞品が当たります。": {
   "file": "e73ff1db64b8.mp3",
   "said": "[confident] アンケートにお答えいただきますと、抽選で豪華な賞品が当たります。",
@@ -975,25 +4960,260 @@
   "said": "[confident] エアコンはつけておいてください",
   "kind": "sentence"
  },
+ "エレベーター": {
+  "file": "6bc049363dc1.mp3",
+  "said": "エレベーター",
+  "kind": "word"
+ },
+ "カップ": {
+  "file": "bb67d4e49d91.mp3",
+  "said": "カップ",
+  "kind": "word"
+ },
+ "カナダ": {
+  "file": "73266ed7c3d5.mp3",
+  "said": "カナダ",
+  "kind": "word"
+ },
  "カナダへの旅行は楽しかったです。": {
   "file": "093b13fde0a9.mp3",
   "said": "[confident] カナダへの旅行は楽しかったです。",
   "kind": "sentence"
+ },
+ "カメラ": {
+  "file": "fb6e4872b720.mp3",
+  "said": "カメラ",
+  "kind": "word"
+ },
+ "カレンダー": {
+  "file": "340ba3962c52.mp3",
+  "said": "カレンダー",
+  "kind": "word"
+ },
+ "カレー": {
+  "file": "c14314827041.mp3",
+  "said": "カレー",
+  "kind": "word"
+ },
+ "ガソリンをいれる": {
+  "file": "2361fc852394.mp3",
+  "said": "ガソリンをいれる",
+  "kind": "word"
+ },
+ "キロ": {
+  "file": "b3af9a7dd56d.mp3",
+  "said": "キロ",
+  "kind": "word"
+ },
+ "ギター": {
+  "file": "b072d58a68ef.mp3",
+  "said": "ギター",
+  "kind": "word"
+ },
+ "クラス": {
+  "file": "8b27332ee07f.mp3",
+  "said": "クラス",
+  "kind": "word"
+ },
+ "グラム": {
+  "file": "a142ce9e96ee.mp3",
+  "said": "グラム",
+  "kind": "word"
+ },
+ "ケーキ": {
+  "file": "c973e21d6d52.mp3",
+  "said": "ケーキ",
+  "kind": "word"
+ },
+ "コップ": {
+  "file": "d6a3164cd40d.mp3",
+  "said": "コップ",
+  "kind": "word"
+ },
+ "コーヒー": {
+  "file": "cab9ec7ba27d.mp3",
+  "said": "コーヒー",
+  "kind": "word"
+ },
+ "サンドイッチ": {
+  "file": "735e070a1dc7.mp3",
+  "said": "サンドイッチ",
+  "kind": "word"
+ },
+ "シャツ": {
+  "file": "b0b79149886d.mp3",
+  "said": "シャツ",
+  "kind": "word"
+ },
+ "シャワー": {
+  "file": "73c3d99c8ce8.mp3",
+  "said": "シャワー",
+  "kind": "word"
+ },
+ "スカート": {
+  "file": "6fb93ec6c83f.mp3",
+  "said": "スカート",
+  "kind": "word"
+ },
+ "ステレオ": {
+  "file": "c77f009dc577.mp3",
+  "said": "ステレオ",
+  "kind": "word"
+ },
+ "ストーブ": {
+  "file": "8582db604d3c.mp3",
+  "said": "ストーブ",
+  "kind": "word"
+ },
+ "スプーン": {
+  "file": "7b890f2a0d04.mp3",
+  "said": "スプーン",
+  "kind": "word"
+ },
+ "スポーツ": {
+  "file": "fa5e8912c738.mp3",
+  "said": "スポーツ",
+  "kind": "word"
+ },
+ "スリッパ": {
+  "file": "82c521a5c3a4.mp3",
+  "said": "スリッパ",
+  "kind": "word"
  },
  "スリッパをはいたままたたみの部屋に入らないでください。": {
   "file": "29767023d5d6.mp3",
   "said": "[confident] スリッパをはいたままたたみの部屋に入らないでください。",
   "kind": "sentence"
  },
+ "スーツケース": {
+  "file": "97e624d488a0.mp3",
+  "said": "スーツケース",
+  "kind": "word"
+ },
  "スープにするなら、この肉なんかいいと思いますよ。": {
   "file": "fa7792c53a2e.mp3",
   "said": "[confident] スープにするなら、この肉なんかいいと思いますよ。",
   "kind": "sentence"
  },
+ "ズボン": {
+  "file": "b80459523ee3.mp3",
+  "said": "ズボン",
+  "kind": "word"
+ },
+ "セーター": {
+  "file": "0fbaf7026687.mp3",
+  "said": "セーター",
+  "kind": "word"
+ },
+ "ゼロ": {
+  "file": "d3a4ab7b3e1d.mp3",
+  "said": "ゼロ",
+  "kind": "word"
+ },
+ "タイムマシン": {
+  "file": "dcad220beaa8.mp3",
+  "said": "タイムマシン",
+  "kind": "word"
+ },
+ "タクシー": {
+  "file": "efd84ccbf402.mp3",
+  "said": "タクシー",
+  "kind": "word"
+ },
+ "チャンス": {
+  "file": "fd395d8bb214.mp3",
+  "said": "チャンス",
+  "kind": "word"
+ },
+ "ツアー": {
+  "file": "ae0748603257.mp3",
+  "said": "ツアー",
+  "kind": "word"
+ },
+ "テスト": {
+  "file": "63b560db8849.mp3",
+  "said": "テスト",
+  "kind": "word"
+ },
+ "テニス": {
+  "file": "5f420bb5eb79.mp3",
+  "said": "テニス",
+  "kind": "word"
+ },
+ "テレビ": {
+  "file": "3e5b741313bc.mp3",
+  "said": "テレビ",
+  "kind": "word"
+ },
+ "テーブル": {
+  "file": "ad4232da13b0.mp3",
+  "said": "テーブル",
+  "kind": "word"
+ },
+ "テープ": {
+  "file": "199f0632b83c.mp3",
+  "said": "テープ",
+  "kind": "word"
+ },
+ "テープレコーダー": {
+  "file": "2ca80d1c56df.mp3",
+  "said": "テープレコーダー",
+  "kind": "word"
+ },
+ "デパート": {
+  "file": "ba46c84a5750.mp3",
+  "said": "デパート",
+  "kind": "word"
+ },
+ "トイレ": {
+  "file": "4bdd080a827c.mp3",
+  "said": "トイレ",
+  "kind": "word"
+ },
+ "ドア": {
+  "file": "50b943d01fa9.mp3",
+  "said": "ドア",
+  "kind": "word"
+ },
  "ドライブに行く前に、ガソリンを入れておきます。": {
   "file": "71df911da419.mp3",
   "said": "[confident] ドライブに行く前に、ガソリンを入れておきます。",
   "kind": "sentence"
+ },
+ "ナイフ": {
+  "file": "051e8f938739.mp3",
+  "said": "ナイフ",
+  "kind": "word"
+ },
+ "ニュース": {
+  "file": "68cd1ffec81d.mp3",
+  "said": "ニュース",
+  "kind": "word"
+ },
+ "ネクタイ": {
+  "file": "8d4ce1616a36.mp3",
+  "said": "ネクタイ",
+  "kind": "word"
+ },
+ "ネット": {
+  "file": "2339adb8d9ba.mp3",
+  "said": "ネット",
+  "kind": "word"
+ },
+ "ノート": {
+  "file": "ac3e6d2e7121.mp3",
+  "said": "ノート",
+  "kind": "word"
+ },
+ "ハンカチ": {
+  "file": "a1737936a70d.mp3",
+  "said": "ハンカチ",
+  "kind": "word"
+ },
+ "バス": {
+  "file": "4018296bb921.mp3",
+  "said": "バス",
+  "kind": "word"
  },
  "バスが来なくて、駅まで歩いたんだ。": {
   "file": "6cc9b15d2390.mp3",
@@ -1005,6 +5225,26 @@
   "said": "[confident] バスが行ってしまったので、タクシーで帰りました。",
   "kind": "sentence"
  },
+ "バター": {
+  "file": "07507f45f253.mp3",
+  "said": "バター",
+  "kind": "word"
+ },
+ "パスタ": {
+  "file": "220d17802909.mp3",
+  "said": "パスタ",
+  "kind": "word"
+ },
+ "パン": {
+  "file": "7fc267f6fbea.mp3",
+  "said": "パン",
+  "kind": "word"
+ },
+ "パーティー": {
+  "file": "8d91280aeecd.mp3",
+  "said": "パーティー",
+  "kind": "word"
+ },
  "パーティーにはいろいろな国の人が来て、歌を歌ったり、おどったりしました。": {
   "file": "0e978ed40f23.mp3",
   "said": "[confident] パーティーにはいろいろな国の人が来て、歌を歌ったり、おどったりしました。",
@@ -1015,20 +5255,175 @@
   "said": "[confident] パーティーのために、飲み物を冷やしておいた。",
   "kind": "sentence"
  },
+ "パート": {
+  "file": "0ce32fe62c0a.mp3",
+  "said": "パート",
+  "kind": "word"
+ },
+ "ビザ": {
+  "file": "507f75ddc776.mp3",
+  "said": "ビザ",
+  "kind": "word"
+ },
+ "ビザをとる": {
+  "file": "a5ffae2e4acc.mp3",
+  "said": "ビザをとる",
+  "kind": "word"
+ },
+ "ビル": {
+  "file": "203b1c40f154.mp3",
+  "said": "ビル",
+  "kind": "word"
+ },
+ "ピアノ": {
+  "file": "64c024120119.mp3",
+  "said": "ピアノ",
+  "kind": "word"
+ },
  "ファイルで送りますから、アドレス教えてもらってもいいですか。": {
   "file": "50f665a964fb.mp3",
   "said": "[confident] ファイルで送りますから、アドレス教えてもらってもいいですか。",
   "kind": "sentence"
+ },
+ "ファックス": {
+  "file": "b01bb45b54a9.mp3",
+  "said": "ファックス",
+  "kind": "word"
+ },
+ "フィルム": {
+  "file": "929226ba4118.mp3",
+  "said": "フィルム",
+  "kind": "word"
+ },
+ "フォーク": {
+  "file": "664380bd2dbd.mp3",
+  "said": "フォーク",
+  "kind": "word"
+ },
+ "プール": {
+  "file": "8075af292874.mp3",
+  "said": "プール",
+  "kind": "word"
+ },
+ "ベッド": {
+  "file": "de92f995f049.mp3",
+  "said": "ベッド",
+  "kind": "word"
+ },
+ "ペット": {
+  "file": "36454dc98108.mp3",
+  "said": "ペット",
+  "kind": "word"
+ },
+ "ペン": {
+  "file": "93943573d27f.mp3",
+  "said": "ペン",
+  "kind": "word"
+ },
+ "ページ": {
+  "file": "b4f80c74188e.mp3",
+  "said": "ページ",
+  "kind": "word"
+ },
+ "ホテル": {
+  "file": "6f0b069faec6.mp3",
+  "said": "ホテル",
+  "kind": "word"
+ },
+ "ボタン": {
+  "file": "ad905be0f23e.mp3",
+  "said": "ボタン",
+  "kind": "word"
+ },
+ "ボールペン": {
+  "file": "76ff250bb776.mp3",
+  "said": "ボールペン",
+  "kind": "word"
+ },
+ "ポケット": {
+  "file": "eeac642c9f10.mp3",
+  "said": "ポケット",
+  "kind": "word"
+ },
+ "ポスト": {
+  "file": "9eb7a5c4903d.mp3",
+  "said": "ポスト",
+  "kind": "word"
+ },
+ "マッチ": {
+  "file": "edcf5ff7a041.mp3",
+  "said": "マッチ",
+  "kind": "word"
+ },
+ "マナー": {
+  "file": "9a459cea045e.mp3",
+  "said": "マナー",
+  "kind": "word"
+ },
+ "メートル": {
+  "file": "daa50ee18b1d.mp3",
+  "said": "メートル",
+  "kind": "word"
+ },
+ "ラジオ": {
+  "file": "d4729409b440.mp3",
+  "said": "ラジオ",
+  "kind": "word"
+ },
+ "ラジカセ": {
+  "file": "885f9a8272fc.mp3",
+  "said": "ラジカセ",
+  "kind": "word"
+ },
+ "ランニングマシン": {
+  "file": "2fd5c645cc94.mp3",
+  "said": "ランニングマシン",
+  "kind": "word"
  },
  "ランニングマシンで走る。": {
   "file": "cacdaf47132b.mp3",
   "said": "[confident] ランニングマシンで走る。",
   "kind": "sentence"
  },
+ "レコード": {
+  "file": "fe4e4afd0115.mp3",
+  "said": "レコード",
+  "kind": "word"
+ },
+ "レストラン": {
+  "file": "a4e764301cf7.mp3",
+  "said": "レストラン",
+  "kind": "word"
+ },
+ "レポート": {
+  "file": "a3406f8e7887.mp3",
+  "said": "レポート",
+  "kind": "word"
+ },
  "レポートは金曜日までに出してください。": {
   "file": "efb7860b230a.mp3",
   "said": "[confident] レポートは金曜日までに出してください。",
   "kind": "sentence"
+ },
+ "ロビー": {
+  "file": "479954f1b3fe.mp3",
+  "said": "ロビー",
+  "kind": "word"
+ },
+ "ローン": {
+  "file": "8739262815e0.mp3",
+  "said": "ローン",
+  "kind": "word"
+ },
+ "ワイシャツ": {
+  "file": "6b7abebc15c6.mp3",
+  "said": "ワイシャツ",
+  "kind": "word"
+ },
+ "ワープロ": {
+  "file": "cdea880c2951.mp3",
+  "said": "ワープロ",
+  "kind": "word"
  },
  "一人で旅行に来ました。": {
   "file": "24205d42dbd4.mp3",
