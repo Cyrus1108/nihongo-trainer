@@ -103,7 +103,8 @@
         return {form, w: result.w, r: result.r, skip, blank: false};
       });
       const playable = cells.filter(c => !c.skip);
-      const target = density === 1 ? playable.length : Math.min(Math.max(1, Math.round(playable.length * density)), Math.max(0, playable.length - 1));
+      // 能挖的格子只有 0 或 1 个时照实挖（只选一种形、或另一种形被 skip）；两格以上才留一格不挖当提示
+      const target = density === 1 || playable.length <= 1 ? playable.length : Math.min(Math.max(1, Math.round(playable.length * density)), playable.length - 1);
       const order = playable.slice();
       for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
       for (const cell of order.slice(0, target)) cell.blank = true;
@@ -164,7 +165,8 @@
     const shuffled=pool.slice();for(let i=shuffled.length-1;i>0;i--){const j=Math.floor(random()*(i+1));[shuffled[i],shuffled[j]]=[shuffled[j],shuffled[i]];}
     return shuffled.slice(0,count).map(c=>c.id);
   }
-  function checkKana(cell,value){const a=String(value==null?'':value).trim().toLowerCase();return !!a&&!!cell&&(cell.romaji||[]).some(r=>r.toLowerCase()===a);}
+  // 和 checkConj 一样先 NFKC：输入法全角英文打的 ｋａ、ＳＨＩ 照收；全角空格也一起去掉
+  function checkKana(cell,value){const a=String(value==null?'':value).normalize('NFKC').trim().toLowerCase();return !!a&&!!cell&&(cell.romaji||[]).some(r=>r.toLowerCase()===a);}
 
   const INTERVALS = [1, 3, 7, 16, 35, 80, 180];   // 答对后下一次复习隔几天
   const MATURE = 21;                               // 间隔到这个天数算完全熟
