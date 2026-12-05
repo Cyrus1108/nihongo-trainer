@@ -416,7 +416,10 @@ const dayRules = (b, a, did, items, cfg) => {
     remain: [b.remain.length, a.remain.length], lostDone: b.done.filter(id => !a.ids.has(id) || a.rs.has(id)), cleared: [b.cleared, a.cleared],
   };
 };
-const assertRules = (r, msg) => {
+// 第 1 条一道都没查到就是空查，默认算失败；只有明说「专注把课表剩下的题都做掉了」的场景（empty1）才允许
+const assertRules = (r, msg, {empty1 = false} = {}) => {
+  if (empty1) assert.deepEqual(r.seq0, [], `${msg}：这个场景课表里没做的题应当都在专注里做掉了`);
+  else assert.ok(r.seq0.length > 0, `${msg}：第 1 条至少要查到一道没做过的题，不然是空查`);
   assert.deepEqual(r.seq1, r.seq0, `${msg}：第 1 条，没做过的题一道不少、先后和阶段不变`);
   assert.ok(r.addedOther.length <= r.droppedSame.length, `${msg}：第 2 条，多出的没做过的题 ${r.addedOther} 不超过同一个词拿掉的 ${r.droppedSame}`);
   assert.ok(r.remain[1] <= r.remain[0], `${msg}：第 3 条，还要做的题数 ${r.remain[0]} -> ${r.remain[1]} 不增加`);
@@ -538,6 +541,6 @@ test('课表做到一半再做专注：之前做完的仍然算做完，进度�
   const r = dayRules(b, a, did, items, cfg);
   assert.deepEqual(r.lostDone, []);
   assert.deepEqual(r.addedDone, ['n3', 'm1', 'm2']);
-  assertRules(r, '做到一半再做专注');
+  assertRules(r, '做到一半再做专注', {empty1: true});   // 剩下的 n2 在专注里做掉了，第 1 条本来就没有可查的题；这条测的是第 4 条
   assert.equal(Core.sessionState(a.plan, half.concat(did), D2, cfg.engine).done, true);
 });

@@ -591,7 +591,7 @@ function renderKanaTable(){
   tablesStage.innerHTML=`<section class="kt-tools sub-card"><div class="kt-controls">
     <div class="kt-control-group"><span class="kt-label">假名</span><div class="kt-choice-row">${[['hira','平假名'],['kata','片假名'],['both','两种并排']].map(([v,n])=>`<button class="btn vt-toggle" data-kscript="${v}" aria-pressed="${kanaOptions.script===v}" type="button">${n}</button>`).join('')}</div></div>
     <div class="kt-control-group"><span class="kt-label">用法</span><div class="kt-choice-row">${[['show','看'],['cover','遮住'],['type','打罗马字']].map(([v,n])=>`<button class="btn vt-toggle" data-kmode="${v}" aria-pressed="${kanaOptions.mode===v}" type="button">${n}</button>`).join('')}</div></div>
-    <div class="kt-control-group"><span class="kt-label">遮多少</span><div class="kt-choice-row">${[['few','少'],['half','一半'],['all','全部']].map(([v,n])=>`<button class="btn vt-toggle" data-kamount="${v}" aria-pressed="${kanaOptions.amount===v}" type="button">${n}</button>`).join('')}${kanaOptions.mode!=='show'?'<button class="btn" id="ktRenew" type="button">换一批</button>':''}${kanaOptions.mode==='cover'?'<button class="btn" id="ktOpenAll" type="button">全部翻开</button>':''}</div></div>
+    ${kanaOptions.mode!=='show'?`<div class="kt-control-group"><span class="kt-label">遮多少</span><div class="kt-choice-row">${[['few','少'],['half','一半'],['all','全部']].map(([v,n])=>`<button class="btn vt-toggle" data-kamount="${v}" aria-pressed="${kanaOptions.amount===v}" type="button">${n}</button>`).join('')}<button class="btn" id="ktRenew" type="button">换一批</button>${kanaOptions.mode==='cover'?'<button class="btn" id="ktOpenAll" type="button">全部翻开</button>':''}</div></div>`:''}
     ${kanaOptions.mode==='type'?`<span class="vt-readout kt-readout" id="ktCount">打了 <b>${progress.filled}</b> 格 · 对了 <b>${progress.correct}</b> 格</span>`:''}
     </div></section>
     ${kanaGridHTML('清音',seion,5)}${kanaGridHTML('浊音和半浊音',Core.KANA.dakuon,5)}${kanaGridHTML('拗音',Core.KANA.yoon,3)}`;
@@ -732,9 +732,11 @@ function focusPlanFor(fs = focusSel, len = sel.len) {
   if (focusPlanMemo.records !== pickRecs || focusPlanMemo.items !== content.items || focusPlanMemo.engine !== cfg.engine || focusPlanMemo.today !== today ||
       focusPlanMemo.length !== pickRecs.length || focusPlanMemo.lastT !== (last && last.t) || focusPlanMemo.lastItem !== (last && last.item) || focusPlanMemo.lastOk !== (last && last.ok))
     focusPlanMemo = {records: pickRecs, items: content.items, engine: cfg.engine, today, length: pickRecs.length, lastT: last && last.t, lastItem: last && last.item, lastOk: last && last.ok, table: new Map()};
-  const key = `${pts.slice().sort().join(',')}|${len}`;
+  // pool() 跟着 canHear 变（日语语音晚到、录音登记表变了），键里带一个便宜的记号：题数加头尾两道的 id
+  const items = pool(), mark = `${items.length}:${items.length ? items[0].id : ''}:${items.length ? items[items.length - 1].id : ''}`;
+  const key = `${pts.slice().sort().join(',')}|${len}|${mark}`;
   if (focusPlanMemo.table.has(key)) return focusPlanMemo.table.get(key);
-  const value = Core.buildFocus(pool(), pickRecs, today, cfg, {points: pts, ...(parsed.minutes ? {minutes: parsed.minutes} : {size: parsed.size})});
+  const value = Core.buildFocus(items, pickRecs, today, cfg, {points: pts, ...(parsed.minutes ? {minutes: parsed.minutes} : {size: parsed.size})});
   focusPlanMemo.table.set(key, value);
   return value;
 }
@@ -2833,9 +2835,10 @@ async function selfTest() {
       click(eTables);await tick(OUT_MS+40);click($('pickKanaTable'));await tick(20);
       ck('kana-entry',tablesPage==='kana'&&tablesStage.querySelectorAll('.kt-section').length===3&&Core.KANA_CELLS.length===104);
       ck('kana-show',kanaOptions.mode==='show'&&tablesStage.querySelectorAll('.kt-romaji').length===104);
-      tablesStage.querySelector('[data-kmode="cover"]').click();const covered=tablesStage.querySelector('[data-kcover]');
+      ck('kana-amount-show',tablesStage.querySelectorAll('[data-kamount]').length===0&&![...tablesStage.querySelectorAll('.kt-label')].some(l=>l.textContent==='遮多少'),tablesStage.querySelectorAll('[data-kamount]').length);   // 「看」不遮，不出「遮多少」
+      tablesStage.querySelector('[data-kmode="cover"]').click();ck('kana-amount-cover',tablesStage.querySelectorAll('[data-kamount]').length===3&&!!$('ktRenew'),tablesStage.querySelectorAll('[data-kamount]').length);const covered=tablesStage.querySelector('[data-kcover]');
       if(covered){const id=covered.dataset.kcover;covered.click();ck('kana-uncover',kanaRevealed.has(id));tablesStage.querySelector(`[data-kcover="${CSS.escape(id)}"]`)?.click();ck('kana-cover-again',!kanaRevealed.has(id));}else ck('kana-uncover',false,'没有遮住的格子');
-      tablesStage.querySelector('[data-kmode="type"]').click();
+      tablesStage.querySelector('[data-kmode="type"]').click();ck('kana-amount-type',tablesStage.querySelectorAll('[data-kamount]').length===3,tablesStage.querySelectorAll('[data-kamount]').length);
       const ki=tablesStage.querySelector('.kt-input');if(ki){const id=ki.dataset.kinput,cell=Core.KANA_CELLS.find(c=>c.id===id);ki.value=cell.romaji[0];ki.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));const wrong=tablesStage.querySelector('.kt-input');if(wrong){wrong.value='wrong';wrong.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));}ck('kana-grade',!!tablesStage.querySelector('.kt-confirm')&&!!tablesStage.querySelector('.kt-answer')&&kanaProgress().correct===1,JSON.stringify(kanaProgress()));}else ck('kana-grade',false,'没有输入格');
       click($('ktRenew'));ck('kana-renew',kanaAttempts.size===0&&kanaSelected.size>0);
       const kanaAfter=(await(await fetch('/api/state')).json()).log.length;ck('kana-no-record',before===kanaAfter,`${before}→${kanaAfter}`);
@@ -3899,7 +3902,7 @@ async function selfTest() {
         const lost1 = keep0.filter(x => !a.ids.has(x.id)).map(x => x.id);
         const seq0 = keep0.map(x => `${x.key}:${x.id}`), seq1 = a.plan.filter(x => keepSet.has(x.id)).map(x => `${x.key}:${x.id}`);
         const at = seq0.findIndex((s, i) => s !== seq1[i]);
-        const r1 = !lost1.length && at < 0 && seq0.length === seq1.length;
+        const r1 = keep0.length > 0 && !lost1.length && at < 0 && seq0.length === seq1.length;   // 一道都没查到不算过（免得空查）
         const added = a.plan.filter(x => !b.ids.has(x.id));
         const addedDone = added.filter(x => didIds.has(x.id)).map(x => x.id);
         const addedOther = added.filter(x => !didIds.has(x.id));
