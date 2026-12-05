@@ -31,8 +31,9 @@ other models write the code, and separate models that took no part in the work r
 | Role | Who | What they do |
 |---|---|---|
 | Lead / product manager | Claude (Fable 5.2) in Claude Code | Decides what to build next, writes task specs, checks results, merges |
-| Coders | Claude Opus 5.5 (high), Gemini Neon (high), Codex | Write the code from a written spec, in their own worktree |
-| Reviewers | A fresh model that did not take part | Reads the change cold, runs the tests, tries to break it |
+| Coders | Claude Opus 5.5 (high); Codex as a fallback | Write the code from a written spec, in their own worktree |
+| Visual work | Gemini Neon (high) | Design mockups and screenshots, reading images and video |
+| Reviewers | A fresh model that did not take part (often Gemini Neon) | Reads the change cold, runs the tests, tries to break it, screenshots the result |
 | Light work | Sonnet, Haiku, Gemini Hydrogen | Research, scraping open word lists, checking translations |
 | Tracking | Linear + a Hermes agent | My comments on Linear issues wake an agent that replies and forwards the request to the lead |
 
