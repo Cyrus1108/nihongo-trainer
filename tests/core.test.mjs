@@ -3469,6 +3469,41 @@ test('clinicState：kinds 到期且未答记 normal、未到期记 drill、今�
   assert.ok(Object.values(st.kinds).every(k => k === 'normal' || k === 'drill'));
 });
 
+test('clinicBanner：只在今天正式答错数刚到 N 的那一下为真；已经到了 N 以后再开（并进来的旧记录、到 N 时没有顽固题）不再出横幅', () => {
+  const T = '2026-11-25';
+  const pool = [mk('l1', 'pA'), mk('lx', 'pB'), mk('x1', 'pC'), mk('x2', 'pC'), mk('x3', 'pC')];
+  const cf = {newPerDay: 6, reviewCap: 40, engine: {clinic: 2}};
+  const seedL1 = [rx('2026-11-20', 'l1', false, {t: 1}), rx('2026-11-21', 'l1', false, {t: 2}), rx('2026-11-22', 'l1', false, {t: 3})];
+  // 正常：第 1 次错 -> 第 2 次错，这一下开、出横幅
+  const b1 = seedL1.concat([rx(T, 'x1', false, {t: 100})]);
+  const a1 = b1.concat([rx(T, 'x2', false, {t: 200})]);
+  assert.equal(Core.clinicBanner(Core.clinicState(pool, b1, T, cf), Core.clinicState(pool, a1, T, cf)), true);
+  // 再错一次（已经开着）：不出
+  const a2 = a1.concat([rx(T, 'x3', false, {t: 300})]);
+  assert.equal(Core.clinicBanner(Core.clinicState(pool, a1, T, cf), Core.clinicState(pool, a2, T, cf)), false);
+  // 诊所做完（l1 在 openedAt 之后答了）-> 关。再答错一题的同时，并进来手机上前几天的记录，让 lx 成了顽固题（今天没碰过它），诊所又开：只出入口，不出横幅
+  const done = a1.concat([rx(T, 'l1', true, {t: 250})]);
+  const sDone = Core.clinicState(pool, done, T, cf);
+  assert.equal(sDone.open, false);
+  const lateLx = [rx('2026-11-20', 'lx', false, {t: 4}), rx('2026-11-21', 'lx', false, {t: 5}), rx('2026-11-22', 'lx', false, {t: 6})];
+  const after2 = done.concat(lateLx, [rx(T, 'x3', false, {t: 300})]);
+  const sA2 = Core.clinicState(pool, after2, T, cf);
+  assert.equal(sA2.open, true);
+  assert.deepEqual(ids(sA2.items), ['lx']);
+  assert.equal(Core.clinicBanner(sDone, sA2), false);
+  // 到 N 时还没有顽固题（开不了），之后才有（同样是并进来的旧记录）：也不出横幅
+  const noLeech = [rx(T, 'x1', false, {t: 100}), rx(T, 'x2', false, {t: 200})];
+  const sNo = Core.clinicState(pool, noLeech, T, cf);
+  assert.equal(sNo.wrongs, 2);
+  assert.equal(sNo.open, false);
+  const sLate = Core.clinicState(pool, lateLx.concat(noLeech, [rx(T, 'x3', false, {t: 300})]), T, cf);
+  assert.equal(sLate.open, true);
+  assert.equal(Core.clinicBanner(sNo, sLate), false);
+  // 关着：永远不出
+  const off = {newPerDay: 6, reviewCap: 40};
+  assert.equal(Core.clinicBanner(Core.clinicState(pool, b1, T, off), Core.clinicState(pool, a1, T, off)), false);
+});
+
 test('clinic 开关关着、以及开关开着但诊所没答时，课表和重放与改之前（c3cf906）逐项一样', () => {
   const Old = coreFrom(CL_SRC);
   let n = 0, total = 0;

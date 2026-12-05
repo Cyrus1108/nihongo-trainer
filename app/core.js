@@ -1737,6 +1737,10 @@
     return {n, wrongs, open: list.length > 0, openedAt, items: list, kinds};
   }
 
+  // 这一条作答要不要出「隐藏关卡」的横幅：before、after 是存这一条之前、之后的 clinicState。
+  // 只在今天正式答错数刚到 N 的那一下出（之前不到 N、之后开着）；之前已经到了 N（诊所做完又冒出顽固题、或者到 N 时还没有顽固题），只出入口不出横幅
+  function clinicBanner(before, after) { return !!(before && after && !before.open && before.wrongs < after.n && after.open); }
+
   /* 留存：到期复习时，当天第一次作答就答对的比例。分技能（vocab、grammar、listening）和合计 all，
      各有近 7 天 d7、近 30 天 d30：{n, ok, rate}，没有到期复习时 rate 是 null。没到期就提前做的、新题、加练都不算。 */
   function retention(items, log, today, eng) {
@@ -2078,5 +2082,5 @@
           pointStats, focusOrder, buildPlan, sessionState, streak, norm, checkAnswer, seededShuffle, mergePacks, validateContent, checkLearn, LEARN,
           FORMS, FORM_KEYS, conj, makeConjTable, checkConj, normalizeConjAnswer, KANA, KANA_CELLS, pickKana, checkKana, ENGINE, isDrill, drillMode, weakness, activeLessons, buildDrill, drillState, leeches, retention, forecast, dailyStats, progress,
           isPlace, placeOn, placePerDayOf, placeGap, buildPlacement, placeState, placementStats,
-          newFirstOf, rescueFirstOf, pointCapOf, clinicOf, clinicState, focusPickOn, focusCatalog, buildFocus, focusState, SEC, minutesOf, itemsIn, minutesFor};
+          newFirstOf, rescueFirstOf, pointCapOf, clinicOf, clinicState, clinicBanner, focusPickOn, focusCatalog, buildFocus, focusState, SEC, minutesOf, itemsIn, minutesFor};
 });

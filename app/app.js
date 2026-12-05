@@ -863,6 +863,8 @@ let mode = 'day', group = null, dayPlan = plan, daySess = null, drillRound = 0, 
 let clinicRun = null;   // 错题诊所这一趟：{items, idx, step, curKind, results, done}。step 为真：现在看的学习页是诊所自己打开的那一道
 const inDrill = () => mode === 'drill' || mode === 'custom' || mode === 'focus';
 // 正在看诊所自己打开的那一道的学习页（或从它点进去的页）：确认键是「练这一道」，返回回主界面。做题时从上一题那一条进的学习页不算，照旧
+// 诊所打开那一下的横幅标题。「错题诊所」四个字之间夹不占宽的连字符（U+2060），窄屏折行只折在冒号后面，不会把「错题」「诊所」拆开
+const CLINIC_BANNER = '隐藏关卡：错\u2060题\u2060诊\u2060所';
 const inClinicStep = () => mode === 'clinic' && !!clinicRun && !clinicRun.done && !!clinicRun.step;
 const clinicKind = () => (mode === 'clinic' && clinicRun ? clinicRun.curKind : null);
 const focusKind = it => (mode === 'focusPick' && group && group.kinds && it ? group.kinds[it.id] || 'normal' : null);
@@ -1508,7 +1510,7 @@ function answer(given, dk = false) {
   const isPl = mode === 'place' || inPlanPlace(it) || fk === 'place';
   if (isPl) rec.place = 1; else if (inDrill() || fk === 'drill' || ckKind === 'drill') rec.drill = 1;   // 课表内摸底题与专注摸底题写 place: 1；加练、专注和诊所没到期的题写 drill: 1
   if (mode === 'day') answeredThisVisit = true;
-  const clinicBefore = clinicNow().open;
+  const clinicBefore = clinicNow();
   if (mode === 'clinic' && clinicRun && !clinicRun.done) {
     clinicRun.results.push({id: it.id, ok});
     clinicRun.idx++;
@@ -1517,7 +1519,8 @@ function answer(given, dk = false) {
   addRec(rec); save(rec);
   recompute(); renderTop(true);
   const clNow = clinicNow();
-  const clinicOpened = !clinicBefore && clNow.open;   // 只有答错才会从关变开：答对既不加答错的条数，也不会多出顽固题
+  // 横幅只在今天正式答错数刚到 N 的那一下出（之前不到 N、现在开着）。诊所做完以后又冒出新的顽固题，只出入口，不再出横幅
+  const clinicOpened = Core.clinicBanner(clinicBefore, clNow);
   delta(dDone, sess.cleared - cleared0);                         // 今日进度旁边的 +1
   if (sess.combo < combo0) delta(dCombo, sess.combo - combo0);   // 连对断了：红色的 -N
 
@@ -1582,7 +1585,7 @@ function answer(given, dk = false) {
   }
   fall();
   sayLead();   // 上面没有哪句台词把它带着念出来（答对又没有横幅）：单独念
-  if (clinicOpened) fire({t: '错得有点多，隐藏关卡开了：错题诊所', ja: '', acc: 'hot', tag: `${clNow.items.length} 道`, short: true, silent: true});
+  if (clinicOpened) fire({t: CLINIC_BANNER, ja: '', acc: 'hot', tag: `${clNow.items.length} 道`, short: true, silent: true});
   nextBtn.textContent = '下一题'; nextBtn.hidden = false;
   cur.given = rec.ans; showFlag(it);
   // 答对自动下一题。正确的说法还在念，就等它念完。
@@ -2351,6 +2354,9 @@ function renderHome() {
   if (extras.length === 1) extras[0].classList.add('solo');
   else if (extras.length === 3) extras[2].classList.add('solo');
   entriesEl.classList.toggle('more', extras.length > 0);
+  // 错题诊所的入口露出时，主界面按内容长高（style.css 的 .home.tall）：三个次要入口同露时左栏是四行，和别的入口并排时「错题诊所 · N 道」也会折成两行。
+  // 放得下时高度和原来一样；诊所不露时这个类不加，和原来一模一样
+  entriesEl.parentElement.classList.toggle('tall', cl.open);
   paintWeak(weakList(log));
   paintTime();
   chrome();
@@ -5333,7 +5339,7 @@ async function selfTest() {
           const sfxFrom = (document.body.dataset.sfxLog || '').length;
           ansItem(true);
           const st3 = clinicNow();
-          const bannerOk = bTitle.textContent === '错得有点多，隐藏关卡开了：错题诊所' && bJa.hidden && bJa.textContent === '' && bTag.textContent === '2 道';
+          const bannerOk = bTitle.textContent === CLINIC_BANNER && bJa.hidden && bJa.textContent === '' && bTag.textContent === '2 道';
           // 声音是「换阶段」那一声（面板打开：riser + impact + tail），没有奖励音；只有录好的音效读齐了（el）才看得到放了哪个文件
           const sfx3 = (document.body.dataset.sfxLog || '').slice(sfxFrom);
           const soundOk = document.body.dataset.sfx !== 'el' || (sfx3.includes('riser@') && sfx3.includes('impact@') && !/levelup@|combo@|fanfare@/.test(sfx3));
@@ -5387,6 +5393,21 @@ async function selfTest() {
           click(toClinicBtn); await tick(OUT_MS + 60);
           ck('cl-reenter-second', view === 'learn' && mode === 'clinic' && $('lPin')?.dataset.item === leechNotDue.id && goTxt.textContent === '练这一道',
             `view=${view} pin=${$('lPin')?.dataset.item} go=${goTxt.textContent}`);
+          // 回主界面：课表做完了，摸底、加练、错题诊所三个次要入口同时露出（左栏四行）。主界面里的东西不超出 .home，也不和下面两块相叠
+          press('Escape'); await tick(OUT_MS + 900);
+          VIEWS.home.getAnimations({subtree: true}).forEach(an => an.finish());   // 进场动画（下移 14px、一个接一个）收到终点再量
+          const homeEl = entriesEl.parentElement, hr = homeEl.getBoundingClientRect();
+          const three = !ePlace.hidden && !eDrill.hidden && !eClinic.hidden;
+          const kids = [tCard, ...entriesEl.children].filter(n => !n.hidden && n.getClientRects().length);
+          const over = kids.map(n => [n.id, Math.round(n.getBoundingClientRect().bottom - hr.bottom)]).filter(([, d]) => d > 1);
+          const below = [$('hTime'), $('hWeak')].filter(n => n && !n.hidden && n.getClientRects().length);
+          const hit = below.filter(n => n.getBoundingClientRect().top < hr.bottom - 1 || kids.some(k => { const a = k.getBoundingClientRect(), b = n.getBoundingClientRect(); return a.bottom > b.top + 1 && b.bottom > a.top + 1 && a.right > b.left + 1 && b.right > a.left + 1; })).map(n => n.id);
+          ck('cl-home-3-layout', view === 'home' && three && !over.length && !hit.length && homeEl.classList.contains('tall'),
+            `three=${three} w=${innerWidth} home=${Math.round(hr.top)}-${Math.round(hr.bottom)} over=${JSON.stringify(over)} hit=${hit} below=${below.map(n => n.id)} tall=${homeEl.classList.contains('tall')}`);
+          out.clinic3 = {w: innerWidth, home: [Math.round(hr.top), Math.round(hr.bottom)], below: below.map(n => [n.id, Math.round(n.getBoundingClientRect().top)])};
+          click(eClinic); await tick(OUT_MS + 60);
+          ck('cl-reenter-home', view === 'learn' && mode === 'clinic' && $('lPin')?.dataset.item === leechNotDue.id && goTxt.textContent === '练这一道',
+            `view=${view} pin=${$('lPin')?.dataset.item} go=${goTxt.textContent}`);
           // 点「练这一道」-> 答对 leechNotDue（未到期 -> 存下来带 drill: 1），然后出诊所结算
           const recFrom2 = postedRecs.length;
           click(go); await tick(40);
@@ -5403,7 +5424,7 @@ async function selfTest() {
             `title=${qText.textContent} sum=${sumEl.textContent} toClinicHidden=${toClinicBtn.hidden}`);
           await toHome(toHomeBtn);
           const afterAll = clinicNow();
-          ck('cl-done-home-hidden', view === 'home' && !afterAll.open && afterAll.items.length === 0 && eClinic.hidden,
+          ck('cl-done-home-hidden', view === 'home' && !afterAll.open && afterAll.items.length === 0 && eClinic.hidden && !entriesEl.parentElement.classList.contains('tall'),
             `open=${afterAll.open} n=${afterAll.items.length} hidden=${eClinic.hidden}`);
           // 离开诊所后，从别处进学习页，确认键照旧写「练这 N 题」
           openPage(pageOf(leechDue)); await tick(OUT_MS + 60);
