@@ -251,6 +251,14 @@ button{font:inherit;color:inherit}
 .vprev .pv-s{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px;min-width:0}
 .go-l{font-weight:700;color:var(--hot2)}
 .voice.pv .bars{display:none}
+/* 快捷键键帽（R 回看上一题、P 听力再听一次）：只在有实体键盘和精细指针的设备上出现，手机和 App 不显示 */
+.kbd{display:none}
+@media (hover:hover) and (pointer:fine){
+  .kbd{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 5px;
+    font:700 var(--fs-read)/1 var(--mono);color:var(--dim);background:var(--panel);border:1px solid var(--line);border-bottom-width:2px}
+  .vprev .kbd{align-self:flex-end;margin:0 14px 8px 0}
+  .btn.go .kbd{color:var(--on-fill);background:transparent;border-color:var(--on-fill)}
+}
 
 /* 学习页：一栏，从上往下是标题、是什么、怎么变、容易混、题库里的题。字号还是三档 */
 /* 栏宽照「一行不超过 42 个字」定：42 个字，加提示框两边的 28，加每一节两边的 46。这样提示框、表格、题目的右边是齐的 */

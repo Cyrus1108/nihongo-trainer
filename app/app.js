@@ -347,7 +347,7 @@ function prevHTML(r) {
   const pg = pageOf(it);
   const m = readMean(it);   // 读法题在答案后面接上意思（只在这一条加，学习页、结算的题目列表照旧）
   return `<span class="mk ${r.ok ? 'ok' : 'no'}">${r.ok ? '〇' : '✕'}</span><span class="pv-l"><span class="pv-q">${lineHTML(it)}${m ? `<span class="pv-m" lang="zh-Hans">${esc(m)}</span>` : ''}</span>
-    <span class="pv-s">${r.ok ? '<span class="k">上一题 · 答对</span>' : `<span class="k">上一题 · ${r.dk ? '你点了不知道' : `你答了「<span lang="${ansLang(it)}">${esc(r.ans)}</span>」`}</span>`}<span class="go-l">学「${pageNameHTML(pg)}」</span></span></span>`;
+    <span class="pv-s">${r.ok ? '<span class="k">上一题 · 答对</span>' : `<span class="k">上一题 · ${r.dk ? '你点了不知道' : `你答了「<span lang="${ansLang(it)}">${esc(r.ans)}</span>」`}</span>`}<span class="go-l">学「${pageNameHTML(pg)}」</span></span></span><kbd class="kbd" aria-hidden="true">R</kbd>`;
 }
 function clearSub() {   // 台词收起：有上一题就换成上一题，没有就空着
   clearTimeout(subT); subT = 0;
@@ -2050,7 +2050,11 @@ const cardClick = e => { const c = e.target.closest('.card.tap'); if (c && c.dat
 mapGroups.addEventListener('click', cardClick);
 cardsEl.addEventListener('click', cardClick);
 wList.addEventListener('click', e => { const b = e.target.closest('.wrow'); if (!b) return; const it = itemById.get(b.dataset.i); openPage(pageOf(it), {id: it.id, ans: b.dataset.ans, ok: false, dk: b.dataset.dk === '1'}); });
-vPrev.addEventListener('click', () => { const r = prevRec, it = r && itemById.get(r.id); if (it) openPage(pageOf(it), r); });
+function openPrev() {
+  const r = prevRec, it = r && itemById.get(r.id);
+  if (it) openPage(pageOf(it), r);
+}
+vPrev.addEventListener('click', openPrev);
 learnEl.addEventListener('click', e => {
   const rp = e.target.closest('button[data-replay]'); if (rp) return replayPlay(rp);
   const xz = e.target.closest('button[data-exzh]'); if (xz) return showExZh(xz);
@@ -2805,6 +2809,7 @@ inForm.addEventListener('submit', e => {
 });
 dkBtn.addEventListener('click', () => { if (view === 'play' && cur && !locked) answer('不知道', true); });
 nextBtn.addEventListener('click', () => { sfx.tick(); advance(); });
+playBtn.insertAdjacentHTML('beforeend', '<kbd class="kbd" aria-hidden="true">P</kbd>');
 playBtn.addEventListener('click', () => speakQ(1));
 slowBtn.addEventListener('click', () => speakQ(0.7));
 moreBtn.addEventListener('click', () => (mode === 'day' ? startDay() : startGroup(mode)));   // 「再来一组」：今天的课表加新题；摸底、加练、自选练习换下一组
@@ -2834,7 +2839,8 @@ addEventListener('keydown', e => {
   if (launching) { e.preventDefault(); e.stopPropagation(); swallowUntil = performance.now() + 400; endLaunch(true); return; }
   skipBanner(); sfx.cut();
   if (e.isComposing || e.keyCode === 229 || !ready) return;
-  const t = e.target, tag = t && t.tagName, typing = tag === 'INPUT' || tag === 'TEXTAREA', onBtn = !!(t && t.closest && t.closest('button'));
+  const t = e.target, tag = t && t.tagName, typing = tag === 'INPUT' || tag === 'TEXTAREA' || !!(t && t.isContentEditable), onBtn = !!(t && t.closest && t.closest('button'));
+  const bare = !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && !composing;
   if (e.key === 'Escape') { if (!composing) { e.preventDefault(); backAct(); } return; }
   if ((e.key === 'Enter' || e.key === ' ') && t && t.matches && t.matches('.card.tap')) { e.preventDefault(); t.click(); return; }   // 用 Tab 移到卡片上，回车进学习页
   if (view === 'play') {
@@ -2843,7 +2849,15 @@ addEventListener('keydown', e => {
       const b = $$('.opt')[+e.key - 1]; if (b) answer(b.dataset.v);
     } else if ((e.key === 'Enter' || e.key === ' ') && !onBtn && (!nextBtn.hidden || !toHomeBtn.hidden)) {
       e.preventDefault(); if (!nextBtn.hidden) advance(); else goHome();   // 结算时确认就是回主界面
-    } else if ((e.key === 'r' || e.key === 'R') && cur && cur.item.skill === 'listening') speakQ(1);   // 再听一次
+    } else if (bare && (e.key === 'r' || e.key === 'R') && shown === 'play' && !vPrev.hidden && prevRec) {
+      e.preventDefault(); openPrev();                           // 回看上一题（和点上一题那一条走同一个函数）
+    } else if (bare && (e.key === 'p' || e.key === 'P') && shown === 'play' && cur && cur.item.skill === 'listening') {
+      e.preventDefault(); speakQ(1);                            // 听力题再听一次
+    }
+  } else if (view === 'learn') {
+    if (!typing && bare && (e.key === 'r' || e.key === 'R') && shown === 'learn' && learnFrom === 'play') {
+      e.preventDefault(); backAct();                            // 从做题页进来的学习页：按 R 返回（和 Esc、返回键走同一个函数）
+    }
   } else if (view === 'home' || view === 'steps') {
     if (typing) return;                                         // 在同步的登录框里打字：回车、空格不开始今天的课表
     if (view === 'steps' && !(step === 1 && isFocusSel()) && /^[1-4]$/.test(e.key)) return pick(+e.key - 1);
@@ -2942,6 +2956,14 @@ async function selfTest() {
   const tick = ms => new Promise(r => setTimeout(r, ms));
   const click = n => n.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, detail: 1}));   // detail 1：和真的鼠标点击一样（detail 0 是空格松开时浏览器补发的，跳过启动画面后会被吞掉）
   const press = (k, target) => (target || document.body).dispatchEvent(new KeyboardEvent('keydown', {key: k, bubbles: true, cancelable: true}));
+  const pressKey = (k, opts = {}, target) => {
+    const {keyCode, ...rest} = opts;
+    const ev = new KeyboardEvent('keydown', Object.assign({key: k, bubbles: true, cancelable: true}, rest));
+    if (keyCode !== undefined) Object.defineProperty(ev, 'keyCode', {get: () => keyCode});
+    (target || document.body).dispatchEvent(ev);
+    return ev;
+  };
+  const prevKeyDone = {none: false, main: false, input: false, pend: false, listen: false, mapLearn: false};
   const settle = async () => { for (let i = 0; i < 100 && (pending.length || flushing); i++) await tick(50); };
   try {
     out.total = plan.total; out.cards = cardsEl.children.length;
@@ -3025,6 +3047,21 @@ async function selfTest() {
         const want = !!it.furi && /\|[^#]/.test(it.furi);
         if (want !== !!b.querySelector('ruby') || want !== b.classList.contains('rb')) throw new Error(`听力题 ${it.id} 原文上的注音不对`);
         if (want) used.furi++;
+      }
+      if (prevChecked && !prevKeyDone.pend && mode === 'day' && autoAdv && prevRec && !vPrev.hidden && cur && cur.item.skill !== 'listening') {
+        prevKeyDone.pend = true;
+        const wantId = prevRec.id, fromId = cur.item.id, n0 = log.length, p0 = pickRecs.length, q0 = pending.length;
+        const evIn = pressKey('r'); await tick(OUT_MS + 60);
+        const inLearn = evIn.defaultPrevented && view === 'learn' && shown === 'learn' && pendAdv && !!$('lPin') && $('lPin').dataset.item === wantId && cur && cur.item.id === fromId;
+        let backAdv = false;
+        if (view === 'learn') {
+          const evOut = pressKey('r'); await tick(OUT_MS + 120);
+          backAdv = evOut.defaultPrevented && view === 'play' && shown === 'play' && !pendAdv && (!cur || cur.item.id !== fromId) && !locked &&
+            log.length === n0 && pickRecs.length === p0 && pending.length <= q0;
+          if (view === 'learn') { click(back); await tick(OUT_MS + 120); }
+        }
+        ck('prev-key-pendadv', inLearn && backAdv, `inLearn=${inLearn} backAdv=${backAdv} view=${view} pendAdv=${pendAdv}`);
+        if (!cur || cur.item.id !== fromId) { n++; return; }
       }
       if (n % 3 === 0) { click(nextBtn); used.nextBtn++; } else { press('Enter'); used.enter++; }
       n++;
@@ -3539,6 +3576,11 @@ async function selfTest() {
       const ph = sess.phases[sess.cur];
       ck('bar-start', curText() === `${ph.name}0/${ph.total}` && !qNo.textContent.includes('/') && VIEWS.play.style.getPropertyValue('--pc') === HUE[ph.key][0], curText());
     }
+    {   // 还没有上一题时按 R：不离开做题页、不拦截默认行为
+      prevKeyDone.none = true;
+      const evNone = pressKey('r'); await tick(OUT_MS + 60);
+      ck('prev-key-none', !prevRec && vPrev.hidden && !evNone.defaultPrevented && view === 'play' && shown === 'play', `${view} ${!!prevRec} ${vPrev.hidden} ${evNone.defaultPrevented}`);
+    }
     backBoxes.play = backBoxes.play || box(back);
     // 做到第 6 题时回主界面再回来：进度不丢，主界面写着做到一半，加练和自选练习这时不给
     let midDone = false, phaseChecked = false, lastCur = sess.cur;
@@ -3606,12 +3648,70 @@ async function selfTest() {
       ck('return-shown', !!cur && (cur.item.type === 'choice' ? $$('.opt').length > 0 && $$('.opt').every(b => b.offsetHeight > 0) : inForm.offsetHeight > 0), cur && cur.item.type);
       if (cur && cur.item.type === 'input') { ck('return-focus', document.activeElement === inBox); out.returnFocus = 'input'; }
       else out.returnFocus = cur ? cur.item.type : '';
+      {   // 做题页按 R 回看上一题、学习页再按 R 返回；修饰键、连发、组字中、台词遮住上一题条时都不触发
+        prevKeyDone.main = true;
+        const n0 = log.length, p0 = pickRecs.length, q0 = pending.length;
+        const rCap = vPrev.querySelector('.kbd'), pCap = playBtn.querySelector('.kbd');
+        const capsOk = !!rCap && rCap.textContent === 'R' && !!pCap && pCap.textContent === 'P';
+        say('テストです', '测试');
+        const evSub = pressKey('r'); await tick(40);
+        const subIgnored = vPrev.hidden && !evSub.defaultPrevented && view === 'play';
+        await waitPrev();
+        const igEvs = [
+          pressKey('r', {ctrlKey: true}),
+          pressKey('r', {metaKey: true}),
+          pressKey('r', {altKey: true}),
+          pressKey('r', {repeat: true}),
+          pressKey('r', {isComposing: true}),
+          pressKey('r', {keyCode: 229}),
+        ];
+        await tick(40);
+        const modIgnored = igEvs.every(ev => !ev.defaultPrevented) && view === 'play' && shown === 'play';
+        const evIn = pressKey('r'); await tick(OUT_MS + 60);
+        const pinK = $('lPin'), topK = learnTop();
+        const rLearn = evIn.defaultPrevented && view === 'learn' && shown === 'learn' && !!pinK && pinK.dataset.item === want.id &&
+          !!topK && topK.kind === pg.kind && topK.id === pg.id && learnEl.querySelector('h1').textContent === pgName;
+        let rBack = false;
+        if (view === 'learn') {
+          const evOut = pressKey('r'); await tick(OUT_MS + 120);
+          rBack = evOut.defaultPrevented && view === 'play' && shown === 'play' && !!cur && cur.item.id === curId && !locked &&
+            (cur.item.type === 'choice' ? $$('.opt').length > 0 && $$('.opt').every(b => b.offsetHeight > 0) : inForm.offsetHeight > 0) &&
+            log.length === n0 && pickRecs.length === p0 && pending.length === q0;
+          if (view === 'learn') { click(back); await tick(OUT_MS + 120); }
+        }
+        let upperOk = false;
+        if (view === 'play' && !vPrev.hidden) {
+          const evUpIn = pressKey('R'); await tick(OUT_MS + 60);
+          const upIn = evUpIn.defaultPrevented && view === 'learn' && shown === 'learn';
+          if (view === 'learn') {
+            const evUpOut = pressKey('R'); await tick(OUT_MS + 120);
+            upperOk = upIn && evUpOut.defaultPrevented && view === 'play' && shown === 'play';
+            if (view === 'learn') { click(back); await tick(OUT_MS + 120); }
+          }
+        }
+        ck('prev-key', capsOk && subIgnored && modIgnored && rLearn && rBack && upperOk,
+          `caps=${capsOk} sub=${subIgnored} mod=${modIgnored} in=${rLearn} back=${rBack} upper=${upperOk}`);
+      }
     };
     // 没答的输入题：去一趟学习页再回来，焦点回到输入框（直接打字就能答），这一题重新计时，没有多存记录
     let inputBack = false;
     const checkInputBack = async () => {
       inputBack = true;
       const id = cur.item.id, n0 = log.length;
+      {   // 焦点在输入题输入框里按 r、或组字中按 r：不离开做题页，不拦截默认输入
+        prevKeyDone.input = true;
+        inBox.focus();
+        const evType = pressKey('r', {}, inBox);
+        const evComp = pressKey('r', {isComposing: true}, inBox);
+        const ev229 = pressKey('r', {keyCode: 229}, inBox);
+        inBox.dispatchEvent(new Event('compositionstart'));
+        const evMid = pressKey('r');
+        inBox.dispatchEvent(new Event('compositionend'));
+        await tick(40);
+        ck('prev-key-input', !evType.defaultPrevented && !evComp.defaultPrevented && !ev229.defaultPrevented && !evMid.defaultPrevented &&
+          view === 'play' && shown === 'play' && cur && cur.item.id === id && document.activeElement === inBox,
+          `view=${view} dp=${evType.defaultPrevented}/${evComp.defaultPrevented}/${ev229.defaultPrevented}/${evMid.defaultPrevented}`);
+      }
       click(vPrev); await tick(OUT_MS + 60);
       const away = view === 'learn' && document.activeElement !== inBox;
       const t0 = Date.now(); await tick(30);
@@ -3620,10 +3720,41 @@ async function selfTest() {
         `${away} ${view} ${document.activeElement && document.activeElement.id}`);
       out.returnFocus = 'input';
     };
+    // 听力题：按 R 进上一题学习页（不重放，plays 不变），返回后再按 P 再听一次（plays 加 1）
+    const checkListenKey = async () => {
+      prevKeyDone.listen = true;
+      await tick(400);   // 等进题时自动播放那一次跑完
+      const want = prevRec, curId = cur.item.id, plays0 = cur.plays, n0 = log.length, p0 = pickRecs.length, q0 = pending.length;
+      const evR = pressKey('r'); await tick(OUT_MS + 60);
+      const rLearn = evR.defaultPrevented && view === 'learn' && shown === 'learn' && !!$('lPin') && $('lPin').dataset.item === want.id && cur && cur.plays === plays0;
+      let rBack = false;
+      if (view === 'learn') {
+        const evOut = pressKey('r'); await tick(OUT_MS + 120); await tick(450);   // 返回后 armQ 自动播一次，等它落定
+        rBack = evOut.defaultPrevented && view === 'play' && shown === 'play' && !!cur && cur.item.id === curId && !locked && cur.plays === plays0 + 1;
+        if (view === 'learn') { click(back); await tick(OUT_MS + 120); await tick(450); }
+      }
+      const plays1 = cur.plays;
+      delete document.body.dataset.heard;
+      const evP = pressKey('p');
+      const pPlay = evP.defaultPrevented && cur.plays === plays1 + 1 && document.body.dataset.heard === cur.item.audio;
+      const igP = [
+        pressKey('p', {ctrlKey: true}),
+        pressKey('p', {metaKey: true}),
+        pressKey('p', {altKey: true}),
+        pressKey('p', {repeat: true}),
+        pressKey('p', {isComposing: true}),
+        pressKey('p', {keyCode: 229}),
+      ];
+      const pIgnored = igP.every(ev => !ev.defaultPrevented) && cur.plays === plays1 + 1;
+      const memSame = log.length === n0 && pickRecs.length === p0 && pending.length === q0;
+      ck('prev-key-listen', rLearn && rBack && pPlay && pIgnored && memSame,
+        `rLearn=${rLearn} rBack=${rBack} pPlay=${pPlay} pIgn=${pIgnored} mem=${memSame} plays=${plays0}/${plays1}/${cur.plays}`);
+    };
     const run2 = async () => {
       while (cur && n < 2000) {
         if (!phaseChecked && sess.cur !== lastCur && mode === 'day') await checkPhase();
         lastCur = sess.cur;
+        if (!prevKeyDone.listen && mode === 'day' && cur && !locked && cur.item.skill === 'listening' && prevRec && !vPrev.hidden) await checkListenKey();
         await step();
         if (!prevChecked && mode === 'day' && n > 1 && cur && !locked && lastAns && lastAns.ok && cur.item.skill !== 'listening') await checkPrev();
         if (prevChecked && !inputBack && mode === 'day' && cur && !locked && cur.item.type === 'input' && prevRec && !vPrev.hidden) await checkInputBack();
@@ -3970,6 +4101,11 @@ async function selfTest() {
         if (innerWidth >= 1000 && innerHeight >= 800) {   // 电脑上（1280×860）第一屏：标题、是什么、对照表的开头
           const tr = learnEl.querySelector('.rule tbody tr');
           ck(`learn-first-screen-${pid}`, tr && tr.getBoundingClientRect().bottom < innerHeight - 20, tr && Math.round(tr.getBoundingClientRect().bottom));
+        }
+        if (pid === 'v-te') {   // 从地图进来的学习页按 R：不返回
+          prevKeyDone.mapLearn = true;
+          const evMapR = pressKey('r'); await tick(OUT_MS + 60);
+          ck('prev-key-map-learn', !evMapR.defaultPrevented && view === 'learn' && shown === 'learn' && learnFrom === 'map', `${view} ${learnFrom} ${evMapR.defaultPrevented}`);
         }
         if (pid === 'p-place') {   // 相关的知识点能点过去，返回回到这一页
           click(learnEl.querySelector('[data-see]')); await tick(60);
@@ -4706,6 +4842,7 @@ async function selfTest() {
         recompute(); renderHome();
       }
     }
+    ck('prev-key-ran', prevKeyDone.none && prevKeyDone.main && prevKeyDone.input && prevKeyDone.pend && prevKeyDone.listen && prevKeyDone.mapLearn, JSON.stringify(prevKeyDone));
     if (fails.length) out.fails = fails;
     out.ok = out.done && out.cleared === out.planned && out.firstRound === out.total && used.click > 0 && used.key > 0 && used.form > 0 && used.nextBtn > 0 && used.enter > 0 && used.listen > 0 && out.listenLogged && out.topOk && out.sumOk && out.flagOk && used.down > 0 && planShown &&
       wrongChoice && wrongTyped && digitIgnored === true && saveFail === true && out.onDisk && out.pending === 0 && out.wrong === 2 && out.mapShown &&
