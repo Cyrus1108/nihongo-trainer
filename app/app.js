@@ -1465,8 +1465,8 @@ function showCards(justDone, ups) {
 function clearPanel() {
   clearTimeout(advT); stopCount(); disarmDk();
   for (const n of [qTag, listenEl, opts, inForm, dkRow, sumEl, weakEl, qScript, qWhy, toClinicBtn, moreBtn, toHomeBtn, nextBtn, flagBox, endSide, endProg]) n.hidden = true;   // 知识点卡片和「这周的长进」做题时收起，结算时才出来
-  qBox.classList.remove('end', 'has-prog');
-  qNo.textContent = ''; qHint.textContent = ''; qWhy.className = 'q-why';
+  qBox.classList.remove('end', 'has-prog', 'lsn', 'lsn-done');   // lsn：这一题是听力题；lsn-done：听力题答完了（只在宽于 760 时有样子，见 style.css 的 listen-1）
+  qNo.textContent = ''; qHint.textContent = ''; qWhy.className = 'q-why'; qScript.className = 'q-script';
 }
 function message(title, hint) {
   clearPanel(); cur = null;
@@ -1503,7 +1503,7 @@ function showCurrent() {
   qTag.textContent = pt ? pt.name : ''; qTag.hidden = !pt;
   qNo.innerHTML = `<span class="k" lang="ja">${esc(it.src)}</span>`;   // 第几题/共几题挪到了阶段条上
   qText.lang = it.qz ? 'zh-Hans' : 'ja'; qText.textContent = it.q; qHint.textContent = it.hint || '';
-  if (it.skill === 'listening') { listenEl.hidden = false; clearSub(); }   // 听力题不出上一句台词的字幕，免得和题目的声音对不上
+  if (it.skill === 'listening') { listenEl.hidden = false; qBox.classList.add('lsn'); clearSub(); }   // 听力题不出上一句台词的字幕，免得和题目的声音对不上
   if (!launching) armQ();   // 启动画面盖着时先不计时、不出声，等它退场（revealPlay）
   dkRow.hidden = false; dkBtn.disabled = false;
   if (it.type === 'choice') {
@@ -1612,9 +1612,8 @@ function answer(given, dk = false) {
   }
   if (ok) sfx.ok(sess.combo, jingle);
   if (it.skill === 'listening') {
-    // 原文：句子的题带 furi（{漢字|かな}），读音标在汉字上方；没有 furi 的（单个词、成段的对话）照原样
-    const sH = it.furi ? furi(it.furi) : esc(it.script);
-    qScript.innerHTML = `<b lang="ja" class="${bigAns(it.script) ? 'big' : ''}${rbCls(sH)}">${sH}</b><span>${esc(it.zh || '')}</span>`; qScript.hidden = false;
+    paintScript(it); qScript.hidden = false;
+    qBox.classList.add('lsn-done');   // 宽于 760 时选项降到正文那一档、排两栏：要在 fall() 之前改，选项变矮时是滑过去的
   }
   fall();
   sayLead();   // 上面没有哪句台词把它带着念出来（答对又没有横幅）：单独念
@@ -1629,6 +1628,44 @@ function answer(given, dk = false) {
   }
 }
 const oneWord = it => /^[^（）。、？！?!\s]+（[^（）]+）$/.test(it.script || '');   // 听力题的原文是不是单个词：一个词加括号里的读法，没有句读
+/* 听力题答完的原文（2026-12-05 CYR-33 他选的 listen-1）。
+   原来的样子（日语整段、下面中文整段）一直画在最前面，760 及以下只看得到它，和改之前一模一样。
+   配得上的再在后面加一块逐句对照（.lt），并给原文框加 pair：宽于 760 时只显示这一块（一句一行，左日语、右灰色中文；对话每行前面一个 A、B 小方块）。
+   配对的规矩：script、zh（有 furi 的连 furi）按换行分句，句数一样、每一句的说话人（全角的「Ａ：」「Ｂ：」）也对得上；
+   要么每一句都有说话人，要么都没有。哪一条对不上就不配（返回 null），这一道照旧整段显示，不硬配 */
+const SPK = /^([ＡＢ])：/;
+function scriptPairs(it) {
+  if (!it || !it.script || !it.zh) return null;
+  const ja = String(it.script).split('\n'), zh = String(it.zh).split('\n'), fu = it.furi ? String(it.furi).split('\n') : null;
+  if (ja.length !== zh.length || (fu && fu.length !== ja.length)) return null;
+  const rows = [];
+  for (let i = 0; i < ja.length; i++) {
+    const a = ja[i].match(SPK), b = zh[i].match(SPK), f = fu ? fu[i].match(SPK) : null, s = a ? a[1] : '';
+    if ((b ? b[1] : '') !== s || (fu && (f ? f[1] : '') !== s) || (i && !rows[0].spk !== !s)) return null;
+    const cut = (t, m) => (m ? t.slice(m[0].length) : t);
+    const r = {spk: s, ja: cut(ja[i], a), zh: cut(zh[i], b), furi: fu ? cut(fu[i], f) : ''};
+    if (!r.ja.trim() || !r.zh.trim()) return null;
+    rows.push(r);
+  }
+  return rows;
+}
+function paintScript(it) {
+  const big = t => [...String(t)].length <= 12;   // 短的（单个词）用标题那一档的字，和原来一样
+  // 原文：句子的题带 furi（{漢字|かな}），读音标在汉字上方；没有 furi 的（单个词、成段的对话）照原样
+  const sH = it.furi ? furi(it.furi) : esc(it.script);
+  let html = `<b lang="ja" class="${big(it.script) ? 'big' : ''}${rbCls(sH)}">${sH}</b><span>${esc(it.zh || '')}</span>`;
+  const rows = scriptPairs(it);
+  if (rows) {
+    const one = rows.length === 1 && !rows[0].spk && big(it.script);
+    html += `<span class="lt${rows[0].spk ? ' dlg' : ''}">${rows.map(r => {
+      const jH = r.furi ? furi(r.furi) : esc(r.ja);
+      const spk = r.spk ? `<span class="spk${r.spk === 'Ｂ' ? ' b' : ''}">${r.spk === 'Ｂ' ? 'B' : 'A'}</span>` : '';
+      return `<span class="lr">${spk}<span class="lj${one ? ' big' : ''}${rbCls(jH)}" lang="ja">${jH}</span><span class="lz" lang="zh-Hans">${esc(r.zh)}</span></span>`;
+    }).join('')}</span>`;
+  }
+  qScript.innerHTML = html;
+  qScript.className = rows ? 'q-script pair' : 'q-script';
+}
 function advance() {
   clearTimeout(advT);
   if (!ready || dayOver) return;
@@ -3190,6 +3227,101 @@ async function selfTest() {
       o.ok = o.noOverflow && (wide ? o.sameW && o.railTop && o.order : o.oneRow && o.order);
       return o;
     };
+    // 听力题卡片 listen-1（2026-12-05 CYR-33）。宽于 760：题干和播放同一行（答前答后）；答完原文逐句对照，一句一行、左日右中、中文是灰的、对话每行前面有 A、B 方块且两种颜色不同、
+    // 正文里不再有「Ａ：」；原文框不超出卡片、不高过 248；选项降到正文那一档、排两栏。760 及以下和改之前一样：播放钮在题干下面另起一行、选项的字号和栏数答前答后不变、
+    // 逐句那一块不出、原文框不限高。答之前不露原文。主课表里每道听力题都量；第一道答完以后，再用自造的几道题重画原文量一次（能配的十句对话、带注音的单句，
+    // 和四种配不上的：句数不等、说话人对不上、有的带说话人有的不带、注音的句数不等），量完还原，不存记录
+    const l1 = {pre: 0, post: 0, rows: 0, syn: 0, bad: []};
+    const l1Fin = () => { for (const nd of [qBox, qText, listenEl, qScript, qWhy, opts, ...opts.children, inForm]) nd.getAnimations().forEach(a => a.finish()); };   // 进场、滑动的动画收到终点再量
+    const l1Row = () => {
+      const t = qText.getBoundingClientRect(), l = listenEl.getBoundingClientRect();
+      return {same: l.top < t.bottom - 1 && l.bottom > t.top + 1 && l.left >= t.right - 1, below: l.top >= t.bottom - 1};
+    };
+    const l1Opt = () => { const o = opts.querySelector('.opt'); return o && !opts.hidden ? {font: getComputedStyle(o).fontSize, cols: getComputedStyle(opts).gridTemplateColumns.split(' ').length} : null; };
+    const l1Dim = () => { const d = document.createElement('i'); d.style.color = 'var(--dim)'; document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c; };
+    const l1Lines = (tag, n, dlg) => {   // 宽于 760、配得上的：逐句对照
+      const bad = m => l1.bad.push(`${tag} ${m}`);
+      const lt = qScript.querySelector(':scope>.lt'), b = qScript.querySelector(':scope>b'), sp = qScript.querySelector(':scope>span:not(.lt)');
+      if (!qScript.classList.contains('pair') || !lt || getComputedStyle(lt).display === 'none') return bad('没有逐句对照');
+      if (getComputedStyle(b).display !== 'none' || getComputedStyle(sp).display !== 'none') bad('整段的原文没收起');
+      const rows = [...lt.children], dim = l1Dim(), q = qBox.getBoundingClientRect(), sb = qScript.getBoundingClientRect();
+      if (rows.length !== n) bad(`${rows.length} 行，该是 ${n} 行`);
+      if (sb.left < q.left - 1 || sb.right > q.right + 1 || sb.top < q.top || sb.bottom > q.bottom + 1) bad(`原文框超出卡片 ${Math.round(sb.left)}-${Math.round(sb.right)}/${Math.round(sb.bottom)} 卡片 ${Math.round(q.left)}-${Math.round(q.right)}/${Math.round(q.bottom)}`);
+      if (sb.height > 248.5) bad(`原文框高 ${Math.round(sb.height)}`);
+      let prev = null; const spk = {};
+      rows.forEach((r, i) => {
+        const j = r.querySelector('.lj'), z = r.querySelector('.lz'), k = r.querySelector('.spk');
+        if (!j || !z) return bad(`第 ${i + 1} 行缺日语或中文`);
+        const jr = j.getBoundingClientRect(), zr = z.getBoundingClientRect(), rr = r.getBoundingClientRect();
+        if (!(jr.right <= zr.left + 1 && jr.top < zr.bottom && zr.top < jr.bottom)) bad(`第 ${i + 1} 行不是左日右中`);
+        if (prev && rr.top < prev.bottom - 1) bad(`第 ${i + 1} 行和上一行相叠`);
+        prev = rr;
+        if (getComputedStyle(z).color !== dim) bad(`第 ${i + 1} 行中文不是灰的（${getComputedStyle(z).color}）`);
+        if (getComputedStyle(j).color === dim) bad(`第 ${i + 1} 行日语也是灰的`);
+        if (/^[ＡＢ]：/.test(j.textContent) || /^[ＡＢ]：/.test(z.textContent)) bad(`第 ${i + 1} 行正文里还写着说话人`);
+        if (!dlg) { if (k) bad(`第 ${i + 1} 行不该有说话人方块`); return; }
+        if (!k || !/^[AB]$/.test(k.textContent) || k.getBoundingClientRect().right > jr.left + 1) return bad(`第 ${i + 1} 行日语左边没有说话人方块`);
+        const cs = getComputedStyle(k); spk[k.textContent] = `${cs.color}|${cs.backgroundColor}`;
+      });
+      if (dlg && (!spk.A || !spk.B || spk.A === spk.B)) bad(`A、B 方块的颜色没分开 ${JSON.stringify(spk)}`);
+      l1.rows++;
+    };
+    const l1Old = tag => {   // 760 及以下：只看得到整段的原文，原文框不限高
+      const lt = qScript.querySelector(':scope>.lt'), b = qScript.querySelector(':scope>b'), cs = getComputedStyle(qScript);
+      if (lt && getComputedStyle(lt).display !== 'none') l1.bad.push(`${tag} 窄屏出了逐句对照`);
+      if (!b || getComputedStyle(b).display === 'none') l1.bad.push(`${tag} 窄屏整段的原文没了`);
+      if (cs.maxHeight !== 'none' || cs.overflowY !== 'visible') l1.bad.push(`${tag} 窄屏原文框限了高（${cs.maxHeight} ${cs.overflowY}）`);
+    };
+    const l1Fallback = tag => {   // 配不上的：哪个宽度都照旧整段显示
+      const b = qScript.querySelector(':scope>b');
+      if (qScript.querySelector('.lt') || qScript.classList.contains('pair') || !b || getComputedStyle(b).display === 'none') l1.bad.push(`${tag} 配不上，却没退回整段显示`);
+    };
+    const l1Syn = () => {
+      l1.syn++;
+      const keepH = qScript.innerHTML, keepC = qScript.className, wide = innerWidth > 760;
+      const lines = (n, f) => Array.from({length: n}, (_, i) => f(i % 2 ? 'Ｂ' : 'Ａ', i)).join('\n');
+      const ja = (k, i) => `${k}：これは${i + 1}番目のテストの文です。`, zh = (k, i) => `${k}：这是第 ${i + 1} 句测试的话。`;
+      const fx = [
+        ['十句的对话', {script: lines(10, ja), zh: lines(10, zh)}, 10, true],
+        ['带注音的单句', {script: 'テストの漢字です。', furi: 'テストの{漢字|かんじ}です。', zh: '是测试用的汉字。'}, 1, false],
+        ['句数不等', {script: lines(3, ja), zh: lines(2, zh)}, 0],
+        ['说话人对不上', {script: 'Ａ：はい。\nＢ：いいえ。', zh: 'Ｂ：是。\nＡ：不是。'}, 0],
+        ['有的带说话人有的不带', {script: 'Ａ：はい。\nいいえ。', zh: 'Ａ：是。\n不是。'}, 0],
+        ['注音的句数不等', {script: 'はい。\nいいえ。', furi: 'はい。', zh: '是。\n不是。'}, 0],
+      ];
+      try {
+        for (const [name, f, n, dlg] of fx) {
+          const tag = `自造的「${name}」`;
+          paintScript(Object.assign({id: 'fx'}, f));
+          if (!n) { if (scriptPairs(f)) l1.bad.push(`${tag} 该退回却配上了`); l1Fallback(tag); continue; }
+          if (!wide) { l1Old(tag); continue; }
+          l1Lines(tag, n, dlg);
+          if (n === 10 && !(qScript.scrollHeight > qScript.clientHeight + 1)) l1.bad.push(`${tag} 没在原文框里滚`);
+          if (f.furi && !qScript.querySelector('.lt .lj ruby')) l1.bad.push(`${tag} 注音没了`);
+        }
+      } finally { qScript.innerHTML = keepH; qScript.className = keepC; }
+    };
+    const l1Pre = it => {   // 答之前
+      l1Fin(); l1.pre++;
+      const wide = innerWidth > 760, r = l1Row();
+      if (!qScript.hidden) l1.bad.push(`${it.id} 答之前就露出了原文`);
+      if (wide ? !r.same : r.same || !r.below) l1.bad.push(`${it.id} 答前播放钮${wide ? '不在题干同一行' : '不在题干下面'}`);
+      return {opt: l1Opt()};
+    };
+    const l1Post = (it, pre) => {   // 答完
+      l1Fin(); l1.post++;
+      const wide = innerWidth > 760, r = l1Row(), o = l1Opt(), rows = scriptPairs(it);
+      if (wide ? !r.same : r.same || !r.below) l1.bad.push(`${it.id} 答后播放钮${wide ? '不在题干同一行' : '不在题干下面'}`);
+      if (wide) {
+        if (rows) l1Lines(it.id, rows.length, !!rows[0].spk); else l1Fallback(it.id);
+        const body = getComputedStyle(document.body).fontSize;
+        if (o && (o.font !== body || o.cols !== 2)) l1.bad.push(`${it.id} 答完选项 ${o.font}/${o.cols} 栏，该是 ${body}/2 栏`);
+      } else {
+        l1Old(it.id);
+        if (pre.opt && o && (o.font !== pre.opt.font || o.cols !== pre.opt.cols)) l1.bad.push(`${it.id} 窄屏答完选项变了 ${pre.opt.font}/${pre.opt.cols} → ${o.font}/${o.cols}`);
+      }
+      if (!l1.syn) l1Syn();
+    };
     const step = async () => {
       const it = cur.item, before = log.length;
       layPre(it);
@@ -3207,6 +3339,7 @@ async function selfTest() {
         if (!used.slow) { click(slowBtn); used.slow++; slowItem = it.id; }
         used.listen++;
       }
+      const l1p = it.skill === 'listening' ? l1Pre(it) : null;
       if (it.type === 'choice') {
         const btns = $$('.opt'), right = btns.findIndex(b => b.dataset.v === it.answer);
         if (!wrongChoice && n >= 2) {
@@ -3261,6 +3394,7 @@ async function selfTest() {
         if (want !== !!b.querySelector('ruby') || want !== b.classList.contains('rb')) throw new Error(`听力题 ${it.id} 原文上的注音不对`);
         if (want) used.furi++;
       }
+      if (l1p) l1Post(it, l1p);
       if (!prevKeyDone.readonlyListen && mode === 'day' && cur && locked && cur.item.skill === 'listening' && cur.item.type === 'input' && inBox.readOnly) {
         checkReadonlyListen();
       }
@@ -5545,6 +5679,8 @@ async function selfTest() {
     ck('prev-key-ran', prevKeyDone.none && prevKeyDone.main && prevKeyDone.input && prevKeyDone.readonly && prevKeyDone.readonlyEdit && prevKeyDone.readonlyListen && prevKeyDone.pend && prevKeyDone.listen && prevKeyDone.mapLearn, JSON.stringify(prevKeyDone));
     // 知识点卡在 runGroup 那几组里也查过（加练、自选、专注排在上面 layout 那一项之后，要在这里再看一次）
     out.layoutGroups = {pre: lay.gPre, post: lay.gPost, clinic: {pre: lay.cPre, post: lay.cPost, pos: lay.cPos.map(o => o.ok)}, bad: lay.bad.slice(0, 8)};
+    out.listen1 = {w: innerWidth, pre: l1.pre, post: l1.post, rows: l1.rows, syn: l1.syn, bad: l1.bad.slice(0, 8)};
+    ck('listen1', l1.pre > 0 && l1.post > 0 && l1.syn > 0 && (innerWidth <= 760 || l1.rows > 0) && !l1.bad.length, JSON.stringify(out.listen1).slice(0, 700));
     ck('layout-groups', lay.gPre > 0 && lay.gPost > 0 && !lay.bad.length && (!out.clinic || lay.cPre === 2 && lay.cPost === 2 && lay.cPos.every(o => o.ok)), JSON.stringify(out.layoutGroups).slice(0, 400));
     if (fails.length) out.fails = fails;
     out.ok = out.done && out.cleared === out.planned && out.firstRound === out.total && used.click > 0 && used.key > 0 && used.form > 0 && used.nextBtn > 0 && used.enter > 0 && used.listen > 0 && out.listenLogged && out.topOk && out.sumOk && out.flagOk && used.down > 0 && planShown &&
