@@ -3754,13 +3754,15 @@ async function selfTest() {
         return {plan, ids: new Set(plan.map(x => x.id)), remain, rs, done: plan.filter(x => !rs.has(x.id)).map(x => x.id), cleared: daySess.cleared, st: state};
       };
       // 做完一组专注（did：这一组的记录），今天的课表「不变」指的四条（主导定的口径）：
-      // 1 之前没做的题，除了专注里刚做过的、和专注里做过的单词同一个词的，一道不少，相对先后和阶段不变；
+      // 1 之前没做的题，除了专注里刚做过的、和专注里做过的单词同一个词的（只在 oneWord 开着时算），一道不少，相对先后和阶段不变；
       // 2 新出现的题要么是专注里刚做过的，要么是没做过的题（新题或到期复习），后者的数目不超过因为「同一个词」被拿掉的题数；
       // 3 还要做的题数不增加；4 之前已经做完的题，之后仍然在课表里、仍然算做完。
       const dayRules = (b, a, did) => {
         const didIds = new Set(did.map(r => r.item));
         const didWords = new Set([...didIds].map(id => itemById.get(id)).filter(it => it && it.skill === 'vocab').map(Core.wordKey));
-        const sameWord = it => it.skill === 'vocab' && didWords.has(Core.wordKey(it));
+        // 「同一个词」的豁免只在 oneWord 开着时给（和核心 oneWordOn 同一个判断）；关着时同一个词的题少了也算失败
+        const ow = !!(cfg.engine && cfg.engine.oneWord === true);
+        const sameWord = it => ow && it.skill === 'vocab' && didWords.has(Core.wordKey(it));
         const keep0 = b.plan.filter(x => b.rs.has(x.id) && !didIds.has(x.id) && !sameWord(x.it)), keepSet = new Set(keep0.map(x => x.id));
         const lost1 = keep0.filter(x => !a.ids.has(x.id)).map(x => x.id);
         const seq0 = keep0.map(x => `${x.key}:${x.id}`), seq1 = a.plan.filter(x => keepSet.has(x.id)).map(x => `${x.key}:${x.id}`);
@@ -3776,6 +3778,7 @@ async function selfTest() {
         const r4 = !lost4.length && a.cleared >= b.cleared;
         const kindOf = x => (b.st.has(x.id) ? '复习' : '新题');
         const text = [
+          `oneWord=${ow}`,
           `1=${r1}${lost1.length ? ` 少了 ${lost1.join(',')}` : ''}${at >= 0 ? ` 先后变了：第 ${at + 1} 道 ${seq0[at]} -> ${seq1[at] || '无'}` : ''} 查了 ${keep0.length} 道`,
           `2=${r2} 多出做过的 ${addedDone.length}${addedDone.length ? `(${addedDone.join(',')})` : ''} 多出没做过的 ${addedOther.length}${addedOther.length ? `(${addedOther.map(x => `${x.id}/${kindOf(x)}`).join(',')})` : ''} 同一个词拿掉的 ${droppedSame.length}${droppedSame.length ? `(${droppedSame.join(',')})` : ''}`,
           `3=${r3} 还要做 ${b.remain.length}->${a.remain.length}`,
@@ -3962,9 +3965,12 @@ async function selfTest() {
         ck('fp-half-focus-not-saved', sel.scope === 'focus' && JSON.parse(localStorage.getItem('customSel')).scope === 'all',
           `${sel.scope} saved=${JSON.parse(localStorage.getItem('customSel')).scope}`);
         sel.scope = 'all'; s1Btns.forEach((b, i) => b.classList.toggle('on', i === allScope)); chrome();
-        const stepBeforeEnter = step; document.activeElement.blur(); press('Enter'); await tick(20);
-        ck('fp-block-disabled-scope', go.disabled && step === stepBeforeEnter && view === 'steps' && !launching,
-          `${go.disabled} step=${step} view=${view} launching=${launching}`);
+        // 页面的步骤读顶上的步骤号和步骤名（自检里另有一个叫 step 的函数，把页面的 step 变量遮住了，不能直接比它）
+        const pageStep = () => `${sNo._v} ${sName._v}`;
+        const stepBeforeEnter = pageStep(); document.activeElement.blur(); press('Enter'); await tick(20);
+        const stepAfterEnter = pageStep();
+        ck('fp-block-disabled-scope', go.disabled && stepBeforeEnter === '1 选范围' && stepAfterEnter === stepBeforeEnter && shown === 'steps' && view === 'steps' && !launching,
+          `go.disabled=${go.disabled} 回车前=${stepBeforeEnter} 回车后=${stepAfterEnter} shown=${shown} view=${view} launching=${launching}`);
         click(back); await tick(OUT_MS + 60);
         ck('fp-fallback-restored', sel.scope === 'all' && JSON.parse(localStorage.getItem('customSel')).scope === 'all', `${sel.scope} ${localStorage.getItem('customSel')}`);
         // 课表做到一半（上面那组专注已经做掉课表里的一些题）再做一组专注：不经界面，照开始时同一个函数挑全部范围、照这一组的档位写记录。
