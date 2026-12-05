@@ -3740,17 +3740,54 @@ async function selfTest() {
         recompute(); renderHome();
       }
     }
-    // 专注范围（&focus）：三类题都从当前题库和重算后的 dayPlan 动态选；特别保留一个未摸底 probe 词，检查 place 记录和答错不重问。
-    // 走完自选练习 -> 专注范围 -> 挑范围 -> 10 题 -> 做完，核对每类记录标记、今天课表不变和半程课表回退。
+    // 专注范围（&focus）：范围和长度现找。候选知识点（种子题的、今天课表里新题的、带没摸过底的词的）配上 LEN_OPTS 的每个长度，
+    // 用开始时同一个函数（focusPlanFor）先算这一组会出什么：取第一组三类题（普通、加练、摸底）都有、且至少一道本来在今天课表里的；
+    // 同时有「本来在课表里的新题」和「超出课表的新题」的优先。不写死哪一课、哪个题、几题。
+    // 走完自选练习 -> 专注范围 -> 挑范围 -> 选长度 -> 做完，核对每类记录标记、今天课表的四条（fp-day-kept）和半程课表回退。
     if (focusOn()) {
       const keep = {log, pickRecs, extra, dayMin, summaryFired, answeredThisVisit, mode, group, sel: {...sel}, focusSel: normFocusSel(focusSel), lastFocusRun,
         lsCustom: localStorage.getItem('customSel'), lsFocus: localStorage.getItem('focusSel')};
-      const planSig = p => p.phases.map(ph => `${ph.key}:${ph.items.map(i => i.id).join(',')}`).join('|');
+      // 今天课表的快照：先后（带阶段）、还要做的、已经做完的，和当时的状态（分新题、复习用）
+      const flatPlan = p => p.phases.flatMap(ph => ph.items.map(i => ({id: i.id, key: ph.key, it: i})));
+      const daySnap = () => {
+        const plan = flatPlan(dayPlan), remain = queueOf(daySess).map(i => i.id), rs = new Set(remain);
+        return {plan, ids: new Set(plan.map(x => x.id)), remain, rs, done: plan.filter(x => !rs.has(x.id)).map(x => x.id), cleared: daySess.cleared, st: state};
+      };
+      // 做完一组专注（did：这一组的记录），今天的课表「不变」指的四条（主导定的口径）：
+      // 1 之前没做的题，除了专注里刚做过的、和专注里做过的单词同一个词的，一道不少，相对先后和阶段不变；
+      // 2 新出现的题要么是专注里刚做过的，要么是没做过的题（新题或到期复习），后者的数目不超过因为「同一个词」被拿掉的题数；
+      // 3 还要做的题数不增加；4 之前已经做完的题，之后仍然在课表里、仍然算做完。
+      const dayRules = (b, a, did) => {
+        const didIds = new Set(did.map(r => r.item));
+        const didWords = new Set([...didIds].map(id => itemById.get(id)).filter(it => it && it.skill === 'vocab').map(Core.wordKey));
+        const sameWord = it => it.skill === 'vocab' && didWords.has(Core.wordKey(it));
+        const keep0 = b.plan.filter(x => b.rs.has(x.id) && !didIds.has(x.id) && !sameWord(x.it)), keepSet = new Set(keep0.map(x => x.id));
+        const lost1 = keep0.filter(x => !a.ids.has(x.id)).map(x => x.id);
+        const seq0 = keep0.map(x => `${x.key}:${x.id}`), seq1 = a.plan.filter(x => keepSet.has(x.id)).map(x => `${x.key}:${x.id}`);
+        const at = seq0.findIndex((s, i) => s !== seq1[i]);
+        const r1 = !lost1.length && at < 0 && seq0.length === seq1.length;
+        const added = a.plan.filter(x => !b.ids.has(x.id));
+        const addedDone = added.filter(x => didIds.has(x.id)).map(x => x.id);
+        const addedOther = added.filter(x => !didIds.has(x.id));
+        const droppedSame = b.plan.filter(x => b.rs.has(x.id) && !didIds.has(x.id) && sameWord(x.it) && !a.ids.has(x.id)).map(x => x.id);
+        const r2 = addedOther.length <= droppedSame.length;
+        const r3 = a.remain.length <= b.remain.length;
+        const lost4 = b.done.filter(id => !a.ids.has(id) || a.rs.has(id));
+        const r4 = !lost4.length && a.cleared >= b.cleared;
+        const kindOf = x => (b.st.has(x.id) ? '复习' : '新题');
+        const text = [
+          `1=${r1}${lost1.length ? ` 少了 ${lost1.join(',')}` : ''}${at >= 0 ? ` 先后变了：第 ${at + 1} 道 ${seq0[at]} -> ${seq1[at] || '无'}` : ''} 查了 ${keep0.length} 道`,
+          `2=${r2} 多出做过的 ${addedDone.length}${addedDone.length ? `(${addedDone.join(',')})` : ''} 多出没做过的 ${addedOther.length}${addedOther.length ? `(${addedOther.map(x => `${x.id}/${kindOf(x)}`).join(',')})` : ''} 同一个词拿掉的 ${droppedSame.length}${droppedSame.length ? `(${droppedSame.join(',')})` : ''}`,
+          `3=${r3} 还要做 ${b.remain.length}->${a.remain.length}`,
+          `4=${r4} 之前做完 ${b.done.length}${lost4.length ? ` 丢了 ${lost4.join(',')}` : ''} 进度 ${b.cleared}->${a.cleared}`,
+        ].join('; ');
+        return {ok: r1 && r2 && r3 && r4, r1, r2, r3, r4, text, addedDone, addedOther: addedOther.map(x => x.id), droppedSame, lost1, lost4, remain: [b.remain.length, a.remain.length], doneBefore: b.done.length};
+      };
       const allPool = pool();
       const probeItem = allPool.find(i => i.skill === 'vocab' && i.probe === 1);
       const probeWord = probeItem && Core.wordKey(probeItem);
       const historyItems = allPool.filter(i => i.skill === 'grammar' && Core.wordKey(i) !== probeWord).slice(0, 5);
-      let freshItem = null, testLesson = null, testGroup = null, testLevel = null, testExpand = '';
+      let testLesson = null, testGroup = null, testLevel = null, testExpand = '', chosen = null, dayKept = null, halfKept = null;
       const d1 = Core.addDays(today, -1), d2 = Core.addDays(today, -2), d3 = Core.addDays(today, -3);
       let t0 = Date.now() - 4 * 864e5;
       const seed = [];
@@ -3768,28 +3805,52 @@ async function selfTest() {
         log = seed.slice(); pickRecs = log; extra = 0; dayMin = 0; summaryFired = false; answeredThisVisit = false; mode = 'day'; group = null;
         focusSel = {lessons: [], levels: [], groups: [], points: []}; saveFocusSel(); focusExpanded.clear(); lastFocusRun = null;
         recompute(); renderHome();
-        const scheduledNew = dayPlan.phases.filter(p => p.key !== 'review' && p.key !== 'place').flatMap(p => p.items).filter(i => !state.has(i.id));
-        freshItem = scheduledNew.find(i => i.skill === 'grammar' && !i.probe && Core.wordKey(i) !== probeWord) || null;
-        const freshPoint = freshItem && freshItem.points.find(pid => focusCat().pointIds.includes(pid));
-        const lessonName = (freshPoint && pointById.get(freshPoint) || {}).lesson || '';
-        testLesson = focusCat().lessons.find(l => l.name === lessonName) || null;
+        const day0 = daySnap(), state0 = state;
+        const catIds = new Set(focusCat().pointIds);
+        const ptOf = it => (it && it.points.find(pid => catIds.has(pid))) || null;
+        const uniq = a => [...new Set(a.filter(Boolean))];
+        const usedWords = new Set(pickRecs.map(r => itemById.get(r.item)).filter(it => it && it.skill === 'vocab').map(Core.wordKey));
+        const duePoint = ptOf(historyItems[0]), drillPoint = ptOf(historyItems[3]);
+        // 候选：今天课表里新题的知识点（加一个「不另加」），带没摸过底的词的知识点；各取前几个，免得试太多组
+        const freshCands = [null, ...uniq(day0.plan.filter(x => x.key !== 'review' && x.key !== 'place' && !state0.has(x.id)).map(x => ptOf(x.it)))].slice(0, 9);
+        const probeCands = uniq(allPool.filter(i => i.skill === 'vocab' && i.probe === 1 && !usedWords.has(Core.wordKey(i))).map(ptOf)).slice(0, 6);
+        const describe = (pts, len, probePt) => {
+          const g = focusPlanFor({lessons: [], levels: [], groups: [], points: pts}, len), ks = g.kinds || {};
+          const its = g.phases.flatMap(p => p.items), counts = {normal: 0, drill: 0, place: 0};
+          for (const it of its) counts[ks[it.id]] = (counts[ks[it.id]] || 0) + 1;
+          const isNew = it => ks[it.id] === 'normal' && !state0.has(it.id);
+          const inPlan = its.filter(it => day0.ids.has(it.id)).length;
+          const newIn = its.filter(it => isNew(it) && day0.ids.has(it.id)).length, newOut = its.filter(it => isNew(it) && !day0.ids.has(it.id)).length;
+          return {pts, len, probePt, g, counts, inPlan, newIn, newOut, ok: counts.normal > 0 && counts.drill > 0 && counts.place > 0 && inPlan > 0};
+        };
+        const tried = []; let basic = null;
+        search: for (const o of LEN_OPTS) for (const fp of freshCands) for (const pp of probeCands) {
+          const c = describe(uniq([duePoint, drillPoint, fp, pp]), o.v, pp); tried.push(c);
+          if (c.ok && c.newIn && c.newOut) { chosen = c; break search; }
+          if (c.ok && !basic) basic = c;
+        }
+        if (!chosen) chosen = basic;
+        const testPoints = chosen ? chosen.pts : [];
+        const lenOpt = chosen ? chosen.len : LEN_OPTS[0].v;
+        testLesson = focusCat().lessons.find(l => testPoints.some(pid => l.points.includes(pid))) || focusCat().lessons[0] || null;
         testLevel = focusCat().levels[0] || null;
-        const probePoint = probeItem && probeItem.points.find(pid => focusCat().pointIds.includes(pid));
-        testGroup = focusCat().groups.find(g => g.points.some(p => p.id === probePoint)) || null;
-        const duePoint = historyItems[0] && historyItems[0].points.find(pid => focusCat().pointIds.includes(pid));
-        const drillPoint = historyItems[3] && historyItems[3].points.find(pid => focusCat().pointIds.includes(pid));
-        const testPoints = [...new Set([freshPoint, duePoint, drillPoint, probePoint].filter(Boolean))];
-        const daySig0 = planSig(dayPlan);
-        const expected = Core.buildFocus(allPool, pickRecs, today, cfg, {points: testPoints, size: 10});
+        testGroup = (chosen && focusCat().groups.find(g => g.points.some(p => p.id === chosen.probePt))) || null;
+        const expected = chosen ? chosen.g : {phases: [], total: 0, kinds: {}, tiers: [0, 0, 0, 0]};
         const expKinds = expected.kinds;
-        const kindCounts = Object.fromEntries(['normal', 'drill', 'place'].map(k => [k, Object.values(expKinds).filter(x => x === k).length]));
+        const kindCounts = chosen ? chosen.counts : {normal: 0, drill: 0, place: 0};
         const kindLabels = {normal: '普通新题', drill: '加练题', place: '摸底题'};
-        const missingKinds = Object.keys(kindCounts).filter(k => !kindCounts[k]);
-        const targetKindsOk = !!freshItem && expKinds[freshItem.id] === 'normal' && !!historyItems[3] && expKinds[historyItems[3].id] === 'drill' &&
-          !!probeItem && expKinds[probeItem.id] === 'place' && !pickRecs.some(r => r.item === probeItem.id || Core.wordKey(itemById.get(r.item)) === probeWord);
-        const setupOk = !!freshItem && !!probeItem && historyItems.length === 5 && !missingKinds.length && targetKindsOk;
-        ck('fp-setup', setupOk, missingKinds.length ? `缺少：${missingKinds.map(k => kindLabels[k]).join('、')}` :
-          `${!freshItem ? '没有可用的新题；' : ''}${!probeItem ? '没有可用的 probe 摸底题；' : ''}指定题型=${targetKindsOk} counts=${JSON.stringify(kindCounts)} tiers=${JSON.stringify(expected.tiers)}`);
+        const missingKinds = chosen ? [] : Object.keys(kindLabels).filter(k => !tried.some(c => c.counts[k]));
+        const expIds = Object.keys(expKinds);
+        const placeFresh = expIds.filter(id => expKinds[id] === 'place').every(id => !usedWords.has(Core.wordKey(itemById.get(id))));
+        const targetKindsOk = !!chosen && historyItems.length === 5 && expKinds[historyItems[0].id] === 'normal' && expKinds[historyItems[3].id] === 'drill' && placeFresh;
+        const setupOk = !!chosen && targetKindsOk;
+        // 这一组的组成：三类各几道、各来自哪个题库文件、几道本来在今天课表里
+        const packsOf = k => expIds.filter(id => expKinds[id] === k).reduce((m, id) => { const p = (itemById.get(id) || {}).pack || '?'; m[p] = (m[p] || 0) + 1; return m; }, {});
+        const inPlanOf = k => expIds.filter(id => expKinds[id] === k && day0.ids.has(id)).length;
+        const makeup = Object.fromEntries(Object.keys(kindLabels).map(k => [k, {n: kindCounts[k] || 0, packs: packsOf(k), inPlan: inPlanOf(k), outPlan: (kindCounts[k] || 0) - inPlanOf(k)}]));
+        ck('fp-setup', setupOk, missingKinds.length ? `缺少：${missingKinds.map(k => kindLabels[k]).join('、')}（试了 ${tried.length} 组）` :
+          !chosen ? `试了 ${tried.length} 组，没有一组三类齐又有本来在今天课表里的题` :
+          `指定题型=${targetKindsOk} 范围=${testPoints.join(',')} 长度=${lenOpt} 组成=${JSON.stringify(makeup)} 课表里的新题=${chosen.newIn} 超出课表的新题=${chosen.newOut} tiers=${JSON.stringify(expected.tiers)} 试了 ${tried.length} 组`);
         // 进自选练习 -> 选专注范围
         ck('fp-entry', !eCustom.disabled, $('eCustomA').textContent);
         click(eCustom); await tick(OUT_MS + 60);
@@ -3834,14 +3895,15 @@ async function selfTest() {
         const expectedPhaseChips = expected.phases.map(p => `${p.name}${p.items.length}`);
         ck('fp-checked', !go.disabled && sumMin.textContent === `一共 ${unionTotal} 题` && unionTotal > 0 && selectedExact && noPageOnlyPoints,
           `${go.disabled} ${sumMin.textContent} ${focusScopeLabel()} emptyPoint=${emptyPoint?.id || '没有可用的无题知识点'} excluded=${noPageOnlyPoints}`);
-        // 下一步 -> 选长度 10 题 -> 确认 -> 跳过启动画面
+        // 下一步 -> 选挑好的长度 -> 确认 -> 跳过启动画面
         click(go); await tick(OUT_MS + 60);
         ck('fp-step3', sNo._v === '3' && sName._v === '选长度' && !picks.hidden && fpicks.hidden, `${sNo._v} ${sName._v}`);
-        click($$('.pick', picks)[0]); await tick(20);   // 10 题
+        click($$('.pick', picks)[Math.max(0, LEN_OPTS.findIndex(o => o.v === lenOpt))]); await tick(20);
         click(go); await tick(AUTO_MS + 80);
         ck('fp-launch', launching && lTitle.textContent === '专注范围' && !!expectedScopeLabel && lChips.textContent.startsWith(expectedScopeLabel) && expectedPhaseChips.every(x => lChips.textContent.includes(x)), `${launching} ${lTitle.textContent} ${lChips.textContent}`);
         press('Enter'); await tick(80);
-        ck('fp-play', mode === 'focusPick' && plan.total === expected.total && barList() === '单词,文法,结算', `${mode} ${plan.total} ${barList()}`);
+        const expectedBar = [...expected.phases.map(p => p.name), '结算'].join(',');
+        ck('fp-play', mode === 'focusPick' && plan.total === expected.total && expected.total > 0 && barList() === expectedBar, `${mode} ${plan.total}/${expected.total} ${barList()} 应为 ${expectedBar}`);
         // 逐题作答：第一道摸底题故意答错（不重问），第一道普通题故意答错（重问且重做仍是普通）
         let wrongProbeDone = false, wrongNormalDone = false, wrongProbeId = null, wrongNormalId = null;
         const fromLog = log.length;
@@ -3879,11 +3941,11 @@ async function selfTest() {
         ck('fp-marks-mem', markOk(runRecs) && wrongPathsOk(runRecs), JSON.stringify(runRecs.map(r => [expKinds[r.item], r.ok, r.drill, r.place])));
         ck('fp-marks-disk', markOk(diskAfter) && wrongPathsOk(diskAfter), `disk=${diskAfter.length} wrongPaths=${wrongPathsOk(diskAfter)}`);
         await toHome(toHomeBtn);
-        const daySig1 = planSig(dayPlan);
+        dayKept = dayRules(day0, daySnap(), runRecs);
         const normalIds = Object.keys(expKinds).filter(id => expKinds[id] === 'normal');
         const clearedInDay = normalIds.every(id => !queueOf(daySess).some(x => x.id === id));
-        ck('fp-day-kept', daySig1 === daySig0 && clearedInDay && dayState() === 'half' && goTxt.textContent === '继续',
-          `same=${daySig1 === daySig0} cleared=${clearedInDay} state=${dayState()} go=${goTxt.textContent}`);
+        ck('fp-day-kept', dayKept.ok && clearedInDay && dayState() === 'half' && goTxt.textContent === '继续',
+          `${dayKept.text}; 做过的普通题不在课表队列里=${clearedInDay} state=${dayState()} go=${goTxt.textContent}`);
         // 半程课表：保存的是「全部」，第一步临时选专注；保存值不变，禁用卡片不能用确认键或回车前进
         sel.scope = 'all'; localStorage.setItem('customSel', JSON.stringify(sel)); selSaved = true;
         ck('fp-half-open', !eCustom.disabled);
@@ -3901,6 +3963,20 @@ async function selfTest() {
           `${go.disabled} step=${step} view=${view} launching=${launching}`);
         click(back); await tick(OUT_MS + 60);
         ck('fp-fallback-restored', sel.scope === 'all' && JSON.parse(localStorage.getItem('customSel')).scope === 'all', `${sel.scope} ${localStorage.getItem('customSel')}`);
+        // 课表做到一半（上面那组专注已经做掉课表里的一些题）再做一组专注：不经界面，照开始时同一个函数挑全部范围、照这一组的档位写记录。
+        // 之前做完的仍然算做完、进度数不倒退（第 4 条），其余三条照样查
+        {
+          const half0 = daySnap();
+          const g2 = focusPlanFor({lessons: [], levels: [], groups: [], points: focusCat().pointIds}, lenOpt);
+          let t2 = Date.now(); const recs2 = [];
+          for (const it of g2.phases.flatMap(p => p.items)) {
+            const k = g2.kinds[it.id], r = Object.assign({t: ++t2, d: today, item: it.id, ok: true, ans: it.answer, ms: 1000}, k === 'drill' ? {drill: 1} : k === 'place' ? {place: 1} : {});
+            addRec(r); recs2.push(r);
+          }
+          recompute(); renderHome();
+          halfKept = dayRules(half0, daySnap(), recs2);
+          ck('fp-half-day-kept', g2.total > 0 && half0.done.length > 0 && halfKept.ok, `这一组 ${g2.total} 题; ${halfKept.text}`);
+        }
         const remainingDay = queueOf(daySess).slice(); let finishT = Date.now();
         for (const it of remainingDay) log.push({t: ++finishT, d: today, item: it.id, ok: true, ans: it.answer, ms: 1000});
         pickRecs = log; recompute(); renderHome();
@@ -3917,7 +3993,8 @@ async function selfTest() {
         cleanFocusSel(dirty);
         ck('fp-storage', !!savedFs && testPoints.every(pid => savedFs.points.includes(pid)) &&
           dirty.lessons.length === (testLesson ? 1 : 0) && dirty.groups.length === (testGroup ? 1 : 0) && dirty.levels.length === 0 && dirty.points.length === 0, JSON.stringify({savedFs, dirty}));
-        out.focusPick = {ok: setupOk && focusChecks.filter(c => c.ok).length === focusChecks.length, checks: focusChecks.slice(), counts: kindCounts, recs: diskAfter.length, normal: normalCount, drill: kindCounts.drill, place: kindCounts.place, daySame: daySig1 === daySig0,
+        out.focusPick = {ok: setupOk && focusChecks.filter(c => c.ok).length === focusChecks.length, checks: focusChecks.slice(), counts: kindCounts, recs: diskAfter.length, normal: normalCount, drill: kindCounts.drill, place: kindCounts.place,
+          scope: testPoints, len: lenOpt, makeup, newIn: chosen ? chosen.newIn : 0, newOut: chosen ? chosen.newOut : 0, tried: tried.length, dayKept, halfKept,
           fallback: sel.scope === 'all', halfBlocked: go.disabled || dayState() === 'done'};
       } finally {
         log = keep.log; pickRecs = keep.pickRecs; extra = keep.extra; dayMin = keep.dayMin;

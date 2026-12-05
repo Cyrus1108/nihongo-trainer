@@ -383,3 +383,152 @@ test('真实题库：TRY N3 第7课与第18课带 lesson 字段，内容检查�
   assert.ok(l18Lesson && l18Lesson.points.length === 2);
   assert.ok(!cat.pointIds.includes('k-date'));
 });
+
+// ---------- 做完一组专注以后今天的课表（主导定的四条口径，页面自检 fp-day-kept 查的是同样四条）----------
+// 1 之前没做的题，除了专注里刚做过的、和专注里做过的单词同一个词的，一道不少，相对先后和阶段不变；
+// 2 新出现的题要么是专注里刚做过的，要么是没做过的题（新题或到期复习），后者不超过因为「同一个词」被拿掉的题数；
+// 3 还要做的题数不增加；4 之前已经做完的题，之后仍然在课表里、仍然算做完。
+const dayView = (items, log, today, cfg) => {
+  const plan = Core.buildPlan(items, log, today, cfg, 0);
+  const sess = Core.sessionState(plan, log, today, cfg.engine);
+  const flat = plan.phases.flatMap(ph => ph.items.map(i => ({id: i.id, key: ph.key, it: i})));
+  const remain = sess.phases.flatMap(p => p.queue.map(i => i.id)), rs = new Set(remain);
+  return {plan, flat, ids: new Set(flat.map(x => x.id)), remain, rs, done: flat.filter(x => !rs.has(x.id)).map(x => x.id), cleared: sess.cleared};
+};
+// 照专注挑出来的一组和它的档位写记录（全答对）：普通的不带标记，加练带 drill: 1，摸底带 place: 1
+const focusRecs = (g, today, t0) => {
+  let t = t0;
+  return g.phases.flatMap(ph => ph.items).map(it => rx(today, it.id, true, Object.assign({t: t += 1000}, g.kinds[it.id] === 'drill' ? {drill: 1} : g.kinds[it.id] === 'place' ? {place: 1} : {})));
+};
+const dayRules = (b, a, did, items) => {
+  const byId = new Map(items.map(i => [i.id, i]));
+  const didIds = new Set(did.map(r => r.item));
+  const didWords = new Set([...didIds].map(id => byId.get(id)).filter(it => it.skill === 'vocab').map(Core.wordKey));
+  const sameWord = it => it.skill === 'vocab' && didWords.has(Core.wordKey(it));
+  const keep0 = b.flat.filter(x => b.rs.has(x.id) && !didIds.has(x.id) && !sameWord(x.it)), keepSet = new Set(keep0.map(x => x.id));
+  const added = a.flat.filter(x => !b.ids.has(x.id));
+  const droppedSame = b.flat.filter(x => b.rs.has(x.id) && !didIds.has(x.id) && sameWord(x.it) && !a.ids.has(x.id)).map(x => x.id);
+  return {
+    seq0: keep0.map(x => `${x.key}:${x.id}`), seq1: a.flat.filter(x => keepSet.has(x.id)).map(x => `${x.key}:${x.id}`),
+    addedDone: added.filter(x => didIds.has(x.id)).map(x => x.id), addedOther: added.filter(x => !didIds.has(x.id)).map(x => x.id), droppedSame,
+    remain: [b.remain.length, a.remain.length], lostDone: b.done.filter(id => !a.ids.has(id) || a.rs.has(id)), cleared: [b.cleared, a.cleared],
+  };
+};
+const assertRules = (r, msg) => {
+  assert.deepEqual(r.seq1, r.seq0, `${msg}：第 1 条，没做过的题一道不少、先后和阶段不变`);
+  assert.ok(r.addedOther.length <= r.droppedSame.length, `${msg}：第 2 条，多出的没做过的题 ${r.addedOther} 不超过同一个词拿掉的 ${r.droppedSame}`);
+  assert.ok(r.remain[1] <= r.remain[0], `${msg}：第 3 条，还要做的题数 ${r.remain[0]} -> ${r.remain[1]} 不增加`);
+  assert.deepEqual(r.lostDone, [], `${msg}：第 4 条，之前做完的仍然算做完`);
+  assert.ok(r.cleared[1] >= r.cleared[0], `${msg}：第 4 条，进度数不倒退`);
+};
+// 新题名额 2 道、一次只开一个知识点（focus: 1），所以 pA 的题先进课表，pB 的新题都在课表外
+const smallCfg = (engine = {}, more = {}) => Object.assign({newPerDay: 2, reviewCap: 100, focus: 1, share: {vocab: 0, listening: 0}, engine: Object.assign({firstGap: 3, newFirst: 0}, engine)}, more);
+
+test('专注做了今天课表以外的新题：课表只多出这些做过的题，没做过的题先后不变，还要做的题数不增加', () => {
+  const items = [mk('d1', 'pA'), mk('n1', 'pA'), mk('n2', 'pA'), mk('n3', 'pA'), mk('m1', 'pB'), mk('m2', 'pB'), mk('m3', 'pB')];
+  const log = [rx(D1, 'd1', false, {t: 1000})];   // d1 今天（D2）到期
+  for (const ow of [false, true]) {
+    const cfg = smallCfg({oneWord: ow});
+    const b = dayView(items, log, D2, cfg);
+    assert.equal(planSig(b.plan), 'review:d1|grammar:n1,n2');
+    const g = Core.buildFocus(items, log, D2, cfg, {points: ['pB'], size: 2});
+    assert.deepEqual(ids(g), ['m1', 'm2']);
+    assert.deepEqual([g.kinds.m1, g.kinds.m2], ['normal', 'normal'], '课表外的新题在专注里是普通题（不带标记）');
+    const did = focusRecs(g, D2, 2000), a = dayView(items, log.concat(did), D2, cfg);
+    assert.equal(planSig(a.plan), 'review:d1|grammar:n1,n2,m1,m2', '只在阶段末尾多出做过的 m1、m2');
+    const r = dayRules(b, a, did, items);
+    assert.deepEqual(r.addedDone, ['m1', 'm2']);
+    assert.deepEqual(r.addedOther, []);
+    assert.deepEqual(r.remain, [3, 3]);
+    assert.deepEqual(a.remain, ['d1', 'n1', 'n2']);
+    assertRules(r, `oneWord=${ow}`);
+  }
+});
+
+test('开着 oneWord，专注做了某个词课表外的一道、课表里同一个词的另一道是到期复习：另一道今天不出，由下一道到期复习顶上，还要做的题数不增加', () => {
+  // y1、x1 是同一个词 w；y1、r1、r2 昨天答错今天到期，复习上限 2 道；x1 是课表外的新题
+  const items = [mk('y1', 'pA', 'vocab', {word: 'w'}), mk('r1', 'pA'), mk('r2', 'pA'), mk('n1', 'pA'), mk('n2', 'pA'), mk('n3', 'pA'), mk('x1', 'pX', 'vocab', {word: 'w'})];
+  const log = [rx(D1, 'y1', false, {t: 1000}), rx(D1, 'r1', false, {t: 2000}), rx(D1, 'r2', false, {t: 3000})];
+  const cfg = smallCfg({oneWord: true}, {reviewCap: 2});
+  const b = dayView(items, log, D2, cfg);
+  assert.equal(planSig(b.plan), 'review:y1,r1|grammar:n1,n2');
+  const g = Core.buildFocus(items, log, D2, cfg, {points: ['pX'], size: 10});
+  assert.deepEqual(ids(g), ['x1']);
+  assert.equal(g.kinds.x1, 'normal');
+  const did = focusRecs(g, D2, 5000), a = dayView(items, log.concat(did), D2, cfg);
+  assert.equal(planSig(a.plan), 'review:r1,r2|vocab:x1|grammar:n1,n2');
+  const r = dayRules(b, a, did, items);
+  assert.ok(!a.ids.has('y1'), '同一个词的 y1 今天不出（还在到期，之后的日子再出）');
+  assert.deepEqual(r.droppedSame, ['y1']);
+  assert.deepEqual(r.addedDone, ['x1']);
+  assert.deepEqual(r.addedOther, ['r2'], '顶上来的是原来排在复习上限之外的到期复习 r2，不是新题');
+  assert.deepEqual(r.remain, [4, 4]);
+  assertRules(r, '另一道是到期复习');
+});
+
+test('开着 oneWord，课表里同一个词的另一道是新题：另一道今天不出，空出的新题名额由一道没做过的新题顶上，数目不超过拿掉的，还要做的题数不增加', () => {
+  // y1、x1 是同一个词 w；新题名额 2 道、只出单词：课表是 y1、a1，x1 在课表外
+  const items = [mk('y1', 'pA', 'vocab', {word: 'w'}), mk('a1', 'pA', 'vocab', {word: 'a'}), mk('z1', 'pA', 'vocab', {word: 'z'}), mk('z2', 'pA', 'vocab', {word: 'z2'}), mk('x1', 'pX', 'vocab', {word: 'w'})];
+  const cfg = smallCfg({oneWord: true}, {share: {vocab: 1, listening: 0}});
+  const b = dayView(items, [], D1, cfg);
+  assert.equal(planSig(b.plan), 'vocab:y1,a1');
+  const g = Core.buildFocus(items, [], D1, cfg, {points: ['pX'], size: 10});
+  assert.deepEqual(ids(g), ['x1']);
+  const did = focusRecs(g, D1, 1000), a = dayView(items, did, D1, cfg);
+  assert.equal(planSig(a.plan), 'vocab:a1,z1,x1');
+  const r = dayRules(b, a, did, items);
+  assert.deepEqual(r.droppedSame, ['y1'], '同一个词的 y1 今天不出（仍是没学过的题，之后的日子再出）');
+  assert.deepEqual(r.addedDone, ['x1']);
+  assert.deepEqual(r.addedOther, ['z1'], '顶上来的是下一道没做过的新题 z1，只有一道');
+  assert.deepEqual(r.remain, [2, 2]);
+  assertRules(r, '另一道是新题');
+});
+
+test('关着 oneWord 的对照：同样两种形状都只多出专注里做过的那一道', () => {
+  {
+    const items = [mk('y1', 'pA', 'vocab', {word: 'w'}), mk('r1', 'pA'), mk('r2', 'pA'), mk('n1', 'pA'), mk('n2', 'pA'), mk('n3', 'pA'), mk('x1', 'pX', 'vocab', {word: 'w'})];
+    const log = [rx(D1, 'y1', false, {t: 1000}), rx(D1, 'r1', false, {t: 2000}), rx(D1, 'r2', false, {t: 3000})];
+    const cfg = smallCfg({oneWord: false}, {reviewCap: 2});
+    const b = dayView(items, log, D2, cfg);
+    const g = Core.buildFocus(items, log, D2, cfg, {points: ['pX'], size: 10});
+    const did = focusRecs(g, D2, 5000), a = dayView(items, log.concat(did), D2, cfg);
+    assert.equal(planSig(a.plan), 'review:y1,r1|vocab:x1|grammar:n1,n2');
+    const r = dayRules(b, a, did, items);
+    assert.deepEqual([r.addedDone, r.addedOther, r.droppedSame], [['x1'], [], []]);
+    assertRules(r, '到期复习那种形状，oneWord 关着');
+  }
+  {
+    const items = [mk('y1', 'pA', 'vocab', {word: 'w'}), mk('a1', 'pA', 'vocab', {word: 'a'}), mk('z1', 'pA', 'vocab', {word: 'z'}), mk('z2', 'pA', 'vocab', {word: 'z2'}), mk('x1', 'pX', 'vocab', {word: 'w'})];
+    const cfg = smallCfg({oneWord: false}, {share: {vocab: 1, listening: 0}});
+    const b = dayView(items, [], D1, cfg);
+    const g = Core.buildFocus(items, [], D1, cfg, {points: ['pX'], size: 10});
+    const did = focusRecs(g, D1, 1000), a = dayView(items, did, D1, cfg);
+    assert.equal(planSig(a.plan), 'vocab:y1,a1,x1');
+    const r = dayRules(b, a, did, items);
+    assert.deepEqual([r.addedDone, r.addedOther, r.droppedSame], [['x1'], [], []]);
+    assertRules(r, '新题那种形状，oneWord 关着');
+  }
+});
+
+test('课表做到一半再做专注：之前做完的仍然算做完，进度数不倒退；专注做掉的课表题也算做完', () => {
+  const items = [mk('d1', 'pA'), mk('n1', 'pA'), mk('n2', 'pA'), mk('n3', 'pA'), mk('m1', 'pB'), mk('m2', 'pB'), mk('m3', 'pB')];
+  const log = [rx(D1, 'd1', false, {t: 1000})];
+  const cfg = smallCfg({oneWord: true});
+  // 先在课表里做 d1、n1（普通记录）
+  const half = log.concat([rx(D2, 'd1', true, {t: 2000}), rx(D2, 'n1', true, {t: 3000})]);
+  const b = dayView(items, half, D2, cfg);
+  assert.deepEqual(b.done, ['d1', 'n1']);
+  assert.deepEqual(b.remain, ['n2']);
+  // 专注范围 pA、pB 各 2 道：今天答过的 d1、n1 不再出，出 n2（课表里的）、n3（课表外的）、m1、m2（课表外的）
+  const g = Core.buildFocus(items, half, D2, cfg, {points: ['pA', 'pB'], size: 4});
+  assert.deepEqual(ids(g), ['n2', 'n3', 'm1', 'm2']);
+  const did = focusRecs(g, D2, 4000), a = dayView(items, half.concat(did), D2, cfg);
+  assert.equal(planSig(a.plan), 'review:d1|grammar:n1,n2,n3,m1,m2');
+  assert.deepEqual(a.remain, [], '课表里剩下的 n2 在专注里做掉了，课表做完');
+  assert.equal(a.cleared, 6);
+  const r = dayRules(b, a, did, items);
+  assert.deepEqual(r.lostDone, []);
+  assert.deepEqual(r.addedDone, ['n3', 'm1', 'm2']);
+  assertRules(r, '做到一半再做专注');
+  assert.equal(Core.sessionState(a.plan, half.concat(did), D2, cfg.engine).done, true);
+});
