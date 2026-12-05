@@ -2,3 +2,14 @@ progress/
 __pycache__/
 # 本机的 MCP 设置，可能带令牌，不进公开仓库（2026-12-06 代码审查）
 .mcp.json
+# 进度、同步凭证、作答记录、手机版种子：只在本机，不进公开仓库（2026-12-06 代码审查）
+sync.json
+sync.lock
+reviews*.jsonl
+flags.jsonl
+seed-log.json
+# 课本的录音只限私人使用
+app/audio/gogogo_*/
+# 签名文件
+*.keystore
+*.jks
