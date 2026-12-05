@@ -666,13 +666,14 @@ function renderVerbTable() {
     verbReveal = true;
     renderVerbTable();
   });
-  // 空着离开等于没答：不判、不亮答案；填了字离开或按回车才判
+  // 空着离开、空着按回车都等于没答：不判、不记、不亮订正（想看答案走「对答案」）；填了字离开或按回车才判
   tablesStage.querySelectorAll('[data-vcell]').forEach(el => {
     el.addEventListener('compositionstart', () => { el.dataset.composing = '1'; });
     el.addEventListener('compositionend', () => { el.dataset.composing = ''; });
     el.addEventListener('keydown', e => {
       if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || el.dataset.composing === '1') return;
       e.preventDefault();
+      if (!el.value.trim()) return;
       gradeVerbCell(el);
     });
     el.addEventListener('blur', () => { if (el.value.trim()) gradeVerbCell(el); });
@@ -3486,6 +3487,23 @@ async function selfTest() {
       click($('pickVerbTable'));
       await tick(20);
       ck('tables-verb', tablesPage === 'verb' && !!verbTableNow?.rows.length);
+      {   // 空着按回车（2026-12-06 改）：和空着离开一样不判、不记，现场和重画出来的都什么都不出；回车照样拦下，不往下传
+        const bi = tablesStage.querySelector('.vt-input');
+        if (bi) {
+          const td = bi.closest('td'), tdAt = [...tablesStage.querySelectorAll('.vt-table tbody td')].indexOf(td), n0 = verbAttempts.size;
+          bi.value = '';
+          const passed = bi.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true}));   // 被 preventDefault 时是 false
+          const liveAns = tablesStage.querySelectorAll('.vt-answer').length, liveNo = tablesStage.querySelectorAll('.vt-cell.is-no').length;
+          const live = td.innerHTML;
+          renderVerbTable();
+          const again = tablesStage.querySelectorAll('.vt-table tbody td')[tdAt]?.innerHTML;
+          const ans2 = tablesStage.querySelectorAll('.vt-answer').length, no2 = tablesStage.querySelectorAll('.vt-cell.is-no').length;
+          ck('verb-blank-enter', !passed && verbAttempts.size === n0 && !verbReveal && liveAns === 0 && liveNo === 0 && ans2 === 0 && no2 === 0 && live === again,
+            `拦下=${!passed} 记录=${n0}→${verbAttempts.size} ${JSON.stringify([...verbAttempts.values()])} 现场订正=${liveAns} 现场红=${liveNo} 重画订正=${ans2} 重画红=${no2} ‖ ${live} ‖ ${again}`);
+          verbAttempts = new Map();   // 收拾干净：后面的检查照原来的样子从一张没答过的表开始
+          renderVerbTable();
+        } else ck('verb-blank-enter', false, '没有输入格');
+      }
       const inputs = tablesStage.querySelectorAll('.vt-input');
       [...inputs].slice(0, 2).forEach(i => {   // 空着离开（按 Tab 走过）：不判、不亮答案
         i.value = '';
