@@ -240,6 +240,13 @@
   // 今天的课表先出几道新题，再复习，再出剩下的新题（cfg.engine.newFirst，2026-11-28 加的）：1 以上的整数才算数，别的当没开，返回 0。
   // 没有复习题时不拆；有复习题时把先出的新题合成一个阶段（first「新的」，按单词、文法、听力轮着取），不改重放、到期日、总题数和 moreNew。
   const newFirstOf = eng => (eng && Number.isInteger(eng.newFirst) && eng.newFirst >= 1 ? eng.newFirst : 0);
+  // 一天三段（cfg.engine.rescueFirst，2026-12-05 加的）：1 以上的整数才算数，别的当没开，返回 0。
+  // 有复习题时按「拖了几天 ÷ 间隔」（间隔 0 当 1）取前 K 道作第一段 rescue「快忘的」，接着摸底（有才出）、新题各阶段，最后其余复习作第三段 review「拖久的」；
+  // 开着时 newFirst 不起作用。只改先后和取舍，不改重放和到期日。
+  const rescueFirstOf = eng => (eng && Number.isInteger(eng.rescueFirst) && eng.rescueFirst >= 1 ? eng.rescueFirst : 0);
+  // 同一个文法知识点一天最多几道复习（cfg.engine.pointCap，2026-12-05 加的）：1 以上的整数才算数，别的当没开，返回 0。
+  // 只管 skill === 'grammar' 的复习题；一道题挂了几个知识点每个都算一次，任何一个满了就不进今天的课表（今天答过的留着也算数）。不改重放。
+  const pointCapOf = eng => (eng && Number.isInteger(eng.pointCap) && eng.pointCap >= 1 ? eng.pointCap : 0);
   // 专注范围入口开关（cfg.engine.focusPick，2026-12-05 加的）：写 true 才算开。核心的新函数不看这个开关，只有页面的入口看。
   const focusPickOn = eng => !!(eng && eng.focusPick === true);
 
@@ -392,14 +399,14 @@
      第一次答对隔几天（firstGap，规整以后的数）、一个词一天一道开没开（oneWord；它不改重算，放进来只是为了换开关时一定重算）。
      比一遍是几千、几万次引用比较，比重算便宜得多。只记最近的一份。
      记住的结果只读：拿到的人只查不改（step 会原地改状态，所以「现在的状态」照旧每次整份重放，不从这里接着放）。 */
-  // 摸底答错的等这个词学过再回来（probeWait，只在摸底开着时算数，规整成 true/false）、先出几道新题（newFirst，规整成非负整数）、课表每天补几道摸底（placePerDay，规整成非负整数）也在键里。
-  function memoKey(items, recs, today, eng) { return {items: items.slice(), recs, today, sched: drillMode(eng), pon: placeOn(eng), fg: firstGapOf(eng), ow: oneWordOn(eng), pw: probeWaitOn(eng), nf: newFirstOf(eng), ppd: placePerDayOf(eng)}; }
+  // 摸底答错的等这个词学过再回来（probeWait，只在摸底开着时算数，规整成 true/false）、先出几道新题（newFirst）、课表每天补几道摸底（placePerDay）、一天三段（rescueFirst）、文法同点限量（pointCap）也在键里。
+  function memoKey(items, recs, today, eng) { return {items: items.slice(), recs, today, sched: drillMode(eng), pon: placeOn(eng), fg: firstGapOf(eng), ow: oneWordOn(eng), pw: probeWaitOn(eng), nf: newFirstOf(eng), ppd: placePerDayOf(eng), rf: rescueFirstOf(eng), pc: pointCapOf(eng)}; }
   function sameArr(a, b) {
     if (a.length !== b.length) return false;
     for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
     return true;
   }
-  const sameKey = (a, b) => a.today === b.today && a.sched === b.sched && a.pon === b.pon && a.fg === b.fg && a.ow === b.ow && a.pw === b.pw && a.nf === b.nf && a.ppd === b.ppd && sameArr(a.items, b.items) && sameArr(a.recs, b.recs);
+  const sameKey = (a, b) => a.today === b.today && a.sched === b.sched && a.pon === b.pon && a.fg === b.fg && a.ow === b.ow && a.pw === b.pw && a.nf === b.nf && a.ppd === b.ppd && a.rf === b.rf && a.pc === b.pc && sameArr(a.items, b.items) && sameArr(a.recs, b.recs);
   // 今天开始时：今天以前的记录（按原来的先后）和重放出来的状态。buildPlan 和弱项分（weakBefore）用。
   // 弱项分用到时才算，记在同一份上（weak）。
   let startMemo = null;
@@ -621,22 +628,81 @@
     const pri = priorities(items, log, today, eng);   // 开关都关着、或者还没有能用的依据时是 null
 
     const due = items.filter(i => { const s = before.get(i.id); return s && s.due <= today; });
-    if (pri) {
-      // 复习超过上限时先保哪些：弱项和本周课堂的题当作早几天到期，所以排得更前；
-      // 最多只提前 9 天，拖得够久的题照样排到前面，不会一直出不来。
-      const eff = new Map(due.map(i => [i.id, addDays(before.get(i.id).due, -pri.shift(i))]));
-      due.sort((a, b) => cmpStr(eff.get(a.id), eff.get(b.id)) || cmpStr(before.get(a.id).due, before.get(b.id).due));
-    } else due.sort((a, b) => (before.get(a.id).due < before.get(b.id).due ? -1 : before.get(a.id).due > before.get(b.id).due ? 1 : 0));
+    const sortNormal = list => {
+      if (pri) {
+        // 复习超过上限时先保哪些：弱项和本周课堂的题当作早几天到期，所以排得更前；
+        // 最多只提前 9 天，拖得够久的题照样排到前面，不会一直出不来。
+        const eff = new Map(list.map(i => [i.id, addDays(before.get(i.id).due, -pri.shift(i))]));
+        list.sort((a, b) => cmpStr(eff.get(a.id), eff.get(b.id)) || cmpStr(before.get(a.id).due, before.get(b.id).due));
+      } else list.sort((a, b) => (before.get(a.id).due < before.get(b.id).due ? -1 : before.get(a.id).due > before.get(b.id).due ? 1 : 0));
+      return list;
+    };
     // 同一个词一天只出一道题（engine.oneWord，见 oneWordOn）：今天已经正式答过的单词题先把它们的词占了，而且一律留在原位；
     // 别的单词题从前往后走，一个词只留排最前的那一道。
+    // 文法同点限量（engine.pointCap，见 pointCapOf）：只管文法复习，今天答过的留着也算进它各个知识点的数，任一知识点满 N 就跳过。
     const ow = oneWordOn(eng), isV = i => i.skill === 'vocab';
+    const pc = pointCapOf(eng), isG = i => i.skill === 'grammar';
+    const rf = rescueFirstOf(eng);
     const triedWords = ow ? new Set(items.filter(i => isV(i) && tried.has(i.id)).map(wordKey)) : null;
+    const triedPts = pc ? new Map() : null;
+    if (pc) {
+      for (const i of due) {
+        if (!isG(i) || !tried.has(i.id)) continue;
+        const pts = i.points.length > 1 ? new Set(i.points) : i.points;
+        for (const p of pts) triedPts.set(p, (triedPts.get(p) || 0) + 1);
+      }
+    }
     const oneEach = (list, taken) => list.filter(i => {
       if (!isV(i) || tried.has(i.id)) return true;
       const w = wordKey(i); if (taken.has(w)) return false;
       taken.add(w); return true;
     });
-    const dueList = ow ? oneEach(due, new Set(triedWords)) : due;   // 跳过的仍然到期，之后的日子再出
+    const keepDue = (i, takenW, takenP) => {
+      if (tried.has(i.id)) return true;
+      if (ow && isV(i)) {
+        const w = wordKey(i);
+        if (takenW.has(w)) return false;
+        takenW.add(w);
+      }
+      if (pc && isG(i)) {
+        const pts = i.points.length > 1 ? [...new Set(i.points)] : i.points;
+        if (pts.some(p => (takenP.get(p) || 0) >= pc)) return false;
+        for (const p of pts) takenP.set(p, (takenP.get(p) || 0) + 1);
+      }
+      return true;
+    };
+    let dueList, headSet = null;
+    if (rf) {
+      // 比值 = 拖了几天 ÷ 间隔（间隔 0 当 1），从大到小；并列时到期日早的在前，再并列按题号。弱项提前不进比值，只管其余的先后。
+      const todayNo = dayNo(today);
+      const byRatio = due.slice().sort((a, b) => {
+        const sa = before.get(a.id), sb = before.get(b.id);
+        const oa = todayNo - dayNo(sa.due), ob = todayNo - dayNo(sb.due);
+        const ga = Math.max(1, sa.interval), gb = Math.max(1, sb.interval);
+        return (ob * ga - oa * gb) || cmpStr(sa.due, sb.due) || cmpStr(a.id, b.id);
+      });
+      const takenW = ow ? new Set(triedWords) : null, takenP = pc ? new Map(triedPts) : null;
+      const head = [];
+      headSet = new Set();
+      for (const i of byRatio) {
+        if (head.length >= rf) break;
+        if (!keepDue(i, takenW, takenP)) continue;
+        head.push(i);
+        headSet.add(i.id);
+      }
+      const tail = [];
+      for (const i of sortNormal(due.filter(i => !headSet.has(i.id)))) {
+        if (!keepDue(i, takenW, takenP)) continue;
+        tail.push(i);
+      }
+      dueList = head.concat(tail);
+    } else {
+      sortNormal(due);
+      if (ow || pc) {
+        const takenW = ow ? new Set(triedWords) : null, takenP = pc ? new Map(triedPts) : null;
+        dueList = due.filter(i => keepDue(i, takenW, takenP));   // 跳过的仍然到期，之后的日子再出
+      } else dueList = due;
+    }
     // 复习取前 n 道；今天已经答过的、排在 n 之后的照样留着
     const cutReview = n => { const r = dueList.slice(0, n); for (const i of dueList.slice(n)) if (tried.has(i.id)) r.push(i); return r; };
     let review = cutReview(cfg.reviewCap);
@@ -725,11 +791,23 @@
       for (const i of fullProbes) if (triedPlace.has(i.id) && !inP.has(i.id) && placeItems.length < ppd) placeItems.push(i);
     }
 
-    // 没有复习题时不拆（和关着时一样）；有复习题时把先出的新题合成一个阶段 first「新的」，再复习，再出剩下的各技能新题。
+    // 开着 rescueFirst 且有复习题时分成三段：rescue「快忘的」→ 摸底（有才出）→ 新题各阶段 → review「拖久的」（此时 newFirst 不起作用）。
+    // 没有复习题时不拆（和关着时一样）；未开 rescueFirst 且有复习题、开着 newFirst 时把先出的新题合成 first「新的」，再复习，再出剩下的各技能新题。
     // 课表内补的摸底题单独作 place「摸底」阶段，排在 first 后面、review 前面；没有 first 时排在最前。
-    const nf = review.length ? newFirstOf(eng) : 0;
+    const nf = !rf && review.length ? newFirstOf(eng) : 0;
     let phases;
-    if (nf) {
+    if (rf && review.length) {
+      const rescue = review.filter(i => headSet.has(i.id));
+      const later = review.filter(i => !headSet.has(i.id));
+      phases = [
+        {key: 'rescue', name: '快忘的', items: rescue},
+        {key: 'place', name: '摸底', items: placeItems},
+        {key: 'vocab', name: '单词', items: fresh.vocab},
+        {key: 'grammar', name: '文法', items: fresh.grammar},
+        {key: 'listening', name: '听力', items: fresh.listening},
+        {key: 'review', name: '拖久的', items: later},
+      ].filter(p => p.items.length);
+    } else if (nf) {
       const first = [], at = {vocab: 0, grammar: 0, listening: 0};
       const takeRR = cap => {
         while (first.length < nf) {
@@ -1176,7 +1254,9 @@
        engine.firstGap   1 以上的整数：第一次见就答对的题隔这么多天再来（不写是明天），见 firstGapOf
        engine.oneWord    true：今天的课表里同一个词只出一道单词题，见 oneWordOn 和 buildPlan
        engine.newFirst   1 以上的整数：有复习题时先出这么多道新题合成 first「新的」（单词、文法、听力轮流取），再复习，再出剩下的新题，见 newFirstOf 和 buildPlan
-       engine.placePerDay 1 以上的整数（摸底开着时）：新单词自身名额不够时用未摸词的摸底题补缺口，每天最多这么多道，排成 place「摸底」，见 placePerDayOf 和 buildPlan */
+       engine.placePerDay 1 以上的整数（摸底开着时）：新单词自身名额不够时用未摸词的摸底题补缺口，每天最多这么多道，排成 place「摸底」，见 placePerDayOf 和 buildPlan
+       engine.rescueFirst 1 以上的整数：有复习题时按「拖了几天 ÷ 间隔」取前 K 道作 rescue「快忘的」，再出摸底和新题，其余复习作 review「拖久的」（盖过 newFirst），见 rescueFirstOf 和 buildPlan
+       engine.pointCap   1 以上的整数：今天课表里的文法复习，同一个知识点最多出这么多道，见 pointCapOf 和 buildPlan */
   const HALF_LIFE = 14;               // 14 天前的作答，分量减半
   const FRESH_WEIGHT = 0.5;           // 第一次见就答错，多半是还没学，分量减半
   const LAPSE_COST = 1.3;             // 答对过又答错，比一般的错更说明没记牢
@@ -1954,5 +2034,5 @@
           pointStats, focusOrder, buildPlan, sessionState, streak, norm, checkAnswer, seededShuffle, mergePacks, validateContent, checkLearn, LEARN,
           FORMS, FORM_KEYS, conj, makeConjTable, checkConj, normalizeConjAnswer, KANA, KANA_CELLS, pickKana, checkKana, ENGINE, isDrill, drillMode, weakness, activeLessons, buildDrill, drillState, leeches, retention, forecast, dailyStats, progress,
           isPlace, placeOn, placePerDayOf, placeGap, buildPlacement, placeState, placementStats,
-          newFirstOf, focusPickOn, focusCatalog, buildFocus, focusState, SEC, minutesOf, itemsIn, minutesFor};
+          newFirstOf, rescueFirstOf, pointCapOf, focusPickOn, focusCatalog, buildFocus, focusState, SEC, minutesOf, itemsIn, minutesFor};
 });

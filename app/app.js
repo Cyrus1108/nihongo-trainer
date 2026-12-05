@@ -1071,7 +1071,7 @@ function startDay() {
   recompute();
   if (!plan.total) return;
   const q = queueOf(sess);
-  const rv = sess.phases.filter(p => p.key === 'review').reduce((n, p) => n + p.queue.length, 0);
+  const rv = sess.phases.filter(p => p.key === 'review' || p.key === 'rescue').reduce((n, p) => n + p.queue.length, 0);
   const plN = sess.phases.filter(p => p.key === 'place').reduce((n, p) => n + p.queue.length, 0);
   const fresh = q.length - rv - plN;
   const nums = sess.answered === 0 ? [[fresh, '新题'], [rv, '复习']].concat(plN ? [[plN, '摸底']] : []) : [[q.length, '题还没做']];
@@ -1204,7 +1204,7 @@ function renderTop(live) {   // live：这次变化是刚答的一题引起的�
    每个阶段一个颜色（热身黄、单词粉、文法紫、听力蓝、结算用底色的反色，绿色和橙红留给对错）。
    底色是当前那一格自己的，不再另外放一块色块去对齐：那样错位过两次，盖住了下一个阶段的名字，原因一直没找到。
    换阶段：下一格从右边滑到中间并展开、上一格缩回去滑到左边（450，靠 CSS 过渡），这时只有名字；再写「共 N 题」并弹一下（300 带回弹），停 900；换成进度。 */
-const HUE = {first: ['var(--lv3)', 'var(--on-fill)'], review: ['var(--lv3)', 'var(--on-fill)'], vocab: ['var(--hot)', 'var(--on-fill)'], grammar: ['var(--hot2)', 'var(--on-hot)'],
+const HUE = {first: ['var(--lv3)', 'var(--on-fill)'], rescue: ['var(--lv3)', 'var(--on-fill)'], review: ['var(--lv3)', 'var(--on-fill)'], vocab: ['var(--hot)', 'var(--on-fill)'], grammar: ['var(--hot2)', 'var(--on-hot)'],
              listening: ['var(--cool)', 'var(--on-fill)'], place: ['var(--hot)', 'var(--on-fill)'], end: ['var(--solid)', 'var(--on-solid)']};
 // 加练（几种题混在一起）没有自己的颜色，用原来的粉色
 let phaseKey = '', phaseIdx = -1, annT = [], announcing = false;
@@ -1380,10 +1380,11 @@ function showCurrent() {
   if (!content.items.length) return message('题库是空的', 'content 文件夹里还没有题目。');
   if (sess.cur === -1) return mode === 'day' ? showSummary() : showGroupSummary();
   const ph = sess.phases[sess.cur], it = ph.queue[0];
-  if (lastPhase !== null && lastPhase !== sess.cur && (LINES.phase[ph.key] || ph.key === 'first' || ph.key === 'place')) {
-    // first 用现成的开局台词；place 用现成的摸底台词；复习不在第一个时，从现成的复习台词里挑不带「先 / 从复习开始」的，不新写日语台词
+  if (lastPhase !== null && lastPhase !== sess.cur && (LINES.phase[ph.key] || ph.key === 'first' || ph.key === 'place' || ph.key === 'rescue')) {
+    // first 用现成的开局台词；place 用现成的摸底台词；rescue 用原样的复习台词；复习不在第一个时，从现成的复习台词里挑不带「先 / 从复习开始」的，不新写日语台词
     const slot = ph.key === 'first' ? LINES.start
       : ph.key === 'place' ? LINES.group.place
+      : ph.key === 'rescue' ? LINES.phase.review
       : ph.key === 'review' && sess.cur > 0 ? {v: LINES.phase.review.v.filter(x => !/^先|^从/.test(x.zh))}
       : LINES.phase[ph.key];
     const l = pickLine(`phase.${ph.key}`, slot);
@@ -2194,11 +2195,12 @@ function renderHome() {
       nums = numHTML(s.distinct, '题做完') + numHTML(s.distinct ? `${pct}%` : '–', '第一次就答对') + numHTML(dayMinutes(), '分钟');
       tag = '<span class="t-state">做完了</span>';
     } else {
-      const q = queueOf(s), rvN = s.phases.filter(p => p.key === 'review').reduce((n, p) => n + p.queue.length, 0);
+      const q = queueOf(s), isRv = p => p.key === 'review' || p.key === 'rescue';
+      const rvN = s.phases.filter(isRv).reduce((n, p) => n + p.queue.length, 0);
       const plN = s.phases.filter(p => p.key === 'place').reduce((n, p) => n + p.queue.length, 0), fresh = q.length - rvN - plN;
       if (d === 'fresh') nums = numHTML(fresh, '新题') + numHTML(rvN, '复习') + (plN ? numHTML(plN, '摸底') : '') + numHTML(Core.minutesFor(q), '分钟左右');
       else {   // 做到一半：复习、新题、摸底分开写，各还剩几题、做了几题，底下一条整份的进度
-        const rv = s.phases.filter(p => p.key === 'review'), pl = s.phases.filter(p => p.key === 'place'), nw = s.phases.filter(p => p.key !== 'review' && p.key !== 'place');
+        const rv = s.phases.filter(isRv), pl = s.phases.filter(p => p.key === 'place'), nw = s.phases.filter(p => !isRv(p) && p.key !== 'place');
         const done = ps => ps.reduce((n, p) => n + p.cleared, 0), all = ps => ps.reduce((n, p) => n + p.total, 0);
         const part = (ps, k) => (all(ps) ? numHTML(all(ps) - done(ps), k, `做完 ${done(ps)}`) : '');
         nums = part(rv, '复习还剩') + part(nw, '新题还剩') + part(pl, '摸底还剩') + numHTML(Core.minutesFor(q), '分钟左右')
@@ -2922,6 +2924,7 @@ async function boot() {
     cfg.engine = Object.assign({}, cfg.engine, {placement: true, placePerDay: v >= 1 ? v : 15});
   }
   if (data.testMode && params.has('focus')) cfg.engine = Object.assign({}, cfg.engine, {focusPick: true});
+  if (data.testMode && params.has('rescue')) cfg.engine = Object.assign({}, cfg.engine, {rescueFirst: 20, pointCap: 3});
   await voicesReady;
   stubVoice = !!data.testMode && (params.has('selftest') || params.has('fakevoice'));   // 测试用的浏览器没有语音，假装有一个
   if (stubVoice) window.__sfx = sfx;   // 只在测试进度上：让测试脚本能单独触发每一种音效，看它放的是哪个文件
@@ -4483,7 +4486,7 @@ async function selfTest() {
     }
     // 先出新题（&newfirst，2026-11-28）：在测试进度上种 3 道昨天答错的文法题（保证今天到期，不受 firstGap/probeWait 影响），
     // 走完一整份「新的 → 热身 → 剩下的新题」课表，核对阶段先后、每阶段题数、颜色、复习换阶段台词不带「先」、每次换阶段横幅序号从旧到新滚。
-    if (Core.newFirstOf(cfg.engine) > 0) {
+    if (Core.newFirstOf(cfg.engine) > 0 && !Core.rescueFirstOf(cfg.engine)) {
       const nf = Core.newFirstOf(cfg.engine);
       const WANT_HUE = {first: 'var(--lv3)', review: 'var(--lv3)', vocab: 'var(--hot)', grammar: 'var(--hot2)', listening: 'var(--cool)'};
       const keep = {log, pickRecs, extra, dayMin, summaryFired, answeredThisVisit, mode, group, fetch: window.fetch};
@@ -4541,6 +4544,121 @@ async function selfTest() {
         ck('nf-end-prog', !endProg.hidden && $$('.cb-row', cbList).length === revItems.length && longRow.textContent.includes('隔 1 天'),
           `${endProg.hidden} ${$$('.cb-row', cbList).length} ${longRow.textContent.slice(0, 60)}`);
         out.newFirst = {nf, phases: wantPhases, banners, done: sess.done, cleared: sess.cleared};
+        await toHome(toHomeBtn);
+        await settle();
+      } finally {
+        window.fetch = keep.fetch;
+        log = keep.log; pickRecs = keep.pickRecs; extra = keep.extra; dayMin = keep.dayMin;
+        summaryFired = keep.summaryFired; answeredThisVisit = keep.answeredThisVisit; mode = keep.mode; group = keep.group;
+        recompute(); renderHome();
+      }
+    }
+    // 一天三段 + 文法同点限量（&rescue）：在测试进度上种 26 条往日答错记录（同一个文法点 5 道、不同词的非摸底单词 15 道、其余不同知识点 6 道，全保证今天到期），
+    // pointCap: 3 让出同点多出的 2 道，余 24 道拆成「快忘的 20 → 新题各阶段 → 拖久的 4 → 结算」，核对阶段条、颜色、第一段全到期、主界面复习数、整组做完结算、记录无新字段。
+    if (Core.rescueFirstOf(cfg.engine) > 0) {
+      const rf = Core.rescueFirstOf(cfg.engine), pc = Core.pointCapOf(cfg.engine);
+      const keep = {log, pickRecs, extra, dayMin, summaryFired, answeredThisVisit, mode, group, fetch: window.fetch};
+      const allPool = pool();
+      const d3 = Core.addDays(today, -3), yDay = Core.addDays(today, -1);
+      const gByPt = new Map();
+      for (const it of allPool) if (it.skill === 'grammar') { const p = it.points[0]; if (!gByPt.has(p)) gByPt.set(p, []); gByPt.get(p).push(it); }
+      const multiEntry = [...gByPt.entries()].find(([, arr]) => arr.length >= 5);
+      const multiPt = multiEntry ? multiEntry[0] : null;
+      const multiItems = multiEntry ? multiEntry[1].slice(0, 5) : [];
+      const seenW = new Set(), vocabSeed = [];
+      for (const it of allPool) {
+        if (it.skill !== 'vocab' || it.probe) continue;
+        const w = Core.wordKey(it);
+        if (seenW.has(w)) continue;
+        seenW.add(w); vocabSeed.push(it);
+        if (vocabSeed.length >= 15) break;
+      }
+      const usedId = new Set([...multiItems, ...vocabSeed].map(i => i.id));
+      const extraSeed = [];
+      for (const it of allPool) {
+        if (usedId.has(it.id) || it.probe) continue;
+        if (it.skill === 'grammar' && multiPt && it.points.includes(multiPt)) continue;
+        if (it.skill === 'vocab') { const w = Core.wordKey(it); if (seenW.has(w)) continue; seenW.add(w); }
+        extraSeed.push(it); usedId.add(it.id);
+        if (extraSeed.length >= 6) break;
+      }
+      let t0 = Date.now() - 3 * 864e5;
+      const seedLog = [];
+      for (const it of [...multiItems, ...vocabSeed]) seedLog.push({t: t0++, d: d3, item: it.id, ok: false, ans: 'x', ms: 3000});
+      for (const it of extraSeed) seedLog.push({t: t0++, d: yDay, item: it.id, ok: false, ans: 'x', ms: 3000});
+      const postedRecs = [];
+      window.fetch = (u, o) => {
+        if (o && o.method === 'POST' && String(u).includes('/api/review')) {
+          try { postedRecs.push(JSON.parse(o.body)); } catch (e) {}
+          return Promise.resolve(new Response('{"ok":true}', {status: 200, headers: {'Content-Type': 'application/json'}}));
+        }
+        return keep.fetch(u, o);
+      };
+      try {
+        log = seedLog.slice(); pickRecs = log; extra = 0; dayMin = 0; summaryFired = false; answeredThisVisit = false; mode = 'day'; group = null;
+        recompute(); renderHome();
+        const beforeSt = Core.replay(seedLog, today, cfg.engine, allPool);
+        const keys = dayPlan.phases.map(p => p.key), names = dayPlan.phases.map(p => p.name);
+        const rescuePh = dayPlan.phases.find(p => p.key === 'rescue'), revPh = dayPlan.phases.find(p => p.key === 'review');
+        const allRev = [...(rescuePh ? rescuePh.items : []), ...(revPh ? revPh.items : [])];
+        const ptCounts = new Map();
+        for (const it of allRev) if (it.skill === 'grammar') for (const p of it.points) ptCounts.set(p, (ptCounts.get(p) || 0) + 1);
+        const pcOk = !pc || [...ptCounts.values()].every(n => n <= pc);
+        const droppedMulti = multiPt ? multiItems.length - (ptCounts.get(multiPt) || 0) : 0;
+        const allRescueDue = !!rescuePh && rescuePh.items.every(it => { const s = beforeSt.get(it.id); return !!s && s.due <= today; });
+        const midKeys = keys.slice(1, revPh ? -1 : keys.length);
+        const orderOk = keys[0] === 'rescue' && names[0] === '快忘的' && !keys.includes('first') &&
+          midKeys.length > 0 && midKeys.every(k => k === 'place' || k === 'vocab' || k === 'grammar' || k === 'listening') &&
+          (!revPh || (keys[keys.length - 1] === 'review' && names[names.length - 1] === '拖久的'));
+        ck('rc-order', orderOk && !!rescuePh && rescuePh.items.length === Math.min(rf, allRev.length) && !!revPh && revPh.items.length > 0, JSON.stringify(dayPlan.phases.map(p => [p.key, p.name, p.items.length])));
+        ck('rc-pointcap', pcOk && (!pc || !multiPt || droppedMulti === multiItems.length - pc), `pc=${pc} multi=${multiPt} dropped=${droppedMulti}`);
+        ck('rc-due', allRescueDue, String(allRescueDue));
+        {
+          const q = queueOf(daySess), rvN = allRev.length, plN = daySess.phases.filter(p => p.key === 'place').reduce((n, p) => n + p.queue.length, 0);
+          ck('rc-home-nums', tNums().slice(0, 2).join() === [q.length - rvN - plN, rvN].join() && tCard.textContent.includes('快忘的') && tCard.textContent.includes('拖久的'), `${tNums().join()} | ${tCard.textContent.slice(0, 80)}`);
+        }
+        await startVia(tCard, '今天的课表');
+        const rescueHue = VIEWS.play.style.getPropertyValue('--pc'), rescueOn = VIEWS.play.style.getPropertyValue('--pon');
+        ck('rc-start', barList() === names.concat('结算').join(',') && curText() === `快忘的0/${rescuePh.items.length}` &&
+          rescueHue === HUE.review[0] && rescueOn === HUE.review[1], `${barList()} | ${curText()} | ${rescueHue}`);
+        // 答完第一段第 1 题后回主界面，确认「复习还剩」把快忘的和拖久的合在一起算
+        {
+          const it = cur.item;
+          if (it.type === 'choice') click($$('.opt').find(b => b.dataset.v === it.answer));
+          else { inBox.value = it.accept[0]; inForm.requestSubmit(); }
+          click(nextBtn);
+          await toHome(back);
+          ck('rc-half-home', dayState() === 'half' && tNums()[0] === String(allRev.length - 1) && tCard.textContent.includes('复习还剩') && tCard.textContent.includes('做完 1'), `${tNums().join()} | ${tCard.textContent.slice(0, 80)}`);
+          await startVia(go, '今天的课表');
+        }
+        let reviewHue = '', reviewBannerOk = true, lastI = sess.cur;
+        for (let g = 0; cur && g < 400; g++) {
+          if (sess.cur !== lastI) {
+            const ph = sess.phases[sess.cur];
+            const titleTxt = bTitle.textContent, jaTxt = bJa.textContent;
+            await tick(1100);
+            const pcVal = VIEWS.play.style.getPropertyValue('--pc');
+            if (ph.key === 'review') {
+              reviewHue = pcVal;
+              reviewBannerOk = titleTxt === '拖久的' && pcVal === HUE.review[0] && !/^(まずは|復習から)/.test(jaTxt);
+            }
+            lastI = sess.cur;
+          }
+          const it = cur.item;
+          if (it.type === 'choice') click($$('.opt').find(b => b.dataset.v === it.answer));
+          else { inBox.value = it.accept[0]; inForm.requestSubmit(); }
+          click(nextBtn);
+        }
+        await tick(900);
+        ck('rc-review-phase', reviewHue === HUE.review[0] && reviewHue === rescueHue && reviewBannerOk, `rescueHue=${rescueHue} reviewHue=${reviewHue} banner=${reviewBannerOk}`);
+        ck('rc-done', sess.done && sess.cleared === plan.total && !sumEl.hidden && qText.textContent === '今天的份做完了', `${sess.done} ${sess.cleared}/${plan.total} ${qText.textContent}`);
+        const KNOWN_KEYS = new Set(['t', 'd', 'item', 'ok', 'ans', 'ms', 'plays', 'slow', 'dk', 'drill', 'place']);
+        const newRecs = log.slice(seedLog.length);
+        const noNewFields = postedRecs.length === plan.total && postedRecs.every(r => Object.keys(r).every(k => KNOWN_KEYS.has(k))) &&
+          newRecs.every(r => Object.keys(r).every(k => KNOWN_KEYS.has(k)));
+        ck('rc-no-new-fields', noNewFields, `posted=${postedRecs.length}/${plan.total} keys=${[...new Set(postedRecs.flatMap(r => Object.keys(r)))].join(',')}`);
+        out.rescue = {rf, pc, phases: dayPlan.phases.map(p => [p.key, p.name, p.items.length]), rescueHue, reviewHue, droppedMulti, posted: postedRecs.length, noNewFields, done: sess.done, cleared: sess.cleared,
+          ok: orderOk && pcOk && allRescueDue && reviewHue === HUE.review[0] && reviewBannerOk && sess.done && sess.cleared === plan.total && noNewFields};
         await toHome(toHomeBtn);
         await settle();
       } finally {
@@ -4956,7 +5074,7 @@ async function selfTest() {
     out.ok = out.done && out.cleared === out.planned && out.firstRound === out.total && used.click > 0 && used.key > 0 && used.form > 0 && used.nextBtn > 0 && used.enter > 0 && used.listen > 0 && out.listenLogged && out.topOk && out.sumOk && out.flagOk && used.down > 0 && planShown &&
       wrongChoice && wrongTyped && digitIgnored === true && saveFail === true && out.onDisk && out.pending === 0 && out.wrong === 2 && out.mapShown &&
       out.mapCards === content.points.length && out.summary && out.clips && !out.alert && out.readOk && out.clipPick && out.linesOk &&
-      (out.place === 'off' || out.place.ok) && out.drill.ok && out.custom.ok && out.focus.ok && out.diskFields && out.skipOk && out.phaseOk && midDone && !fails.length;
+      (out.place === 'off' || out.place.ok) && out.drill.ok && out.custom.ok && out.focus.ok && (!out.rescue || out.rescue.ok) && out.diskFields && out.skipOk && out.phaseOk && midDone && !fails.length;
   } catch (e) { out.ok = false; out.error = e.message; }
   document.body.dataset.selftest = JSON.stringify(out);
 }
