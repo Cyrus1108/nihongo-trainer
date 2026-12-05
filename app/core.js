@@ -6,20 +6,14 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
+  // 动词的各种形。先后就是动词变化表里开关和表头的先后，name 就是页面上显示的名字（只在这里写一份）
   const FORMS = [
-    {key: 'dict', name: '辞書形'}, {key: 'masu', name: 'ます形'}, {key: 'nai', name: 'ない形'},
-    {key: 'te', name: 'て形'}, {key: 'ta', name: 'た形'}, {key: 'pot', name: '可能形'},
+    {key: 'dict', name: '辞书形'}, {key: 'masu', name: 'ます形'}, {key: 'te', name: 'て形'},
+    {key: 'ta', name: 'た形'}, {key: 'nai', name: 'ない形'}, {key: 'pot', name: '可能形'},
     {key: 'vol', name: '意志形'}, {key: 'ba', name: '假定形'}, {key: 'imp', name: '命令形'},
-    {key: 'pass', name: '被动'}, {key: 'caus', name: '使役'}, {key: 'cpass', name: '使役被动'},
+    {key: 'pass', name: '被动形'}, {key: 'caus', name: '使役形'}, {key: 'cpass', name: '使役被动形'},
   ];
   const FORM_KEYS = FORMS.map(f => f.key);
-  // 预设：只练一部分形。课堂笔记里最先要背的、可能形相关的、全部。
-  const PRESETS = {
-    core: ['masu', 'nai', 'te', 'ta'],
-    more: ['pot', 'vol', 'ba', 'imp'],
-    voice: ['pass', 'caus', 'cpass'],
-    all: FORM_KEYS.slice(1),
-  };
 
   // 一类动词词尾所在行：[あ, い, う, え, お]。て、た 另算。
   const ROW = {
@@ -28,11 +22,6 @@
     ぶ: ['ば', 'び', 'ぶ', 'べ', 'ぼ'], む: ['ま', 'み', 'む', 'め', 'も'], る: ['ら', 'り', 'る', 'れ', 'ろ'],
   };
   const TE = {う: 'って', つ: 'って', る: 'って', ぬ: 'んで', ぶ: 'んで', む: 'んで', く: 'いて', ぐ: 'いで', す: 'して'};
-  const ENDINGS = Object.keys(ROW);
-
-  // 类别：u 一类（五段），ru 二类（一段），suru、kuru 三类。
-  const CLASS_NAME = {u: '一类', ru: '二类', suru: '三类', kuru: '三类'};
-  const CLASS_GROUP = {u: 'u', ru: 'ru', suru: 'irr', kuru: 'irr'};   // 筛选时三类算一组
 
   const last = s => s.slice(-1), init = s => s.slice(0, -1);
 

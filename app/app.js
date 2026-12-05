@@ -522,9 +522,7 @@ function getKanaOptions() {
 let kanaOptions = getKanaOptions();
 let kanaSelected = new Set(), kanaRevealed = new Set(), kanaAttempts = new Map();
 const tablesTitle = $('tablesTitle'), tablesStage = $('tablesStage');
-const VERB_FORM_ORDER = ['masu','te','ta','nai','pot','vol','ba','imp','pass','caus','cpass'];
-const VERB_FORMS = VERB_FORM_ORDER.map(k => Core.FORMS.find(f => f.key === k));
-const VERB_FORM_NAMES = {pass:'被动形',caus:'使役形',cpass:'使役被动形'};
+const VERB_FORMS = Core.FORMS.filter(f => f.key !== 'dict');   // 开关和表头的先后、形的名字都照 Core.FORMS
 function getVerbOptions() {
   const defaults = {forms: ['masu', 'te', 'ta', 'nai', 'pot'], classes: ['u', 'ru', 'suru', 'kuru'], gaps: 'half'};
   try {
@@ -548,7 +546,9 @@ function verbProgress() {
   return {filled, correct, total: cells.length};
 }
 function verbTableNext() {
-  verbTableNow = Core.makeConjTable(verbPool, {forms: verbOptions.forms, classes: verbOptions.classes, gaps: verbOptions.gaps, rows: 8});
+  // 列的先后照 Core.FORMS 排，不照点开关的先后：取消一种形再点回来，它还在原来那一列
+  const forms = VERB_FORMS.map(f => f.key).filter(k => verbOptions.forms.includes(k));
+  verbTableNow = Core.makeConjTable(verbPool, {forms, classes: verbOptions.classes, gaps: verbOptions.gaps, rows: 8});
   verbAttempts = new Map(); verbReveal = false; renderVerbTable();
 }
 // 一格的答案：有两种说法的（使役被动）都列出来，用「／」隔开；写法里有汉字、又和读音不同的，读音标在汉字上方
@@ -569,7 +569,7 @@ function verbCellHTML(cell, index) {
     return `<span class="vt-given${rbCls(h)}">${h}</span>`;
   }
   const a = verbAttempts.get(index);
-  if (a?.ok) return `<span class="vt-cell is-ok"><span class="vt-ok">${esc(a.value)}</span></span>`;
+  if (a?.ok) return `<span class="vt-cell"><span class="vt-ok">${esc(a.value)}</span></span>`;
   const inp = `<input class="vt-input" data-vcell="${index}" aria-label="${esc(cell.form)}" value="${esc(a?.value || '')}" autocomplete="off" autocapitalize="off">`;
   const correction = a?.checked || verbReveal ? verbAnswerHTML(cell) : '';
   const state = a?.checked ? 'is-no' : '';
@@ -579,7 +579,7 @@ function verbCellHTML(cell, index) {
 const verbToggles = (attr, items, isOn) => items
   .map(([v, n]) => `<button class="btn vt-toggle" type="button" data-${attr}="${v}" aria-pressed="${isOn(v)}">${n}</button>`)
   .join('');
-const verbFormName = k => VERB_FORM_NAMES[k] || VERB_FORMS.find(f => f.key === k)?.name || k;
+const verbFormName = k => Core.FORMS.find(f => f.key === k)?.name || k;
 // 三类（する、来る）合成一个开关，data-vclass 里用逗号连着
 const VERB_CLASS_TOGGLES = [['u', '一类'], ['ru', '二类'], ['suru,kuru', '三类']];
 function verbRowHTML(row, ri, forms) {
@@ -590,11 +590,10 @@ function renderVerbTable() {
   if (!verbTableNow) return;
   const progress = verbProgress();
   const forms = verbTableNow.forms;
-  const blanks = verbTableNow.rows.reduce((n, r) => n + r.cells.filter(c => c.blank).length, 0);
-  const formButtons = verbToggles('vform', VERB_FORMS.map(f => [f.key, verbFormName(f.key)]), k => verbOptions.forms.includes(k));
+  const formButtons = verbToggles('vform', VERB_FORMS.map(f => [f.key, f.name]), k => verbOptions.forms.includes(k));
   const classButtons = verbToggles('vclass', VERB_CLASS_TOGGLES, v => v.split(',').some(x => verbOptions.classes.includes(x)));
   const gapButtons = verbToggles('vgap', [['few', '少'], ['half', '一半'], ['all', '全空']], v => verbOptions.gaps === v);
-  const head = `<tr><th>辞书形</th>${forms.map(k => `<th>${verbFormName(k)}</th>`).join('')}</tr>`;
+  const head = `<tr><th>${verbFormName('dict')}</th>${forms.map(k => `<th>${verbFormName(k)}</th>`).join('')}</tr>`;
   const body = verbTableNow.rows.map((row, ri) => verbRowHTML(row, ri, forms)).join('');
   tablesTitle.textContent = '动词变化表';
   tablesStage.innerHTML = `<section class="vt-tools sub-card in">
@@ -658,7 +657,6 @@ function gradeVerbCell(el) {
   const value = el.value, ok = Core.checkConj(cell, value);
   verbAttempts.set(i, {value, ok, checked: true});
   const box = el.closest('.vt-cell');
-  box.classList.toggle('is-ok', ok);
   box.classList.toggle('is-no', !ok && !!value.trim());
   if (!ok && value.trim() && !box.querySelector('.vt-answer')) box.insertAdjacentHTML('beforeend', verbAnswerHTML(cell));
   if (ok) {
@@ -716,11 +714,10 @@ function kanaCellHTML(cell, label) {
   if (kanaOptions.mode === 'cover' && selected) {
     const open = kanaRevealed.has(cell.id);
     const inner = open ? `${glyph}<span class="kt-romaji">${esc(cell.romaji[0])}</span>` : '<span class="kt-cover" aria-hidden="true"></span>';
-    const state = open ? 'is-open' : '';
-    return `<button class="kt-cell ${state}" type="button" data-kcover="${esc(cell.id)}" aria-label="${esc(label)}" aria-pressed="${open}">${inner}</button>`;
+    return `<button class="kt-cell" type="button" data-kcover="${esc(cell.id)}" aria-label="${esc(label)}" aria-pressed="${open}">${inner}</button>`;
   }
   if (kanaOptions.mode === 'type' && selected) {
-    if (a?.ok) return `<span class="kt-cell is-ok">${glyph}<span class="kt-confirm">${esc(a.value)}</span></span>`;
+    if (a?.ok) return `<span class="kt-cell">${glyph}<span class="kt-confirm">${esc(a.value)}</span></span>`;
     const input = `<input class="kt-input" data-kinput="${esc(cell.id)}" value="${esc(a?.value || '')}" aria-label="${esc(label)}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">`;
     const answer = a?.checked ? `<span class="kt-answer">${esc(cell.romaji.join(' / '))}</span>` : '';
     const state = a?.checked ? 'is-no' : '';
@@ -813,7 +810,6 @@ function gradeKana(inp) {
   const value = inp.value, ok = Core.checkKana(cell, value);
   kanaAttempts.set(id, {value, ok, checked: true});
   const box = inp.closest('.kt-cell');
-  box.classList.toggle('is-ok', ok);
   box.classList.toggle('is-no', !ok && !!value.trim());
   if (ok) {
     const s = document.createElement('span');
@@ -3088,6 +3084,22 @@ async function selfTest() {
       click($('vtNew'));
       await tick(10);
       ck('tables-new', !verbReveal && !!verbTableNow);
+      {   // 形的名字只有 Core.FORMS 一份；取消一种形再点回来，它还在原来那一列（列的先后照 Core.FORMS，不照点的先后）
+        const keep = verbOptions;
+        const names = [...tablesStage.querySelectorAll('[data-vform]')].map(b => `${b.dataset.vform}:${b.textContent}`).join(',');
+        ck('tables-form-names', names === Core.FORMS.slice(1).map(f => `${f.key}:${f.name}`).join(',') && names.includes('pass:被动形') &&
+          names.includes('cpass:使役被动形') && names.startsWith('masu:ます形,te:て形,ta:た形,nai:ない形,'), names);
+        verbOptions = {forms: ['masu', 'te', 'nai'], classes: ['u', 'ru', 'suru', 'kuru'], gaps: 'half'};
+        verbTableNext();
+        await tick(10);
+        click(tablesStage.querySelector('[data-vform="te"]'));
+        await tick(10);
+        click(tablesStage.querySelector('[data-vform="te"]'));
+        await tick(10);
+        const heads = [...tablesStage.querySelectorAll('.vt-table thead th')].map(th => th.textContent).join(',');
+        ck('tables-form-order', verbTableNow.forms.join(',') === 'masu,te,nai' && heads === '辞书形,ます形,て形,ない形', `${verbTableNow.forms} ${heads}`);
+        verbOptions = keep;
+      }
       {   // 只选一种形（2026-12-05 修）：每一行都空一格。原来空格档「少」「一半」时算出 0 格，整张表一格不空
         const keep = verbOptions;
         for (const gaps of ['few', 'half']) {
