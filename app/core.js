@@ -92,10 +92,16 @@
     const classes = opts.classes || ['u', 'ru', 'suru', 'kuru'];
     const count = Math.max(0, Math.min(8, Number.isInteger(opts.rows) ? opts.rows : 8));
     const rand = typeof opts.random === 'function' ? opts.random : Math.random;
-    const density = opts.gaps === 'few' ? 0.25 : opts.gaps === 'all' ? 1 : opts.gaps === 'half' || opts.gaps == null ? 0.5 : NaN;
+    let density = NaN;
+    if (opts.gaps === 'few') density = 0.25;
+    else if (opts.gaps === 'all') density = 1;
+    else if (opts.gaps === 'half' || opts.gaps == null) density = 0.5;
     if (!Number.isFinite(density)) throw new Error('空格档位不对');
     const candidates = (pool || []).filter(v => classes.includes(v.cls) && forms.some(k => appliesTo(v, k)));
-    for (let i = candidates.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [candidates[i], candidates[j]] = [candidates[j], candidates[i]]; }
+    for (let i = candidates.length - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+    }
     const picked = candidates.slice(0, count);
     const rows = picked.map(verb => {
       const cells = forms.map(form => {
@@ -104,9 +110,13 @@
       });
       const playable = cells.filter(c => !c.skip);
       // 能挖的格子只有 0 或 1 个时照实挖（只选一种形、或另一种形被 skip）；两格以上才留一格不挖当提示
-      const target = density === 1 || playable.length <= 1 ? playable.length : Math.min(Math.max(1, Math.round(playable.length * density)), playable.length - 1);
+      let target = playable.length;
+      if (density !== 1 && playable.length > 1) target = Math.min(Math.max(1, Math.round(playable.length * density)), playable.length - 1);
       const order = playable.slice();
-      for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+      for (let i = order.length - 1; i > 0; i--) {
+        const j = Math.floor(rand() * (i + 1));
+        [order[i], order[j]] = [order[j], order[i]];
+      }
       for (const cell of order.slice(0, target)) cell.blank = true;
       return {verb, cells};
     });
@@ -124,49 +134,83 @@
     return [...(cell.w || []), ...(cell.r || [])].some(s => normalizeConjAnswer(s) === answer);
   }
 
-  const kanaCell = (id, hira, romaji, alt = []) => ({id, hira, kata: [...hira].map(ch => String.fromCharCode(ch.charCodeAt(0) + 0x60)).join(''), romaji: [romaji, ...alt]});
-  const kanaRow = (name, hira, roman) => ({name, cells: [...hira].map((h, i) => h !== ' ' && h ? kanaCell(`${name}-${i}`, h, roman[i][0], roman[i].slice(1)) : {id: `${name}-${i}`, empty: true})});
+  // 一格假名：片假名是平假名的码位加 0x60；romaji 第一个是平文式，alt 是另外照收的写法（训令式等）
+  const kanaCell = (id, hira, romaji, alt = []) => ({
+    id,
+    hira,
+    kata: [...hira].map(ch => String.fromCharCode(ch.charCodeAt(0) + 0x60)).join(''),
+    romaji: [romaji, ...alt],
+  });
+  // 清音、浊音的一行：hira 里的空格是空位（や行、わ行、ん），roman 和它一格一格对齐
+  function kanaRow(name, hira, roman) {
+    const cells = [...hira].map((h, i) => {
+      const id = `${name}-${i}`;
+      if (h === ' ' || !h) return {id, empty: true};
+      return kanaCell(id, h, roman[i][0], roman[i].slice(1));
+    });
+    return {name, cells};
+  }
+  // 拗音的一行：每格的 id 就是那两个假名；alt 有的话一格多收一种写法（しゃ 收 sya）
+  const yoonRow = ({name, chars, roman, alt = []}) => ({
+    name,
+    cells: chars.map((h, j) => kanaCell(h, h, roman[j], alt.length ? [alt[j]] : [])),
+  });
   const KANA = {
     seion: [
-      kanaRow('あ行','あいうえお',[['a'],['i'],['u'],['e'],['o']]),
-      kanaRow('か行','かきくけこ',[['ka'],['ki'],['ku'],['ke'],['ko']]),
-      kanaRow('さ行','さしすせそ',[['sa'],['shi','si'],['su'],['se'],['so']]),
-      kanaRow('た行','たちつてと',[['ta'],['chi','ti'],['tsu','tu'],['te'],['to']]),
-      kanaRow('な行','なにぬねの',[['na'],['ni'],['nu'],['ne'],['no']]),
-      kanaRow('は行','はひふへほ',[['ha'],['hi'],['fu','hu'],['he'],['ho']]),
-      kanaRow('ま行','まみむめも',[['ma'],['mi'],['mu'],['me'],['mo']]),
-      kanaRow('や行','や ゆ よ',[['ya'],[],['yu'],[],['yo']]),
-      kanaRow('ら行','らりるれろ',[['ra'],['ri'],['ru'],['re'],['ro']]),
-      kanaRow('わ行','わ   を',[['wa'],[],[],[],['wo','o']]),
-      kanaRow('ん','ん    ',[['n','nn'],[],[],[],[]]),
+      kanaRow('あ行', 'あいうえお', [['a'], ['i'], ['u'], ['e'], ['o']]),
+      kanaRow('か行', 'かきくけこ', [['ka'], ['ki'], ['ku'], ['ke'], ['ko']]),
+      kanaRow('さ行', 'さしすせそ', [['sa'], ['shi', 'si'], ['su'], ['se'], ['so']]),
+      kanaRow('た行', 'たちつてと', [['ta'], ['chi', 'ti'], ['tsu', 'tu'], ['te'], ['to']]),
+      kanaRow('な行', 'なにぬねの', [['na'], ['ni'], ['nu'], ['ne'], ['no']]),
+      kanaRow('は行', 'はひふへほ', [['ha'], ['hi'], ['fu', 'hu'], ['he'], ['ho']]),
+      kanaRow('ま行', 'まみむめも', [['ma'], ['mi'], ['mu'], ['me'], ['mo']]),
+      kanaRow('や行', 'や ゆ よ', [['ya'], [], ['yu'], [], ['yo']]),
+      kanaRow('ら行', 'らりるれろ', [['ra'], ['ri'], ['ru'], ['re'], ['ro']]),
+      kanaRow('わ行', 'わ   を', [['wa'], [], [], [], ['wo', 'o']]),
+      kanaRow('ん', 'ん    ', [['n', 'nn'], [], [], [], []]),
     ],
     dakuon: [
-      kanaRow('が行','がぎぐげご',[['ga'],['gi'],['gu'],['ge'],['go']]),
-      kanaRow('ざ行','ざじずぜぞ',[['za'],['ji','zi'],['zu'],['ze'],['zo']]),
-      kanaRow('だ行','だぢづでど',[['da'],['ji','di'],['zu','du'],['de'],['do']]),
-      kanaRow('ば行','ばびぶべぼ',[['ba'],['bi'],['bu'],['be'],['bo']]),
-      kanaRow('ぱ行','ぱぴぷぺぽ',[['pa'],['pi'],['pu'],['pe'],['po']]),
+      kanaRow('が行', 'がぎぐげご', [['ga'], ['gi'], ['gu'], ['ge'], ['go']]),
+      kanaRow('ざ行', 'ざじずぜぞ', [['za'], ['ji', 'zi'], ['zu'], ['ze'], ['zo']]),
+      kanaRow('だ行', 'だぢづでど', [['da'], ['ji', 'di'], ['zu', 'du'], ['de'], ['do']]),
+      kanaRow('ば行', 'ばびぶべぼ', [['ba'], ['bi'], ['bu'], ['be'], ['bo']]),
+      kanaRow('ぱ行', 'ぱぴぷぺぽ', [['pa'], ['pi'], ['pu'], ['pe'], ['po']]),
     ],
     yoon: [
-      [['きゃ','きゅ','きょ'],['kya','kyu','kyo']], [['しゃ','しゅ','しょ'],['sha','shu','sho'],['sya','syu','syo']],
-      [['ちゃ','ちゅ','ちょ'],['cha','chu','cho'],['tya','tyu','tyo']], [['にゃ','にゅ','にょ'],['nya','nyu','nyo']],
-      [['ひゃ','ひゅ','ひょ'],['hya','hyu','hyo']], [['みゃ','みゅ','みょ'],['mya','myu','myo']],
-      [['りゃ','りゅ','りょ'],['rya','ryu','ryo']], [['ぎゃ','ぎゅ','ぎょ'],['gya','gyu','gyo']],
-      [['じゃ','じゅ','じょ'],['ja','ju','jo'],['zya','zyu','zyo']], [['びゃ','びゅ','びょ'],['bya','byu','byo']],
-      [['ぴゃ','ぴゅ','ぴょ'],['pya','pyu','pyo']],
-    ].map(([chars, roman, alt=[]],i) => ({name:['か行','さ行','た行','な行','は行','ま行','ら行','が行','ざ行','ば行','ぱ行'][i], cells:chars.map((h,i)=>kanaCell(h,h,roman[i],alt.length?[alt[i]]:[]))})),
+      {name: 'か行', chars: ['きゃ', 'きゅ', 'きょ'], roman: ['kya', 'kyu', 'kyo']},
+      {name: 'さ行', chars: ['しゃ', 'しゅ', 'しょ'], roman: ['sha', 'shu', 'sho'], alt: ['sya', 'syu', 'syo']},
+      {name: 'た行', chars: ['ちゃ', 'ちゅ', 'ちょ'], roman: ['cha', 'chu', 'cho'], alt: ['tya', 'tyu', 'tyo']},
+      {name: 'な行', chars: ['にゃ', 'にゅ', 'にょ'], roman: ['nya', 'nyu', 'nyo']},
+      {name: 'は行', chars: ['ひゃ', 'ひゅ', 'ひょ'], roman: ['hya', 'hyu', 'hyo']},
+      {name: 'ま行', chars: ['みゃ', 'みゅ', 'みょ'], roman: ['mya', 'myu', 'myo']},
+      {name: 'ら行', chars: ['りゃ', 'りゅ', 'りょ'], roman: ['rya', 'ryu', 'ryo']},
+      {name: 'が行', chars: ['ぎゃ', 'ぎゅ', 'ぎょ'], roman: ['gya', 'gyu', 'gyo']},
+      {name: 'ざ行', chars: ['じゃ', 'じゅ', 'じょ'], roman: ['ja', 'ju', 'jo'], alt: ['zya', 'zyu', 'zyo']},
+      {name: 'ば行', chars: ['びゃ', 'びゅ', 'びょ'], roman: ['bya', 'byu', 'byo']},
+      {name: 'ぱ行', chars: ['ぴゃ', 'ぴゅ', 'ぴょ'], roman: ['pya', 'pyu', 'pyo']},
+    ].map(yoonRow),
   };
-  const KANA_CELLS = [...KANA.seion,...KANA.dakuon,...KANA.yoon].flatMap(r=>r.cells).filter(c=>!c.empty);
-  function pickKana(cells, amount='half', random=Math.random) {
-    const pool=(cells||[]).filter(c=>c&&!c.empty), n=pool.length;
-    if(!['few','half','all'].includes(amount))throw new Error('假名数量档位不对');
-    if(typeof random!=='function')throw new Error('随机数来源必须是函数');
-    const count=amount==='all'?n:amount==='few'?Math.min(n,Math.max(1,Math.round(n*.25))):Math.min(n,Math.max(1,Math.round(n*.5)));
-    const shuffled=pool.slice();for(let i=shuffled.length-1;i>0;i--){const j=Math.floor(random()*(i+1));[shuffled[i],shuffled[j]]=[shuffled[j],shuffled[i]];}
-    return shuffled.slice(0,count).map(c=>c.id);
+  const KANA_CELLS = [...KANA.seion, ...KANA.dakuon, ...KANA.yoon].flatMap(r => r.cells).filter(c => !c.empty);
+  function pickKana(cells, amount = 'half', random = Math.random) {
+    const pool = (cells || []).filter(c => c && !c.empty), n = pool.length;
+    if (!['few', 'half', 'all'].includes(amount)) throw new Error('假名数量档位不对');
+    if (typeof random !== 'function') throw new Error('随机数来源必须是函数');
+    let count = n;
+    if (amount === 'few') count = Math.min(n, Math.max(1, Math.round(n * .25)));
+    else if (amount === 'half') count = Math.min(n, Math.max(1, Math.round(n * .5)));
+    const shuffled = pool.slice();
+    for (let i = shuffled.length - 1; i > 0; i--) {
+      const j = Math.floor(random() * (i + 1));
+      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
+    return shuffled.slice(0, count).map(c => c.id);
   }
   // 和 checkConj 一样先 NFKC：输入法全角英文打的 ｋａ、ＳＨＩ 照收；全角空格也一起去掉
-  function checkKana(cell,value){const a=String(value==null?'':value).normalize('NFKC').trim().toLowerCase();return !!a&&!!cell&&(cell.romaji||[]).some(r=>r.toLowerCase()===a);}
+  function checkKana(cell, value) {
+    const a = String(value == null ? '' : value).normalize('NFKC').trim().toLowerCase();
+    if (!a || !cell) return false;
+    return (cell.romaji || []).some(r => r.toLowerCase() === a);
+  }
 
   const INTERVALS = [1, 3, 7, 16, 35, 80, 180];   // 答对后下一次复习隔几天
   const MATURE = 21;                               // 间隔到这个天数算完全熟
@@ -1923,8 +1967,3 @@
           isPlace, placeOn, placePerDayOf, placeGap, buildPlacement, placeState, placementStats,
           newFirstOf, focusPickOn, focusCatalog, buildFocus, focusState, SEC, minutesOf, itemsIn, minutesFor};
 });
-
-
-
-
-
