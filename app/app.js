@@ -351,6 +351,7 @@ function prevHTML(r) {
 }
 function clearSub() {   // 台词收起：有上一题就换成上一题，没有就空着
   clearTimeout(subT); subT = 0;
+  clearTimeout(voiceT); voiceT = 0; voice.classList.remove('on');   // 音柱跟着收：不然字收了、音柱还在跳，框里只剩音柱
   vJa.textContent = ''; vZh.textContent = '';
   const html = prevRec ? prevHTML(prevRec) : '';
   const was = vPrev.hidden ? '' : vPrev.innerHTML;
@@ -1132,6 +1133,7 @@ function startGroup(kind) {
 // 做到一半回主界面：作答都已经存了，进度不丢；再进来时今天的课表接着做，摸底、加练接着那一组，自选练习挑没做过的
 function goHome() {
   clearTimeout(advT); hush(); stopAnnounce(); skipBanner(); stopCount(); disarmDk();
+  clearTimeout(voiceT); voiceT = 0; voice.classList.remove('on');   // 声音已经停了，音柱别带进下一组
   if (mode !== 'day') { mode = 'day'; group = null; recompute(); }
   cur = null; locked = false; lastPhase = null;
   nav('home', {dir: -1});
@@ -1202,9 +1204,9 @@ function renderTop(live) {   // live：这次变化是刚答的一题引起的�
   kDays.textContent = cfg.examDateTentative ? '距离考试（暂定）' : '距离考试';
   renderPCard();   // 答完那一题（answer 里先 locked 再调这里）知识点卡换成答完的样子，等级和进度也跟着更新
 }
-/* 做题页的知识点卡（2026-12-05 版面 7a、乙）：这道题属于哪个知识点，分组名、等级、进度，「学「…」」进这道题的学习页。
-   答之前不剧透：不写读音、意思、答案；学习页的名字就是答案时（看中文写日语这类，词页的名字就是要写的词），链接写成「学这个词」。
-   答完（locked）多一块：单词写读法和意思，别的写知识点名。去学习页和「上一题」走同一个 openPage：答完带着这一题的作答置顶，答之前不置顶 */
+/* 做题页的知识点卡（2026-12-05 版面 7a、乙）：这道题属于哪个知识点，分组名、等级、进度。
+   答之前不剧透：只写分组名、等级、级别和进度，不写读音、意思、答案，也不出去学习页的链接（学习页的名字可能就是答案）。
+   答完（locked）多一块：单词写读法和意思，别的写知识点名；再出「学「…」」，和「上一题」走同一个 openPage，带着这一题的作答置顶。 */
 const pCardEl = $('pCard');
 function renderPCard() {
   const it = cur && cur.item, p = it && pointById.get(it.points[0]);
@@ -3019,7 +3021,7 @@ async function selfTest() {
     let n = 0, wrongChoice = false, wrongTyped = false, digitIgnored = null, saveFail = null, slowItem = null, flaggedItem = null;
     // 版面 7a、乙（2026-12-05）：每道题答之前，知识点卡上不能有这道题的读音、意思、答案；答完要有答完的那一块。
     // 位置在第一次碰到的题上量一次：7a 量阶段条和题目卡同宽、右栏上沿和阶段条齐、右栏从上到下的先后；乙量读数在一行、知识点卡在题目卡和上一题之间
-    const lay = {bad: [], pre: 0, post: 0, pos: null};
+    const lay = {bad: [], pre: 0, post: 0, pos: null, gPre: 0, gPost: 0};   // gPre、gPost：摸底、加练、自选、专注那几组（runGroup）里查过几次
     const layPre = it => {
       const p = pointById.get(it.points[0]); if (!p) return;
       lay.pre++;
@@ -3108,6 +3110,7 @@ async function selfTest() {
         if (!wrongTyped) {
           wrongTyped = true; inBox.value = 'まちがい'; inForm.requestSubmit();
           if (qWhy.hidden || !inBox.classList.contains('no')) throw new Error('输入题答错后的显示不对');
+          layPost(it);   // 这一支提前 return，答完的知识点卡在这里查
           if (!prevKeyDone.readonly && mode === 'day' && prevRec) await checkReadonlyKey();
           else inForm.requestSubmit();
           used.enter++; n++; return;          // 答错后在输入框里按回车，应该进下一题
@@ -3158,9 +3161,12 @@ async function selfTest() {
         if (it.skill === 'listening') click(playBtn);
         const wrong = wrongFirst && k === 0;
         delete document.body.dataset.read;
+        const p0 = lay.pre, q0 = lay.post;
+        layPre(it);   // 知识点卡：答之前不剧透、没有去学习页的链接；答完有
         if (it.type === 'choice') click($$('.opt').find(b => (b.dataset.v === it.answer) !== wrong));
         else { inBox.value = wrong ? 'まちがい' : it.accept[0]; inForm.requestSubmit(); }
         checkRead(it);   // 摸底、加练答完也要念一遍读法
+        layPost(it); lay.gPre += lay.pre - p0; lay.gPost += lay.post - q0;
         if (nextBtn.hidden) throw new Error('答完没有「下一题」');
         if (kind === 'place' && wrong && qWhy.hidden) throw new Error('摸底答错后没显示答案');
         click(nextBtn);
@@ -5208,6 +5214,9 @@ async function selfTest() {
       }
     }
     ck('prev-key-ran', prevKeyDone.none && prevKeyDone.main && prevKeyDone.input && prevKeyDone.readonly && prevKeyDone.readonlyEdit && prevKeyDone.readonlyListen && prevKeyDone.pend && prevKeyDone.listen && prevKeyDone.mapLearn, JSON.stringify(prevKeyDone));
+    // 知识点卡在 runGroup 那几组里也查过（加练、自选、专注排在上面 layout 那一项之后，要在这里再看一次）
+    out.layoutGroups = {pre: lay.gPre, post: lay.gPost, bad: lay.bad.slice(0, 8)};
+    ck('layout-groups', lay.gPre > 0 && lay.gPost > 0 && !lay.bad.length, JSON.stringify(out.layoutGroups).slice(0, 400));
     if (fails.length) out.fails = fails;
     out.ok = out.done && out.cleared === out.planned && out.firstRound === out.total && used.click > 0 && used.key > 0 && used.form > 0 && used.nextBtn > 0 && used.enter > 0 && used.listen > 0 && out.listenLogged && out.topOk && out.sumOk && out.flagOk && used.down > 0 && planShown &&
       wrongChoice && wrongTyped && digitIgnored === true && saveFail === true && out.onDisk && out.pending === 0 && out.wrong === 2 && out.mapShown &&

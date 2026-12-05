@@ -232,7 +232,7 @@ button{font:inherit;color:inherit}
 .voice .zh{color:var(--dim)}
 /* 没有台词时，字幕条显示上一题（2026-11-14 他定的）：左边一块写对错，右边两行是题干和答案、去它的学习页。整条都能点 */
 .vprev{display:flex;align-items:stretch;flex:1;min-width:0;padding:0;border:0;background:transparent;text-align:left;cursor:pointer;transition:background-color .12s}
-.vprev:hover{background:var(--panel)}
+.vprev:hover{background:var(--panel2)}
 .vprev:active .pv-l{transform:scale(.98)}
 .vprev .mk{flex:none;display:flex;align-items:center;justify-content:center;width:52px;font:700 var(--fs-body)/1 var(--ja);background:var(--ok);color:var(--on-ok)}
 .vprev .mk.no{background:var(--no);color:#fff}
@@ -793,8 +793,8 @@ button.kt-cell:active{transform:scale(.96)}
 .rd .k{white-space:nowrap}
 .rd .ks{display:none}
 .rd .delta{top:2px}
-/* 上一题那一条：没有上一题、也没有台词时整个框不出（第一题答之前） */
-#viewTrain .voice:not(.pv):not(.on):has(#vJa:empty){display:none}
+/* 上一题那一条：没有上一题、也没有台词时整个框不出（第一题答之前）。只看有没有字：听力题放声音时没有字，也不出一个只有音柱的空框 */
+#viewTrain .voice:not(.pv):has(#vJa:empty){display:none}
 @media (min-width:761px){
   /* 右栏 336 宽；窗口窄时跟着收，题目卡至少留 440 左右 */
   #viewTrain .stage{grid-template-columns:minmax(0,1fr) clamp(260px,30vw,336px);grid-template-rows:auto minmax(0,1fr);grid-template-areas:"ph rail" "q rail";column-gap:22px;align-items:start}
@@ -815,6 +815,9 @@ button.kt-cell:active{transform:scale(.96)}
   #viewTrain .opts{grid-template-columns:1fr}
   .q.end{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-template-areas:"m" "t" "s" "w" "c" "f"}
   .q.end.has-prog{grid-template-rows:none;grid-template-areas:"m" "t" "s" "w" "c" "p" "f"}
+  /* 右栏缩到 260 左右，连对和连续天数之间放不下 -N：挪到连对的数字底下（数字上面是「连对」两个字），读数底边多留几像素 */
+  .rd{padding-bottom:20px}
+  .rd .stat:nth-child(2) .delta{top:calc(100% + 1px);left:0;line-height:1.25}
 }
 @media (max-width:760px){
   #viewTrain .stage{grid-template-areas:"rd" "ph" "q" "pc" "v"}
