@@ -827,25 +827,52 @@ def sync_tests(check):
         check(f"同步（复核 2）：记录文件换成备份以后（拉的游标原来已经到 {cur_r}）：推和拉的游标都归零，备份之后从手机拉下来的两行补回来，不重复",
               had and cur_r > 0 and st["error"] is None and "rs-phone-1" in back and "rs-phone-2" in back and len(back) == len(set(back)))
 
-        # ---- 3. 同一个进度文件夹上起两个服务：只有一个同步 ----
+        # ---- 3. 同一个进度文件夹上起两个服务：第 4 批第 7 条起第二个根本起不来（server.lock）；先起的被杀以后马上能起 ----
         t1 = svc("two")
         keep(t1.login(EMAIL, PASSWORD))
-        t2 = Svc(t1.data)
-        svcs.append(t2)
-        st2 = keep(t2.now())
         t1.answer("two-from-1")
         st1 = keep(t1.now())
-        check("同步（复核 3）：同一个 --data 上起第二个服务：它不同步，状态写「另一个服务正在同步这个文件夹」；第一个照常",
-              st2["kind"] == "other" and "另一个服务正在同步这个文件夹" in st2["error"] and st1["error"] is None
-              and any(r["rec"]["item"] == "two-from-1" for r in fake.visible("sync_reviews", uid))
-              and "另一个服务" in keep(t2.login(EMAIL, PASSWORD))["error"])
-        shown.append(t1.stop())   # 先起的关掉（进程被杀，锁跟着没了）
+        r_two = subprocess.run([sys.executable, str(ROOT / "server.py"), "--port", str(free_port()), "--data", str(t1.data), "--no-open"],
+                               capture_output=True, timeout=60, env={**__import__("os").environ, "PYTHONIOENCODING": "utf-8"})
+        out_two = r_two.stdout.decode("utf-8", "replace")
+        shown.append(out_two)
+        check(f"同步（复核 3，第 4 批第 7 条改）：同一个 --data、别的端口上起第二个服务：它不启动（退出码 {r_two.returncode}），说这个文件夹已经有一个服务开着；第一个照常同步",
+              r_two.returncode not in (0, None) and "这个进度文件夹已经有一个服务开着（可能在别的端口），先关掉它" in out_two and "训练台地址" not in out_two
+              and st1["error"] is None and any(r["rec"]["item"] == "two-from-1" for r in fake.visible("sync_reviews", uid)))
+        shown.append(t1.stop())   # 先起的被杀（进程没了，锁跟着没了）
+        t2 = Svc(t1.data)          # 马上在同一个文件夹上再起：起得来
+        svcs.append(t2)
         t2.answer("two-from-2")
         st2 = keep(t2.now())
-        check("同步（复核 3）：先起的那个被关掉以后，后起的接上：错误消失，它答的那一条推上去",
+        check("同步（复核 3，第 4 批第 7 条改）：先起的那个被杀以后马上再起一个：起得来，照常同步，它答的那一条推上去",
               st2["error"] is None and any(r["rec"]["item"] == "two-from-2" for r in fake.visible("sync_reviews", uid)))
-        tried2 = st2.get("tried") or {}
-        out2 = t2.stop()
+        shown.append(t2.stop())
+
+        # sync.lock 那道锁还在（旧版的服务不拿 server.lock，和新版开在同一个文件夹上时靠它）：拿测试进程自己拿着 sync.lock 来模拟
+        import os as _os2
+        hold_dir = root / "two-held"
+        hold_dir.mkdir()
+        (hold_dir / "sync.json").write_text(json.dumps({"url": fake.url, "key": fake.key}), encoding="utf-8")
+        hfd = _os2.open(hold_dir / "sync.lock", _os2.O_RDWR | _os2.O_CREAT)
+        msvcrt.locking(hfd, msvcrt.LK_NBLCK, 1)
+        try:
+            t3 = Svc(hold_dir)
+            svcs.append(t3)
+            st3 = keep(t3.now())
+            login3 = keep(t3.login(EMAIL, PASSWORD))
+        finally:
+            _os2.lseek(hfd, 0, _os2.SEEK_SET)
+            msvcrt.locking(hfd, msvcrt.LK_UNLCK, 1)
+            _os2.close(hfd)
+        check("同步（复核 3，第 4 批第 7 条改）：sync.lock 被别的进程拿着（比如旧版的服务）：这个服务不同步，状态写「另一个服务正在同步这个文件夹」",
+              st3["kind"] == "other" and "另一个服务正在同步这个文件夹" in st3["error"] and "另一个服务" in (login3.get("error") or ""))
+        keep(t3.login(EMAIL, PASSWORD))
+        t3.answer("two-from-3")
+        st3 = keep(t3.now())
+        check("同步（复核 3）：拿着 sync.lock 的那个放掉以后，这个服务接上：错误消失，它答的那一条推上去",
+              st3["error"] is None and any(r["rec"]["item"] == "two-from-3" for r in fake.visible("sync_reviews", uid)))
+        tried2 = st3.get("tried") or {}
+        out2 = t3.stop()
         shown.append(out2)
         check("同步（第四轮）：被跳过的那一轮在窗口里印了一行原因；做成的那一轮状态里写着「上一次试：做成了」",
               "这一轮没同步：另一个服务正在同步这个文件夹" in out2 and tried2.get("result") == "ok" and tried2.get("what") == "推和拉")
@@ -2345,6 +2372,45 @@ def clip_index_tests(check):
         tmp.cleanup()
 
 
+def folder_lock_tests(check):
+    """第 4 批第 7 条（B-server-11）：同一个进度文件夹只许开一个服务（progress/server.lock，锁在句柄上，进程没了系统放掉）。"""
+    import os
+    tmp = tempfile.TemporaryDirectory()
+    base = Path(tmp.name)
+    a = None
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    try:
+        data = base / "data"
+        data.mkdir()
+        a = Svc(data)
+        bk = base / "b-backup"
+        r = subprocess.run([sys.executable, str(ROOT / "server.py"), "--port", str(free_port()), "--data", str(data), "--no-open", "--backup", str(bk)],
+                           capture_output=True, timeout=60, env=env)
+        out = r.stdout.decode("utf-8", "replace")
+        check(f"同一个进度文件夹、别的端口上再起一个：不启动，退出码不是 0（{r.returncode}），说「这个进度文件夹已经有一个服务开着（可能在别的端口），先关掉它」；"
+              f"它在拿锁之前什么都没做（没建备份文件夹、没开始服务）",
+              r.returncode != 0 and "这个进度文件夹已经有一个服务开着（可能在别的端口），先关掉它" in out and "训练台地址" not in out
+              and not bk.exists() and a.req("GET", "/api/whoami")[0] == 200)
+        a.answer("lock-1")
+        a.stop()
+        t0 = time.time()
+        a = Svc(data)   # 被杀以后马上再起
+        took = time.time() - t0
+        a.answer("lock-2")
+        check(f"服务被杀以后马上在同一个文件夹上再起一个：起得来（{took:.1f} 秒），记录照常追加",
+              [json.loads(x)["item"] for x in a.lines()] == ["lock-1", "lock-2"])
+        other = base / "other"
+        other.mkdir()
+        b = Svc(other)
+        ok_other = b.req("GET", "/api/whoami")[0] == 200
+        b.stop()
+        check("别的进度文件夹上同时开一个：照常起得来（锁只管同一个文件夹）", ok_other)
+    finally:
+        if a:
+            a.stop()
+        tmp.cleanup()
+
+
 def plan_of(root, state, use_full=False):
     """用页面同一套核心函数算今天的课表：Core.tidyLog 整理记录，按「给今天挑题的那一份」（或全部）排 buildPlan。"""
     sf = root / f"state-{time.time_ns()}.json"
@@ -2710,6 +2776,7 @@ def main():
     future_read_tests(check)
     backup_b4_tests(check)
     clip_index_tests(check)
+    folder_lock_tests(check)
 
     bad = [n for n, ok in checks if not ok]
     print(f"\n{len(checks) - len(bad)}/{len(checks)} 通过")

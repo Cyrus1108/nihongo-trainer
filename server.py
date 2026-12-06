@@ -2284,6 +2284,33 @@ def probe_same(port: int, progress: Path):
     return {"version": version, "build": build} if same else None   # version、build 是 None：对方是旧版（没有 /api/whoami 或不报）
 
 
+SERVER_LOCK = "server.lock"
+_FOLDER_LOCK = []   # 拿到的 server.lock 的文件句柄：进程活着就一直拿着，进程没了（关窗口、被杀）系统自己放掉
+
+
+def lock_folder(progress: Path):
+    """同一个进度文件夹同一时间只许开一个服务：拿 progress/server.lock 的独占锁（和 sync.lock 同一个办法，锁在句柄上）。
+    返回 None 是拿到了；拿不到返回 ("busy", 原因) 或 ("open", 原因)：前者是别的进程拿着，后者是锁文件打不开（文件夹只读、没权限）。"""
+    try:
+        progress.mkdir(parents=True, exist_ok=True)
+        fd = os.open(progress / SERVER_LOCK, os.O_RDWR | os.O_CREAT, 0o600)
+    except OSError as e:
+        return "open", f"{e.strerror or e}"
+    try:
+        if os.name == "nt":
+            import msvcrt
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as e:
+        os.close(fd)
+        return "busy", f"{e.strerror or e}"
+    _FOLDER_LOCK.append(fd)
+    return None
+
+
 def main():
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -2315,20 +2342,12 @@ def main():
         err = remember_real_progress(progress)   # 正常启动：记下真的进度文件夹在哪，以后从导出副本、别处的克隆带 --data 起也认得出
         if err:
             print(f"没记下      真的进度文件夹在哪没写进 {REAL_RECORD}（{err}）。不影响这次使用", flush=True)
-    cfg_errors = []
-    cfg = read_config(cfg_errors)
-    for msg in cfg_errors:
-        print(f"设置有问题  {msg}", flush=True)
-    backup = Backup(progress, backup_dir_for(data, args.backup, cfg, Path.home()), mirror_dir_for(data, args.mirror, cfg))
-    private, private_note = private_dir_for(data, args.private, cfg)
-    with LOCK:
-        backup.ensure()
-    sync = Sync(progress, backup, test_mode=bool(data))
-
+    # 先后：先看端口（同一个服务已经开着就打开那一页、退出），再拿进度文件夹的锁，再读设置、备份、起同步。
+    # 端口先占下来（还不处理请求，连上来的排着队），拿到锁、做好一切以后才换上真的处理程序、开始服务
     httpd = None
     for port in range(args.port, args.port + 10):
         try:
-            httpd = Server(("127.0.0.1", port), make_handler(progress, bool(data), backup, private, private_note, sync))
+            httpd = Server(("127.0.0.1", port), BaseHTTPRequestHandler)
             break
         except OSError:
             # 端口被占着：要是占着它的正是本训练台、读写同一个进度文件夹（比如又双击了一次「启动.bat」），就打开那一个，不再起第二个。
@@ -2343,13 +2362,32 @@ def main():
                           f"代码 {info['build'] or '不知道'}；这一份：版本 {SERVER_VERSION}、代码 {SERVER_BUILD}），多半是改之前的旧版本，新改的还没生效。"
                           f"要换上这一份：先关掉开着的那个黑窗口，再双击「启动.bat」。这次先打开开着的那一页。", flush=True)
                 if not args.no_open:
-                    open_page(url, cfg.get("browser"))
+                    open_page(url, read_config().get("browser"))   # 只读一下用哪个浏览器；读不了就是默认的
                     time.sleep(1)
                 return 0
             continue
     if httpd is None:
         print(f"端口 {args.port} 到 {args.port + 9} 都被占用了。")
         return 1
+    locked = lock_folder(progress)
+    if locked:
+        httpd.server_close()
+        kind, why = locked
+        if kind == "busy":
+            print(f"不启动      这个进度文件夹已经有一个服务开着（可能在别的端口），先关掉它。进度文件夹：{progress}", flush=True)
+        else:
+            print(f"不启动      进度文件夹里的 {SERVER_LOCK} 打不开（{why}），认不出是不是已经有一个服务开着。进度文件夹：{progress}", flush=True)
+        return 3
+    cfg_errors = []
+    cfg = read_config(cfg_errors)
+    for msg in cfg_errors:
+        print(f"设置有问题  {msg}", flush=True)
+    backup = Backup(progress, backup_dir_for(data, args.backup, cfg, Path.home()), mirror_dir_for(data, args.mirror, cfg))
+    private, private_note = private_dir_for(data, args.private, cfg)
+    with LOCK:
+        backup.ensure()
+    sync = Sync(progress, backup, test_mode=bool(data))
+    httpd.RequestHandlerClass = make_handler(progress, bool(data), backup, private, private_note, sync)
     if httpd.server_address[1] != args.port:
         print(f"端口 {args.port} 已经被占用（可能是之前开的服务还没关），这次改用 {httpd.server_address[1]}。"
               f"旧的那个窗口要是还开着，先关掉它，再重新打开。", flush=True)
