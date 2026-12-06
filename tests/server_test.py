@@ -2625,6 +2625,74 @@ def publish_b4_tests(check):
         tmp.cleanup()
 
 
+def file_rt_tests(check):
+    """第 4 批第 11 条（C1-sync-7）：续期换来的新令牌第一次存不进、下一轮补存成功、这一轮续期又存不进：
+    再下一轮还要能用内存里最新的那个续期，不要求重新登录。本进程里对着本机假后端，旧令牌一用过就作废（不给宽限）。"""
+    import os
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from fake_supabase import FakeSupabase
+    EMAIL, PASSWORD = "file.rt@example.com", "fake-PASS-file-rt-1"
+    fake = FakeSupabase()
+    uid = fake.add_user(EMAIL, PASSWORD)
+    tmp = tempfile.TemporaryDirectory()
+    sy = None
+    try:
+        prog = Path(tmp.name)
+        (prog / "sync.json").write_text(json.dumps({"url": fake.url, "key": fake.key}), encoding="utf-8")
+        sy = server.Sync(prog)
+        err = sy.login(EMAIL, PASSWORD)
+        fake.reuse, fake.parent_ok = 0, False   # 用过的续期令牌马上作废、也不认「当前令牌的上一个」：存错了哪个令牌马上看得出
+        real_save, real_take = sy.save, sy.take_session
+        plan, seen, inside = [], [], {"take": False}
+
+        def take(cfg, raw):
+            inside["take"] = True
+            try:
+                return real_take(cfg, raw)
+            finally:
+                inside["take"] = False
+
+        def save(cfg):
+            # sync.json 被别的程序占着一阵：续期以后那一次写不进，这一轮后面（存游标）也都写不进；下一轮开头又写得进了
+            if inside["take"] and plan:
+                ok = plan.pop(0)
+                seen.append(ok)
+                if not ok:
+                    inside["busy"] = True
+            if inside.get("busy"):
+                sy.save_err = "测试：sync.json 这一阵写不进"
+                return False
+            return real_save(cfg)
+        sy.take_session, sy.save = take, save
+        rts = lambda: json.loads((prog / "sync.json").read_text(encoding="utf-8")).get("refresh")
+
+        def round_(item):
+            with (prog / "reviews.jsonl").open("ab") as fh:
+                fh.write(server.encode_line({"t": now_ms(), "d": time.strftime("%Y-%m-%d"), "item": item, "ok": True}))
+            fake.expire_access()   # 这一轮一定要续期
+            inside["busy"] = False
+            with sy.lock:
+                sy.run(True)
+            return sy.status()
+
+        plan[:] = [False]
+        s1, rt_a = round_("rt-1"), rts()       # 续期 rt0 → rt1，存不进：文件里还是 rt0
+        plan[:] = [False]
+        s2, rt_b = round_("rt-2"), rts()       # 开头把 rt1 补存进文件；这一轮续期 rt1 → rt2，又存不进
+        plan[:] = [True]
+        s3, rt_c = round_("rt-3"), rts()       # 要用 rt2 续期（rt1 已经作废）
+        pushed = sorted(r["rec"]["item"] for r in fake.visible("sync_reviews", uid))
+        check(f"续期的新令牌：第一次存不进、下一轮补存成功、这一轮续期又存不进：再下一轮照样续期，不要求重新登录，三轮的记录都推上去了"
+              f"（三轮的出错：{s1['error']}｜{s2['error']}｜{s3['error']}；要不要登录：{s3['needLogin']}）",
+              err is None and seen == [False, False, True] and rt_a != rt_b and rt_c not in (rt_a, rt_b)
+              and not s3["needLogin"] and s3["login"] and s3["error"] is None and pushed == ["rt-1", "rt-2", "rt-3"])
+    finally:
+        if sy is not None and sy.lockfh is not None:
+            os.close(sy.lockfh)
+        fake.stop()
+        tmp.cleanup()
+
+
 def plan_of(root, state, use_full=False):
     """用页面同一套核心函数算今天的课表：Core.tidyLog 整理记录，按「给今天挑题的那一份」（或全部）排 buildPlan。"""
     sf = root / f"state-{time.time_ns()}.json"
@@ -3005,6 +3073,7 @@ def main():
     review_dedupe_tests(check)
     slow_mirror_tests(check)
     publish_b4_tests(check)
+    file_rt_tests(check)
 
     bad = [n for n, ok in checks if not ok]
     print(f"\n{len(checks) - len(bad)}/{len(checks)} 通过")

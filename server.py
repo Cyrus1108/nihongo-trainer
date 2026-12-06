@@ -1161,6 +1161,8 @@ class Sync:
                 try:
                     os.replace(tmp, self.path)
                     self.save_err = None
+                    # 文件里现在是这个续期令牌了：之后续期又存不进时，live 里记的「文件里那个」要是它，下一轮才认得出、补存内存里的新令牌
+                    self.file_rt = cfg.get("refresh")
                     return True
                 except PermissionError:
                     if i == 9:
