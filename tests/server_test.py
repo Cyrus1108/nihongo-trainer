@@ -2530,6 +2530,21 @@ def review_dedupe_tests(check):
         c4, _ = a.req("POST", "/api/review", {**rec, "t": rec["t"] + 1})
         c5, _ = a.req("POST", "/api/review", {**rec, "item": "dup-02"})
         check("时间差一毫秒、或者题目不同：是两条，照常追加", c4 == 200 and c5 == 200 and len(a.lines()) == 4)
+        # 存进文件的和收到的正文不一样时（服务先整理：t、ms 取整，ans 截到 200 个字、半个字换成 U+FFFD，不合格的 plays 丢掉），
+        # 页面原样重发的那一条照样认得是重发：比的是整理以后的样子
+        raw_body = json.dumps({"t": now_ms() - 3000 + 0.75, "d": time.strftime("%Y-%m-%d"), "item": "dup-raw", "ok": False,
+                               "ans": "\ud800" + "あ" * 250, "ms": 1234.5, "plays": -3}).encode("ascii")   # \ud800 写成转义，正文本身是合法的 UTF-8
+
+        def post_raw(body):
+            r = urllib.request.Request(a.base + "/api/review", data=body, method="POST", headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(r, timeout=20) as resp:
+                return resp.status, json.loads(resp.read())
+        n0 = len(a.lines())
+        r1, r2 = post_raw(raw_body), post_raw(raw_body)
+        stored = json.loads(a.lines()[-1])
+        check(f"收到的正文和存下来的不一样（t 带小数、ans 带半个字又超过 200 个字、ms 带小数、plays 不合格）：原样重发一遍照样是 dup，只写一行（{r1}、{r2}）",
+              r1 == (200, {"ok": True}) and r2 == (200, {"ok": True, "dup": True}) and len(a.lines()) == n0 + 1
+              and stored["item"] == "dup-raw" and stored["ans"] == "�" + "あ" * 199 and stored["ms"] == 1234 and "plays" not in stored)
         # 文件尾巴 64KB 以外的旧记录不比（只看尾巴，不每次读整份）
         old = {"t": now_ms() - 86400000, "d": time.strftime("%Y-%m-%d", time.localtime(time.time() - 86400)), "item": "old-01", "ok": True}
         pad_t0 = now_ms() - 80000000
