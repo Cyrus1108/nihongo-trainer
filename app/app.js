@@ -1685,6 +1685,7 @@ function paintScript(it) {
 }
 function advance() {
   clearTimeout(advT);
+  if (dayOver && midSeen) return midSeen();   // 过了半夜答的那一题：按了回车、「下一题」，存上了就重载
   if (!ready || dayOver) return;
   if (mode === 'clinic' && clinicRun) {
     if (clinicRun.done) return showCurrent();
@@ -1706,13 +1707,30 @@ function answerAfterMidnight(given, nowDay, dk = false) {
   if (it.skill === 'listening') { rec.plays = cur.plays; rec.slow = cur.slow; }
   const fk = focusKind(it), ckKind = clinicKind();
   if (mode === 'place' || inPlanPlace(it) || fk === 'place') rec.place = 1; else if (inDrill() || fk === 'drill' || ckKind === 'drill') rec.drill = 1;
-  for (const b of $$('.opt')) b.disabled = true;
-  inBox.readOnly = true; $('inGo').hidden = true; nextBtn.hidden = true;
-  showAlert('过了半夜。这一题记在新的一天，存上以后换成今天的课表。');
+  // 和 answer() 一样标出对错；答错时出正确答案和解释。存上了还要等他看到：答对等 1.5 秒，答错等他按回车或「下一题」（和平时一样：答对自动跳、答错等他）
+  for (const b of $$('.opt')) {
+    b.disabled = true;
+    const v = b.dataset.v;
+    b.classList.add(v === it.answer ? 'ok' : !dk && v === given ? 'no' : 'dim');
+  }
+  inBox.readOnly = true; $('inGo').hidden = true;
+  if (it.type !== 'choice') inBox.classList.add(ok ? 'ok' : 'no');
+  if (!ok) {
+    const whyH = rubyHTML(it.why || '');
+    qWhy.innerHTML = `<b lang="${it.type === 'choice' && it.oz ? 'zh-Hans' : 'ja'}"${[...String(it.answer)].length <= 12 ? ' class="big"' : ''}>${esc(it.answer)}</b><span class="why${rbCls(whyH)}">${whyH}</span>${dk ? '' : pickedHTML(it, given)}`;
+    qWhy.hidden = false;
+  }
+  nextBtn.hidden = ok;
+  showAlert(ok ? '过了半夜。这一题记在新的一天，存上以后换成今天的课表。' : '过了半夜。这一题记在新的一天，看完按回车或「下一题」，存上以后换成今天的课表。');
+  let saved = false, seen = false;
+  const go = () => { if (saved && seen) location.reload(); };
+  midSeen = () => { seen = true; go(); };
+  if (ok) setTimeout(midSeen, 1500);
   addRec(rec);
-  afterFlush = () => { if (!pending.includes(rec)) location.reload(); };
+  afterFlush = () => { if (!pending.includes(rec)) { saved = true; go(); } };
   save(rec);
 }
+let midSeen = null;   // 过了半夜答的那一题：他看过了（答对过了 1.5 秒，或按了回车、「下一题」）。存上了再加上这一下才重载
 
 /* ---------- 这题有问题 ---------- */
 // 答完以后可以一键标出：答案不对、念错了、题目看不懂。记到 progress/flags.jsonl，和作答记录分开，不影响排程。
