@@ -2038,6 +2038,7 @@ function learnBack() {
   setTimeout(() => {
     if (view !== 'play') return;
     if (!adv) return armQ();
+    renderPhases();   // 上面跳题时做题页还藏着，阶段条没画（藏着量不到宽度）：露出来了补画一次，跨阶段、进结算时才对得上
     if (cur && !locked) { cur.shownAt = Date.now(); if (cur.item.type === 'input') inBox.focus({preventScroll: true}); }
   }, RM ? 0 : OUT_MS + 40);
 }
@@ -2058,6 +2059,26 @@ function exHTML(it, m) {
   const whyH = whyShowHTML(it);   // 解释空着的（原文上标了读音的听力题）不留空行
   const btn = REPLAY_IN_LIST ? replayBtnHTML(it) : '';
   return `<li class="ex${m.length ? ' missed' : ''}" data-item="${esc(it.id)}"><p class="line">${lineHTML(it, true, btn)}</p>${whyH ? `<p class="why${rbCls(whyH)}">${whyH}</p>` : ''}${rec}</li>`;
+}
+/* 做题做到一半进来的学习页：这一组里还要出、今天还没答过的题先遮住答案（2026-12-06）。
+   不然看完回去再答，记下的就是「第一次就答对」（知识点卡上去学习页的链接答完才出，是同一个道理）。
+   遮哪些：这一组还排着的题（各阶段的 queue，含当前这一题）里，在这一组里还没答过的。答错了、等着重问的不遮
+   （答错时页面本来就亮出了正确答案）。置顶的「刚才那一题」永远不遮。
+   怎么认「在这一组里答过」：sess.wrongItems。还排着又答过的题，只能是在这一组里第一次就答错、一直没答对的（答对过就不排了；
+   摸底题答过就不排），正好都在 wrongItems 里。今天课表里答过、现在又排进加练或自选的题，在那一组里还没答过，照样遮。
+   不遮：从地图、主界面、结算进来的（结算时这一组已经没有排着的题）；错题诊所（本来就是先看学习页再答）。 */
+function maskedIds(pinId) {
+  if (learnFrom !== 'play' || mode === 'clinic' || !sess) return null;
+  const q = queueOf(sess); if (!q.length) return null;
+  const tried = new Set(sess.wrongItems || []);
+  const out = new Set(q.filter(i => !tried.has(i.id) && i.id !== pinId).map(i => i.id));
+  return out.size ? out : null;
+}
+const MASK_TXT = '答完再看';
+// 遮住的题：只出题干（和做题页上看到的一样，不带读音、不填答案；听力题只有题目说明），下面一行「答完再看」
+function maskHTML(it) {
+  const hint = it.hint ? `<span class="k">${esc(it.hint)}</span>` : '';
+  return `<li class="ex masked" data-item="${esc(it.id)}" data-masked="1"><p class="line"><span lang="${it.qz ? 'zh-Hans' : 'ja'}">${esc(it.q)}</span>${hint}</p><p class="k">${MASK_TXT}</p></li>`;
 }
 const pinHTML = (pinIt, pin, misses = []) => {
   if (typeof pin.ok === 'boolean') {
@@ -2138,18 +2159,21 @@ function renderLearn() {
   const miss = new Map();   // 题目 id -> 答错的那几条记录。整份记录只过一遍，不是每道题过一遍
   for (const r of log) if (r.ok === false) { const a = miss.get(r.item); if (a) a.push(r); else miss.set(r.item, [r]); }
   const pinIt = t.pin && itemById.get(t.pin.id), pin = pinIt ? pinHTML(pinIt, t.pin, miss.get(pinIt.id) || []) : '';
-  const itemsSec = list => `<section class="lsec in" data-sec="items"><h2>题库里的题</h2><ul class="exs">${list.filter(i => !pinIt || i.id !== pinIt.id).map(i => exHTML(i, miss.get(i.id) || [])).join('')}</ul></section>`;
+  const mask = maskedIds(pinIt && pinIt.id);   // 做题做到一半进来时，这一组还没答过的题先遮住
+  const itemsSec = list => `<section class="lsec in" data-sec="items"><h2>题库里的题</h2><ul class="exs">${list.filter(i => !pinIt || i.id !== pinIt.id).map(i => (mask && mask.has(i.id) ? maskHTML(i) : exHTML(i, miss.get(i.id) || []))).join('')}</ul></section>`;
   const out = [];
   if (t.kind === 'w') {
     const f = wordFacts(t.id), p = pointOf(f.list[0]), missN = f.list.filter(i => miss.has(i.id)).length;
     lName.textContent = '单词'; lHdr.textContent = p && p.level ? p.level : '';
     const facts = [f.read && ['读法', f.read, 'ja'], f.mean && ['意思', f.mean, '']].filter(Boolean);
+    const hide = !!mask && f.list.some(i => mask.has(i.id));   // 这个词在这一组里还有没答过的题：读法、意思、例句先收起
     out.push(`<section class="lhead in"><span class="tag">${esc(p ? p.name : '单词')}</span><h1 lang="ja">${esc(t.id)}</h1>
-      ${facts.length ? `<dl class="facts">${facts.map(([k, v, l]) => `<dt>${k}</dt><dd${l ? ` lang="${l}"` : ''}>${esc(v)}</dd>`).join('')}</dl>` : ''}
+      ${facts.length ? `<dl class="facts${hide ? ' masked' : ''}">${facts.map(([k, v, l]) => `<dt>${k}</dt>${hide ? `<dd><span class="k">${MASK_TXT}</span></dd>` : `<dd${l ? ` lang="${l}"` : ''}>${esc(v)}</dd>`}`).join('')}</dl>` : ''}
       <p class="k">题库 ${f.list.length} 道 · 答错过 ${missN} 道</p>${seeHTML(pointsOfWord(t.id).map(x => x.id))}</section>`);
     if (pin) out.push(pin);
     // 例句的中文（2026-11-17 他要的）：先只给日语，点「看意思」才出中文。每次进这一页都整份重画，所以总是收起的；点之前中文不进页面
-    if (f.ex) out.push(`<section class="lsec in" data-sec="ex"><h2>例句</h2><p class="ex-ja" lang="ja">${exJaHTML(f.ex)}</p>${exZh(f.ex) ? '<button class="btn ex-zh-btn" type="button" data-exzh>看意思</button>' : ''}</section>`);
+    if (f.ex && hide) out.push(`<section class="lsec in" data-sec="ex" data-masked="1"><h2>例句</h2><p class="k">${MASK_TXT}</p></section>`);   // 例句带注音，会露出读法
+    else if (f.ex) out.push(`<section class="lsec in" data-sec="ex"><h2>例句</h2><p class="ex-ja" lang="ja">${exJaHTML(f.ex)}</p>${exZh(f.ex) ? '<button class="btn ex-zh-btn" type="button" data-exzh>看意思</button>' : ''}</section>`);
     out.push(itemsSec(f.list));
   } else {
     const p = pointById.get(t.id), s = stats.get(t.id) || {level: 1};
@@ -2991,7 +3015,10 @@ inBox.addEventListener('compositionstart', () => { composing = true; disarmDk();
 inBox.addEventListener('compositionend', () => { composing = false; });
 inBox.addEventListener('input', () => { if (dkArmed) disarmDk(); });
 inBox.addEventListener('keydown', e => {
-  if (e.key !== 'Enter' || e.repeat || e.altKey || e.ctrlKey || e.metaKey || e.isComposing || e.keyCode === 229 || composing) return;
+  if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || composing) return;
+  // 按住回车时自动重复的那几下：不让浏览器拿它去提交表单（不然答完的反馈一闪，就被下一下当成「下一题」跳过去）
+  if (e.repeat) { e.preventDefault(); return; }
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
   if (view !== 'play' || !cur || locked || inBox.value.trim()) return;
   // 只有键盘回车才走「再按一次回车算不知道」；空着点「确定」不触发（浏览器隐式提交时 submitter 也会是「确定」，不能靠 submitter 区分）
   e.preventDefault();
@@ -3036,6 +3063,7 @@ addEventListener('click', e => {
   if (b) setTimeout(() => { if (document.activeElement === b) b.blur(); }, 0);
 }, true);
 addEventListener('keydown', e => {
+  if (e.key === 'Shift' || e.key === 'Control' || e.key === 'Alt' || e.key === 'Meta' || e.key === 'CapsLock') return;   // 单按这几个键：什么都不做（不收横幅、不切音效）
   gesture = true;
   if (launching) { e.preventDefault(); e.stopPropagation(); swallowUntil = performance.now() + 400; endLaunch(true); return; }
   skipBanner(); sfx.cut();
@@ -3049,10 +3077,13 @@ addEventListener('keydown', e => {
     const roIn = t === inBox && inBox.readOnly;
     const roKey = roIn && (e.key === 'r' || e.key === 'R' || e.key === 'p' || e.key === 'P');
     if (typing && !roKey) return;                               // 打字时不抢按键
-    if (/^[1-4]$/.test(e.key) && cur && cur.item.type === 'choice' && !locked) {
+    // 数字键只认新按下、不带 Alt/Ctrl/Meta 的那一下（bare）：按住不放时自动重复的那几下，会在自动跳到的下一题上照答。
+    // 做题页要真的露出来（shown）才认：从学习页回来的退场动画那 160 毫秒里，题目还藏着
+    if (/^[1-4]$/.test(e.key) && bare && shown === 'play' && cur && cur.item.type === 'choice' && !locked) {
       const b = $$('.opt')[+e.key - 1]; if (b) answer(b.dataset.v);
     } else if ((e.key === 'Enter' || e.key === ' ') && !onBtn && (!nextBtn.hidden || !toHomeBtn.hidden)) {
-      e.preventDefault(); if (!nextBtn.hidden) advance(); else goHome();   // 结算时确认就是回主界面
+      e.preventDefault(); if (e.repeat || shown !== 'play') return;   // 自动重复的也吞掉（空格不滚动页面），只是不前进
+      if (!nextBtn.hidden) advance(); else goHome();   // 结算时确认就是回主界面
     } else if (bare && (e.key === 'r' || e.key === 'R') && shown === 'play' && !vPrev.hidden && prevRec) {
       e.preventDefault(); openPrev();                           // 回看上一题（和点上一题那一条走同一个函数）
     } else if (bare && (e.key === 'p' || e.key === 'P') && shown === 'play' && cur && cur.item.skill === 'listening') {
@@ -3064,8 +3095,8 @@ addEventListener('keydown', e => {
     }
   } else if (view === 'home' || view === 'steps') {
     if (typing) return;                                         // 在同步的登录框里打字：回车、空格不开始今天的课表
-    if (view === 'steps' && !(step === 1 && isFocusSel()) && /^[1-4]$/.test(e.key)) return pick(+e.key - 1);
-    if ((e.key === 'Enter' || e.key === ' ') && !onBtn) { e.preventDefault(); primary(); }
+    if (view === 'steps' && !(step === 1 && isFocusSel()) && /^[1-4]$/.test(e.key)) { if (bare) pick(+e.key - 1); return; }   // 同上：只认新按下的那一下
+    if ((e.key === 'Enter' || e.key === ' ') && !onBtn) { e.preventDefault(); if (!e.repeat) primary(); }
   }
 }, true);
 
@@ -3171,7 +3202,11 @@ async function selfTest() {
   };
   const prevKeyDone = {none: false, main: false, input: false, readonly: false, readonlyEdit: false, readonlyListen: false, pend: false, listen: false, mapLearn: false};
   const settle = async () => { for (let i = 0; i < 100 && (pending.length || flushing); i++) await tick(50); };
+  // 2026-12-06 代码审查第 1 批的几项：按住数字键、从学习页回来补跳后的阶段条、做到一半偷看学习页。结果另外记在 out.fix1a
+  const fix1a = out.fix1a = {};
   try {
+    const ck1a = (name, ok, got) => { fix1a[name] = {ok: !!ok, got: String(got === undefined ? '' : got).slice(0, 300)}; ck(name, ok, got); };
+    const f1a = {hold: false, phase: false, backGap: false, mod: false, inRepeat: false, maskPrev: false, maskWrong: false, maskWord: false, maskDrill: false, wrongId: ''};
     out.total = plan.total; out.cards = cardsEl.children.length;
     const used = {click: 0, key: 0, form: 0, nextBtn: 0, enter: 0, listen: 0, slow: 0, down: 0, read: 0, readG: 0, readL: 0, clip: 0, furi: 0, whyRuby: 0};
     const readBad = [];
@@ -3346,8 +3381,7 @@ async function selfTest() {
         const btns = $$('.opt'), right = btns.findIndex(b => b.dataset.v === it.answer);
         if (!wrongChoice && n >= 2) {
           const combo0 = sess.combo;
-          wrongChoice = true; click(btns.find(b => b.dataset.v !== it.answer));
-          if (qWhy.hidden) throw new Error('选择题答错后没显示解释');
+          wrongChoice = true; click(btns.find(b => b.dataset.v !== it.answer)); if (mode === 'day') f1a.wrongId = it.id;          if (qWhy.hidden) throw new Error('选择题答错后没显示解释');
           {   // 解释里写着「漢字（かな）」的，读音要标到汉字上方、括号不留；没写的不该有注音（2026-11-15）
             const want = Core.rubySplit(it.why || '').some(x => typeof x !== 'string'), sp = qWhy.querySelector('.why');
             if (want !== !!sp.querySelector('ruby') || want !== sp.classList.contains('rb')) throw new Error(`题 ${it.id} 解释里的读音没有标到汉字上方`);
@@ -3383,6 +3417,11 @@ async function selfTest() {
           used.enter++; n++; return;          // 答错后在输入框里按回车，应该进下一题
         }
         inBox.value = it.accept[0]; inForm.requestSubmit(); used.form++;
+        if (!f1a.inRepeat && locked && cur && cur.item.id === it.id) {   // 答完以后在输入框里按住回车：自动重复的那一下要被拦下（不然浏览器拿它提交表单，答完的反馈一闪就跳过去）
+          f1a.inRepeat = true;
+          const ev = pressKey('Enter', {repeat: true}, inBox);
+          ck1a('input-enter-repeat', ev.defaultPrevented && locked && !!cur && cur.item.id === it.id, `dp=${ev.defaultPrevented} cur=${cur && cur.item.id}/${it.id}`);
+        }
       }
       if (log.length !== before + 1) throw new Error(`第 ${n + 1} 步没有记下作答`);
       checkRead(it);
@@ -3399,6 +3438,33 @@ async function selfTest() {
       if (l1p) l1Post(it, l1p);
       if (!prevKeyDone.readonlyListen && mode === 'day' && cur && locked && cur.item.skill === 'listening' && cur.item.type === 'input' && inBox.readOnly) {
         checkReadonlyListen();
+      }
+      // 按住数字键：答对一道选择题、等它自动跳到下一道选择题，再来几下自动重复的数字键（和带 Alt、Ctrl 的）：下一题不被答、记录只多答对的那一条
+      if (!f1a.hold && mode === 'day' && n >= 3 && it.type === 'choice' && autoAdv && cur && cur.item.id === it.id && log[log.length - 1].item === it.id && log[log.length - 1].ok) {
+        const n0 = log.length;
+        for (let i = 0; i < 200 && cur && cur.item.id === it.id; i++) await tick(50);   // 等自动跳（正确的说法在念时等念完）
+        if (cur && cur.item.id === it.id) { click(nextBtn); n++; return; }
+        if (cur && !locked && cur.item.type === 'choice' && view === 'play') {
+          f1a.hold = true;
+          const id2 = cur.item.id, evs = [pressKey('1', {repeat: true}), pressKey('2', {repeat: true}), pressKey('1', {altKey: true}), pressKey('1', {ctrlKey: true}), pressKey('1', {metaKey: true})];
+          await tick(60);
+          ck1a('hold-digit', log.length === n0 && !locked && !!cur && cur.item.id === id2 && view === 'play',
+            `recs=${log.length - n0} locked=${locked} cur=${cur && cur.item.id}/${id2} dp=${evs.map(e => +e.defaultPrevented).join('')}`);
+        }
+        n++; return;
+      }
+      // 补跳以后的阶段条：答对这一阶段的最后一题、抢在自动跳之前进学习页、回来；回来时跳到下一阶段，阶段条的当前格要是新的阶段
+      if (!f1a.phase && phaseChecked && mode === 'day' && autoAdv && cur && cur.item.id === it.id && sess.cur !== phaseIdx && sess.cur !== -1) {
+        f1a.phase = true;
+        const want = sess.cur, wantName = sess.phases[want].name;
+        if (!vPrev.hidden && prevRec) click(vPrev); else openPage(pageOf(it), {id: it.id, ans: it.answer, ok: true});
+        await tick(OUT_MS + 60);
+        const inLearn = view === 'learn' && pendAdv && phaseIdx !== want;
+        click(back); await tick(OUT_MS + 160);
+        const li = curLi(), idx = [...phasesEl.children].indexOf(li);
+        ck1a('phase-after-learn', inLearn && view === 'play' && shown === 'play' && !pendAdv && phaseIdx === want && idx === want && !!li && li.firstChild.textContent === wantName && !!cur && cur.item.id !== it.id,
+          `inLearn=${inLearn} phaseIdx=${phaseIdx} idx=${idx} want=${want}(${wantName}) li=${li && li.firstChild.textContent} cur=${cur && cur.item.id}`);
+        if (!cur || cur.item.id !== it.id) { n++; return; }
       }
       if (prevChecked && !prevKeyDone.pend && mode === 'day' && autoAdv && prevRec && !vPrev.hidden && cur && cur.item.skill !== 'listening') {
         prevKeyDone.pend = true;
@@ -3428,6 +3494,7 @@ async function selfTest() {
         seen.push(it.id);
         if (it.skill === 'listening') click(playBtn);
         const wrong = wrongFirst && k === 0;
+        if (kind === 'drill' && k === 1 && !f1a.maskDrill && prevRec) await checkMaskDrill();   // 加练做到一半：这些题今天课表里都答过，在这一组里还没答，照样遮
         delete document.body.dataset.read;
         const p0 = lay.pre, q0 = lay.post;
         layPre(it);   // 知识点卡：答之前不剧透、没有去学习页的链接；答完有
@@ -4265,8 +4332,139 @@ async function selfTest() {
       ck('prev-key-listen', rLearn && rBack && pPlay && pIgnored && memSame,
         `rLearn=${rLearn} rBack=${rBack} pPlay=${pPlay} pIgn=${pIgnored} mem=${memSame} plays=${plays0}/${plays1}/${cur.plays}`);
     };
+    const backToPlay = async () => { for (let i = 0; i < 6 && view === 'learn'; i++) { click(back); await tick(OUT_MS + 120); } };
+    // 当前这题没答时点「上一题」再点返回：返回以后马上按数字键、回车、空格（做题页还藏着，退场动画那 160 毫秒），不答那道还藏着的题
+    const checkBackGap = async () => {
+      f1a.backGap = true;
+      if (RM) { fix1a['back-gap-keys'] = {ok: true, got: '减少动画时当场换屏，没有那 160 毫秒，不测'}; return; }
+      const curIt = cur.item, n0 = log.length;
+      click(vPrev); await tick(OUT_MS + 60);
+      const inLearn = view === 'learn';
+      click(back);
+      const gap = shown !== 'play';
+      pressKey('1'); pressKey('2'); pressKey('Enter'); pressKey(' ');
+      await tick(OUT_MS + 160); await backToPlay();
+      const backOk = view === 'play' && shown === 'play' && !!cur && cur.item.id === curIt.id && !locked && log.length === n0;
+      ck1a('back-gap-keys', inLearn && gap && backOk, `learn=${inLearn} gap=${gap} back=${backOk} recs=${log.length - n0} cur=${cur && cur.item.id}/${curIt.id} type=${curIt.type}`);
+    };
+    // 做到一半偷看学习页（2026-12-06）：这一组还排着、今天还没答过的题，学习页上只有题干和「答完再看」；别的照常有答案。置顶的那一题照常
+    // 该遮的：这一组还排着、今天在这一组的记录里一条都没有的（课表看不是加练的记录，加练那一组看加练的记录）。和页面的认法（wrongItems）分开算，互相对照
+    const maskWant = (pinId, inGroup = r => !Core.isDrill(r)) => { const seen = new Set(log.filter(r => r.d === today && inGroup(r)).map(r => r.item)); return new Set(queueOf(sess).filter(i => !seen.has(i.id) && i.id !== pinId).map(i => i.id)); };
+    const maskRows = want => {
+      const bad = []; let hid = 0, open = 0;
+      for (const li of learnEl.querySelectorAll('.ex')) {
+        const id = li.dataset.item, it = itemById.get(id), masked = li.classList.contains('masked');
+        if (want.has(id)) {
+          hid++;
+          const leak = it && [...it.answer].length >= 2 && !it.q.includes(it.answer) && !(it.hint || '').includes(it.answer) && li.textContent.includes(it.answer);
+          if (!masked || li.querySelector('b.a, .why, .rec, ruby') || !li.textContent.includes('答完再看') || leak) bad.push(`${id} 没遮好`);
+        } else { open++; if (masked || !li.querySelector('b.a')) bad.push(`${id} 不该遮`); }
+      }
+      return {hid, open, bad};
+    };
+    const maskWord = (w, want) => {   // 词页上方：这个词在这一组里还有没答过的题，读法、意思、例句收起；不然照常
+      const f = wordFacts(w), hide = f.list.some(i => want.has(i.id)), dl = learnEl.querySelector('.facts'), ex = learnEl.querySelector('[data-sec="ex"]'), head = learnEl.querySelector('.lhead');
+      const factsOk = !dl || (hide ? dl.classList.contains('masked') && (!f.read || !head.textContent.includes(f.read)) && (!f.mean || !head.textContent.includes(f.mean)) && dl.textContent.includes('答完再看')
+        : !dl.classList.contains('masked') && !dl.textContent.includes('答完再看'));
+      const exOk = !f.ex || (hide ? !!ex && ex.dataset.masked === '1' && !ex.querySelector('.ex-ja, [data-exzh]') : !!ex && !ex.dataset.masked && !!ex.querySelector('.ex-ja'));
+      return {hide, ok: factsOk && exOk, got: `${w} hide=${hide} facts=${factsOk} ex=${exOk}`};
+    };
+    const listIds = pg => (pg.kind === 'w' ? (wordsOf().get(pg.id) || []) : isWordPoint(pg.id) ? [] : pointItems(pg.id)).map(i => i.id);   // 学习页「题库里的题」那一节列出的题
+    // 当前这题没答时点「上一题」：上一题那一页按上面的口径遮、「刚才那一题」照常有答案；再开当前这一题所在的那一页（同样是做题时进来的），当前这一题那一行遮住
+    const checkMaskPrev = async () => {
+      f1a.maskPrev = true;
+      const pinR = prevRec, curIt = cur.item, n0 = log.length;
+      click(vPrev); await tick(OUT_MS + 60);
+      const want = maskWant(pinR.id), r1 = maskRows(want), pin = $('lPin');
+      const pinOk = view === 'learn' && !!pin && pin.dataset.item === pinR.id && !!pin.querySelector('b.a') && !pin.textContent.includes('答完再看');
+      const pg1 = learnTop(), w1 = pg1 && pg1.kind === 'w' ? maskWord(pg1.id, want) : {ok: true, got: ''};
+      openPage(pageOf(curIt), pinR); await tick(60);
+      const r2 = maskRows(want), pg2 = learnTop(), row = learnEl.querySelector(`.ex[data-item="${CSS.escape(curIt.id)}"]`);
+      const w2 = pg2.kind === 'w' ? maskWord(pg2.id, want) : {ok: true, hide: false, got: ''};
+      const curOk = want.has(curIt.id) && (row ? row.classList.contains('masked') : w2.hide);
+      fix1a.maskPage = `${pg1 && pg1.kind}:${pg1 && pg1.id} 遮 ${r1.hid} 行、照常 ${r1.open} 行；当前这题 ${curIt.id} 在 ${pg2.kind}:${pg2.id}${row ? '' : '（不在题目列表里）'}`;
+      await backToPlay();
+      const backOk = view === 'play' && shown === 'play' && !!cur && cur.item.id === curIt.id && !locked && log.length === n0;
+      ck1a('mask-prev', pinOk && r1.hid > 0 && !r1.bad.length && !r2.bad.length && curOk && w1.ok && w2.ok && backOk,
+        `pin=${pinOk} r1=${r1.hid}/${r1.open} ${r1.bad.slice(0, 3)} r2=${r2.hid}/${r2.open} ${r2.bad.slice(0, 3)} cur=${curOk} w1=${w1.got} w2=${w2.got} back=${backOk}`);
+    };
+    // 答错一题以后点「上一题」：那一题置顶照常；再开它那一页（不置顶），今天答错、等着重问的这一题照常有答案，不遮
+    const checkMaskWrong = async () => {
+      f1a.maskWrong = true;
+      const id = f1a.wrongId, n0 = log.length, curId = cur.item.id;
+      click(vPrev); await tick(OUT_MS + 60);
+      const pin = $('lPin'), want = maskWant(id), r1 = maskRows(want);
+      const pinOk = view === 'learn' && !!pin && pin.dataset.item === id && !!pin.querySelector('b.a');
+      openPage(pageOf(itemById.get(id))); await tick(60);
+      const r2 = maskRows(maskWant('')), row = learnEl.querySelector(`.ex[data-item="${CSS.escape(id)}"]`);
+      const retry = queueOf(sess).some(i => i.id === id);
+      const rowOk = !!row && !row.classList.contains('masked') && !!row.querySelector('b.a') && row.textContent.includes(itemById.get(id).answer);
+      await backToPlay();
+      ck1a('mask-wrong-open', pinOk && retry && rowOk && !r1.bad.length && !r2.bad.length && view === 'play' && !!cur && cur.item.id === curId && log.length === n0,
+        `pin=${pinOk} retry=${retry} row=${rowOk} r1=${r1.hid}/${r1.open} ${r1.bad.slice(0, 3)} r2=${r2.hid}/${r2.open} ${r2.bad.slice(0, 3)} ${id}`);
+    };
+    // 单词题没答时开它那个词的页（做题时进来）：读法、意思、例句收起，这一题那一行遮住
+    const checkMaskWord = async () => {
+      f1a.maskWord = true;
+      const it = cur.item, pg = pageOf(it), n0 = log.length;
+      openPage(pg, prevRec || undefined); await tick(OUT_MS + 60);
+      const want = maskWant(prevRec ? prevRec.id : ''), w = maskWord(pg.id, want), r = maskRows(want);
+      const row = learnEl.querySelector(`.ex[data-item="${CSS.escape(it.id)}"]`);
+      // 例句那一节：课表里的词不一定有例句，另挑一个有例句、有读法的词，把它的一道题临时排进这一组（造的，看完马上还原），看例句收起、读法不露
+      const triedToday = new Set(log.filter(r => r.d === today).map(r => r.item));
+      const wx = [...wordsOf().keys()].find(k => { const f = wordFacts(k); return f.ex && f.read && typeof f.ex.furigana === 'string' && f.ex.furigana.includes(f.read) && !f.list.some(i => triedToday.has(i.id)); });
+      let exOk = 'no-word';
+      if (wx && view === 'learn') {
+        const keep = sess, add = wordsOf().get(wx)[0];
+        try {
+          sess = Object.assign({}, sess, {phases: sess.phases.map((p, i) => (i === sess.cur ? Object.assign({}, p, {queue: [add].concat(p.queue)}) : p)), wrongItems: (sess.wrongItems || []).filter(id => id !== add.id)});
+          openPage({kind: 'w', id: wx}); await tick(60);
+          const wm = maskWord(wx, maskWant('')), lead = learnEl.querySelector('.lhead').textContent + (learnEl.querySelector('[data-sec="ex"]') || {}).textContent;
+          exOk = wm.ok && wm.hide && !!wordFacts(wx).ex && !lead.includes(wordFacts(wx).read) && !learnEl.querySelector('.lhead ruby, [data-sec="ex"] .ex-ja, [data-sec="ex"] ruby') ? 'ok' : `bad ${wm.got}`;
+        } finally { sess = keep; }
+      }
+      await backToPlay();
+      ck1a('mask-word', view === 'play' && w.hide && w.ok && !!row && row.classList.contains('masked') && !r.bad.length && exOk === 'ok' && !!cur && cur.item.id === it.id && log.length === n0,
+        `${w.got} row=${row && row.className} ${r.bad.slice(0, 3)} 例句（造的 ${wx}）=${exOk}`);
+    };
+    // 加练做到一半点「上一题」、再开当前这一题那一页：按加练这一组的记录算该遮的（今天课表里答过的不算），当前这一题遮住
+    const checkMaskDrill = async () => {
+      f1a.maskDrill = true;
+      const pinR = prevRec, curIt = cur.item, n0 = log.length, inDrillRec = r => Core.isDrill(r);
+      openPrev(); await tick(OUT_MS + 60);
+      const want = maskWant(pinR.id, inDrillRec), r1 = maskRows(want);
+      const pinOk = view === 'learn' && !!$('lPin') && $('lPin').dataset.item === pinR.id && !!$('lPin').querySelector('b.a');
+      const doneToday = log.some(r => r.d === today && !Core.isDrill(r) && r.item === curIt.id);
+      openPage(pageOf(curIt), pinR); await tick(60);
+      const r2 = maskRows(want), pg = learnTop(), row = learnEl.querySelector(`.ex[data-item="${CSS.escape(curIt.id)}"]`);
+      const w = pg.kind === 'w' ? maskWord(pg.id, want) : {ok: true, hide: false, got: ''};
+      const curOk = want.has(curIt.id) && (row ? row.classList.contains('masked') : w.hide);
+      await backToPlay();
+      ck1a('mask-drill', mode === 'drill' && pinOk && curOk && w.ok && !r1.bad.length && !r2.bad.length && view === 'play' && !!cur && cur.item.id === curIt.id && !locked && log.length === n0,
+        `mode=${mode} pin=${pinOk} cur=${curOk} 课表里答过=${doneToday} r1=${r1.hid}/${r1.open} ${r1.bad.slice(0, 3)} r2=${r2.hid}/${r2.open} ${r2.bad.slice(0, 3)} ${w.got} ${curIt.id}`);
+    };
+    // 单按 Shift、Ctrl、Alt、Meta、CapsLock：横幅不收、按键不拦；别的键照旧收起横幅
+    const checkModKeys = () => {
+      f1a.mod = true;
+      fire({t: '测试', ja: '', acc: 'hot', short: true, silent: true});
+      const t0 = bTimers.length, evs = ['Shift', 'Control', 'Alt', 'Meta', 'CapsLock'].map(k => pressKey(k));
+      const kept = t0 > 0 && bTimers.length === t0;
+      pressKey('x');
+      const gone = bTimers.length === 0;
+      ck1a('mod-keys', kept && gone && evs.every(e => !e.defaultPrevented) && !!cur && !locked, `timers=${t0}/${bTimers.length} kept=${kept} gone=${gone}`);
+    };
     const run2 = async () => {
       while (cur && n < 2000) {
+        if (!f1a.mod && prevChecked && mode === 'day' && cur && !locked) checkModKeys();
+        // 挑上一题那一页上正好有还没答的题的时候
+        if (!f1a.maskPrev && prevChecked && mode === 'day' && cur && !locked && prevRec && !vPrev.hidden && cur.item.skill !== 'listening' && itemById.has(prevRec.id) &&
+          listIds(pageOf(itemById.get(prevRec.id))).some(id => maskWant(prevRec.id).has(id))) await checkMaskPrev();
+        if (!f1a.maskWrong && f1a.wrongId && mode === 'day' && cur && !locked && prevRec && prevRec.id === f1a.wrongId && cur.item.skill !== 'listening') {
+          await waitPrev();
+          if (!vPrev.hidden && queueOf(sess).some(i => i.id === f1a.wrongId)) await checkMaskWrong(); else f1a.wrongId = '';
+        }
+        if (!f1a.maskWord && mode === 'day' && cur && !locked && cur.item.skill === 'vocab' && pageOf(cur.item).kind === 'w' && (f => f.read || f.mean || f.ex)(wordFacts(pageOf(cur.item).id))) await checkMaskWord();
+        if (!f1a.backGap && prevChecked && mode === 'day' && cur && !locked && cur.item.type === 'choice' && cur.item.skill !== 'listening' && prevRec && !vPrev.hidden) await checkBackGap();
         if (!phaseChecked && sess.cur !== lastCur && mode === 'day') await checkPhase();
         lastCur = sess.cur;
         if (!prevKeyDone.listen && mode === 'day' && cur && !locked && cur.item.skill === 'listening' && prevRec && !vPrev.hidden) await checkListenKey();
@@ -5725,6 +5923,9 @@ async function selfTest() {
         }
       }
     }
+    // 这几项每天的课表都碰得到，没跑到算不过；阶段条、答错重问、单词页、加练那几项要看课表凑不凑得出那种时刻，没碰到只记下来（fix1a.notRun），不算不过
+    ck1a('fix1a-ran', f1a.hold && f1a.backGap && f1a.maskPrev && f1a.mod && f1a.inRepeat, JSON.stringify(f1a));
+    fix1a.notRun = ['phase', 'maskWrong', 'maskWord', 'maskDrill'].filter(k => !f1a[k]);
     ck('prev-key-ran', prevKeyDone.none && prevKeyDone.main && prevKeyDone.input && prevKeyDone.readonly && prevKeyDone.readonlyEdit && prevKeyDone.readonlyListen && prevKeyDone.pend && prevKeyDone.listen && prevKeyDone.mapLearn, JSON.stringify(prevKeyDone));
     // 知识点卡在 runGroup 那几组里也查过（加练、自选、专注排在上面 layout 那一项之后，要在这里再看一次）
     out.layoutGroups = {pre: lay.gPre, post: lay.gPost, clinic: {pre: lay.cPre, post: lay.cPost, pos: lay.cPos.map(o => o.ok)}, bad: lay.bad.slice(0, 8)};
