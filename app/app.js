@@ -2719,11 +2719,26 @@ function syncRefresh(after = false) {
   if (!syncOn(syncSt) || Date.now() - syncAt < 1500) return;
   syncAt = Date.now(); clearTimeout(syncT);
   fetch('/api/sync').then(r => (r.ok ? r.json() : null)).then(j => {
-    if (!syncOn(j)) return;
+    if (!syncOn(j)) return syncStop();              // 问不到（服务关了、回的不对）：不留在「正在同步」
     if (after || syncFollow) return syncAfter(j);   // 回主界面时的普通一问清掉了 syncAfter 排的那一下：问到的照样按 syncAfter 走
     syncSt = j; renderSync();
-    if (j.busy && view === 'home') syncT = setTimeout(() => { syncAt = 0; syncRefresh(); }, 2000);
-  }).catch(() => {});
+    if (j.busy) syncLater(false);
+  }).catch(() => syncStop());
+}
+// 服务还在忙：只在主界面上过 2 秒再问；不在主界面（排的时候、到点的时候）就停（2026-12-06 补修二）
+function syncLater(after) {
+  clearTimeout(syncT);
+  if (view !== 'home') return syncStop(true);
+  syncT = setTimeout(() => { if (view !== 'home') return syncStop(true); syncAt = 0; syncRefresh(after); }, 2000);
+}
+// 不再接着问了（离开了主界面、问不到一次）：那一行不留「正在同步」，登录、现在同步跟着的那一轮也算完了（之后照普通那一问走、不刷新页面）。
+// 服务卡住时带的 warn 照旧显示、标红。left：是因为离开了主界面才停的，syncAt 归零，回到主界面时那一问照常去问（问到还在忙再接着问）；
+// 问不到的那一种不归零，照旧隔 1.5 秒以上才再问
+function syncStop(left = false) {
+  clearTimeout(syncT); syncFollow = false;
+  if (left) syncAt = 0;
+  if (syncSt && syncSt.busy) syncSt = {...syncSt, busy: false};
+  renderSync();
 }
 function syncShowForm(open) {
   syncForm.hidden = !open; syncLine.setAttribute('aria-expanded', String(open));
@@ -2736,7 +2751,7 @@ let syncFollow = false;   // 登录、现在同步以后服务还在忙：这一
 function syncAfter(s) {
   if (syncOn(s)) syncSt = s;
   renderSync();
-  if (s && s.busy) { syncFollow = true; clearTimeout(syncT); syncT = setTimeout(() => { syncAt = 0; syncRefresh(true); }, 2000); return; }
+  if (s && s.busy) { syncFollow = true; return syncLater(true); }   // 不在主界面时 syncLater 当场就停
   syncFollow = false;
   if (s && s.pulled > 0 && !pending.length && view === 'home') syncReload();
 }
@@ -3662,7 +3677,7 @@ async function selfTest() {
     // 2026-12-06 1b 补修二的几项：结果另外记在 out.fix2（每一项也照常进 fails）
     const fix2 = out.fix2 = {};
     const ck2 = (name, ok, got) => { fix2[name] = {ok: !!ok, got: String(got === undefined ? '' : got).slice(0, 300)}; ck(name, ok, got); };
-    const f2 = {home: false, steps: false, card: false, mask: false};
+    const f2 = {home: false, steps: false, card: false, mask: false, syncLeave: false, syncFail: false};
     // 带 Alt、Ctrl、Win 的回车和空格各按一下：都不该拦（defaultPrevented 是假）
     const modKeys = target => [{altKey: true}, {ctrlKey: true}, {metaKey: true}].flatMap(o => ['Enter', ' '].map(k => pressKey(k, o, target)));
     {   // 第 2 条：现在的题库一道都不滤掉；写坏的几种都滤掉，出处不是字符串时题号那一格不写 undefined
@@ -3718,6 +3733,50 @@ async function selfTest() {
         await tick(2300);
         ck1b('sync-busy-race', asked === 1 && reloads === 1 && !syncFollow, `普通一问问了 ${asked} 次，之后刷新 ${reloads} 次，还跟着=${syncFollow}`);
       } finally { window.fetch = real; syncReload = keepReload; clearTimeout(syncT); syncFollow = false; syncSt = keepSt; syncAt = 0; syncEmail.value = ''; renderSync(); }
+    }
+    {   // 补修二第 4 条：服务还在忙时只在主界面上接着问；离开主界面就停，回来照普通那一问问一次；问不到一次也不留在「正在同步」
+      const now = Date.now(), base = {on: true, login: true, email: 't@example.invalid', last: now - 60000};
+      const keepSt = syncSt, keepReload = syncReload, real = window.fetch;
+      let reloads = 0, asked = 0, how = 'busy';   // how：busy 回还在忙，done 回同步完了（拉到 3 条），fail 回 500
+      syncReload = () => { reloads++; };
+      window.fetch = (u, o) => {
+        if (!String(u).endsWith('/api/sync') || (o && o.method)) return real(u, o);
+        asked++;
+        if (how === 'fail') return Promise.resolve(new Response('{}', {status: 500, headers: {'Content-Type': 'application/json'}}));
+        return Promise.resolve(new Response(JSON.stringify({...base, busy: how === 'busy', last: Date.now(), pulled: 3}), {headers: {'Content-Type': 'application/json'}}));
+      };
+      const busyLine = () => !syncBox.hidden && syncLine.textContent.includes('正在同步');
+      const toMap = async () => { click(eMap); await tick(OUT_MS + 60); };
+      const toHome = async () => { press('Escape'); await tick(OUT_MS + 160); };
+      try {
+        for (const kind of ['after', 'plain']) {   // 登录、现在同步跟着的那一轮；回主界面时普通那一问问到还在忙
+          clearTimeout(syncT); syncFollow = false; syncAt = 0; asked = 0; reloads = 0; how = 'busy';
+          if (kind === 'after') syncAfter({...base, busy: true, pulled: 3});
+          else { syncSt = {...base, busy: false}; syncRefresh(); await tick(60); }
+          const shownBusy = busyLine(), asked0 = asked;
+          if (kind === 'plain') f2.syncLeave = true;
+          await toMap();
+          await tick(2300);   // 到点的时候不在主界面：不问
+          const away = {asked: asked - asked0, follow: syncFollow, busy: !!(syncSt && syncSt.busy), view};
+          how = 'done';
+          await toHome();     // 回到主界面：照普通那一问问一次，同步完了不刷新页面
+          await tick(60);
+          ck2(`sync-leave-home-${kind}`, shownBusy && view === 'home' && away.view === 'map' && away.asked === 0 && !away.follow && !away.busy && asked - asked0 === 1 && !busyLine() && !syncFollow && reloads === 0,
+            `离开前「正在同步」=${shownBusy}；不在主界面时问了 ${away.asked} 次、还跟着=${away.follow}、忙=${away.busy}；回来以后一共问了 ${asked - asked0} 次、那一行「${syncLine.textContent}」、刷新 ${reloads} 次`);
+        }
+        {   // 在主界面上问不到一次：那一行不写「正在同步」，也不再接着问
+          clearTimeout(syncT); syncFollow = false; syncAt = 0; asked = 0; reloads = 0; how = 'fail';
+          f2.syncFail = true;
+          syncAfter({...base, busy: true, pulled: 3});
+          const shownBusy = busyLine();
+          await tick(2300);
+          const a1 = asked, line1 = syncLine.textContent;
+          await tick(2300);
+          syncSt = {...base, busy: true}; syncAt = 0; syncRefresh(); await tick(60);   // 普通那一问也一样
+          ck2('sync-fail-clears', shownBusy && a1 === 1 && asked === 2 && !line1.includes('正在同步') && !busyLine() && !syncFollow && reloads === 0 && view === 'home',
+            `问不到之前「正在同步」=${shownBusy}；跟着那一轮问了 ${a1} 次、那一行「${line1}」；之后一共问了 ${asked} 次、那一行「${syncLine.textContent}」、刷新 ${reloads} 次`);
+        }
+      } finally { window.fetch = real; syncReload = keepReload; clearTimeout(syncT); syncFollow = false; syncSt = keepSt; syncAt = 0; renderSync(); }
     }
     {   // 第 4 条：讲解的表格里有一格写坏了（数字、空的）、see 写成字符串，当作没有讲解，学习页照样打得开
       const p = content.points.find(x => x.learn && x.learn.rule && !isWordPoint(x.id) && !pageOnly(x.id));
