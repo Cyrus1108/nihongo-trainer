@@ -331,12 +331,13 @@ _CONFIG_GOOD = {}   # 这个进程里每个 config.json 上一次读成功的那
 
 
 def read_config(errors=None, need=False) -> dict:
-    """读 config.json，和默认设置合起来。没有这个文件就全用默认的（照旧）。
+    """读 config.json，和默认设置合起来。从没读成功过、又没有这个文件，就全用默认的（照旧）。
     读不了时：这个进程里读成功过，就接着用上次那一份，errors 里说一句；从没读成功过，need 为真（给页面出课表）就抛 ConfigUnreadable
-    （接口回 503，不拿默认设置排课表），need 为假（启动时取备份位置这些）照旧用默认的、errors 里说一句。"""
+    （接口回 503，不拿默认设置排课表），need 为假（启动时取备份位置这些）照旧用默认的、errors 里说一句。
+    读成功过以后文件整个不见了（被删、被改名、编辑器先删后建），和写坏了一样算读不了：不悄悄换成默认的（每天的题量、开关都不一样）"""
     config = dict(DEFAULT_CONFIG)
     key = str(CONFIG)
-    if CONFIG.exists():
+    if CONFIG.exists() or key in _CONFIG_GOOD:   # 读成功过的不看在不在：不在就由下面读的时候抛「文件不在」
         try:
             got = read_json(CONFIG)
             if not isinstance(got, dict):
@@ -515,17 +516,24 @@ def file_hash(path: Path) -> str:
     return h.hexdigest()
 
 
-def copy_synced(src: Path, dst: Path) -> None:
-    """复制一份并刷到盘上（flush 加 fsync）。改名之前要这样：没刷盘就改名，断电后可能留下长度对、内容是零的文件。"""
+def copy_synced(src: Path, dst: Path, must_sync: bool = True) -> None:
+    """复制一份并刷到盘上（flush 加 fsync）。改名之前要这样：没刷盘就改名，断电后可能留下长度对、内容是零的文件。
+    must_sync 为假（网盘那份）：只有 fsync 抛的 OSError 不算失败，写入和 flush 出错照旧抛。"""
     with src.open("rb") as a, dst.open("wb") as b:
         shutil.copyfileobj(a, b, 1 << 20)
         b.flush()
-        os.fsync(b.fileno())
+        try:
+            os.fsync(b.fileno())
+        except OSError:
+            if must_sync:
+                raise
 
 
 def mirror_copy(src: Path, dst: Path) -> None:
-    """往网盘文件夹放一份（后台线程里跑；网盘卡住时会很久）。单独一个函数，测试拿慢的换掉它。"""
-    copy_synced(src, dst)
+    """往网盘文件夹放一份（后台线程里跑；网盘卡住时会很久）。单独一个函数，测试拿慢的换掉它。
+    网盘的盘（Google Drive 桌面版挂出来的 G 盘）可能不支持 fsync：抛错时照样改名，不然网盘那份从此更新不了。
+    它只是第二份，本机那份照旧刷不到盘就算失败"""
+    copy_synced(src, dst, must_sync=False)
 
 
 def continues(src: Path, old: Path) -> bool:
@@ -677,7 +685,9 @@ class Backup:
             kept = newest.name
             if newest.name == f"reviews-{today}.jsonl":   # 坏的正好是今天的文件名：先改名留着（改了名就不算备份，不进「留 14 份」），再做今天的
                 kept = self.set_aside(newest)
-            note = f"最新一份备份（{newest.name}）坏了，记录本身没问题。坏的那一份没删（{kept}），今天的备份照常做了。"
+            # 第二新的对得上只证明记录的前半截没变（后半截被改坏也走到这里），所以只说对得上的那一段，不说「记录本身没问题」
+            note = (f"最新一份备份（{newest.name}）坏了。记录和再前一份备份（{second.name}）对得上。"
+                    f"坏的那一份没删（{kept}），今天的备份照常做了。")
         self.dest.mkdir(parents=True, exist_ok=True)
         target = self.dest / f"reviews-{today}.jsonl"
         tmp = self.dest / f"reviews-{today}.jsonl.tmp"
@@ -2029,7 +2039,7 @@ class Sync:
                 return None
             ec = body_code(raw)
             if ec in ("invalid_credentials", "invalid_grant"):
-                return "邮箱或口令不对"
+                return "邮箱或密码不对"
             if ec == "email_not_confirmed":
                 return "这个邮箱还没确认"
             return self.scrub(f"登录不上：后端回了 {code}" + (f"（{body_msg(raw)}）" if body_msg(raw) else ""))
@@ -2431,7 +2441,7 @@ def make_handler(progress: Path, test_mode: bool = False, backup=None, private=N
                         if not (isinstance(email, str) and 3 <= len(email.strip()) <= 254 and "@" in email and not any(ord(c) < 32 for c in email)):
                             raise ValueError("邮箱不对")
                         if not (isinstance(password, str) and 0 < len(password) <= 1024):
-                            raise ValueError("口令不对")
+                            raise ValueError("密码不对")
                 else:
                     rec = clean_review(body) if what == "review" else clean_flag(body)
             except (ValueError, RecursionError) as e:
@@ -2513,14 +2523,15 @@ def serving_same(port: int, progress: Path) -> bool:
     return probe_same(port, progress) is not None
 
 
-def probe_same(port: int, progress: Path):
+def probe_same(port: int, progress: Path, wait: float = 10, paths=("/api/whoami", "/api/state")):
     """这个端口上是不是已经有本训练台的服务、读写的就是这个进度文件夹。先问只回文件夹位置的 /api/whoami；
-    对方是旧版、没有这个接口（404）才退回问 /api/state（它会顺手同步一轮、备份一次、交回整份记录）。10 秒没回答就当不是。"""
+    对方是旧版、没有这个接口（404）才退回问 /api/state（它会顺手同步一轮、备份一次、交回整份记录）。wait 秒没回答就当不是。
+    paths 只给 /api/whoami 时不退回。"""
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     got, version, build = None, None, None
-    for path in ("/api/whoami", "/api/state"):
+    for path in paths:
         try:
-            with opener.open(f"http://127.0.0.1:{port}{path}", timeout=10) as r:
+            with opener.open(f"http://127.0.0.1:{port}{path}", timeout=wait) as r:
                 j = json.loads(r.read(64 * 1024 * 1024).decode("utf-8"))
             got = j.get("progressDir")
             v = j.get("version") if path == "/api/whoami" else None
@@ -2539,6 +2550,44 @@ def probe_same(port: int, progress: Path):
     except OSError:
         return None
     return {"version": version, "build": build} if same else None   # version、build 是 None：对方是旧版（没有 /api/whoami 或不报）
+
+
+FIND_WAIT = 5   # 拿不到 server.lock 以后挨个问端口：每个最多等几秒（没人听的端口马上就被拒，等不到这么久）
+
+
+def find_same(ports, progress: Path):
+    """拿不到 server.lock 时用：同一个进度文件夹的服务开在哪个端口。返回 (端口, {version, build})，找不到返回 (None, None)。
+    只问 /api/whoami（它回 progressDir，照它认），不退回问 /api/state（会让对方同步一轮、备份一次）：
+    拿着 server.lock 的一定是认得 /api/whoami 的新代码。
+    十个端口同时问：Windows 上连一个没人听的本机端口要两秒左右才被拒，一个一个问要等二十秒。几个都对上时取最小的端口"""
+    ports = list(ports)
+    found = [None] * len(ports)
+
+    def ask(i):
+        found[i] = probe_same(ports[i], progress, wait=FIND_WAIT, paths=("/api/whoami",))
+    threads = [threading.Thread(target=ask, args=(i,), name=f"找服务 {p}", daemon=True) for i, p in enumerate(ports)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(FIND_WAIT + 2)
+    for port, info in zip(ports, found):
+        if info is not None:
+            return port, info
+    return None, None
+
+
+def open_running(port: int, info: dict, progress: Path, no_open: bool) -> None:
+    """同一个进度文件夹的服务已经开在 port 上：说一句、照实说它是不是这一份代码、替他打开那一页。不再起第二个。"""
+    url = f"http://127.0.0.1:{port}/"
+    print(f"训练台已经开着  {url}（进度记录在 {progress}），不再起第二个，直接打开它。这个窗口可以关掉。", flush=True)
+    if info["version"] is None or info["version"] < SERVER_VERSION or info["build"] != SERVER_BUILD:
+        # 他多半是想换上新改的代码才双击的：照实说开着的不是这一份，要他自己关；不替他关别人的进程
+        print(f"注意        开着的服务跑的不是这一份 server.py（开着的：版本 {info['version'] if info['version'] is not None else '不知道'}、"
+              f"代码 {info['build'] or '不知道'}；这一份：版本 {SERVER_VERSION}、代码 {SERVER_BUILD}），多半是改之前的旧版本，新改的还没生效。"
+              f"要换上这一份：先关掉开着的那个黑窗口，再双击「启动.bat」。这次先打开开着的那一页。", flush=True)
+    if not no_open:
+        open_page(url, read_config().get("browser"))   # 只读一下用哪个浏览器；读不了就是默认的
+        time.sleep(1)
 
 
 SERVER_LOCK = "server.lock"
@@ -2617,16 +2666,7 @@ def main():
             # 第二个服务会把浏览器开到下一个端口，他在那一页上答的题，同步要等另一个服务关掉才做（2026-11-15 真的遇到了）
             info = probe_same(port, progress)
             if info is not None:
-                url = f"http://127.0.0.1:{port}/"
-                print(f"训练台已经开着  {url}（进度记录在 {progress}），不再起第二个，直接打开它。这个窗口可以关掉。", flush=True)
-                if info["version"] is None or info["version"] < SERVER_VERSION or info["build"] != SERVER_BUILD:
-                    # 他多半是想换上新改的代码才双击的：照实说开着的不是这一份，要他自己关；不替他关别人的进程
-                    print(f"注意        开着的服务跑的不是这一份 server.py（开着的：版本 {info['version'] if info['version'] is not None else '不知道'}、"
-                          f"代码 {info['build'] or '不知道'}；这一份：版本 {SERVER_VERSION}、代码 {SERVER_BUILD}），多半是改之前的旧版本，新改的还没生效。"
-                          f"要换上这一份：先关掉开着的那个黑窗口，再双击「启动.bat」。这次先打开开着的那一页。", flush=True)
-                if not args.no_open:
-                    open_page(url, read_config().get("browser"))   # 只读一下用哪个浏览器；读不了就是默认的
-                    time.sleep(1)
+                open_running(port, info, progress, args.no_open)
                 return 0
             continue
     if httpd is None:
@@ -2637,7 +2677,15 @@ def main():
         httpd.server_close()
         kind, why = locked
         if kind == "busy":
-            print(f"不启动      这个进度文件夹已经有一个服务开着（可能在别的端口），先关掉它。进度文件夹：{progress}", flush=True)
+            # 开着的那个不在上面探测过的端口上（比如 8765 当时被别的程序占着，它落在 8766；或者它刚起、还没开始答）：
+            # 挨个问一遍这十个端口，找到同一个进度文件夹的就打开它那一页
+            ports = range(args.port, args.port + 10)
+            port, info = find_same(ports, progress)
+            if port is not None:
+                open_running(port, info, progress, args.no_open)
+                return 0
+            print(f"不启动      这个进度文件夹已经有一个服务开着，但没找到它在哪个端口（问过 {ports[0]} 到 {ports[-1]}）。"
+                  f"先关掉开着的那个黑窗口，再双击「启动.bat」。进度文件夹：{progress}", flush=True)
         else:
             print(f"不启动      进度文件夹里的 {SERVER_LOCK} 打不开（{why}），认不出是不是已经有一个服务开着。进度文件夹：{progress}", flush=True)
         return 3

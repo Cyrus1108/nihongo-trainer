@@ -563,8 +563,10 @@ def sync_tests(check):
         check("同步：有 sync.json、没登录：on 是真、login 是假，一个请求都不发", st["on"] and not st["login"] and not st["needLogin"] and fake.count() == 0)
         bad = keep(a.login(EMAIL, "wrong-fake-pass"))
         cfg = json.loads((a.data / "sync.json").read_text(encoding="utf-8"))
-        check("同步：口令错：说「邮箱或口令不对」，sync.json 里没有令牌，状态还是没登录",
-              bad["ok"] is False and bad["error"] == "邮箱或口令不对" and "refresh" not in cfg and not bad["sync"]["login"])
+        empty = a.req("POST", "/api/sync/login", {"email": EMAIL, "password": ""})   # 页面的输入框写「密码」：服务回的话也写「密码」
+        check(f"同步：密码错：说「邮箱或密码不对」，sync.json 里没有令牌，状态还是没登录；密码是空的回 400「密码不对」（{empty}）",
+              bad["ok"] is False and bad["error"] == "邮箱或密码不对" and "refresh" not in cfg and not bad["sync"]["login"]
+              and empty == (400, {"error": "记录格式不对：密码不对"}))
         good = keep(a.login(EMAIL, PASSWORD))
         cfg = json.loads((a.data / "sync.json").read_text(encoding="utf-8"))
         check("同步：登录成功：sync.json 存着续期令牌、user、邮箱，不存口令和访问令牌；状态说已登录",
@@ -845,12 +847,15 @@ def sync_tests(check):
         keep(t1.login(EMAIL, PASSWORD))
         t1.answer("two-from-1")
         st1 = keep(t1.now())
-        r_two = subprocess.run([sys.executable, str(ROOT / "server.py"), "--port", str(free_port()), "--data", str(t1.data), "--no-open"],
-                               capture_output=True, timeout=60, env={**__import__("os").environ, "PYTHONIOENCODING": "utf-8"})
+        far = free_port()
+        while far <= t1.port <= far + 9:   # 补修第五条起，开着的那个在它问的十个端口里就会被找到、退出码 0：这里要的是找不到的那一种
+            far = free_port()
+        r_two = subprocess.run([sys.executable, str(ROOT / "server.py"), "--port", str(far), "--data", str(t1.data), "--no-open"],
+                               capture_output=True, timeout=120, env={**__import__("os").environ, "PYTHONIOENCODING": "utf-8"})
         out_two = r_two.stdout.decode("utf-8", "replace")
         shown.append(out_two)
         check(f"同步（复核 3，第 4 批第 7 条改）：同一个 --data、别的端口上起第二个服务：它不启动（退出码 {r_two.returncode}），说这个文件夹已经有一个服务开着；第一个照常同步",
-              r_two.returncode not in (0, None) and "这个进度文件夹已经有一个服务开着（可能在别的端口），先关掉它" in out_two and "训练台地址" not in out_two
+              r_two.returncode == 3 and "这个进度文件夹已经有一个服务开着，但没找到它在哪个端口" in out_two and "训练台地址" not in out_two
               and st1["error"] is None and any(r["rec"]["item"] == "two-from-1" for r in fake.visible("sync_reviews", uid)))
         shown.append(t1.stop())   # 先起的被杀（进程没了，锁跟着没了）
         t2 = Svc(t1.data)          # 马上在同一个文件夹上再起：起得来
@@ -2381,8 +2386,10 @@ def backup_b4_tests(check):
         bk = server.Backup(prog, dest)
         bk.ensure("2026-11-14")
         err = bk.status["error"] or ""
-        check(f"备份：最新一份坏了、第二新的对得上：提示说是那份备份坏了、记录本身没问题，今天照常备份，坏的那份不删（{err}）",
-              "reviews-2026-11-13.jsonl" in err and "坏了" in err and "记录本身没问题" in err and "对不上" not in err
+        # 补修第四条：第二新的对得上只证明记录的前半截没变，所以不说「记录本身没问题」，只说记录和再前一份备份对得上
+        check(f"备份：最新一份坏了、第二新的对得上：提示说那份备份坏了、记录和再前一份备份（点名）对得上，不说「记录本身没问题」，今天照常备份，坏的那份不删（{err}）",
+              "最新一份备份（reviews-2026-11-13.jsonl）坏了。" in err and "记录和再前一份备份（reviews-2026-11-12.jsonl）对得上。" in err
+              and "没问题" not in err and "对不上" not in err and "可能" not in err
               and (dest / "reviews-2026-11-14.jsonl").read_bytes() == log.read_bytes() and (dest / "reviews-2026-11-13.jsonl").read_bytes() == b"\0" * 16
               and bk.status["last"] == "2026-11-14")
 
@@ -2438,6 +2445,111 @@ def backup_b4_tests(check):
         tmp.cleanup()
 
 
+def mirror_fsync_tests(check):
+    """第 4 批补修第一条：网盘那份（Google Drive 桌面版挂出来的盘可能不支持 fsync）的 fsync 抛 OSError 时照样改名、不算失败；
+    本机那份 fsync 抛错照旧算失败。一律用临时文件夹，fsync 在测试进程里换成会抛错的假函数，不碰真的 G 盘。"""
+    import os
+    tmp = tempfile.TemporaryDirectory()
+    base = Path(tmp.name)
+    real_fsync = os.fsync
+    calls = []
+
+    def mirror_fails(fd):   # 网盘那份在名叫「网盘备份」的后台线程里复制：只在那条线程里抛
+        if threading.current_thread().name == "网盘备份":
+            calls.append("mirror")
+            raise OSError(22, "Invalid argument")
+        calls.append("local")
+        return real_fsync(fd)
+
+    def always_fails(fd):
+        calls.append("fail")
+        raise OSError(22, "Invalid argument")
+    try:
+        prog, dest, drive = base / "p1", base / "b1", base / "drive1"
+        prog.mkdir(); drive.mkdir()
+        mirror = drive / "m"
+        log = prog / "reviews.jsonl"
+        log.write_bytes(b'{"a":1}\n{"a":2}\n')
+        os.fsync = mirror_fails
+        try:
+            bk = server.Backup(prog, dest, mirror)
+            bk.ensure("2026-11-14")
+            done = bk.wait_mirror()   # 线程做完再把 fsync 换回来
+        finally:
+            os.fsync = real_fsync
+        target = mirror / "reviews-2026-11-14.jsonl"
+        check(f"网盘那份的 fsync 抛 OSError：照样改名成正式的那份，内容和本机备份一样，不算失败（mirrorError 是 {bk.status['mirrorError']!r}，fsync 调用 {calls}）",
+              done and calls.count("mirror") == 1 and "local" in calls and target.is_file() and target.read_bytes() == log.read_bytes()
+              and (dest / "reviews-2026-11-14.jsonl").read_bytes() == log.read_bytes() and bk.status["mirrorError"] is None
+              and bk.status["mirrorLast"] == "2026-11-14" and bk.status["error"] is None and not list(mirror.glob("*.tmp")))
+        calls.clear()
+        os.fsync = always_fails
+        try:
+            try:
+                server.mirror_copy(log, base / "direct.tmp")
+                direct = None
+            except OSError as e:
+                direct = e
+        finally:
+            os.fsync = real_fsync
+        check(f"mirror_copy 本身：fsync 抛错时不抛出，文件照样写全（{direct!r}）",
+              direct is None and calls == ["fail"] and (base / "direct.tmp").read_bytes() == log.read_bytes())
+
+        # 本机那份的 fsync 抛错：照旧算失败（不改名、当天隔一段再试），网盘那份也不放
+        prog, dest, drive = base / "p2", base / "b2", base / "drive2"
+        prog.mkdir(); drive.mkdir()
+        mirror = drive / "m"
+        (prog / "reviews.jsonl").write_bytes(b'{"a":1}\n')
+        calls.clear()
+        os.fsync = always_fails
+        try:
+            bk = server.Backup(prog, dest, mirror)
+            bk.ensure("2026-11-14")
+            bk.wait_mirror()
+        finally:
+            os.fsync = real_fsync
+        err = bk.status["error"] or ""
+        check(f"本机那份的 fsync 抛 OSError：照旧算失败，没有今天的备份，当天隔一段再试，网盘那份不放（{err}）",
+              err.startswith("进度备份失败") and calls == ["fail"] and not (dest / "reviews-2026-11-14.jsonl").exists()
+              and bk.day is None and bk.retry_at > 0 and not mirror.exists())
+    finally:
+        os.fsync = real_fsync
+        tmp.cleanup()
+
+
+def config_gone_tests(check):
+    """第 4 批补修第二条：config.json 这个进程里读成功过、后来整个不见了（被删、被改名、编辑器先删后建）：
+    和写坏了一样，接着用上一份、errors 里说一句，不悄悄换成默认设置。从没读成功过、文件又不在：照旧用默认的、不提示。"""
+    tmp = tempfile.TemporaryDirectory()
+    base = Path(tmp.name)
+    cdir, prog = base / "content", base / "p"
+    cdir.mkdir(); prog.mkdir()
+    (cdir / "b.json").write_text('{"items": []}', encoding="utf-8")
+    old = server.CONTENT, server.CONFIG
+    try:
+        server.CONTENT = cdir
+        server.CONFIG = cfg = base / "gone" / "config.json"
+        cfg.parent.mkdir()
+        cfg.write_bytes(b'{"newPerDay": 44, "engine": {"weak": true}}')
+        st1 = server.load_state(prog)
+        cfg.unlink()
+        st2 = server.load_state(prog)
+        msg = [e for e in st2["errors"] if "config.json" in e]
+        check(f"config.json 读成功过、后来整个不见了：接着用上一份（不是默认的），errors 里说「现在读不了（文件不在），先用 时分 读到的那一份」（{msg}）",
+              st1["config"]["newPerDay"] == 44 and st2["config"]["newPerDay"] == 44 and st2["config"]["engine"] == {"weak": True}
+              and len(msg) == 1 and re.fullmatch(r"config\.json 现在读不了（文件不在），先用 \d\d:\d\d 读到的那一份", msg[0]) is not None)
+        cfg.write_bytes(b'{"newPerDay": 45}')
+        st3 = server.load_state(prog)
+        check("config.json 又放回来了：不再提示，用放回来的", st3["config"]["newPerDay"] == 45 and not any("config.json" in e for e in st3["errors"]))
+        server.CONFIG = never = base / "never" / "config.json"   # 这个进程里从没读成功过的另一个位置
+        st4 = server.load_state(prog)
+        check("从没读成功过、文件又不在：照旧全用默认设置，不提示", not never.exists()
+              and st4["config"]["newPerDay"] == server.DEFAULT_CONFIG["newPerDay"] and not any("config.json" in e for e in st4["errors"]))
+    finally:
+        server.CONTENT, server.CONFIG = old
+        tmp.cleanup()
+
+
 def clip_index_tests(check):
     """第 4 批第 5 条（B-server-7）：听力录音的登记表读不了、解析不了时，errors 里说一句（哪个文件、什么错），录音照旧当没有。"""
     real_dir = server.CLIP_DIR
@@ -2484,12 +2596,15 @@ def folder_lock_tests(check):
         data.mkdir()
         a = Svc(data)
         bk = base / "b-backup"
-        r = subprocess.run([sys.executable, str(ROOT / "server.py"), "--port", str(free_port()), "--data", str(data), "--no-open", "--backup", str(bk)],
-                           capture_output=True, timeout=60, env=env)
+        far = free_port()
+        while far <= a.port <= far + 9:   # 开着的那个不在新起的这个会去问的十个端口里（在的话会找到它、退出码 0，见 folder_lock_scan_tests）
+            far = free_port()
+        r = subprocess.run([sys.executable, str(ROOT / "server.py"), "--port", str(far), "--data", str(data), "--no-open", "--backup", str(bk)],
+                           capture_output=True, timeout=120, env=env)
         out = r.stdout.decode("utf-8", "replace")
-        check(f"同一个进度文件夹、别的端口上再起一个：不启动，退出码不是 0（{r.returncode}），说「这个进度文件夹已经有一个服务开着（可能在别的端口），先关掉它」；"
-              f"它在拿锁之前什么都没做（没建备份文件夹、没开始服务）",
-              r.returncode != 0 and "这个进度文件夹已经有一个服务开着（可能在别的端口），先关掉它" in out and "训练台地址" not in out
+        check(f"同一个进度文件夹、别的端口上再起一个（开着的那个不在它问的端口里）：不启动，退出码 3（{r.returncode}），"
+              f"说「已经有一个服务开着，但没找到它在哪个端口」；它在拿锁之前什么都没做（没建备份文件夹、没开始服务）",
+              r.returncode == 3 and "这个进度文件夹已经有一个服务开着，但没找到它在哪个端口" in out and "训练台地址" not in out
               and not bk.exists() and a.req("GET", "/api/whoami")[0] == 200)
         a.answer("lock-1")
         a.stop()
@@ -2508,6 +2623,76 @@ def folder_lock_tests(check):
     finally:
         if a:
             a.stop()
+        tmp.cleanup()
+
+
+def free_pair():
+    """两个挨着、现在都没人听的端口里的头一个 P（P 和 P+1 都空着），P 到 P+9 里没有 8765、8791 和主测试服务的端口。"""
+    while True:
+        p = free_port()
+        if p + 9 > 65535 or any(p <= x <= p + 9 for x in (8765, 8791, PORT)):
+            continue
+        s = socket.socket()
+        try:
+            s.bind(("127.0.0.1", p + 1))
+        except OSError:
+            continue
+        finally:
+            s.close()
+        return p
+
+
+def folder_lock_scan_tests(check):
+    """第 4 批补修第五条：同一个进度文件夹已经有服务开着、但不在这次起的端口上（比如 8765 当时被别的程序占着，它落在 8766），
+    新起的这个拿不到 server.lock：挨个问 --port 起的十个端口的 /api/whoami，找到同一个进度文件夹的就说出来、打开那一页、退出码 0；
+    找不到照旧退出码 3，说「已经有一个服务开着，但没找到它在哪个端口」。一律 --no-open，不起浏览器。"""
+    import os
+    tmp = tempfile.TemporaryDirectory()
+    base = Path(tmp.name)
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    running, lock_fd = [], None
+
+    def run_at(port, data, bk):
+        t0 = time.time()
+        r = subprocess.run([sys.executable, str(ROOT / "server.py"), "--port", str(port), "--data", str(data), "--no-open", "--backup", str(bk)],
+                           capture_output=True, timeout=120, env=env)
+        return r.returncode, r.stdout.decode("utf-8", "replace"), time.time() - t0
+    try:
+        data = base / "data"
+        data.mkdir()
+        p = free_pair()
+        a = run_server(str(data), p + 1)   # 开着的那个在 P+1
+        running.append(a)
+        bk = base / "bk1"
+        code, out, took = run_at(p, data, bk)
+        check(f"同一个进度文件夹的服务开在 {p + 1}，新起的从 {p} 起：拿不到锁以后问到它，说「训练台已经开着」和它的地址，退出码 0（{code}，用了 {took:.1f} 秒）；"
+              f"自己没开始服务、没建备份文件夹",
+              f"127.0.0.1:{p + 1}/" in a["out"] and code == 0 and f"训练台已经开着  http://127.0.0.1:{p + 1}/" in out
+              and "训练台地址" not in out and "不启动" not in out and "注意" not in out and not bk.exists())
+        a["p"].kill(); a["p"].wait()
+        running.remove(a)
+
+        # server.lock 由测试进程自己拿着（不是服务，哪个端口上都问不到它）；旁边 P+1 上开着的是别的进度文件夹的服务，不能认它
+        lock_fd = os.open(data / "server.lock", os.O_RDWR | os.O_CREAT)
+        os.lseek(lock_fd, 0, os.SEEK_SET)
+        msvcrt.locking(lock_fd, msvcrt.LK_NBLCK, 1)
+        other = base / "other"
+        other.mkdir()
+        b = run_server(str(other), p + 1)
+        running.append(b)
+        bk2 = base / "bk2"
+        code, out, took = run_at(p, data, bk2)
+        check(f"拿不到锁、{p} 到 {p + 9} 上没有同一个进度文件夹的服务（{p + 1} 上是别的文件夹的）：不打开别人的那一页，退出码 3（{code}，用了 {took:.1f} 秒），"
+              f"说「已经有一个服务开着，但没找到它在哪个端口」和问过哪些端口",
+              f"127.0.0.1:{p + 1}/" in b["out"] and code == 3 and "这个进度文件夹已经有一个服务开着，但没找到它在哪个端口" in out
+              and f"{p} 到 {p + 9}" in out and "训练台已经开着" not in out and "训练台地址" not in out and not bk2.exists())
+    finally:
+        if lock_fd is not None:
+            os.lseek(lock_fd, 0, os.SEEK_SET)
+            msvcrt.locking(lock_fd, msvcrt.LK_UNLCK, 1)
+            os.close(lock_fd)
+        for s in running:
+            s["p"].kill(); s["p"].wait()
         tmp.cleanup()
 
 
@@ -2574,7 +2759,7 @@ SLOW_MIRROR = '''# 测试用：网盘那份复制要睡 N 秒（网盘卡住）�
 import os, shutil, sys, time
 sys.path.insert(0, {root!r})
 import server
-secs = float(os.environ.get("FAKE_MIRROR_SLEEP", "4"))
+secs = float(os.environ.get("FAKE_MIRROR_SLEEP", {default!r}))
 mirror = {mirror!r}
 if hasattr(server, "mirror_copy"):
     real = server.mirror_copy
@@ -2598,7 +2783,9 @@ def slow_mirror_tests(check):
     """第 4 批第 8 条（RC-record-1）第二部分：网盘那份在后台线程里复制。网盘卡住（复制要睡几秒，证据那一遍是 30 秒）时，
     存作答、读状态都不用等它；状态里写「网盘那份正在复制（已经 N 秒）」；复制完照样记下结果。"""
     import os
-    secs = float(os.environ.get("FAKE_MIRROR_SLEEP", "4"))
+    # 默认睡 15 秒（补修第六条）：比 MIRROR_SLOW_FOR_TEST 的 12 秒多留 3 秒，「过了 10 秒页面顶上也说」那一条默认就跑；
+    # 那一条在第 11 秒左右看，复制在第 15 秒左右才完，机器忙的时候也不会先复制完
+    secs = float(os.environ.get("FAKE_MIRROR_SLEEP", SLOW_MIRROR_DEFAULT))
     tmp = tempfile.TemporaryDirectory()
     a = None
     try:
@@ -2609,7 +2796,7 @@ def slow_mirror_tests(check):
         (data / "reviews.jsonl").write_bytes(server.encode_line({"t": now_ms() - 86400000, "d": time.strftime("%Y-%m-%d", time.localtime(time.time() - 86400)),
                                                                  "item": "before", "ok": True}))
         wrapper = base / "slow_mirror.py"
-        wrapper.write_text(SLOW_MIRROR.format(root=str(ROOT), mirror=str(mirror), backup=str(bk)), encoding="utf-8")
+        wrapper.write_text(SLOW_MIRROR.format(root=str(ROOT), mirror=str(mirror), backup=str(bk), default=SLOW_MIRROR_DEFAULT), encoding="utf-8")
         t0 = time.time()
         a = Svc(data, script=wrapper)
         up = time.time() - t0
@@ -2644,6 +2831,7 @@ def slow_mirror_tests(check):
 
 
 MIRROR_SLOW_FOR_TEST = 12   # 网盘那份睡这么久以上，才查「过了 10 秒页面顶上也说」
+SLOW_MIRROR_DEFAULT = "15"  # 不设 FAKE_MIRROR_SLEEP 时网盘那份睡几秒（补修第六条起默认就跑上面那一条）
 
 
 def publish_b4_tests(check):
@@ -3387,8 +3575,11 @@ def main():
     frame_tests(check)
     future_read_tests(check)
     backup_b4_tests(check)
+    mirror_fsync_tests(check)
+    config_gone_tests(check)
     clip_index_tests(check)
     folder_lock_tests(check)
+    folder_lock_scan_tests(check)
     review_dedupe_tests(check)
     slow_mirror_tests(check)
     publish_b4_tests(check)
