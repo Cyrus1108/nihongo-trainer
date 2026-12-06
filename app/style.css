@@ -213,6 +213,9 @@ button{font:inherit;color:inherit}
 .inform{display:flex;gap:12px;align-items:stretch}
 .inbox{flex:1;min-width:0;background:var(--panel2);border:2px solid var(--line);color:var(--ink);padding:12px 16px;font:500 var(--fs-title)/1.3 var(--ja)}
 .inbox:focus{outline:none;border-color:var(--focus)}
+/* 「按 Enter 开始输入」（只在有实体键盘的设备上写，页面里设）：正文的字、灰色；光标进去以后、答完只读以后都不显示 */
+.inbox::placeholder{color:var(--dim);font:400 var(--fs-body)/1.3 var(--zh);opacity:1}
+.inbox:focus::placeholder,.inbox[readonly]::placeholder{color:transparent}
 .inbox.ok{background:var(--ok);border-color:var(--ok);color:var(--on-ok)}
 .inbox.no{background:var(--no);border-color:var(--no);color:var(--on-no)}
 .dk-row{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap}
@@ -291,16 +294,18 @@ button{font:inherit;color:inherit}
 .vprev .pv-s{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px;min-width:0}
 .go-l{font-weight:700;color:var(--hot2)}
 .voice.pv .bars{display:none}
-/* 快捷键键帽（R 回看上一题、P 听力再听一次）：只在有实体键盘和精细指针的设备上出现，手机和 App 不显示 */
+/* 快捷键键帽（R 回看上一题、P 听力再听一次；学习页上 P 重听这一句、S 看意思）：只在有实体键盘和精细指针的设备上出现，手机和 App 不显示 */
 .kbd{display:none}
 @media (hover:hover) and (pointer:fine){
   .kbd{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 5px;
     font:700 var(--fs-read)/1 var(--mono);color:var(--dim);background:var(--panel);border:1px solid var(--line);border-bottom-width:2px}
   .vprev .kbd{align-self:flex-end;margin:0 14px 8px 0}
   .btn.go .kbd{color:var(--on-hot-fill);background:transparent;border-color:var(--on-hot-fill)}
+  /* 「刚才那一题」的喇叭带键帽 P（2026-12-07）：按钮照内容放宽，喇叭留在原来的位置（左边还是 10px），键帽跟在右边；高度不变 */
+  .btn.ico.replay:has(.kbd){width:auto;padding:0 4px 0 10px;gap:6px}
 }
 
-/* 学习页：一栏，从上往下是标题、是什么、怎么变、容易混、题库里的题。字号还是三档 */
+/* 学习页：一栏，从上往下是标题、文法重点、变化规则、容易搞混、练习题。字号还是三档 */
 /* 栏宽照「一行不超过 42 个字」定：42 个字，加提示框两边的 28，加每一节两边的 46。这样提示框、表格、题目的右边是齐的 */
 .learn{display:grid;gap:14px;max-width:calc(42em + 74px);min-width:0}
 /* 页名：不做成卡片（2026-11-15 他说标题看起来像下面的一张知识卡），直接排在页面底上，和下面第一张卡之间多空一段 */
@@ -411,7 +416,7 @@ b.a{font-weight:700;color:var(--hot2)}
 .card .up{font:700 var(--fs-read)/1.4 var(--zh);background:var(--on);color:var(--c);padding:1px 8px;margin-left:auto}
 @media (max-width:760px){.q.end{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-template-areas:"m" "t" "s" "w" "c" "f"}.q.end.has-prog{grid-template-rows:none;grid-template-areas:"m" "t" "s" "w" "c" "p" "f"}.cards{max-height:none}}
 
-/* 乙：今天课表结算页的「这周的长进」（照 style-sample/progress.html，跨两栏排在操作按钮上方；摸底/加练/自选/练这 N 题不出） */
+/* 乙：今天课表结算页的「本周进步」（照 style-sample/progress.html，跨两栏排在操作按钮上方；摸底/加练/自选/练这 N 题不出） */
 .endprog{border-top:2px solid var(--line);padding-top:16px;display:grid;gap:12px;min-width:0}
 .endprog h2{font:700 var(--fs-body)/1.5 var(--zh)}
 .cb-list{display:grid;gap:0}
@@ -599,7 +604,7 @@ b.a{font-weight:700;color:var(--hot2)}
 }
 @media (min-width:760px){
   .sync-form{width:calc((100% - 16px) / 2.8)}   /* 只在左边那一栏里（和自选练习、知识点地图同宽），不伸进今天的课表 */
-  .home{grid-template-columns:minmax(0,1fr) minmax(0,1.8fr);min-height:clamp(360px,58vh,500px)}   /* 放得下时和原来的固定高一样；次要入口多、缩放大时按内容长高，不压到下面的选时间和最该回头看的 */
+  .home{grid-template-columns:minmax(0,1fr) minmax(0,1.8fr);min-height:clamp(360px,58vh,500px)}   /* 放得下时和原来的固定高一样；次要入口多、缩放大时按内容长高，不压到下面的选时间和「建议先回顾」 */
   .today{grid-column:2;grid-row:1}
   .entries{grid-column:1;grid-row:1;grid-auto-rows:minmax(0,1fr)}
   .entries>:not(.x){grid-column:1/-1}
@@ -638,7 +643,7 @@ b.a{font-weight:700;color:var(--hot2)}
 .t-prog i{flex:1;max-width:16em;height:6px;background:var(--track-on-fill);position:relative;overflow:hidden}
 .t-prog i::after{content:"";position:absolute;inset:0;background:var(--on-hot-fill);transform-origin:left;transform:scaleX(var(--p,0))}
 .t-prog .k,.t-prog .read{color:inherit}
-/* 最该回头看的：主界面那一块底下一行，最多三个文法知识点，点一行进那一页学习页 */
+/* 建议先回顾：主界面那一块底下一行，最多三个文法知识点，点一行进那一页学习页 */
 .hweak{display:grid;gap:8px;margin-top:16px;min-width:0}
 .hw-t{font:700 var(--fs-body)/1.5 var(--zh)}
 .hw-list{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
@@ -679,7 +684,7 @@ b.a{font-weight:700;color:var(--hot2)}
 .lk-title{font:900 var(--fs-title)/1.3 var(--zh)}
 .lockin .read,.lockin .k{color:inherit}
 @media (max-width:760px){.picks,.picks.two,.picks.four{grid-template-columns:minmax(0,1fr);gap:12px}.pick{min-height:0;padding:14px 18px}}
-/* 专注范围：挑范围（课、级别、分组与单个知识点）。只用现有三档字号、现有色块与边框，不加新动效关键帧 */
+/* 专注范围：选内容（课、级别、分组与单个知识点）。只用现有三档字号、现有色块与边框，不加新动效关键帧 */
 #vSteps.focus-step{align-items:start}
 .fpicks{display:grid;gap:20px;align-content:start;min-width:0}
 @media (max-width:520px){#vSteps.focus-step .fpicks{padding-bottom:calc(var(--go-h) + 44px)}#vSteps.focus-step .fp-groups{gap:6px}}
@@ -905,7 +910,7 @@ button.kt-cell:active{transform:scale(.96)}
 .pk-go{display:flex;align-items:baseline;justify-content:space-between;gap:12px;width:100%;padding:2px 0 0;border:0;background:none;text-align:left;cursor:pointer;color:var(--hot2);font:700 var(--fs-read)/1.4 var(--zh)}
 .pk-go:hover{text-decoration:underline;text-underline-offset:3px}
 /* 760 以下的知识点卡（版面乙）：要排在上面 .pcard、.pk-* 的基本样式后面才盖得住。
-   收紧内边距和行距；等级、「当前词条」、分组名并成一行（分组名太长就省略号），级别照旧靠右。
+   收紧内边距和行距；等级、「当前单词」或「当前知识点」、分组名并成一行（分组名太长就省略号），级别照旧靠右。
    普通题的上一题要整条落在 390×844 的一屏里 */
 @media (max-width:760px){
   .pcard{padding:9px 14px 10px;gap:6px;grid-template-columns:auto auto minmax(0,1fr) auto;align-items:center;column-gap:8px}

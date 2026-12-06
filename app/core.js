@@ -874,7 +874,7 @@
   }
   const NEW_SHARE = 0.3;   // 给了 minutes 时，新题占的时间
 
-  // 课表加上今天的作答记录，得到现在做到哪里。答错的题排到本阶段最后，答对一次才算过。
+  // 课表加上今天的作答记录，得到现在做到哪里。答错的题排到本阶段最后，答对一次才算过；同一道题当天答错满 3 条（RETRY_MAX）也离开队列。
   // 加练的记录不算进正式课表的进度；加练自己的进度用 drillState。
   // eng 给了而且摸底开着时，课表外的摸底记录也不算（摸底自己的进度用 placeState）；
   // plan.probes 里的课表内摸底题只问一次（答过就算过，不进重问），不进 distinct、firstOk、wrongItems，另算 placeKnown、placeUnknown。
@@ -1667,7 +1667,7 @@
     return {phases, total: picked.length, kinds, tiers, avail: cand.length, availTiers, probes, short};
   }
   // 专注一组做到哪里：这一组里可以混着普通、加练（drill: 1）和摸底（place: 1）三种记录；
-  // 摸底题只问一次（答过就算过，不重问），其余答错排到本阶段队尾；所有题都计入这一组的 distinct / firstOk / wrongItems。
+  // 摸底题只问一次（答过就算过，不重问），其余答错排到本阶段队尾，同一道题当天答错满 3 条（RETRY_MAX）也离开队列；所有题都计入这一组的 distinct / firstOk / wrongItems。
   function focusState(group, log, today) {
     const inGroup = new Set();
     for (const ph of (group && group.phases) || []) for (const it of ph.items) inGroup.add(it.id);
