@@ -3118,6 +3118,8 @@ let composing = false;
 inBox.addEventListener('compositionstart', () => { composing = true; disarmDk(); });
 inBox.addEventListener('compositionend', () => { composing = false; });
 inBox.addEventListener('input', () => { if (dkArmed) disarmDk(); });
+// 光标离开输入框（鼠标点出去、按 Esc 出框，切到别的窗口也会有这一下）：那一次空回车作废、提示收起，回到框里重新数（2026-12-07）
+inBox.addEventListener('blur', () => { if (dkArmed) disarmDk(); });
 // 单按什么都不做的键：修饰键、几个锁定键
 const LONE_KEYS = new Set(['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'CapsLock', 'NumLock', 'ScrollLock']);
 // 按钮看得见又能点（自己或外层没被藏起来、没停用）：快捷键「等于点它一下」之前先问这个
@@ -4722,6 +4724,7 @@ async function selfTest() {
     // S 慢速、0 不知道（2026-12-07 CYR-62）那几项真的跑到了没有：最后由 keys-s0-checked 查
     const slowDone = {choice: false, listenIn: false, readonly: false}, zeroDone = {choice: false, input: false, typing: false};
     const escDone = {held: false};   // 按住 Esc 不放那一项（2026-12-07）
+    const blurDone = {reset: false, realBlur: null};   // 光标离开输入框、空回车作废那一项（2026-12-07）；realBlur：blur 是浏览器发的（true）还是自检补发的（false）
     const checkKbdInput = async () => {
       kbdInput = true;
       const id = cur.item.id, n0 = log.length, want = prevRec, a0 = document.activeElement;
@@ -5831,6 +5834,27 @@ async function selfTest() {
             !document.body.dataset.heard && log.length === n5 && !locked;
           zeroDone.typing = true;
           ckK('key-s0-typing', typing, `active=${document.activeElement && document.activeElement.id} dpS=${evS.defaultPrevented} dp0=${ev0.defaultPrevented} recs=${log.length - n5}`);
+          // 空回车一次、光标离开输入框、再回到框里空回车一次（2026-12-07）：不存作答；离开时提示收起，回来不自己亮，第二下回车是重新数的第一下
+          inBox.value = '';
+          const hasF = document.hasFocus();
+          const evA = atKey('Enter');
+          const armA = evA.defaultPrevented && dkArmed && !dkHint.hidden && log.length === n5 && !locked;
+          let blurs = 0; const countBlur = () => blurs++;
+          inBox.addEventListener('blur', countBlur);
+          inBox.blur();
+          // 页面没有系统焦点时（无界面浏览器常这样，document.hasFocus() 是 false），浏览器不往页面发 focus、blur 事件：
+          // 只好自己补发一个，这时查的是「收到 blur 以后怎么做」；浏览器真的发 blur 的那条路，要在有焦点时跑（blur 那一栏写着是哪一种）
+          const real = blurs > 0;
+          if (!real) inBox.dispatchEvent(new FocusEvent('blur'));
+          inBox.removeEventListener('blur', countBlur);
+          const offA = document.activeElement !== inBox && !dkArmed && dkHint.hidden;
+          inBox.focus({preventScroll: true});
+          const stillOff = document.activeElement === inBox && !dkArmed && dkHint.hidden;
+          const evB = atKey('Enter');
+          const armB = evB.defaultPrevented && dkArmed && !dkHint.hidden && log.length === n5 && !locked && !!cur && cur.item.id === id;
+          blurDone.reset = true; blurDone.realBlur = real;
+          ckK('dk-blur-reset', armA && offA && stillOff && armB,
+            `hasFocus=${hasF} blur=${real ? '浏览器发的' : '自检补发的'} armA=${armA} offA=${offA} stillOff=${stillOff} armB=${armB} recs=${log.length - n5}`);
           // 按住 Esc 不放（2026-12-07）：一串自动重复的 Esc，光标在框里时还在框里，不在框里时也还在做题页、这题没答；
           // 有实体键盘时，接着新按一下 Esc 照旧只出框
           inBox.value = 'あ';
@@ -5852,7 +5876,7 @@ async function selfTest() {
           zeroDone.input = true;
           ckK('key-0-input', hit && after, `hit=${hit} after=${after} active=${document.activeElement && (document.activeElement.id || document.activeElement.tagName)} rec=${JSON.stringify(rec)}`);
           click(nextBtn);
-        } else { ckK('key-s0-typing', false, '没遇到第三道输入题'); ckK('esc-held', false, '没遇到第三道输入题'); ckK('key-0-input', false, '没遇到第三道输入题'); }
+        } else { ckK('key-s0-typing', false, '没遇到第三道输入题'); ckK('dk-blur-reset', false, '没遇到第三道输入题'); ckK('esc-held', false, '没遇到第三道输入题'); ckK('key-0-input', false, '没遇到第三道输入题'); }
         renderWrongs();
         ck('dk-wrongs-text', wList.textContent.includes('你点了不知道') && !wList.textContent.includes('你答了「不知道」'), wList.textContent.slice(0, 80));
         await toHome(back);
@@ -5871,6 +5895,7 @@ async function selfTest() {
     }
     ckK('keys-s0-checked', Object.values(slowDone).every(Boolean) && Object.values(zeroDone).every(Boolean), JSON.stringify({slowDone, zeroDone}));   // S、0 那几项真的跑到了（2026-12-07 CYR-62）
     ckK('esc-held-checked', escDone.held, JSON.stringify(escDone));   // 按住 Esc 那一项真的跑到了（2026-12-07）
+    ckK('dk-blur-checked', blurDone.reset, JSON.stringify(blurDone));   // 离开输入框作废空回车那一项真的跑到了（2026-12-07）
     // 先出新题（&newfirst，2026-11-28）：在测试进度上种 3 道昨天答错的文法题（保证今天到期，不受 firstGap/probeWait 影响），
     // 走完一整份「新的 → 热身 → 剩下的新题」课表，核对阶段先后、每阶段题数、颜色、复习换阶段台词不带「先」、每次换阶段横幅序号从旧到新滚。
     const wantRescue = new URLSearchParams(location.search).has('rescue');
