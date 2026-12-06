@@ -87,7 +87,7 @@ SYNC_TICK = float(os.environ.get("NIHONGO_SYNC_TICK") or 15)            # 定时
 SYNC_SELFCHECK = float(os.environ.get("NIHONGO_SYNC_SELFCHECK") or 60)  # 定时自查多久看一眼记录文件里有没有没推的
 SYNC_REPRINT = 300       # 同一次卡住，隔这么多秒才在窗口里再印一次
 SYNC_SELFCHECK_MAX = 1800   # 定时自查连着失败时间隔翻倍，最多隔这么多秒
-SERVER_VERSION = 6       # 本地服务的版本：/api/whoami 交出去，新起的服务认出开着的是旧版时照实说（每次改了 server.py 里同步的做法就加一）
+SERVER_VERSION = 6       # 同步做法的版本：/api/whoami 交出去（每次改了 server.py 里同步的做法就加一）。认不认得出「开着的是旧代码」看下面的 SERVER_BUILD
 SYNC_TABLES = (("reviews", "sync_reviews", LOG_NAME), ("flags", "sync_flags", FLAG_NAME))
 # 发布内容给安卓 App（docs/同步的约定.md 第 15 节）：桶里按内容的 sha256 存文件，表里每发布一次插一行清单
 CONTENT_BUCKET = "content"
@@ -121,6 +121,19 @@ process.stdout.write(JSON.stringify(out));
 # 续期时后端回这些，说明续期令牌没了或作废，要重新登录（docs/同步的约定.md 第 4 节）。别的错都当暂时的
 SYNC_RELOGIN = {"refresh_token_not_found", "refresh_token_already_used", "session_expired", "session_not_found",
                 "user_not_found", "bad_jwt", "invalid_grant"}
+
+
+def _build_of_this_file() -> str:
+    """这一份 server.py 的内容哈希（前 12 位）。启动时算一次：开着的进程报的是它启动那一刻的代码，换了文件也不变。"""
+    try:
+        return hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:12]
+    except OSError:
+        return ""
+
+
+# 代码的版本：/api/whoami 交出去。新起的服务认出同一个文件夹、对方的 build 和自己的不一样（或者对方不报），就照实说开着的不是这一份代码。
+# 和 SERVER_VERSION 的分别：VERSION 只跟同步的做法走（手动加一），BUILD 跟着 server.py 的每一个字走（自动算）
+SERVER_BUILD = _build_of_this_file()
 
 
 def main_checkout(root: Path) -> Path:
@@ -1977,7 +1990,7 @@ def make_handler(progress: Path, test_mode: bool = False, backup=None, private=N
                     return self.send_json(503, {"error": str(e)})
                 return self.send_json(200, state)
             if path == "/api/whoami":            # 只回读写哪个进度文件夹（又双击了一次启动.bat 时，新起的那个拿它认人；不同步、不备份、不读记录）
-                return self.send_json(200, {"app": "nihongo", "progressDir": str(progress), "version": SERVER_VERSION})
+                return self.send_json(200, {"app": "nihongo", "progressDir": str(progress), "version": SERVER_VERSION, "build": SERVER_BUILD})
             if path == "/api/sync":              # 同步的情况，不联网
                 return self.send_json(200, sync.status() if sync else {"on": False})
             if path.startswith("/paudio/"):      # 私人素材的录音：只按题目 id 给，路径由服务自己从题库里查，不接受外面传进来的路径
@@ -2116,7 +2129,7 @@ def probe_same(port: int, progress: Path):
     """这个端口上是不是已经有本训练台的服务、读写的就是这个进度文件夹。先问只回文件夹位置的 /api/whoami；
     对方是旧版、没有这个接口（404）才退回问 /api/state（它会顺手同步一轮、备份一次、交回整份记录）。10 秒没回答就当不是。"""
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    got, version = None, None
+    got, version, build = None, None, None
     for path in ("/api/whoami", "/api/state"):
         try:
             with opener.open(f"http://127.0.0.1:{port}{path}", timeout=10) as r:
@@ -2124,6 +2137,8 @@ def probe_same(port: int, progress: Path):
             got = j.get("progressDir")
             v = j.get("version") if path == "/api/whoami" else None
             version = v if isinstance(v, int) and not isinstance(v, bool) else None
+            b = j.get("build") if path == "/api/whoami" else None
+            build = b if isinstance(b, str) and b else None
             break
         except urllib.error.HTTPError as e:
             if e.code == 404 and path == "/api/whoami":
@@ -2135,7 +2150,7 @@ def probe_same(port: int, progress: Path):
         same = isinstance(got, str) and os.path.normcase(str(Path(got).resolve())) == os.path.normcase(str(progress.resolve()))
     except OSError:
         return None
-    return {"version": version} if same else None   # version 是 None：对方是旧版（没有 /api/whoami 或不报版本）
+    return {"version": version, "build": build} if same else None   # version、build 是 None：对方是旧版（没有 /api/whoami 或不报）
 
 
 def main():
@@ -2185,10 +2200,11 @@ def main():
             if info is not None:
                 url = f"http://127.0.0.1:{port}/"
                 print(f"训练台已经开着  {url}（进度记录在 {progress}），不再起第二个，直接打开它。这个窗口可以关掉。", flush=True)
-                if info["version"] is None or info["version"] < SERVER_VERSION:
-                    # 他多半是想换上新版才双击的：照实说开着的是旧的，要他自己关；不替他关别人的进程
-                    print(f"注意        开着的是旧版本的服务（版本 {info['version'] if info['version'] is not None else '不知道'}，这一份是 {SERVER_VERSION}）。"
-                          f"要换新版：先关掉开着的那个黑窗口，再双击「启动.bat」。这次先打开开着的那一页。", flush=True)
+                if info["version"] is None or info["version"] < SERVER_VERSION or info["build"] != SERVER_BUILD:
+                    # 他多半是想换上新改的代码才双击的：照实说开着的不是这一份，要他自己关；不替他关别人的进程
+                    print(f"注意        开着的服务跑的不是这一份 server.py（开着的：版本 {info['version'] if info['version'] is not None else '不知道'}、"
+                          f"代码 {info['build'] or '不知道'}；这一份：版本 {SERVER_VERSION}、代码 {SERVER_BUILD}），多半是改之前的旧版本，新改的还没生效。"
+                          f"要换上这一份：先关掉开着的那个黑窗口，再双击「启动.bat」。这次先打开开着的那一页。", flush=True)
                 if not args.no_open:
                     open_page(url, cfg.get("browser"))
                     time.sleep(1)

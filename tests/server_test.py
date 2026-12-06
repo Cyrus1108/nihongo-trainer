@@ -1246,7 +1246,7 @@ def sync_stuck_tests(check):
             old.shutdown(); old.server_close()
         check("同步（第五轮 ⑥）：认人用 /api/whoami（只回进度文件夹）：认得出同一个文件夹、认得出不是；问的时候对方没有同步（后端请求数不变）；"
               "对方是旧版、没有 /api/whoami：退回问 /api/state",
-              same and not other and c0 == c1 and whoami == (200, {"app": "nihongo", "progressDir": str(dd), "version": server.SERVER_VERSION})
+              same and not other and c0 == c1 and whoami == (200, {"app": "nihongo", "progressDir": str(dd), "version": server.SERVER_VERSION, "build": server.SERVER_BUILD})
               and old_same and hits == ["/api/whoami", "/api/state"])
     finally:
         for k, v in keep_consts.items():
@@ -1493,14 +1493,17 @@ def sync_r6_tests(check):
     outs = {}
     with tempfile.TemporaryDirectory() as t9:
         dd = Path(t9)
-        for label, whoami in (("没有 whoami", None), ("版本旧", server.SERVER_VERSION - 1), ("版本一样", server.SERVER_VERSION)):
+        B = server.SERVER_BUILD
+        for label, whoami in (("没有 whoami", None), ("版本旧", (server.SERVER_VERSION - 1, B)), ("版本一样", (server.SERVER_VERSION, B)),
+                              ("版本一样、没有 build", (server.SERVER_VERSION, None)), ("版本一样、build 不同", (server.SERVER_VERSION, "0123456789ab"))):
             class Stub(_B):
                 def log_message(self, *x):
                     pass
 
                 def do_GET(self, whoami=whoami):
                     if self.path == "/api/whoami" and whoami is not None:
-                        body, code = json.dumps({"app": "nihongo", "progressDir": str(dd), "version": whoami}).encode(), 200
+                        info = {"app": "nihongo", "progressDir": str(dd), "version": whoami[0], **({"build": whoami[1]} if whoami[1] else {})}
+                        body, code = json.dumps(info).encode(), 200
                     elif self.path == "/api/state":
                         body, code = json.dumps({"progressDir": str(dd)}).encode(), 200
                     else:
@@ -1518,9 +1521,15 @@ def sync_r6_tests(check):
             finally:
                 stub.shutdown(); stub.server_close()
     seen.extend(o for _, o in outs.values())
-    check("同步（第六轮 5）：开着的是旧版（没有 /api/whoami，或版本比自己旧）：窗口里照实说「开着的是旧版本……先关掉开着的那个黑窗口」，照旧退出；版本一样时不说",
-          all(outs[k][0] == 0 and "开着的是旧版本" in outs[k][1] and "训练台已经开着" in outs[k][1] for k in ("没有 whoami", "版本旧"))
-          and outs["版本一样"][0] == 0 and "开着的是旧版本" not in outs["版本一样"][1])
+    old = ("没有 whoami", "版本旧", "版本一样、没有 build", "版本一样、build 不同")
+    check("同步（第六轮 5）、B-server-9：开着的不是这一份代码（没有 /api/whoami、版本比自己旧、不报 build、build 不一样）："
+          "窗口里照实说「跑的不是这一份 server.py……先关掉开着的那个黑窗口」，印出两边的 build，照旧退出；版本和 build 都一样时不说",
+          all(outs[k][0] == 0 and "跑的不是这一份 server.py" in outs[k][1] and "先关掉开着的那个黑窗口" in outs[k][1]
+              and "训练台已经开着" in outs[k][1] and server.SERVER_BUILD in outs[k][1] for k in old)
+          and "0123456789ab" in outs["版本一样、build 不同"][1]
+          and outs["版本一样"][0] == 0 and "跑的不是这一份" not in outs["版本一样"][1] and "训练台已经开着" in outs["版本一样"][1])
+    check("B-server-9：build 是这一份 server.py 内容的 sha256 前 12 位，启动时算好",
+          len(server.SERVER_BUILD) == 12 and server.SERVER_BUILD == hashlib.sha256((ROOT / "server.py").read_bytes()).hexdigest()[:12])
 
     everything = "\n".join(seen)
     toks = list(fake.issued) + list(fake2.issued)
@@ -1840,6 +1849,39 @@ def publish_gate_tests(check):
         nn = J(ok_page, node=str(base / "没有这个" / "node.exe"))
         check(f"发布前查页面：找不到 node 时不发，原因写明是 node（{nn}）", nn and "node" in nn)
     finally:
+        tmp.cleanup()
+
+
+def build_tests(check):
+    """B-server-9：换了 server.py（不碰同步）又双击，新起的认出开着的是旧代码。用临时拷的 server.py，不碰仓库里的。"""
+    import os
+    import shutil
+    tmp = tempfile.TemporaryDirectory()
+    base = Path(tmp.name)
+    a = None
+    try:
+        fm = base / "假主文件夹"
+        fm.mkdir()
+        shutil.copy2(ROOT / "server.py", fm / "server.py")
+        data = base / "data"
+        data.mkdir()
+        a = Svc(data, script=fm / "server.py")
+        w0 = a.req("GET", "/api/whoami")[1]
+        with open(fm / "server.py", "a", encoding="utf-8") as fh:
+            fh.write("\n# 合并了一处不碰同步的改动\n")
+        new = hashlib.sha256((fm / "server.py").read_bytes()).hexdigest()[:12]
+        w1 = a.req("GET", "/api/whoami")[1]
+        r = subprocess.run([sys.executable, str(fm / "server.py"), "--port", str(a.port), "--data", str(data), "--no-open"],
+                           capture_output=True, timeout=60, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+        out = r.stdout.decode("utf-8", "replace")
+        check(f"B-server-9：开着的服务报的 build 是它启动那一刻的代码（{w0.get('build')}），文件改了也不变；"
+              f"改过的 server.py（{new}）在同一个文件夹、同一个端口上又起一次：照实说开着的不是这一份，打开开着的那一页、退出码 0、不起第二个",
+              w0.get("build") == server.SERVER_BUILD and w1.get("build") == w0.get("build") and w0.get("version") == server.SERVER_VERSION
+              and r.returncode == 0 and "跑的不是这一份 server.py" in out and new in out and w0["build"] in out and "训练台已经开着" in out
+              and "训练台地址" not in out)
+    finally:
+        if a:
+            a.stop()
         tmp.cleanup()
 
 
@@ -2308,6 +2350,7 @@ def main():
     sync_stuck_tests(check)
     sync_r6_tests(check)
     publish_gate_tests(check)
+    build_tests(check)
     publish_tests(check)
 
     bad = [n for n, ok in checks if not ok]
