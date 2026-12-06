@@ -511,6 +511,7 @@ function shake() {
 
 /* ---------- 数据 ---------- */
 let cfg = null, content = {points: [], items: [], groups: []}, verbPool = [], pointById = new Map(), log = [], today = '';
+let bootItems = 0;   // 开机时题库合起来有几道（滤掉用不了的之前），自检拿它查「一道都没滤掉」
 // 两份记录（见 Core.tidyLog）：log 是全部，报告现状和统计用；pickRecs 是给今天挑题用的（去掉今天晚到的，多半是同步进来的更早的记录），
 // 今天的课表、加练、自选、学习页的「练这 N 题」、摸底都只看它，所以今天的课表不会做到一半被换掉。没有晚到的时候两个是同一个数组。
 // 开机以后新答的题两份都要进，一律经过 addRec。
@@ -888,9 +889,13 @@ let dayOver = false;   // 过了半夜答了一题、等着重载（answerAfterM
 const TIME_OPTS = [15, 30, 45, 60, 0];
 let dayMin = 0;
 
+// 内容检查（Core.validateContent）只报错、不剔题，所以出题时会出事的这里拦下：skill、mode、type 不在名单里，听力题没有要念的字或原文
+const USE_SKILL = ['vocab', 'grammar', 'listening'], USE_MODE = ['recog', 'prod'], USE_TYPE = ['choice', 'input'];
 function usable(it, ids) {
   return it && typeof it.id === 'string' && Array.isArray(it.points) && it.points.length && it.points.every(p => ids.has(p)) &&
     typeof it.q === 'string' && typeof it.answer === 'string' &&
+    USE_SKILL.includes(it.skill) && USE_MODE.includes(it.mode) && USE_TYPE.includes(it.type) &&
+    (it.skill !== 'listening' || (typeof it.audio === 'string' && typeof it.script === 'string')) &&
     ((it.type === 'choice' && Array.isArray(it.options) && it.options.includes(it.answer)) ||
      (it.type === 'input' && Array.isArray(it.accept) && it.accept.length));
 }
@@ -1503,7 +1508,7 @@ function showCurrent() {
   clearPanel();
   const pt = pointById.get(it.points[0]);
   qTag.textContent = pt ? pt.name : ''; qTag.hidden = !pt;
-  qNo.innerHTML = `<span class="k" lang="ja">${esc(it.src)}</span>`;   // 第几题/共几题挪到了阶段条上
+  qNo.innerHTML = `<span class="k" lang="ja">${esc(typeof it.src === 'string' ? it.src : '')}</span>`;   // 出处写坏了（不是字符串）就空着，不出 undefined   // 第几题/共几题挪到了阶段条上
   qText.lang = it.qz ? 'zh-Hans' : 'ja'; qText.textContent = it.q; qHint.textContent = it.hint || '';
   if (it.skill === 'listening') { listenEl.hidden = false; qBox.classList.add('lsn'); clearSub(); }   // 听力题不出上一句台词的字幕，免得和题目的声音对不上
   if (!launching) armQ();   // 启动画面盖着时先不计时、不出声，等它退场（revealPlay）
@@ -3147,6 +3152,7 @@ async function boot() {
   const errs = (data.errors || []).concat(Core.validateContent(data.packs));
   const merged = Core.mergePacks(data.packs), ids = new Set(merged.points.map(p => p.id));
   verbPool = (data.packs || []).flatMap(p => p.verbTable && Array.isArray(p.verbTable.verbs) ? p.verbTable.verbs : []);
+  bootItems = merged.items.length;
   merged.items = merged.items.filter(it => usable(it, ids));
   content = merged; pointById = new Map(content.points.map(p => [p.id, p])); itemById = new Map(content.items.map(i => [i.id, i]));
   // 记录先过整理：坏的丢掉、重复的只算一次、日期比今天还晚的先不算，再按 (日期, 时间) 排好。排程只看先后
@@ -3560,6 +3566,16 @@ async function selfTest() {
       if (name.startsWith('fp-')) focusChecks.push({name, ok: !!ok, ...(got === undefined ? {} : {detail: String(got)})});
       if (!ok) { fails.push(got === undefined ? name : `${name}(${got})`); out.fails = fails; }
     };   // 中途抛错时也看得到前面哪几项没过
+    // 2026-12-06 代码审查 1b 的几项：结果另外记在 out.fix1b（每一项也照常进 fails）
+    const fix1b = out.fix1b = {};
+    const ck1b = (name, ok, got) => { fix1b[name] = {ok: !!ok, got: String(got === undefined ? '' : got).slice(0, 300)}; ck(name, ok, got); };
+    const f1b = {flag: false, render: false};
+    {   // 第 2 条：现在的题库一道都不滤掉；写坏的几种都滤掉，出处不是字符串时题号那一格不写 undefined
+      const ids = new Set(content.points.map(p => p.id)), base = content.items.find(i => i.skill === 'listening' && i.type === 'choice') || content.items[0];
+      const bad = {skill: {...base, skill: 'xx'}, mode: {...base, mode: 'xx'}, type: {...base, type: 'xx', options: base.options}, audio: {...base, skill: 'listening', audio: undefined}, script: {...base, skill: 'listening', script: 7}};
+      const passed = Object.entries(bad).filter(([, it]) => usable(it, ids)).map(([k]) => k);
+      ck1b('usable', bootItems === content.items.length && content.items.length > 0 && !passed.length && usable(base, ids), `题库 ${bootItems} 道，用得上 ${content.items.length} 道；写坏了还放过的：${passed.join(',') || '无'}`);
+    }
     // 主界面的版面：.home 里的东西（今天的课表、各个入口）不超出 .home，下面的选时间、最该回头看的不和它们相叠。不管露出几个入口都查。
     // 先把进场动画（下移 14px、一个接一个）收到终点再量。没毛病返回空字符串，有毛病返回量到的数
     const homeFit = () => {
