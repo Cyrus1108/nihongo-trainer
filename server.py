@@ -2339,11 +2339,15 @@ def make_handler(progress: Path, test_mode: bool = False, backup=None, private=N
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
-            # 别的网站不能把页面套进 iframe（骗他在看不见的页面上点）。CSP 只放这一条：加别的指令会把页面里的内联脚本挡掉
-            self.send_header("X-Frame-Options", "DENY")
-            self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
             self.end_headers()
             self.wfile.write(body)
+
+        def end_headers(self):
+            # 别的网站不能把页面套进 iframe（骗他在看不见的页面上点）。CSP 只放这一条：加别的指令会把页面里的内联脚本挡掉。
+            # 放在这里而不是 send() 里：基类自己回的（PUT、HEAD 这类没写的方法回 501）也走 end_headers，一样带上
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
+            super().end_headers()
 
         def send_json(self, code: int, obj):
             self.send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"), MIME[".json"])

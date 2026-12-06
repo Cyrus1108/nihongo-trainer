@@ -2289,12 +2289,15 @@ def frame_tests(check):
             "样张": heads("GET", "/sample/home.html"), "状态": heads("GET", "/api/state"), "whoami": heads("GET", "/api/whoami"),
             "404": heads("GET", "/no-such-file.html"), "存作答": heads("POST", "/api/review", good), "400": heads("POST", "/api/review", {"x": 1}),
             "主机名不对 403": heads("GET", "/", headers={"Host": "evil.example"}),
+            # 基类自己回的：没写的方法回 501（不走 send()，原来不带这两个头）
+            "PUT 501": heads("PUT", "/api/review", good), "HEAD 501": heads("HEAD", "/"), "DELETE 501": heads("DELETE", "/"),
         }
         bad = [k for k, (code, h) in hits.items() if h.get("X-Frame-Options") != "DENY" or h.get("Content-Security-Policy") != "frame-ancestors 'none'"]
         codes = {k: v[0] for k, v in hits.items()}
-        check(f"不许被套进 iframe：页面、脚本、录音、样张、接口、404、400、403 的回应都带 X-Frame-Options: DENY 和 CSP frame-ancestors 'none'（没带的：{bad or '无'}）",
+        check(f"不许被套进 iframe：页面、脚本、录音、样张、接口、404、400、403、基类自己回的 501 都带 X-Frame-Options: DENY 和 CSP frame-ancestors 'none'（没带的：{bad or '无'}）",
               not bad and codes["页面"] == 200 and codes["录音"] == 200 and codes["样张"] == 200 and codes["存作答"] == 200
-              and codes["404"] == 404 and codes["400"] == 400 and codes["主机名不对 403"] == 403)
+              and codes["404"] == 404 and codes["400"] == 400 and codes["主机名不对 403"] == 403
+              and codes["PUT 501"] == codes["HEAD 501"] == codes["DELETE 501"] == 501)
         check("CSP 只有 frame-ancestors 一条指令（不加别的，免得挡掉页面里的内联脚本）",
               all(len(h.get_all("Content-Security-Policy") or []) == 1 and ";" not in h.get("Content-Security-Policy", ";") for _, h in hits.values()))
     finally:
