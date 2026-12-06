@@ -6,7 +6,7 @@ and reads my answer history to find what I am weak at.
 
 It is also an experiment in **building software with a team of AI models**: one model plans and decides,
 other models write the code, and separate models that took no part in the work review it before anything is merged.
-441 commits in the first three and a half weeks (2026-11-12 → 2026-12-05).
+533 commits in the first three and a half weeks (2026-11-12 → 2026-12-06).
 
 ![Home screen](docs/screenshots/home-desktop.png)
 
@@ -17,7 +17,7 @@ other models write the code, and separate models that took no part in the work r
 - **Spaced repetition with a placement test.** A placement round ("摸底") probes N5/N4 words I may already know,
   so known words skip the beginner queue and the daily plan focuses on what is actually new or weak.
 - **Weak-point drills.** Items I missed recently, and items that keep failing, are pulled into short focused sets.
-- **Grammar knowledge pages.** 100+ grammar points with explanations, colour-coded examples and furigana over every kanji.
+- **Grammar knowledge pages.** 60+ grammar points with explanations, colour-coded examples and furigana over every kanji.
 - **Listening and dialogue listening** with natural voice recordings (ElevenLabs), 1,400+ audio clips.
 - **Progress you can see.** Weekly gains, words that flipped from wrong to right, and a plan line that says how far ahead or behind the N2 target I am.
 - **Phone app.** A thin Android shell around the same web app, with two-way sync to the desktop through Supabase.
@@ -30,10 +30,10 @@ other models write the code, and separate models that took no part in the work r
 
 | Role | Who | What they do |
 |---|---|---|
-| Lead / product manager | Claude (Fable 5.2) in Claude Code | Decides what to build next, writes task specs, checks results, merges |
-| Coders | Claude Opus 5.5 (high); Codex as a fallback | Write the code from a written spec, in their own worktree |
+| Lead / product manager | Claude in Claude Code (mostly Fable 5.2; an Opus 5.5 session coordinated on 2026-12-05 and part of 12-06) | Decides what to build next, writes task specs, checks results, merges |
+| Coders | Claude Opus 5.5 (high or medium); Gemini Neon (high) for suitable code (not in `app/app.js`, checkable by a script, not touching the answer log or the next day's schedule); Codex as a fallback | Write the code from a written spec, in their own worktree |
 | Visual work | Gemini Neon (high) | Design mockups and screenshots, reading images and video |
-| Reviewers | A fresh model that did not take part (often Gemini Neon) | Reads the change cold, runs the tests, tries to break it, screenshots the result |
+| Reviewers | A fresh model that did not take part (often Gemini Neon); Devin as a second code reader, never the only gate | Reads the change cold, runs the tests, tries to break it, screenshots the result |
 | Light work | Sonnet, Haiku, Gemini Hydrogen | Research, scraping open word lists, checking translations |
 | Tracking | Linear + a Hermes agent | My comments on Linear issues wake an agent that replies and forwards the request to the lead |
 
@@ -43,7 +43,7 @@ git worktree, and reports back. The lead does not write production code itself.
 Ground rules that keep this safe on a codebase I use daily:
 
 - **Feature flags, default off.** Anything that changes which questions I get tomorrow ships behind a switch in `config.json`
-  and is turned on only after I agree.
+  and is turned on only after it has been checked; I am told in plain words when it is.
 - **Tests before merge.** Unit tests for the scheduling core, a fake Supabase backend for sync tests, a content validator,
   and an in-browser self-test (`?selftest`) that plays through a whole day's schedule in a headless browser.
 - **Independent review.** A change is treated as an unreviewed draft until a model that did not write it has read it.
@@ -51,6 +51,14 @@ Ground rules that keep this safe on a codebase I use daily:
 
 `CLAUDE.md` is the lead's working manual: the rules, decisions, lessons learned and the reasons behind them. It is in Chinese.
 `docs/` holds the goals and acceptance criteria for each round of work (`*-目标与验收.md`) and the research behind them.
+
+## Documentation
+
+[`docs/README.md`](docs/README.md) is the entry point to the full documentation, written in Chinese:
+the big picture ([全局观](docs/README.md)), how the code works ([架构](docs/架构.md)),
+how the look, motion and sound were decided ([设计](docs/设计.md)),
+where the project started and why each major decision was made ([历程与决策](docs/历程与决策.md)),
+and how the lead and the other models split and check the work ([协作方式](docs/协作方式.md)).
 
 ## Architecture
 
