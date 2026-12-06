@@ -578,6 +578,15 @@ def load_state(progress: Path, test_mode: bool = False, backup=None, private=Non
             "sync": sync.status() if sync else {"on": False}}   # 同步的情况。没有 sync.json 时只有 {"on": false}，页面就不显示那一行
 
 
+_LONE_SURROGATE = re.compile("[\ud800-\udfff]")
+
+
+def clean_ans(ans: str) -> str:
+    """他答了什么：按字（码点）截到 200 个字，半个字（孤立的代理字符，存不成 UTF-8）换成 U+FFFD。
+    JSON 里成对的 \\ud83d\\ude00 解出来已经是一个字，剩下的代理字符都是落单的。答案里有半个字不该让这条作答（对错）丢掉"""
+    return _LONE_SURROGATE.sub("�", ans[:200])
+
+
 def clean_review(body) -> dict:
     """只收认识的字段，类型不对就拒绝。"""
     if not isinstance(body, dict):
@@ -594,7 +603,7 @@ def clean_review(body) -> dict:
     rec = {"t": int(t), "d": day, "item": item, "ok": ok}
     ans, ms = body.get("ans"), body.get("ms")
     if isinstance(ans, str):
-        rec["ans"] = ans[:200]
+        rec["ans"] = clean_ans(ans)
     if is_num(ms) and 0 <= ms <= DAY_MS:   # 用时超出一天就不要这个字段
         rec["ms"] = int(ms)
     for key in COUNTS:   # 可有可无的字段：不对就丢掉，不拒收整条记录（拒收的话页面会一直重试）
@@ -620,7 +629,7 @@ def clean_flag(body) -> dict:
         raise ValueError("kind 不对")
     rec = {"t": int(t), "d": day, "item": item, "kind": kind}
     if isinstance(body.get("ans"), str):
-        rec["ans"] = body["ans"][:200]
+        rec["ans"] = clean_ans(body["ans"])
     encode_line(rec)
     return rec
 

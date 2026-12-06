@@ -100,9 +100,14 @@ def hardening(check):
     check("ms：0 到一天之间才留，超出、负数、无穷、不是数就丢掉这个字段，整条照收",
           keep_ms(0) == 0 and keep_ms(server.DAY_MS) == server.DAY_MS and keep_ms(1234.9) == 1234 and all(keep_ms(v) is None for v in
           (server.DAY_MS + 1, -1, float("inf"), float("nan"), "12", True)))
-    check("孤立的代理字符拒收（ans、item 都算）；成对的照收", rej(ans="\ud800") and rej(item="a\udc00")
-          and server.clean_review({**good, "ans": "\U0001F600"})["ans"] == "\U0001F600"
-          and _raises(lambda: server.clean_flag({**good, "kind": "audio", "ans": "\ud800"})))
+    ans_of = lambda a: server.clean_review({**good, "ans": a})["ans"]
+    check("ans 里有半个字（孤立的代理字符）：整条照收，半个字换成 U+FFFD；成对的照收；item 有半个字照旧整条拒收（第 4 批第 2 条）",
+          ans_of("\ud800") == "�" and ans_of("買っ\ud83d") == "買っ�" and ans_of("\ude00て") == "�て"
+          and ans_of("\U0001F600") == "\U0001F600" and rej(item="a\udc00")
+          and server.clean_flag({**good, "kind": "audio", "ans": "\ud800x"})["ans"] == "�x")
+    check("ans 按字（码点）截到 200 个字，截完照样存得成 UTF-8；不是字符串的 ans 照旧丢掉",
+          ans_of("あ" * 199 + "\U0001F600" + "い") == "あ" * 199 + "\U0001F600" and len(ans_of("\ud800" * 300)) == 200
+          and "ans" not in server.clean_review({**good, "ans": 12}) and server.encode_line(server.clean_review({**good, "ans": "\udfff" * 250})))
     check("JSON 里的 Infinity、NaN、嵌套太深都拒收", _raises(lambda: server.parse_body(b'{"t": Infinity}')) and _raises(lambda: server.parse_body(b'[NaN]'))
           and _raises(lambda: server.parse_body(b"[" * 4000 + b"]" * 4000)) and _raises(lambda: server.parse_body(b'"\xff"'))
           and server.parse_body(b'{"a": "[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[["}') == {"a": "[" * 40})
@@ -121,14 +126,18 @@ def hardening(check):
 
             codes = {name: post("/api/review", None, raw=raw) for name, raw in {
                 "inf": b'{"t": Infinity, "d": "2026-11-12", "item": "x", "ok": true}',
-                "ans": b'{"t": 1794480000000, "d": "2026-11-12", "item": "x", "ok": true, "ans": "\\ud800"}',
+                "item": b'{"t": 1794480000000, "d": "2026-11-12", "item": "x\\ud800", "ok": true}',
                 "deep": b"[" * 4000 + b"]" * 4000,
                 "nl": b'{"t": 1794480000000, "d": "2026-11-14\\n", "item": "x", "ok": true}',
                 "wide": '{"t": 1794480000000, "d": "２０２６-１１-１４", "item": "x", "ok": true}'.encode("utf-8"),
                 "utf8": b'{"t": 1794480000000, "d": "2026-11-12", "item": "\xff", "ok": true}',
             }.items()}
-            check("Infinity、孤立代理字符、嵌套 4000 层、日期带换行、全角日期、坏的 UTF-8：都回 400 的 JSON，连接没断",
+            check("Infinity、item 里有孤立代理字符、嵌套 4000 层、日期带换行、全角日期、坏的 UTF-8：都回 400 的 JSON，连接没断",
                   all(c == 400 and "error" in json.loads(b) for c, b in codes.values()))
+            c_half = post("/api/review", None, raw=b'{"t": 1794480000000, "d": "2026-11-12", "item": "half-ans", "ok": false, "ans": "\\u8cb7\\u3063\\ud83d"}')[0]
+            last = json.loads(lines_of(tmp)[-2])
+            check("带半个字的 ans 照收：回 200，存下来的是替换字符，对错照样记下（第 4 批第 2 条）",
+                  c_half == 200 and last["item"] == "half-ans" and last["ans"] == "買っ�" and last["ok"] is False)
             n0 = len([x for x in lines_of(tmp) if x])
             c, _ = post("/api/review", None, raw=b'{"t": 1794480000000, "d": "2026-11-12", "item": "big-ms", "ok": true, "ms": 1e400}')
             last = json.loads(lines_of(tmp)[-2])
@@ -383,6 +392,17 @@ def phone_merge(check):
         code, out = run(dump, log, bak, nobody)
         check("没有服务在听、都比最后一条晚：直接追加（原来的做法）", code == 0 and "直接追加了 3 条" in out
               and log.read_bytes().startswith(orig) and len([x for x in log.read_bytes().split(b"\n") if x]) == 6)
+
+        # 第 4 批第 2 条：ans 按字截，截不出半个字；原来就有的半个字换成 U+FFFD，整条照并
+        log.write_bytes(orig)
+        long_ans = "あ" * 199 + "\U0001F600" + "い"
+        (dump / "a.json").write_text('{"recs": [' + json.dumps({"t": 1794480000000 + 20, **base, "item": "ph-long", "ans": long_ans}) + ", "
+                                     + '{"t": 1794480000021, "d": "2026-11-12", "ok": false, "item": "ph-half", "ans": "\\u8cb7\\u3063\\ud83d"}]}', encoding="utf-8")
+        code, out = run(dump, log, bak, nobody)
+        added = [json.loads(x) for x in log.read_bytes()[len(orig):].split(b"\n") if x]
+        check("并手机记录：ans 第 200 个字是四个字节的字也不丢整条（按码点截），带半个字的换成 U+FFFD 照并",
+              code == 0 and "直接追加了 2 条" in out and [r["item"] for r in added] == ["ph-long", "ph-half"]
+              and added[0]["ans"] == "あ" * 199 + "\U0001F600" and added[1]["ans"] == "買っ�" and added[1]["ok"] is False)
 
 
 class Svc:
