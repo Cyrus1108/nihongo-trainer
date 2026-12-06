@@ -213,6 +213,8 @@ def static_rel(raw: str):
         u = urlparse(raw)
         raw = u.path if u.scheme in ("http", "https") and u.netloc else ""
     raw = raw.split("#", 1)[0].split("?", 1)[0]
+    # 原样以 // 开头的：Python 3.11 起 http.server 在交给这里之前就把请求行开头的几个 / 并成一个（gh-87389），线上走不到这一句；
+    # 留着是防别处直接调这个函数、或以后换了服务框架。解码以后才出现的 //（/%2F…、/app//…）在下面另拦，线上走得到
     if not raw.startswith("/") or raw.startswith("//"):
         return None
     try:
