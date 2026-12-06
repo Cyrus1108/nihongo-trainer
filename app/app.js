@@ -150,6 +150,8 @@ const LADDER = [0, 2, 4, 7, 9];   // 答对越连越高：连对第几次，音�
 const rung = n => Math.pow(2, LADDER[Math.min(Math.max(n, 1), LADDER.length) - 1] / 12);
 const VOICE_VOL = .7;   // 人声（台词、读法、听力题的录音和浏览器语音）的音量。2026-11-13 他说音效调响以后人声盖住了音效，从 1 降到 .7（约轻 3 分贝）
 let sfxBuf = null;   // 十个文件都读到了才有。少一个就整套不用，退回合成音
+let sfxFailed = false;   // loadSfx 确定读不齐了才是 true。还在读的时候两套都不出声（不先放合成音、读齐了再换录音，两套混着出）
+const sy = name => { if (sfxFailed) synth[name](); };
 (function loadSfx() {   // 页面一打开就读，不等它：解码不用等他点一下，出声才要
   try {
     const dec = new OfflineAudioContext(1, 1, 44100);
@@ -162,8 +164,8 @@ let sfxBuf = null;   // 十个文件都读到了才有。少一个就整套不�
       if (peak < .001) throw new Error(n);
       let i0 = 0; while (i0 < ch.length && Math.abs(ch[i0]) < peak * .03) i0++;
       return [n, {buf, from: Math.max(0, i0 / buf.sampleRate - .004), norm: .9 / peak}];
-    })).then(list => { sfxBuf = Object.fromEntries(list); document.body.dataset.sfx = 'el'; }, () => { document.body.dataset.sfx = 'synth'; });
-  } catch (e) { document.body.dataset.sfx = 'synth'; }
+    })).then(list => { sfxBuf = Object.fromEntries(list); document.body.dataset.sfx = 'el'; }, () => { sfxFailed = true; document.body.dataset.sfx = 'synth'; });
+  } catch (e) { sfxFailed = true; document.body.dataset.sfx = 'synth'; }
 })();
 // 放一个文件：t0 多久以后，g 多响，rate 放快放慢（音高跟着变），skip 再往后跳过多少秒，dur 只放这么长，bus 接到哪（长的音效接到一条能整条淡掉的线上）
 function hit(name, t0, g, rate = 1, skip = 0, dur = 0, bus) {
@@ -190,23 +192,23 @@ function longSfx(play) {
 }
 const panelIn = b => { hit('riser', 0, .04, 1, .15, 0, b); hit('impact', .28, .14, 1, 0, 0, b); hit('impact', .28, .06, 3, 0, 0, b); hit('tail', .3, .03, 1, 0, 0, b); };   // 换阶段（面板打开）
 const sfx = {
-  tick()        { if (!sfxBuf) return synth.tick(); hit('tap', 0, .045, 1, 0, .15); hit('tap', .09, .016, 1.4, 0, .1); },   // 按下按钮、选项：按下一声，松开时再轻轻一下
-  num()         { if (!sfxBuf) return synth.tick(); hit('tap', 0, .02, 1.8, 0, .08); hit('tap', .08, .02, 2.2, 0, .08); },   // 数字变化
+  tick()        { if (!sfxBuf) return sy('tick'); hit('tap', 0, .045, 1, 0, .15); hit('tap', .09, .016, 1.4, 0, .1); },   // 按下按钮、选项：按下一声，松开时再轻轻一下
+  num()         { if (!sfxBuf) return sy('tick'); hit('tap', 0, .02, 1.8, 0, .08); hit('tap', .08, .02, 2.2, 0, .08); },   // 数字变化
   // 答对：n 是连对第几次。这一下已经有连对或升级的横幅在响（jingle）就不再叠一声
-  ok(n, jingle) { if (!sfxBuf) return synth.ok(); if (!jingle) hit('ding', 0, .075, rung(n)); },
-  no()          { if (!sfxBuf) return synth.no(); hit('bonk', 0, .08); },
+  ok(n, jingle) { if (!sfxBuf) return sy('ok'); if (!jingle) hit('ding', 0, .075, rung(n)); },
+  no()          { if (!sfxBuf) return sy('no'); hit('bonk', 0, .08); },
   // 横幅进场：全对和今天完成、升级、连对各有一段；别的横幅是面板打开
   banner(e)     {
-    if (!sfxBuf) { synth.whoosh(); if (e.chime) synth.up(); return; }
+    if (!sfxBuf) { sy('whoosh'); if (e.chime) sy('up'); return; }
     longSfx(b => e.seal ? hit('fanfare', 0, .24, 1, 0, 0, b) : e.chime === 'levelup' ? hit('levelup', 0, .17, 1, 0, 0, b) : e.chime ? hit('combo', 0, .15, 1, 0, 0, b) : panelIn(b));
   },
-  stamp()       { if (!sfxBuf) synth.stamp(); },             // 盖章那一下：全对的那一段从横幅一开始就在响，这里不另外出声
+  stamp()       { if (!sfxBuf) sy('stamp'); },             // 盖章那一下：全对的那一段从横幅一开始就在响，这里不另外出声
   bannerOut()   { if (sfxBuf) hit('close', 0, .025); },      // 横幅退场（旧的一套没有这一声）
   launch()      {                                            // 启动画面
-    if (!sfxBuf) return synth.whoosh();
+    if (!sfxBuf) return sy('whoosh');
     longSfx(b => { hit('riser', 0, .05, .85, 0, 0, b); hit('impact', .55, .16, 1, 0, 0, b); hit('impact', .55, .07, 3, 0, 0, b); hit('tail', .57, .03, 1, 0, 0, b); });
   },
-  launchHit()   { if (!sfxBuf) synth.go(); },                // 旧的一套在启动画面两成处的那一下
+  launchHit()   { if (!sfxBuf) sy('go'); },                // 旧的一套在启动画面两成处的那一下
   cut: cutLong,
 };
 
@@ -315,7 +317,8 @@ let lead = null;   // 排在下一句台词前面先念的那一段。答完题�
 function playLead(l, then) {
   const k = voiceSeq, done = () => { if (k !== voiceSeq) return; leadUntil = 0; if (then) then(); };
   leadUntil = Date.now() + Math.min(8000, 800 + l.text.length * 280);
-  const tts = () => { leadU = jaVoice && !l.noTts ? speakJa(l.text, l.rate) : null; if (leadU) leadU.onend = done; else done(); };
+  // 念出错（断网、App 里的语音报错）只发 error、不发 end：两个都接上，不然后面那句台词不放、自动跳题要等估的上限
+  const tts = () => { leadU = jaVoice && !l.noTts ? speakJa(l.text, l.rate) : null; if (leadU) leadU.onend = leadU.onerror = done; else done(); };
   if (stubVoice) document.body.dataset.leadSrc = l.src || '';   // 测试时记下这一段放的是哪个录音（空着就是交给浏览器语音）
   if (l.src) {   // 录好的配音；放不出来就退回浏览器语音
     // 录音有多长，要等它读进来才知道；按字数估的会偏短（两个字的词估 1.4 秒，录音自己就有 1.3 秒，还要加上读文件的时间），
@@ -511,6 +514,7 @@ function shake() {
 
 /* ---------- 数据 ---------- */
 let cfg = null, content = {points: [], items: [], groups: []}, verbPool = [], pointById = new Map(), log = [], today = '';
+let bootItems = 0;   // 开机时题库合起来有几道（滤掉用不了的之前），自检拿它查「一道都没滤掉」
 // 两份记录（见 Core.tidyLog）：log 是全部，报告现状和统计用；pickRecs 是给今天挑题用的（去掉今天晚到的，多半是同步进来的更早的记录），
 // 今天的课表、加练、自选、学习页的「练这 N 题」、摸底都只看它，所以今天的课表不会做到一半被换掉。没有晚到的时候两个是同一个数组。
 // 开机以后新答的题两份都要进，一律经过 addRec。
@@ -888,9 +892,13 @@ let dayOver = false;   // 过了半夜答了一题、等着重载（answerAfterM
 const TIME_OPTS = [15, 30, 45, 60, 0];
 let dayMin = 0;
 
+// 内容检查（Core.validateContent）只报错、不剔题，所以出题时会出事的这里拦下：skill、mode、type 不在名单里，听力题没有要念的字或原文
+const USE_SKILL = ['vocab', 'grammar', 'listening'], USE_MODE = ['recog', 'prod'], USE_TYPE = ['choice', 'input'];
 function usable(it, ids) {
   return it && typeof it.id === 'string' && Array.isArray(it.points) && it.points.length && it.points.every(p => ids.has(p)) &&
     typeof it.q === 'string' && typeof it.answer === 'string' &&
+    USE_SKILL.includes(it.skill) && USE_MODE.includes(it.mode) && USE_TYPE.includes(it.type) &&
+    (it.skill !== 'listening' || (typeof it.audio === 'string' && typeof it.script === 'string')) &&
     ((it.type === 'choice' && Array.isArray(it.options) && it.options.includes(it.answer)) ||
      (it.type === 'input' && Array.isArray(it.accept) && it.accept.length));
 }
@@ -1078,7 +1086,13 @@ const selText = (s = sel) => {
   return `${SCOPES[s.scope].name} · ${SKILL_NAME[s.skill]} · ${lenText(s)}`;
 };
 // 选的东西在这个范围里没题了（比如上次选的听力，今天弱项里没有听力题），换成第一个有题的
+// 换过了就不再是上次存的那一个：主界面不写「上次」
 function fixSel() {
+  const before = JSON.stringify(sel);
+  fixSel0();
+  if (JSON.stringify(sel) !== before) selSaved = false;
+}
+function fixSel0() {
   if (focusOn()) cleanFocusSel();
   const ks = scopeKeys();
   const avail = k => (focusOn()
@@ -1094,6 +1108,7 @@ const customPlan = s => Core.buildDrill(pool(), pickRecs, today, cfg, {scope: s.
 /* ---------- 开始一组：今天的课表、摸底、加练、自选练习都先放启动画面 ---------- */
 // 过了半夜，重新出今天的课表。还有没存上的作答（或过了半夜答的那一题正等着存）时只拦住、不重载：重载会把它们丢掉，存上以后再重载
 const midnight = () => {
+  if (dayOver && midSeen) midSeen();   // 过了半夜答的那一题还等着他看：他已经离开那一题、要开始别的了，存上就重载
   if (dayOver || pending.length) { if (Core.localDay(new Date()) !== today || dayOver) { showAlert('过了半夜。还有作答没存上，存上以后换成今天的课表。'); if (!afterFlush) afterFlush = () => { if (!pending.length) location.reload(); }; return true; } return false; }
   if (Core.localDay(new Date()) !== today) { location.reload(); return true; }
   return false;
@@ -1209,6 +1224,7 @@ function startClinicItem() {
 }
 // 做到一半回主界面：作答都已经存了，进度不丢；再进来时今天的课表接着做，摸底、加练接着那一组，自选练习挑没做过的，错题诊所跳过已做过的
 function goHome() {
+  if (dayOver && midSeen) midSeen();   // 过了半夜答的那一题：没按「下一题」直接回主界面，也算看过了，存上就重载
   clearTimeout(advT); hush(); stopAnnounce(); skipBanner(); stopCount(); disarmDk();
   clearTimeout(voiceT); voiceT = 0; voice.classList.remove('on');   // 声音已经停了，音柱别带进下一组
   if (mode !== 'day') { mode = 'day'; group = null; clinicRun = null; recompute(); }
@@ -1503,7 +1519,7 @@ function showCurrent() {
   clearPanel();
   const pt = pointById.get(it.points[0]);
   qTag.textContent = pt ? pt.name : ''; qTag.hidden = !pt;
-  qNo.innerHTML = `<span class="k" lang="ja">${esc(it.src)}</span>`;   // 第几题/共几题挪到了阶段条上
+  qNo.innerHTML = `<span class="k" lang="ja">${esc(typeof it.src === 'string' ? it.src : '')}</span>`;   // 出处写坏了（不是字符串）就空着，不出 undefined   // 第几题/共几题挪到了阶段条上
   qText.lang = it.qz ? 'zh-Hans' : 'ja'; qText.textContent = it.q; qHint.textContent = it.hint || '';
   if (it.skill === 'listening') { listenEl.hidden = false; qBox.classList.add('lsn'); clearSub(); }   // 听力题不出上一句台词的字幕，免得和题目的声音对不上
   if (!launching) armQ();   // 启动画面盖着时先不计时、不出声，等它退场（revealPlay）
@@ -1537,7 +1553,8 @@ function answer(given, dk = false) {
   const it = cur.item, ok = dk ? false : Core.checkAnswer(it, given);
   const before = it.points.map(pid => (stats.get(pid) ? stats.get(pid).level : 1));
   const cleared0 = sess.cleared, combo0 = sess.combo;
-  const rec = {t: Date.now(), d: today, item: it.id, ok, ans: dk ? '不知道' : String(given).slice(0, 200), ms: Date.now() - cur.shownAt};
+  // 按字截（不按 UTF-16）：截在表情、扩展区汉字的半中间，服务会拒收整条
+  const rec = {t: Date.now(), d: today, item: it.id, ok, ans: dk ? '不知道' : Array.from(String(given)).slice(0, 200).join(''), ms: Date.now() - cur.shownAt};
   if (dk && accepts.has('dk')) rec.dk = 1;
   lastAns = {id: it.id, ans: rec.ans, ok, dk: !!dk};   // 换到下一题时，字幕条上显示它
   if (it.skill === 'listening') { rec.plays = cur.plays; rec.slow = cur.slow; }
@@ -1670,6 +1687,7 @@ function paintScript(it) {
 }
 function advance() {
   clearTimeout(advT);
+  if (dayOver && midSeen) return midSeen();   // 过了半夜答的那一题：按了回车、「下一题」，存上了就重载
   if (!ready || dayOver) return;
   if (mode === 'clinic' && clinicRun) {
     if (clinicRun.done) return showCurrent();
@@ -1686,18 +1704,39 @@ function advance() {
 function answerAfterMidnight(given, nowDay, dk = false) {
   locked = true; dayOver = true; clearTimeout(advT); autoAdv = false; disarmDk(); dkRow.hidden = true;
   const it = cur.item, ok = dk ? false : Core.checkAnswer(it, given);
-  const rec = {t: Date.now(), d: nowDay, item: it.id, ok, ans: dk ? '不知道' : String(given).slice(0, 200), ms: Date.now() - cur.shownAt};
+  const rec = {t: Date.now(), d: nowDay, item: it.id, ok, ans: dk ? '不知道' : Array.from(String(given)).slice(0, 200).join(''), ms: Date.now() - cur.shownAt};   // 按字截，同 answer()
   if (dk && accepts.has('dk')) rec.dk = 1;
   if (it.skill === 'listening') { rec.plays = cur.plays; rec.slow = cur.slow; }
   const fk = focusKind(it), ckKind = clinicKind();
   if (mode === 'place' || inPlanPlace(it) || fk === 'place') rec.place = 1; else if (inDrill() || fk === 'drill' || ckKind === 'drill') rec.drill = 1;
-  for (const b of $$('.opt')) b.disabled = true;
-  inBox.readOnly = true; $('inGo').hidden = true; nextBtn.hidden = true;
-  showAlert('过了半夜。这一题记在新的一天，存上以后换成今天的课表。');
+  // 和 answer() 一样标出对错；答错时出正确答案和解释。存上了还要等他看到：答对等 1.5 秒，答错等他按回车或「下一题」（和平时一样：答对自动跳、答错等他）
+  for (const b of $$('.opt')) {
+    b.disabled = true;
+    const v = b.dataset.v;
+    b.classList.add(v === it.answer ? 'ok' : !dk && v === given ? 'no' : 'dim');
+  }
+  inBox.readOnly = true; $('inGo').hidden = true;
+  if (it.type !== 'choice') inBox.classList.add(ok ? 'ok' : 'no');
+  if (!ok) {
+    const whyH = rubyHTML(it.why || '');
+    qWhy.innerHTML = `<b lang="${it.type === 'choice' && it.oz ? 'zh-Hans' : 'ja'}"${[...String(it.answer)].length <= 12 ? ' class="big"' : ''}>${esc(it.answer)}</b><span class="why${rbCls(whyH)}">${whyH}</span>${dk ? '' : pickedHTML(it, given)}`;
+    qWhy.hidden = false;
+  }
+  if (it.skill === 'listening') { paintScript(it); qScript.hidden = false; qBox.classList.add('lsn-done'); }   // 听力题照 answer() 出原文和中文（2026-12-06 补修二）
+  // 「这题有问题」照常出，标记里带他答的字。答对时那 1.5 秒放在 advT 上：点「这题有问题」会停掉它（和 answer() 的自动跳一样），
+  // 所以答对也出「下一题」，标完了按它或回车再走
+  cur.given = rec.ans; cur.flagDay = nowDay; showFlag(it);   // 标记的日期和这一题的作答记在同一天（新的一天，2026-12-06 补修三）
+  nextBtn.textContent = '下一题'; nextBtn.hidden = false;
+  showAlert(ok ? '过了半夜。这一题记在新的一天，存上以后换成今天的课表。' : '过了半夜。这一题记在新的一天，看完按回车或「下一题」，存上以后换成今天的课表。');
+  let saved = false, seen = false;
+  const go = () => { if (saved && seen) location.reload(); };
+  midSeen = () => { seen = true; go(); };
+  if (ok) advT = setTimeout(midSeen, 1500);
   addRec(rec);
-  afterFlush = () => { if (!pending.includes(rec)) location.reload(); };
+  afterFlush = () => { if (!pending.includes(rec)) { saved = true; go(); } };
   save(rec);
 }
+let midSeen = null;   // 过了半夜答的那一题：他看过了（答对过了 1.5 秒，或按了回车、「下一题」）。存上了再加上这一下才重载
 
 /* ---------- 这题有问题 ---------- */
 // 答完以后可以一键标出：答案不对、念错了、题目看不懂。记到 progress/flags.jsonl，和作答记录分开，不影响排程。
@@ -1716,10 +1755,10 @@ flagBtn.addEventListener('click', () => {
 });
 flagChoices.forEach(b => b.addEventListener('click', async () => {
   if (!cur) return;
-  const it = cur.item, rec = {t: Date.now(), d: today, item: it.id, kind: b.dataset.flag, ans: cur.given || ''};
+  const it = cur.item, rec = {t: Date.now(), d: cur.flagDay || today, item: it.id, kind: b.dataset.flag, ans: cur.given || ''};   // flagDay：过了半夜答的那一题
   flagChoices.forEach(x => { x.hidden = true; });
   try {
-    const r = await fetch('/api/flag', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(rec)});
+    const r = await postJson('/api/flag', rec);   // 和存作答一样最多等 10 秒，服务卡住不回也会说没记上
     if (!r.ok) throw new Error(String(r.status));
     flagged.add(flagKey(it.id));
     if (cur && cur.item === it) flagDone.hidden = false;
@@ -2006,9 +2045,17 @@ const learnTop = () => learnStack[learnStack.length - 1] || null;
 // 进学习页。pg 是 {kind: 'p' 知识点 | 'w' 单词, id}；pin 是置顶的那一题 {id, ans, ok}
 function openPage(pg, pin) {
   if (!pg || (pg.kind === 'w' ? !wordsOf().has(pg.id) : !pointById.has(pg.id)) || launching) return;
+  // 先把这一页画出来，画成了才改「从哪来」「等着跳的那一题」：画到一半抛错的话，什么都不动，还停在原来那一屏
+  const fresh = view !== 'learn', stack0 = learnStack, from0 = learnFrom;
+  if (fresh) { learnFrom = view; learnStack = []; } else learnStack = learnStack.slice();
+  learnStack.push({kind: pg.kind, id: pg.id, pin: pin || null});
+  try { renderLearn(); } catch (e) {
+    learnStack = stack0; learnFrom = from0;
+    console.error('学习页画不出来', e);
+    return;
+  }
   sfx.tick();
-  if (view !== 'learn') {
-    learnFrom = view; learnStack = [];
+  if (fresh) {
     if (view === 'play') {
       // 做题做到一半：答对正在等自动跳的，先不跳，回来时再跳到下一题。
       // 在这里就跳的话，换阶段的横幅、最后一题之后的结算，都会在看不见的地方放掉（2026-11-14 复核时发现）
@@ -2018,8 +2065,6 @@ function openPage(pg, pin) {
       const a = document.activeElement; if (a && a !== document.body && a.blur) a.blur();
     }
   }
-  learnStack.push({kind: pg.kind, id: pg.id, pin: pin || null});
-  renderLearn();
   if (view === 'learn') { scrollTo(0, 0); enterView('learn', 1); } else nav('learn');
 }
 const openLearn = (pid, pin) => openPage({kind: 'p', id: pid}, pin);
@@ -2074,11 +2119,24 @@ function maskedIds(pinId) {
   const out = new Set(q.filter(i => !tried.has(i.id) && i.id !== pinId).map(i => i.id));
   return out.size ? out : null;
 }
+/* 上面遮住的题里，单词题是哪些词（2026-12-06 补修）。加练、自选、「练这 N 题」不按词去重，同一组里可以同时排着一个词的几道题：
+   这些词在学习页上出现的地方，读法、意思都写「答完再看」。这个词的词页上，「题库里的题」里它的每一道题都遮（不只排着的那几道，
+   别的题的答案就是读法或意思）；别的页上列这个词的那一行（词组的页、知识页的词表），读法、意思那两格遮，词本身照旧。 */
+function maskedWords(mask) {
+  if (!mask) return null;
+  const out = new Set();
+  for (const id of mask) { const it = itemById.get(id); if (it && it.skill === 'vocab' && wordsOf().has(Core.wordKey(it))) out.add(Core.wordKey(it)); }
+  return out.size ? out : null;
+}
 const MASK_TXT = '答完再看';
-// 遮住的题：只出题干（和做题页上看到的一样，不带读音、不填答案；听力题只有题目说明），下面一行「答完再看」
+// 遮住的题：只出题干（和做题页上看到的一样，不带读音、不填答案；听力题只有题目说明），下面一行「答完再看」。
+// 单词题里题干是中文（qz，看中文写日语）的，题干就是同一个词选意思那道题的答案、词页上遮住的那个意思：题干换成「答完再看」，
+// 提示也不出（「来自英语 …」、挖空的例句也透出意思）（2026-12-06 补修二、补修三）。文法题、听力题照旧出题干和提示
 function maskHTML(it) {
-  const hint = it.hint ? `<span class="k">${esc(it.hint)}</span>` : '';
-  return `<li class="ex masked" data-item="${esc(it.id)}" data-masked="1"><p class="line"><span lang="${it.qz ? 'zh-Hans' : 'ja'}">${esc(it.q)}</span>${hint}</p><p class="k">${MASK_TXT}</p></li>`;
+  const zhWord = it.skill === 'vocab' && it.qz;
+  const hint = it.hint && !zhWord ? `<span class="k">${esc(it.hint)}</span>` : '';
+  const q = zhWord ? `<span lang="zh-Hans">${MASK_TXT}</span>` : `<span lang="${it.qz ? 'zh-Hans' : 'ja'}">${esc(it.q)}</span>`;
+  return `<li class="ex masked" data-item="${esc(it.id)}" data-masked="1"><p class="line">${q}${hint}</p><p class="k">${MASK_TXT}</p></li>`;
 }
 const pinHTML = (pinIt, pin, misses = []) => {
   if (typeof pin.ok === 'boolean') {
@@ -2159,14 +2217,15 @@ function renderLearn() {
   const miss = new Map();   // 题目 id -> 答错的那几条记录。整份记录只过一遍，不是每道题过一遍
   for (const r of log) if (r.ok === false) { const a = miss.get(r.item); if (a) a.push(r); else miss.set(r.item, [r]); }
   const pinIt = t.pin && itemById.get(t.pin.id), pin = pinIt ? pinHTML(pinIt, t.pin, miss.get(pinIt.id) || []) : '';
-  const mask = maskedIds(pinIt && pinIt.id);   // 做题做到一半进来时，这一组还没答过的题先遮住
-  const itemsSec = list => `<section class="lsec in" data-sec="items"><h2>题库里的题</h2><ul class="exs">${list.filter(i => !pinIt || i.id !== pinIt.id).map(i => (mask && mask.has(i.id) ? maskHTML(i) : exHTML(i, miss.get(i.id) || []))).join('')}</ul></section>`;
+  const mask = maskedIds(pinIt && pinIt.id), mw = maskedWords(mask);   // 做题做到一半进来时，这一组还没答过的题、还有没答过的题的词先遮住
+  // allMasked：这一页是那个还有题没答的词的词页，它的题一道都不露答案（「刚才那一题」另在上面，照旧带答案）
+  const itemsSec = (list, allMasked) => `<section class="lsec in" data-sec="items"><h2>题库里的题</h2><ul class="exs">${list.filter(i => !pinIt || i.id !== pinIt.id).map(i => (allMasked || (mask && mask.has(i.id)) ? maskHTML(i) : exHTML(i, miss.get(i.id) || []))).join('')}</ul></section>`;
   const out = [];
   if (t.kind === 'w') {
     const f = wordFacts(t.id), p = pointOf(f.list[0]), missN = f.list.filter(i => miss.has(i.id)).length;
     lName.textContent = '单词'; lHdr.textContent = p && p.level ? p.level : '';
     const facts = [f.read && ['读法', f.read, 'ja'], f.mean && ['意思', f.mean, '']].filter(Boolean);
-    const hide = !!mask && f.list.some(i => mask.has(i.id));   // 这个词在这一组里还有没答过的题：读法、意思、例句先收起
+    const hide = !!mw && mw.has(t.id);   // 这个词在这一组里还有没答过的题：读法、意思、例句、这个词的每一道题先收起
     out.push(`<section class="lhead in"><span class="tag">${esc(p ? p.name : '单词')}</span><h1 lang="ja">${esc(t.id)}</h1>
       ${facts.length ? `<dl class="facts${hide ? ' masked' : ''}">${facts.map(([k, v, l]) => `<dt>${k}</dt>${hide ? `<dd><span class="k">${MASK_TXT}</span></dd>` : `<dd${l ? ` lang="${l}"` : ''}>${esc(v)}</dd>`}`).join('')}</dl>` : ''}
       <p class="k">题库 ${f.list.length} 道 · 答错过 ${missN} 道</p>${seeHTML(pointsOfWord(t.id).map(x => x.id))}</section>`);
@@ -2174,11 +2233,17 @@ function renderLearn() {
     // 例句的中文（2026-11-17 他要的）：先只给日语，点「看意思」才出中文。每次进这一页都整份重画，所以总是收起的；点之前中文不进页面
     if (f.ex && hide) out.push(`<section class="lsec in" data-sec="ex" data-masked="1"><h2>例句</h2><p class="k">${MASK_TXT}</p></section>`);   // 例句带注音，会露出读法
     else if (f.ex) out.push(`<section class="lsec in" data-sec="ex"><h2>例句</h2><p class="ex-ja" lang="ja">${exJaHTML(f.ex)}</p>${exZh(f.ex) ? '<button class="btn ex-zh-btn" type="button" data-exzh>看意思</button>' : ''}</section>`);
-    out.push(itemsSec(f.list));
+    out.push(itemsSec(f.list, hide));
   } else {
     const p = pointById.get(t.id), s = stats.get(t.id) || {level: 1};
     // 讲解写坏了（内容检查会报，但页面不该因此点不动）：当作没有讲解，只出题库里的题
-    const ok = v => v && Array.isArray(v.what) && (!v.rule || (Array.isArray(v.rule.head) && Array.isArray(v.rule.rows) && v.rule.rows.every(Array.isArray))) && (!v.warn || Array.isArray(v.warn));
+    // 表格的每一格要是非空的字或一组（ruleCell 拿 [...c] 数字，数字会抛错）；see 要是一组 id（不然 filter 抛错）
+    const str = x => typeof x === 'string' && x !== '';
+    const cell = c => str(c) || (Array.isArray(c) && c.length > 0 && c.every(u => typeof u === 'string' || (Array.isArray(u) && u.length > 0 && u.every(x => typeof x === 'string'))));
+    const ok = v => v && Array.isArray(v.what) && v.what.every(x => typeof x === 'string') &&
+      (!v.rule || (Array.isArray(v.rule.head) && Array.isArray(v.rule.rows) && v.rule.rows.every(r => Array.isArray(r) && r.every(cell)))) &&
+      (!v.warn || (Array.isArray(v.warn) && v.warn.every(x => typeof x === 'string'))) &&
+      (v.see === undefined || (Array.isArray(v.see) && v.see.every(x => typeof x === 'string'))) && (v.tip === undefined || typeof v.tip === 'string');
     const l = ok(p.learn) ? p.learn : null;
     const list = pointItems(t.id), lw = l ? learnWords(p) : [], all = pageIds(t), missN = all.filter(id => miss.has(id)).length;
     lName.textContent = '知识点'; lHdr.textContent = pageOnly(t.id) ? p.level || '' : `${p.level ? p.level + ' · ' : ''}L${s.level}`;   // 不出题的页没有等级
@@ -2198,7 +2263,9 @@ function renderLearn() {
     // 一个词一行（写法、读法、意思、答错过几次），点一行进这个词的页
     const wordsSec = (h, words) => `<section class="lsec in" data-sec="words"><h2>${h}</h2><div class="wlist">${words.map(w => {
         const f = wordFacts(w), m = f.list.reduce((n, i) => n + (miss.get(i.id) || []).length, 0);
-        return `<button class="wrow wd${m ? ' missed' : ''}" type="button" data-w="${esc(w)}"><span class="wq"><b lang="ja">${esc(w)}</b>${f.read ? `<span lang="ja">${esc(f.read)}</span>` : ''}${f.mean ? `<span class="k">${esc(f.mean)}</span>` : ''}</span>
+        const hid = !!mw && mw.has(w) && !!(f.read || f.mean);   // 这个词这一组里还有没答的题：读法、意思换成一格「答完再看」，词本身照旧
+        const facts = hid ? `<span class="k">${MASK_TXT}</span>` : `${f.read ? `<span lang="ja">${esc(f.read)}</span>` : ''}${f.mean ? `<span class="k">${esc(f.mean)}</span>` : ''}`;
+        return `<button class="wrow wd${m ? ' missed' : ''}" type="button" data-w="${esc(w)}"${hid ? ' data-masked="1"' : ''}><span class="wq"><b lang="ja">${esc(w)}</b>${facts}</span>
           <span class="go-l">${m ? `答错过 ${m} 次` : ''}</span></button>`;
       }).join('')}</div></section>`;
     if (isWordPoint(t.id)) out.push(wordsSec('这一组的词', [...new Set(list.map(i => Core.wordKey(i)))]));   // 单词的一组：词的先后照题库
@@ -2237,7 +2304,7 @@ function pracOf(t) {   // 这一页能练几题；练不了时为什么
   const done = ids.filter(id => state.has(id));
   if (!done.length) return {n: 0, why: '这里的题你还没做过'};
   if (done.every(id => state.get(id).due <= today)) return {n: 0, why: '做过的题今天都要复习，在今天的课表里'};
-  return {n: 0, why: '做过的题今天都练过了'};
+  return {n: 0, why: '做过的题今天到期或练过了'};   // 有的到期、有的练过、有的听力题现在听不了：不说成「都练过了」
 }
 function startPractice() {
   const t = learnTop(), p = pracOf(t);
@@ -2428,12 +2495,15 @@ function renderHome() {
   // 自选练习、地图、摸底、加练
   const open = customOpen();
   eCustom.disabled = !open;
-  if (!accepts.has('drill') || (focusOn() && Core.placeOn(cfg.engine) && !accepts.has('place'))) { $('eCustomA').textContent = '要先重启服务'; $('eCustomB').textContent = ''; }
-  else if (!focusOn() && !drillOpen()) { $('eCustomA').textContent = '今天的课表做完后可以练'; $('eCustomB').textContent = ''; }
+  // 「要先重启服务」只在真的进不去时写：按钮亮着、点得进去的时候不叫他去重启
+  if (!open && (!accepts.has('drill') || (focusOn() && Core.placeOn(cfg.engine) && !accepts.has('place')))) { $('eCustomA').textContent = '要先重启服务'; $('eCustomB').textContent = ''; }
+  else if (!open && !focusOn() && !drillOpen()) { $('eCustomA').textContent = '今天的课表做完后可以练'; $('eCustomB').textContent = ''; }
   else if (!open) { $('eCustomA').textContent = focusOn() ? '今天没有能练的题' : (state.size ? '学过的题今天都到期了，先做今天的课表' : '还没有学过的题'); $('eCustomB').textContent = ''; }   // 今天到期还没做的题留给课表
   else {
     fixSel();
-    $('eCustomA').textContent = selSaved ? `上次 ${selText()}` : selText();
+    // 课表做到一半、开着专注范围：点进去临时选中的是专注范围（openCustom），这里就写专注范围，不写「上次」存的那个
+    const tmpFocus = focusOn() && !drillOpen() && sel.scope !== 'focus' && focusScopeReady();
+    $('eCustomA').textContent = tmpFocus ? selText({...sel, scope: 'focus'}) : selSaved ? `上次 ${selText()}` : selText();
     if (focusOn() && !drillOpen()) $('eCustomB').textContent = `专注范围 ${focusAllCount()} 题`;
     else $('eCustomB').textContent = scopeKeys().map(k => `${SCOPES[k].name} ${k === 'focus' ? focusAllCount() : scopePool(k).total} 题`).join(' · ');
   }
@@ -2628,10 +2698,12 @@ function syncText(s) {   // [那一行的字, 是不是出了问题]
   if (s.needLogin) return [`同步 · ${err.startsWith('要重新登录') ? err : `要重新登录${err ? `（${err}）` : ''}`}`, true];
   if (!s.login) return ['同步 · 没登录', false];
   if (err) return [`同步不上：${err}${s.last ? ` · 上次同步 ${syncClock(s.last)}` : ''}`, true];
-  if (!s.last) return [s.busy ? '同步 · 正在同步' : '同步 · 还没同步过', false];
+  const busy = s.busy ? ' · 正在同步' : '';   // 正在同步：接在那一句后面，不盖掉上次同步到几点
+  const warn = typeof s.warn === 'string' && s.warn ? s.warn : '';
+  if (!s.last) return [`${s.busy ? '同步 · 正在同步' : '同步 · 还没同步过'}${warn ? ` · ${warn}` : ''}`, !!warn];   // 还没同步过也要说 sync.json 写不进
   // 收不了、推不了的几条，sync.json 写不进：照实接在后面，和出错一样醒目
-  const more = [s.badPull > 0 ? `后端有 ${s.badPull} 条收不了` : '', s.badPush > 0 ? `本机有 ${s.badPush} 条推不了` : '', typeof s.warn === 'string' ? s.warn : ''].filter(Boolean);
-  return [`同步 · 已同步到 ${syncClock(s.last)}${s.pushed ? ` · 推 ${s.pushed} 条` : ''}${s.pulled ? ` · 拉 ${s.pulled} 条` : ''}${more.map(x => ` · ${x}`).join('')}`, more.length > 0];
+  const more = [s.badPull > 0 ? `后端有 ${s.badPull} 条收不了` : '', s.badPush > 0 ? `本机有 ${s.badPush} 条推不了` : '', warn].filter(Boolean);
+  return [`同步 · 已同步到 ${syncClock(s.last)}${s.pushed ? ` · 推 ${s.pushed} 条` : ''}${s.pulled ? ` · 拉 ${s.pulled} 条` : ''}${more.map(x => ` · ${x}`).join('')}${busy}`, more.length > 0];
 }
 function renderSync() {
   syncBox.hidden = !syncOn(syncSt);
@@ -2643,15 +2715,33 @@ function renderSync() {
   if (!syncEmail.value && typeof syncSt.email === 'string') syncEmail.value = syncSt.email;
 }
 // 回到主界面时问一次服务现在的情况（服务只报它记着的，不联网）。正在同步就过两秒再问
-function syncRefresh() {
+// after：是登录、现在同步那一轮的后续（syncAfter 排的），问到的结果照 syncAfter 的规矩走（还忙就再排一次，拉到了就刷新）
+function syncRefresh(after = false) {
   renderSync();
   if (!syncOn(syncSt) || Date.now() - syncAt < 1500) return;
   syncAt = Date.now(); clearTimeout(syncT);
   fetch('/api/sync').then(r => (r.ok ? r.json() : null)).then(j => {
-    if (!syncOn(j)) return;
+    if (!syncOn(j)) return syncStop();              // 问不到（服务关了、回的不对）：不留在「正在同步」
+    if (after || syncFollow) return syncAfter(j);   // 回主界面时的普通一问清掉了 syncAfter 排的那一下：问到的照样按 syncAfter 走
     syncSt = j; renderSync();
-    if (j.busy && view === 'home') syncT = setTimeout(() => { syncAt = 0; syncRefresh(); }, 2000);
-  }).catch(() => {});
+    if (j.busy) syncLater(false);
+  }).catch(() => syncStop());
+}
+// 服务还在忙：只在主界面上过 2 秒再问；不在主界面（排的时候、到点的时候）就停（2026-12-06 补修二）
+function syncLater(after) {
+  clearTimeout(syncT);
+  if (view !== 'home') return syncStop(true);
+  syncT = setTimeout(() => { if (view !== 'home') return syncStop(true); syncAt = 0; syncRefresh(after); }, 2000);
+}
+// 不再接着问了（离开了主界面、问不到一次）：那一行不留「正在同步」。服务卡住时带的 warn 照旧显示、标红。
+// left：是因为离开了主界面才停的。只停问，「这一轮是登录、现在同步跟着的」（syncFollow）留着（2026-12-06 补修三）：回到主界面时那一问
+// 照 syncAfter 走，还在忙就接着问，做完了、拉下了记录就刷新页面；syncAt 归零，回来时那一问照常去问。
+// 问不到的那一种：跟着的那一轮也算完了（之后照普通那一问走、不刷新页面），syncAt 不归零，照旧隔 1.5 秒以上才再问
+function syncStop(left = false) {
+  clearTimeout(syncT);
+  if (left) syncAt = 0; else syncFollow = false;
+  if (syncSt && syncSt.busy) syncSt = {...syncSt, busy: false};
+  renderSync();
 }
 function syncShowForm(open) {
   syncForm.hidden = !open; syncLine.setAttribute('aria-expanded', String(open));
@@ -2659,11 +2749,16 @@ function syncShowForm(open) {
 }
 function syncSay(t) { syncMsg.textContent = t || ''; syncMsg.hidden = !t; }
 // 登录或现在同步以后拉下来了别的设备的记录：刷新一下页面，算进来（今天的课表照晚到的规矩不变）。还有没存上的作答时不刷新
+// 服务还在同步（busy）时，这一轮拉了几条还不算数：不刷新，2 秒后再问一次服务，同步完了照这里的规矩再看要不要刷新
+let syncFollow = false;   // 登录、现在同步以后服务还在忙：这一轮还没完，之后不管是谁去问服务，问到的都照 syncAfter 走
 function syncAfter(s) {
   if (syncOn(s)) syncSt = s;
   renderSync();
-  if (s && s.pulled > 0 && !pending.length && view === 'home') location.reload();
+  if (s && s.busy) { syncFollow = true; return syncLater(true); }   // 不在主界面时 syncLater 当场就停
+  syncFollow = false;
+  if (s && s.pulled > 0 && !pending.length && view === 'home') syncReload();
 }
+function syncReload() { location.reload(); }
 async function syncPost(path, body) {
   const r = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
   let j = null; try { j = await r.json(); } catch (e) {}
@@ -2702,7 +2797,7 @@ function stepDesc(key, o) {
   if (key === 'scope') {
     if (o.v === 'focus') return [o.desc, focusAllCount() ? `${focusAllCount()} 题` : '今天没有能练的题'];
     if (focusOn() && !drillOpen()) return [o.desc, '今天的课表做完后可以练'];
-    return [o.desc, scopePool(o.v).total ? `${scopePool(o.v).total} 题` : '还没有学过的题'];
+    return [o.desc, scopePool(o.v).total ? `${scopePool(o.v).total} 题` : state.size ? '这个范围现在没有题' : '还没有学过的题'];   // 学过别的题、只是这个范围里没有：不说「还没有学过」
   }
   if (key === 'skill') return [o.desc, poolOf(sel.scope, o.v) ? `${poolOf(sel.scope, o.v)} 题` : '这个范围里没有学过的题'];
   const s = {...sel, len: o.v};   // 卡片上写的和选中后左下角写的是同一句；题不够时两处都改说实际有几题
@@ -3014,12 +3109,17 @@ let composing = false;
 inBox.addEventListener('compositionstart', () => { composing = true; disarmDk(); });
 inBox.addEventListener('compositionend', () => { composing = false; });
 inBox.addEventListener('input', () => { if (dkArmed) disarmDk(); });
+// 单按什么都不做的键：修饰键、几个锁定键
+const LONE_KEYS = new Set(['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'CapsLock', 'NumLock', 'ScrollLock']);
+// 输入框算不算空着：规范化（判对错用的那一套）以后是空串就算，只打了「、」「。」这类标点和空格的也一样，不交，走「再按一次回车算不知道」
+const blankIn = v => Core.norm(v) === '';
 inBox.addEventListener('keydown', e => {
   if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || composing) return;
   // 按住回车时自动重复的那几下：不让浏览器拿它去提交表单（不然答完的反馈一闪，就被下一下当成「下一题」跳过去）
   if (e.repeat) { e.preventDefault(); return; }
-  if (e.altKey || e.ctrlKey || e.metaKey) return;
-  if (view !== 'play' || !cur || locked || inBox.value.trim()) return;
+  // 带 Alt、Ctrl、Meta 的回车也不交给浏览器提交表单：交答案、答完进下一题都只认不带修饰键的回车（和数字键一样）
+  if (e.altKey || e.ctrlKey || e.metaKey) { e.preventDefault(); return; }
+  if (view !== 'play' || !cur || locked || !blankIn(inBox.value)) return;
   // 只有键盘回车才走「再按一次回车算不知道」；空着点「确定」不触发（浏览器隐式提交时 submitter 也会是「确定」，不能靠 submitter 区分）
   e.preventDefault();
   if (dkArmed) { disarmDk(); answer('不知道', true); }
@@ -3030,7 +3130,7 @@ inForm.addEventListener('submit', e => {
   if (view !== 'play' || !cur) return;
   if (locked) return advance();
   if (composing) return;
-  const v = inBox.value.trim(); if (!v) return;
+  const v = inBox.value.trim(); if (blankIn(v)) return;
   disarmDk();
   answer(v);
 });
@@ -3063,26 +3163,30 @@ addEventListener('click', e => {
   if (b) setTimeout(() => { if (document.activeElement === b) b.blur(); }, 0);
 }, true);
 addEventListener('keydown', e => {
-  if (e.key === 'Shift' || e.key === 'Control' || e.key === 'Alt' || e.key === 'Meta' || e.key === 'CapsLock') return;   // 单按这几个键：什么都不做（不收横幅、不切音效）
+  if (LONE_KEYS.has(e.key)) return;   // 单按这几个键：什么都不做（不收横幅、不切音效）
   gesture = true;
   if (launching) { e.preventDefault(); e.stopPropagation(); swallowUntil = performance.now() + 400; endLaunch(true); return; }
   skipBanner(); sfx.cut();
   if (e.isComposing || e.keyCode === 229 || !ready) return;
   const t = e.target, tag = t && t.tagName, typing = tag === 'INPUT' || tag === 'TEXTAREA' || !!(t && t.isContentEditable), onBtn = !!(t && t.closest && t.closest('button'));
   const bare = !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && !composing;
+  const mod = e.ctrlKey || e.metaKey || e.altKey;   // 带 Alt、Ctrl、Win 的回车、空格：不前进、不点卡片，也不拦（浏览器和系统的快捷键照常）
   if (e.key === 'Escape') { if (!composing) { e.preventDefault(); backAct(); } return; }
-  if ((e.key === 'Enter' || e.key === ' ') && t && t.matches && t.matches('.card.tap')) { e.preventDefault(); t.click(); return; }   // 用 Tab 移到卡片上，回车进学习页
+  // 焦点在按钮、链接或能点的卡上按住回车、空格：自动重复的那几下拦下，浏览器（和下面卡片那一行）不连着点。第一下照常
+  if (e.repeat && (e.key === 'Enter' || e.key === ' ') && t && t.closest && t.closest('button, a[href], [role="button"], .card.tap, summary')) { e.preventDefault(); return; }
+  if ((e.key === 'Enter' || e.key === ' ') && t && t.matches && t.matches('.card.tap')) { if (!mod) { e.preventDefault(); t.click(); } return; }   // 用 Tab 移到卡片上，回车进学习页
   if (view === 'play') {
     // 输入题答完以后输入框设成只读、焦点还留在上面：只放开 R 和 P，回车、空格、数字键仍按打字拦截，避免和 inForm 的 submit 重复推进
     const roIn = t === inBox && inBox.readOnly;
     const roKey = roIn && (e.key === 'r' || e.key === 'R' || e.key === 'p' || e.key === 'P');
     if (typing && !roKey) return;                               // 打字时不抢按键
+    if (e.key === ' ' && !onBtn) e.preventDefault();            // 做题页上的空格一律不滚动页面（输入框里、按钮上除外）
     // 数字键只认新按下、不带 Alt/Ctrl/Meta 的那一下（bare）：按住不放时自动重复的那几下，会在自动跳到的下一题上照答。
     // 做题页要真的露出来（shown）才认：从学习页回来的退场动画那 160 毫秒里，题目还藏着
     if (/^[1-4]$/.test(e.key) && bare && shown === 'play' && cur && cur.item.type === 'choice' && !locked) {
       const b = $$('.opt')[+e.key - 1]; if (b) answer(b.dataset.v);
     } else if ((e.key === 'Enter' || e.key === ' ') && !onBtn && (!nextBtn.hidden || !toHomeBtn.hidden)) {
-      e.preventDefault(); if (e.repeat || shown !== 'play') return;   // 自动重复的也吞掉（空格不滚动页面），只是不前进
+      e.preventDefault(); if (!bare || shown !== 'play') return;   // 自动重复的、带 Alt/Ctrl/Meta 的也吞掉（空格不滚动页面），只是不前进
       if (!nextBtn.hidden) advance(); else goHome();   // 结算时确认就是回主界面
     } else if (bare && (e.key === 'r' || e.key === 'R') && shown === 'play' && !vPrev.hidden && prevRec) {
       e.preventDefault(); openPrev();                           // 回看上一题（和点上一题那一条走同一个函数）
@@ -3095,8 +3199,10 @@ addEventListener('keydown', e => {
     }
   } else if (view === 'home' || view === 'steps') {
     if (typing) return;                                         // 在同步的登录框里打字：回车、空格不开始今天的课表
+    // 换屏那 160 毫秒（这一屏还没真的露出来）：回车、数字键都不认，回车、空格的默认动作照样拦下
+    if (shown !== view) { if ((e.key === 'Enter' || e.key === ' ') && !mod) e.preventDefault(); return; }
     if (view === 'steps' && !(step === 1 && isFocusSel()) && /^[1-4]$/.test(e.key)) { if (bare) pick(+e.key - 1); return; }   // 同上：只认新按下的那一下
-    if ((e.key === 'Enter' || e.key === ' ') && !onBtn) { e.preventDefault(); if (!e.repeat) primary(); }
+    if ((e.key === 'Enter' || e.key === ' ') && !onBtn && !mod) { e.preventDefault(); if (!e.repeat) primary(); }   // 前进只认不带修饰键的那一下（和数字键一样）   // 前进只认不带修饰键的那一下（和数字键一样）
   }
 }, true);
 
@@ -3109,16 +3215,25 @@ async function boot() {
   nav('home', {instant: true});
   if (location.protocol === 'file:') return halt('请双击「启动.bat」打开', '直接打开这个文件读不到题库，也存不了进度。');
   let data, stateErr = '';
-  try {
-    const r = await fetch('/api/state');
-    if (!r.ok) { stateErr = await errorOf(r); if (!stateErr) throw new Error(String(r.status)); }
-    else data = await r.json();
-  } catch (e) { return halt('连不上本地服务', '请双击「启动.bat」重新打开。'); }
+  // 读得久（服务卡在别的事上，比如往网盘复制备份）：不放弃，15 秒以后在「正在读取」底下加一句，读到了照常往下走
+  const slowT = setTimeout(() => { if (!ready && bootMsg[0] === '正在读取') { bootMsg = ['正在读取', '还在读取进度。超过一分钟还是这样，就关掉重新打开。']; renderHome(); } }, 15000);
+  let r;
+  try { r = await fetch('/api/state'); }
+  catch (e) { clearTimeout(slowT); return halt('连不上本地服务', '请双击「启动.bat」重新打开。'); }
+  if (!r.ok) {
+    stateErr = await errorOf(r);
+    if (!stateErr) { clearTimeout(slowT); return halt('读不到进度', `本地服务回了 ${r.status}。关掉重新打开再试一次。`); }
+  } else {
+    try { data = await r.json(); }
+    catch (e) { clearTimeout(slowT); return halt('读不到进度', '读到的进度不完整。关掉重新打开再试一次。'); }
+  }
+  clearTimeout(slowT);
   if (stateErr) return halt('读不到进度', `服务说：${stateErr}。关掉黑色窗口，再双击「启动.bat」。`);
   cfg = data.config;
   const errs = (data.errors || []).concat(Core.validateContent(data.packs));
   const merged = Core.mergePacks(data.packs), ids = new Set(merged.points.map(p => p.id));
   verbPool = (data.packs || []).flatMap(p => p.verbTable && Array.isArray(p.verbTable.verbs) ? p.verbTable.verbs : []);
+  bootItems = merged.items.length;
   merged.items = merged.items.filter(it => usable(it, ids));
   content = merged; pointById = new Map(content.points.map(p => [p.id, p])); itemById = new Map(content.items.map(i => [i.id, i]));
   // 记录先过整理：坏的丢掉、重复的只算一次、日期比今天还晚的先不算，再按 (日期, 时间) 排好。排程只看先后
@@ -3173,6 +3288,8 @@ async function boot() {
   canListen = content.items.some(i => i.skill === 'listening' && canHear(i));
   const notes = [];
   if (!jaVoice && !stubVoice && content.items.some(i => i.skill === 'listening' && !canHear(i))) notes.push('这个浏览器没有日语语音，没录配音的听力题今天不出。换 Chrome 或 Edge 打开通常会有。');
+  // 没有日语语音时语音开关照样亮着（台词、听力有录好的配音），可答完念的读法和整句没录音的就不念：照实说一句（App 里也说得通，不提浏览器）
+  if (!jaVoice && !stubVoice) notes.push('没录音的读法和整句不念。');
   if (data.backup && data.backup.mirrorError) notes.push(data.backup.mirrorError);
   if (Core.placeOn(cfg.engine) && !accepts.has('place')) notes.push('摸底要先重启服务：关掉黑色窗口，再双击「启动.bat」。');
   if (notes.length) { noteEl.textContent = notes.join(' '); noteEl.hidden = false; }
@@ -3202,6 +3319,20 @@ async function selfTest() {
   };
   const prevKeyDone = {none: false, main: false, input: false, readonly: false, readonlyEdit: false, readonlyListen: false, pend: false, listen: false, mapLearn: false};
   const settle = async () => { for (let i = 0; i < 100 && (pending.length || flushing); i++) await tick(50); };
+  // 收尾查「都存上了没有」之前：等存作答的队列真的排空。页面里的时钟是快进的虚拟时间，不能拿它数「等了多久」，
+  // 所以真实时间取服务回应的 Date 头（只到秒）。等的是存作答的请求本身（flushP），定时器只是每隔一会儿再看一眼；
+  // 最多等 10 秒真实时间。队列停了却还有没存上的（服务拒收、断开、超时），不等，照实报出来
+  const realNow = async () => { try { const r = await fetch('/api/sync', {cache: 'no-store'}); return Date.parse(r.headers.get('Date')) || 0; } catch (e) { return 0; } };
+  const drainSaves = async () => {
+    const t0 = await realNow(), v0 = performance.now();
+    let t = t0, rounds = 0;
+    while (pending.length && flushP && (!t0 || t - t0 <= 10000) && rounds < 400) {
+      await Promise.race([flushP, tick(250)]); rounds++;
+      if (pending.length && flushP) t = await realNow();
+    }
+    t = await realNow();
+    return {left: pending.length, flushing: !!flushP, failed: saveFailMsg, waitedRealS: t0 && t ? Math.round((t - t0) / 1000) : -1, waitedVirtMs: Math.round(performance.now() - v0), rounds};
+  };
   // 2026-12-06 代码审查第 1 批的几项：按住数字键、从学习页回来补跳后的阶段条、做到一半偷看学习页。结果另外记在 out.fix1a
   const fix1a = out.fix1a = {};
   try {
@@ -3381,7 +3512,10 @@ async function selfTest() {
         const btns = $$('.opt'), right = btns.findIndex(b => b.dataset.v === it.answer);
         if (!wrongChoice && n >= 2) {
           const combo0 = sess.combo;
-          wrongChoice = true; click(btns.find(b => b.dataset.v !== it.answer)); if (mode === 'day') f1a.wrongId = it.id;          if (qWhy.hidden) throw new Error('选择题答错后没显示解释');
+          wrongChoice = true;
+          click(btns.find(b => b.dataset.v !== it.answer));
+          if (mode === 'day') f1a.wrongId = it.id;   // 这一题答完以后（step 收尾之前）去学习页查「答错等着重问的不遮」
+          if (qWhy.hidden) throw new Error('选择题答错后没显示解释');
           {   // 解释里写着「漢字（かな）」的，读音要标到汉字上方、括号不留；没写的不该有注音（2026-11-15）
             const want = Core.rubySplit(it.why || '').some(x => typeof x !== 'string'), sp = qWhy.querySelector('.why');
             if (want !== !!sp.querySelector('ruby') || want !== sp.classList.contains('rb')) throw new Error(`题 ${it.id} 解释里的读音没有标到汉字上方`);
@@ -3408,9 +3542,33 @@ async function selfTest() {
         }
       } else {
         if (digitIgnored === null) { press('1', inBox); digitIgnored = log.length === before && !locked; }
+        if (!f1b.punct && mode === 'day' && !locked) {   // 1b 第 11 条：只打了标点就回车，当作空着：不交、亮「再按一次回车算不知道」；点「确定」也不交
+          f1b.punct = true;
+          const c0 = sess.combo;
+          inBox.value = '、。 ';
+          const ev = pressKey('Enter', {}, inBox);
+          const armed = dkArmed && !dkHint.hidden;
+          inForm.requestSubmit();
+          const kept = log.length === before && !locked && sess.combo === c0;
+          disarmDk(); inBox.value = '';
+          ck1b('punct-blank', ev.defaultPrevented && armed && kept, `拦下=${ev.defaultPrevented} 亮提示=${armed} 没交=${kept}（记录多了 ${log.length - before} 条）`);
+        }
         if (!wrongTyped) {
           wrongTyped = true; inBox.value = 'まちがい'; inForm.requestSubmit();
           if (qWhy.hidden || !inBox.classList.contains('no')) throw new Error('输入题答错后的显示不对');
+          if (!f1b.flag && !flagBtn.hidden) {   // 1b 第 5 条：标「这题有问题」时服务一直不回：10 秒以后算没记上，按钮回来，提示照原话
+            f1b.flag = true;
+            const real = window.fetch;
+            let asked = 0;
+            window.fetch = (u, o) => (String(u).includes('/api/flag') ? (asked++, new Promise(() => {})) : real(u, o));
+            try {
+              click(flagBtn); await tick(20);
+              click(document.querySelector('[data-flag="unclear"]')); await tick(SAVE_WAIT + 300);
+              const said = !alertEl.hidden ? alertText.textContent : '';
+              ck1b('flag-timeout', asked === 1 && said.includes('这题的标记没记上') && !flagBtn.hidden && flagDone.hidden && !flagged.has(flagKey(it.id)),
+                `请求 ${asked} 次，提示「${said}」，按钮回来=${!flagBtn.hidden}`);
+            } finally { window.fetch = real; showAlert(''); }
+          }
           layPost(it);   // 这一支提前 return，答完的知识点卡在这里查
           if (!prevKeyDone.readonly && mode === 'day' && prevRec) await checkReadonlyKey();
           else inForm.requestSubmit();
@@ -3421,6 +3579,9 @@ async function selfTest() {
           f1a.inRepeat = true;
           const ev = pressKey('Enter', {repeat: true}, inBox);
           ck1a('input-enter-repeat', ev.defaultPrevented && locked && !!cur && cur.item.id === it.id, `dp=${ev.defaultPrevented} cur=${cur && cur.item.id}/${it.id}`);
+          // 带 Alt、Ctrl、Meta 的回车：不交给浏览器提交表单（合成的按键不会真的触发提交，所以看它的默认动作拦没拦）
+          const mods = [{altKey: true}, {ctrlKey: true}, {metaKey: true}].map(o => pressKey('Enter', o, inBox));
+          ck1a('input-mod-enter', mods.every(e => e.defaultPrevented) && locked && !!cur && cur.item.id === it.id, `dp=${mods.map(e => +e.defaultPrevented).join('')}`);
         }
       }
       if (log.length !== before + 1) throw new Error(`第 ${n + 1} 步没有记下作答`);
@@ -3453,18 +3614,12 @@ async function selfTest() {
         }
         n++; return;
       }
-      // 补跳以后的阶段条：答对这一阶段的最后一题、抢在自动跳之前进学习页、回来；回来时跳到下一阶段，阶段条的当前格要是新的阶段
-      if (!f1a.phase && phaseChecked && mode === 'day' && autoAdv && cur && cur.item.id === it.id && sess.cur !== phaseIdx && sess.cur !== -1) {
-        f1a.phase = true;
-        const want = sess.cur, wantName = sess.phases[want].name;
-        if (!vPrev.hidden && prevRec) click(vPrev); else openPage(pageOf(it), {id: it.id, ans: it.answer, ok: true});
-        await tick(OUT_MS + 60);
-        const inLearn = view === 'learn' && pendAdv && phaseIdx !== want;
-        click(back); await tick(OUT_MS + 160);
-        const li = curLi(), idx = [...phasesEl.children].indexOf(li);
-        ck1a('phase-after-learn', inLearn && view === 'play' && shown === 'play' && !pendAdv && phaseIdx === want && idx === want && !!li && li.firstChild.textContent === wantName && !!cur && cur.item.id !== it.id,
-          `inLearn=${inLearn} phaseIdx=${phaseIdx} idx=${idx} want=${want}(${wantName}) li=${li && li.firstChild.textContent} cur=${cur && cur.item.id}`);
-        if (!cur || cur.item.id !== it.id) { n++; return; }
+      if (f1a.wrongId === it.id && !f1a.maskWrong && locked && cur && cur.item.id === it.id) {
+        await checkMaskWrong(it);   // 刚答错的这一题：去学习页看它照常带答案
+        // 答完停在这一题上（答错不自动跳）：带 Alt、Ctrl、Meta 的回车不前进
+        const n0 = log.length, evs = [{altKey: true}, {ctrlKey: true}, {metaKey: true}].map(o => pressKey('Enter', o));
+        ck1a('mod-enter', locked && !!cur && cur.item.id === it.id && !nextBtn.hidden && log.length === n0 && evs.every(e => e.defaultPrevented), `cur=${cur && cur.item.id}/${it.id} locked=${locked} dp=${evs.map(e => +e.defaultPrevented).join('')}`);
+        f1a.modEnter = true;
       }
       if (prevChecked && !prevKeyDone.pend && mode === 'day' && autoAdv && prevRec && !vPrev.hidden && cur && cur.item.skill !== 'listening') {
         prevKeyDone.pend = true;
@@ -3495,6 +3650,7 @@ async function selfTest() {
         if (it.skill === 'listening') click(playBtn);
         const wrong = wrongFirst && k === 0;
         if (kind === 'drill' && k === 1 && !f1a.maskDrill && prevRec) await checkMaskDrill();   // 加练做到一半：这些题今天课表里都答过，在这一组里还没答，照样遮
+        if (kind === 'drill' && k === 1 && !f1a.maskSame) await checkMaskSameWord();   // 同一组里同一个词排着两道题
         delete document.body.dataset.read;
         const p0 = lay.pre, q0 = lay.post;
         layPre(it);   // 知识点卡：答之前不剧透、没有去学习页的链接；答完有
@@ -3504,6 +3660,8 @@ async function selfTest() {
         layPost(it); lay.gPre += lay.pre - p0; lay.gPost += lay.post - q0;
         if (nextBtn.hidden) throw new Error('答完没有「下一题」');
         if (kind === 'place' && wrong && qWhy.hidden) throw new Error('摸底答错后没显示答案');
+        // 「练这几题」（一个词的题，都不是听力题）的最后一题答对：抢在自动跳之前进学习页再回来，回来就是结算
+        if (kind === 'focus' && !f1a.phaseEnd && !wrong && !queueOf(sess).length && autoAdv) { await checkPhaseEnd(it); break; }
         click(nextBtn);
       }
       return {seen, recs: log.slice(from)};
@@ -3515,6 +3673,138 @@ async function selfTest() {
       if (name.startsWith('fp-')) focusChecks.push({name, ok: !!ok, ...(got === undefined ? {} : {detail: String(got)})});
       if (!ok) { fails.push(got === undefined ? name : `${name}(${got})`); out.fails = fails; }
     };   // 中途抛错时也看得到前面哪几项没过
+    // 2026-12-06 代码审查 1b 的几项：结果另外记在 out.fix1b（每一项也照常进 fails）
+    const fix1b = out.fix1b = {};
+    const ck1b = (name, ok, got) => { fix1b[name] = {ok: !!ok, got: String(got === undefined ? '' : got).slice(0, 300)}; ck(name, ok, got); };
+    const f1b = {render: false, flag: false, halfText: false, punct: false};
+    // 2026-12-06 1b 补修二的几项：结果另外记在 out.fix2（每一项也照常进 fails）
+    const fix2 = out.fix2 = {};
+    const ck2 = (name, ok, got) => { fix2[name] = {ok: !!ok, got: String(got === undefined ? '' : got).slice(0, 300)}; ck(name, ok, got); };
+    const f2 = {home: false, steps: false, card: false, mask: false, maskGrammar: false, syncLeave: false, syncFail: false, syncBack: false};
+    // 带 Alt、Ctrl、Win 的回车和空格各按一下：都不该拦（defaultPrevented 是假）
+    const modKeys = target => [{altKey: true}, {ctrlKey: true}, {metaKey: true}].flatMap(o => ['Enter', ' '].map(k => pressKey(k, o, target)));
+    {   // 第 2 条：现在的题库一道都不滤掉；写坏的几种都滤掉，出处不是字符串时题号那一格不写 undefined
+      const ids = new Set(content.points.map(p => p.id)), base = content.items.find(i => i.skill === 'listening' && i.type === 'choice') || content.items[0];
+      const bad = {skill: {...base, skill: 'xx'}, mode: {...base, mode: 'xx'}, type: {...base, type: 'xx', options: base.options}, audio: {...base, skill: 'listening', audio: undefined}, script: {...base, skill: 'listening', script: 7}};
+      const passed = Object.entries(bad).filter(([, it]) => usable(it, ids)).map(([k]) => k);
+      ck1b('usable', bootItems === content.items.length && content.items.length > 0 && !passed.length && usable(base, ids), `题库 ${bootItems} 道，用得上 ${content.items.length} 道；写坏了还放过的：${passed.join(',') || '无'}`);
+    }
+    {   // 第 3 条：浏览器语音念读法时出错（onerror，不是 onend），也要接着往下走、放开自动跳题
+      const realSpeak = speakJa, realVoice = jaVoice, fake = {};
+      let then = 0;
+      speakJa = () => fake; jaVoice = jaVoice || {lang: 'ja-JP', name: 'fake'};
+      try {
+        playLead({text: 'てすと', rate: 1}, () => { then++; });
+        const before = leadUntil > Date.now();
+        if (typeof fake.onerror === 'function') fake.onerror({error: 'network'});
+        ck1b('lead-onerror', before && then === 1 && leadUntil === 0, `等着=${before} 接着往下=${then} leadUntil=${leadUntil}`);
+      } finally { speakJa = realSpeak; jaVoice = realVoice; leadUntil = 0; }
+    }
+    {   // 第 10 条：录好的音效还在读（没读齐、也还没确定读不齐）时，按下、答对、答错、横幅都不出声；确定读不齐了才出合成音
+      const realTone = tone, realNoise = noise, keepBuf = sfxBuf, keepFail = sfxFailed;
+      let n = 0;
+      tone = () => { n++; }; noise = () => { n++; };
+      try {
+        sfxBuf = null; sfxFailed = false;
+        sfx.tick(); sfx.num(); sfx.ok(1); sfx.no(); sfx.banner({chime: 'combo'}); sfx.stamp(); sfx.launchHit();
+        const waiting = n;
+        sfxFailed = true;
+        sfx.tick(); sfx.ok(1); sfx.no();
+        ck1b('sfx-wait', waiting === 0 && n > 0, `还在读时合成音响了 ${waiting} 下；读不齐以后 ${n} 下`);
+      } finally { tone = realTone; noise = realNoise; sfxBuf = keepBuf; sfxFailed = keepFail; }
+    }
+    {   // 第 6 条：同步那一行。正在同步时接在那一句后面；还没同步过时 warn 也要说、标红；
+      // 登录、现在同步回来时服务还在忙：不刷新，2 秒后再问，问到同步完了、拉到了几条才刷新
+      const now = Date.now(), base = {on: true, login: true, email: 't@example.invalid'};
+      const [t1, b1] = syncText({...base, busy: true, last: now - 60000, pushed: 2});
+      const [t2, b2] = syncText({...base, busy: true, warn: 'sync.json 写不进'});
+      const [t3, b3] = syncText({...base, busy: false, last: now - 60000});
+      ck1b('sync-text', t1.startsWith('同步 · 已同步到 ') && t1.endsWith(' · 推 2 条 · 正在同步') && !b1 && t2 === '同步 · 正在同步 · sync.json 写不进' && b2 && !t3.includes('正在同步') && !b3, `「${t1}」${b1}「${t2}」${b2}「${t3}」${b3}`);
+      const keepSt = syncSt, keepReload = syncReload, real = window.fetch;
+      let reloads = 0, asked = 0;
+      syncReload = () => { reloads++; };
+      window.fetch = (u, o) => (String(u).endsWith('/api/sync') && !(o && o.method) ? (asked++, Promise.resolve(new Response(JSON.stringify({...base, busy: false, last: Date.now(), pulled: 3}), {headers: {'Content-Type': 'application/json'}}))) : real(u, o));
+      try {
+        syncAfter({...base, busy: true, last: now - 60000, pulled: 3});
+        const early = reloads;
+        await tick(2300);
+        ck1b('sync-busy-after', early === 0 && asked === 1 && reloads === 1 && view === 'home', `忙的时候刷新了 ${early} 次；2 秒后问了 ${asked} 次，之后刷新 ${reloads} 次`);
+        // 排好那一下以后，回主界面的普通一问（renderHome 里的 syncRefresh）先到、清掉了定时器：问到同步完了、拉到了，照样刷新
+        reloads = 0; asked = 0;
+        syncAfter({...base, busy: true, last: now - 60000, pulled: 3});
+        syncAt = 0; syncRefresh();
+        await tick(2300);
+        ck1b('sync-busy-race', asked === 1 && reloads === 1 && !syncFollow, `普通一问问了 ${asked} 次，之后刷新 ${reloads} 次，还跟着=${syncFollow}`);
+      } finally { window.fetch = real; syncReload = keepReload; clearTimeout(syncT); syncFollow = false; syncSt = keepSt; syncAt = 0; syncEmail.value = ''; renderSync(); }
+    }
+    {   // 补修二第 4 条：服务还在忙时只在主界面上接着问；离开主界面就停，回来照普通那一问问一次；问不到一次也不留在「正在同步」
+      const now = Date.now(), base = {on: true, login: true, email: 't@example.invalid', last: now - 60000};
+      const keepSt = syncSt, keepReload = syncReload, real = window.fetch;
+      let reloads = 0, asked = 0, how = 'busy';   // how：busy 回还在忙，done 回同步完了（拉到 3 条），fail 回 500
+      syncReload = () => { reloads++; };
+      window.fetch = (u, o) => {
+        if (!String(u).endsWith('/api/sync') || (o && o.method)) return real(u, o);
+        asked++;
+        if (how === 'fail') return Promise.resolve(new Response('{}', {status: 500, headers: {'Content-Type': 'application/json'}}));
+        return Promise.resolve(new Response(JSON.stringify({...base, busy: how === 'busy', last: Date.now(), pulled: 3}), {headers: {'Content-Type': 'application/json'}}));
+      };
+      const busyLine = () => !syncBox.hidden && syncLine.textContent.includes('正在同步');
+      const toMap = async () => { click(eMap); await tick(OUT_MS + 60); };
+      const toHome = async () => { press('Escape'); await tick(OUT_MS + 160); };
+      try {
+        // 补修三：登录、现在同步跟着的那一轮（after），离开主界面只停问、还记着「跟着的」：回来那一问照 syncAfter 走，做完了、拉下了记录就刷新页面；
+        // 回来时还在忙（afterBusy）就在主界面上接着每 2 秒问，做完了再刷新。普通那一问问到还在忙（plain）：回来照普通那一问，不刷新页面
+        for (const kind of ['after', 'afterBusy', 'plain']) {
+          clearTimeout(syncT); syncFollow = false; syncAt = 0; asked = 0; reloads = 0; how = 'busy';
+          if (kind !== 'plain') syncAfter({...base, busy: true, pulled: 3});
+          else { syncSt = {...base, busy: false}; syncRefresh(); await tick(60); }
+          const shownBusy = busyLine(), asked0 = asked, follow = kind !== 'plain';
+          if (kind === 'plain') f2.syncLeave = true; else f2.syncBack = true;
+          await toMap();
+          await tick(2300);   // 到点的时候不在主界面：不问、不刷新页面
+          const away = {asked: asked - asked0, follow: syncFollow, busy: !!(syncSt && syncSt.busy), view, reloads};
+          how = kind === 'afterBusy' ? 'busy' : 'done';
+          await toHome();     // 回到主界面：问一次
+          await tick(60);
+          const back = {asked: asked - asked0, busy: busyLine(), reloads};
+          if (kind === 'afterBusy') { how = 'done'; await tick(2300); }   // 还在忙：主界面上 2 秒后接着问，问到做完了、拉到了就刷新
+          const wantAsked = kind === 'afterBusy' ? 2 : 1, wantReload = follow ? 1 : 0;
+          ck2(`sync-leave-home-${kind}`, shownBusy && view === 'home' && away.view === 'map' && away.asked === 0 && away.follow === follow && !away.busy && away.reloads === 0 &&
+            back.asked === 1 && back.busy === (kind === 'afterBusy') && (kind !== 'afterBusy' || back.reloads === 0) &&
+            asked - asked0 === wantAsked && !busyLine() && !syncFollow && reloads === wantReload,
+            `离开前「正在同步」=${shownBusy}；不在主界面时问了 ${away.asked} 次、还跟着=${away.follow}、忙=${away.busy}、刷新 ${away.reloads} 次；` +
+            `回来那一问 ${back.asked} 次、「正在同步」=${back.busy}；最后一共问了 ${asked - asked0} 次、那一行「${syncLine.textContent}」、刷新 ${reloads} 次`);
+        }
+        {   // 在主界面上问不到一次：那一行不写「正在同步」，也不再接着问
+          clearTimeout(syncT); syncFollow = false; syncAt = 0; asked = 0; reloads = 0; how = 'fail';
+          f2.syncFail = true;
+          syncAfter({...base, busy: true, pulled: 3});
+          const shownBusy = busyLine();
+          await tick(2300);
+          const a1 = asked, line1 = syncLine.textContent;
+          await tick(2300);
+          syncSt = {...base, busy: true}; syncAt = 0; syncRefresh(); await tick(60);   // 普通那一问也一样
+          ck2('sync-fail-clears', shownBusy && a1 === 1 && asked === 2 && !line1.includes('正在同步') && !busyLine() && !syncFollow && reloads === 0 && view === 'home',
+            `问不到之前「正在同步」=${shownBusy}；跟着那一轮问了 ${a1} 次、那一行「${line1}」；之后一共问了 ${asked} 次、那一行「${syncLine.textContent}」、刷新 ${reloads} 次`);
+        }
+      } finally { window.fetch = real; syncReload = keepReload; clearTimeout(syncT); syncFollow = false; syncSt = keepSt; syncAt = 0; renderSync(); }
+    }
+    {   // 第 4 条：讲解的表格里有一格写坏了（数字、空的）、see 写成字符串，当作没有讲解，学习页照样打得开
+      const p = content.points.find(x => x.learn && x.learn.rule && !isWordPoint(x.id) && !pageOnly(x.id));
+      if (p) {
+        const keep = p.learn, bads = [{...keep, rule: {...keep.rule, rows: [[1, 'a']]}}, {...keep, rule: {...keep.rule, rows: [['', 'a']]}}, {...keep, see: 'v-te'}];
+        const got = [];
+        for (const b of bads) {
+          p.learn = b;
+          let err = '';
+          try { openLearn(p.id); await tick(OUT_MS + 60); } catch (e) { err = e.message; }
+          got.push(`${view}:${err ? '抛错 ' + err : learnEl.querySelector('[data-sec="rule"],[data-sec="what"]') ? '画了讲解' : '只有题'}`);
+          while (view === 'learn') { press('Escape'); await tick(OUT_MS + 60); }
+        }
+        p.learn = keep;
+        ck1b('learn-bad-cell', got.every(g => g === 'learn:只有题') && view === 'home', got.join(' '));
+      } else ck1b('learn-bad-cell', false, '题库里找不到带讲解表格的知识点');
+    }
     // 主界面的版面：.home 里的东西（今天的课表、各个入口）不超出 .home，下面的选时间、最该回头看的不和它们相叠。不管露出几个入口都查。
     // 先把进场动画（下移 14px、一个接一个）收到终点再量。没毛病返回空字符串，有毛病返回量到的数
     const homeFit = () => {
@@ -3946,7 +4236,15 @@ async function selfTest() {
       out.skip.push(under && !launching && launchEl.hidden && log.length === n0 ? true : `${under}|${launching}|${view}|${lTitle.textContent}|${log.length - n0}`);
       await tick(60);
     };
-    const toHome = async btn => { click(btn); await tick(OUT_MS + 60); ck(`home-after-${mode}`, shown === 'home' && view === 'home' && mode === 'day', shown); };
+    const toHome = async btn => {
+      click(btn);
+      if (!f1a.homeGap && !RM && view === 'home' && shown !== 'home') {   // 换屏那 160 毫秒（主界面还没露出来）：回车不开始下一组
+        f1a.homeGap = true;
+        const gapFrom = shown, ev = pressKey('Enter');
+        await tick(OUT_MS + 60);
+        ck1a('home-gap-keys', ev.defaultPrevented && !launching && view === 'home' && shown === 'home', `从 ${gapFrom} 回来 dp=${ev.defaultPrevented} launching=${launching} view=${view} shown=${shown}`);
+      }
+      await tick(OUT_MS + 60); ck(`home-after-${mode}`, shown === 'home' && view === 'home' && mode === 'day', shown); };
     // 回主界面时连续天数先显示旧的，再当面加一（只在第一次回来时会变）
     let streakChecked = false;
     const checkStreak = async () => {
@@ -3960,6 +4258,14 @@ async function selfTest() {
     // 主界面
     await tick(50);
     ck('home', shown === 'home' && !VIEWS.home.hidden && back.hidden && !foot.hidden && goTxt.textContent === '开始' && !go.disabled, `${shown} ${goTxt.textContent}`);
+    {   // 补修二第 1 条：主界面上（焦点不在按钮上）带修饰键的回车、空格不开始今天的课表，也不拦
+      f2.home = true;
+      if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+      const n0 = log.length, evs = modKeys();
+      await tick(60);
+      ck2('home-mod-keys', !launching && view === 'home' && shown === 'home' && log.length === n0 && evs.every(ev => !ev.defaultPrevented),
+        `launching=${launching} view=${view} 拦了 ${evs.filter(ev => ev.defaultPrevented).length}/${evs.length}`);
+    }
     {
       const q = queueOf(daySess), fresh = daySess.phases.filter(p => p.key !== 'review' && p.key !== 'rescue').reduce((k, p) => k + p.queue.length, 0);
       ck('home-nums', tNums().join() === [fresh, q.length - fresh, Core.minutesFor(q)].join(), tNums().join());
@@ -4083,6 +4389,14 @@ async function selfTest() {
       await toHome(back);
       await checkStreak();
       ck('half-home', dayState() === 'half' && goTxt.textContent === '继续' && tCard.textContent.includes('做到一半') && eDrill.hidden && (focusOn() ? !eCustom.disabled : eCustom.disabled) && dayNow() === before, goTxt.textContent);
+      if (focusOn() && focusScopeReady()) {   // 1b 第 8 条甲：课表做到一半、上次存的是弱项：那一格写点进去真正会进的专注范围，不写「上次 弱项…」
+        const keepSel = {...sel}, keepSaved = selSaved;
+        sel.scope = 'weak'; selSaved = true; renderHome();
+        const a = $('eCustomA').textContent, want = selText({...sel, scope: 'focus'});
+        sel = keepSel; selSaved = keepSaved; renderHome();
+        ck1b('custom-half-text', a === want && !a.startsWith('上次'), `写的「${a}」，该是「${want}」`);
+        f1b.halfText = true;
+      } else f1b.halfText = true;
       {   // 做到一半时的数：复习和新题分开写（没有题的那一类不写），各还剩几题；底下一条整份的进度
         const isRv = p => p.key === 'review' || p.key === 'rescue';
         const rv = daySess.phases.filter(isRv), nw = daySess.phases.filter(p => !isRv(p));
@@ -4350,17 +4664,26 @@ async function selfTest() {
     // 做到一半偷看学习页（2026-12-06）：这一组还排着、今天还没答过的题，学习页上只有题干和「答完再看」；别的照常有答案。置顶的那一题照常
     // 该遮的：这一组还排着、今天在这一组的记录里一条都没有的（课表看不是加练的记录，加练那一组看加练的记录）。和页面的认法（wrongItems）分开算，互相对照
     const maskWant = (pinId, inGroup = r => !Core.isDrill(r)) => { const seen = new Set(log.filter(r => r.d === today && inGroup(r)).map(r => r.item)); return new Set(queueOf(sess).filter(i => !seen.has(i.id) && i.id !== pinId).map(i => i.id)); };
+    // 该遮的题里，单词题是哪些词（2026-12-06 补修）：这些词的词页上每一道题都遮；别的页上这些词那一行，读法、意思写「答完再看」
+    const maskWantWords = want => new Set([...want].map(id => itemById.get(id)).filter(i => i && i.skill === 'vocab' && wordsOf().has(Core.wordKey(i))).map(i => Core.wordKey(i)));
     const maskRows = want => {
-      const bad = []; let hid = 0, open = 0;
+      const bad = []; let hid = 0, open = 0, hidW = 0;
+      const words = maskWantWords(want), t = learnTop(), wholeWord = !!t && t.kind === 'w' && words.has(t.id);
       for (const li of learnEl.querySelectorAll('.ex')) {
         const id = li.dataset.item, it = itemById.get(id), masked = li.classList.contains('masked');
-        if (want.has(id)) {
+        if (want.has(id) || wholeWord) {
           hid++;
           const leak = it && [...it.answer].length >= 2 && !it.q.includes(it.answer) && !(it.hint || '').includes(it.answer) && li.textContent.includes(it.answer);
           if (!masked || li.querySelector('b.a, .why, .rec, ruby') || !li.textContent.includes('答完再看') || leak) bad.push(`${id} 没遮好`);
         } else { open++; if (masked || !li.querySelector('b.a')) bad.push(`${id} 不该遮`); }
       }
-      return {hid, open, bad};
+      for (const b of learnEl.querySelectorAll('.wrow.wd')) {   // 词表（词组的页、知识页）的一行：词本身照旧，读法、意思看这个词还有没有没答的题
+        const w = b.dataset.w, f = wordFacts(w), h = words.has(w) && !!(f.read || f.mean), wq = b.querySelector('.wq'), rest = wq.textContent.slice(w.length);
+        if (!wq.textContent.startsWith(w)) bad.push(`词 ${w} 词本身不见了`);
+        if (h) { hidW++; if (b.dataset.masked !== '1' || !rest.includes('答完再看') || (f.read && rest.includes(f.read)) || (f.mean && rest.includes(f.mean))) bad.push(`词 ${w} 没遮好`); }
+        else if (b.dataset.masked || rest.includes('答完再看')) bad.push(`词 ${w} 不该遮`);
+      }
+      return {hid, open, hidW, bad};
     };
     const maskWord = (w, want) => {   // 词页上方：这个词在这一组里还有没答过的题，读法、意思、例句收起；不然照常
       const f = wordFacts(w), hide = f.list.some(i => want.has(i.id)), dl = learnEl.querySelector('.facts'), ex = learnEl.querySelector('[data-sec="ex"]'), head = learnEl.querySelector('.lhead');
@@ -4388,20 +4711,62 @@ async function selfTest() {
       ck1a('mask-prev', pinOk && r1.hid > 0 && !r1.bad.length && !r2.bad.length && curOk && w1.ok && w2.ok && backOk,
         `pin=${pinOk} r1=${r1.hid}/${r1.open} ${r1.bad.slice(0, 3)} r2=${r2.hid}/${r2.open} ${r2.bad.slice(0, 3)} cur=${curOk} w1=${w1.got} w2=${w2.got} back=${backOk}`);
     };
-    // 答错一题以后点「上一题」：那一题置顶照常；再开它那一页（不置顶），今天答错、等着重问的这一题照常有答案，不遮
-    const checkMaskWrong = async () => {
+    /* 课表里答错一题、还停在这一题上（等着按「下一题」）时去它的学习页（2026-12-06 补修：不等下一题正好不是听力题，每次都跑到）：
+       置顶的这一题照常带答案；再开它那一页（不置顶），这一题已经排回队尾等着重问，那一行照常有答案，不遮；这一组别的没答的题照样遮 */
+    const checkMaskWrong = async it => {
       f1a.maskWrong = true;
-      const id = f1a.wrongId, n0 = log.length, curId = cur.item.id;
-      click(vPrev); await tick(OUT_MS + 60);
+      const id = it.id, n0 = log.length, last = log[log.length - 1];
+      const retry = queueOf(sess).some(i => i.id === id) && (sess.wrongItems || []).includes(id);
+      openPage(pageOf(it), {id, ans: last && last.item === id ? last.ans : '', ok: false}); await tick(OUT_MS + 60);
       const pin = $('lPin'), want = maskWant(id), r1 = maskRows(want);
       const pinOk = view === 'learn' && !!pin && pin.dataset.item === id && !!pin.querySelector('b.a');
-      openPage(pageOf(itemById.get(id))); await tick(60);
+      openPage(pageOf(it)); await tick(60);
       const r2 = maskRows(maskWant('')), row = learnEl.querySelector(`.ex[data-item="${CSS.escape(id)}"]`);
-      const retry = queueOf(sess).some(i => i.id === id);
-      const rowOk = !!row && !row.classList.contains('masked') && !!row.querySelector('b.a') && row.textContent.includes(itemById.get(id).answer);
+      const rowOk = !!row && !row.classList.contains('masked') && !!row.querySelector('b.a') && row.textContent.includes(it.answer);
       await backToPlay();
-      ck1a('mask-wrong-open', pinOk && retry && rowOk && !r1.bad.length && !r2.bad.length && view === 'play' && !!cur && cur.item.id === curId && log.length === n0,
+      ck1a('mask-wrong-open', pinOk && retry && rowOk && !r1.bad.length && !r2.bad.length && view === 'play' && !!cur && cur.item.id === id && locked && log.length === n0,
         `pin=${pinOk} retry=${retry} row=${rowOk} r1=${r1.hid}/${r1.open} ${r1.bad.slice(0, 3)} r2=${r2.hid}/${r2.open} ${r2.bad.slice(0, 3)} ${id}`);
+    };
+    /* 补跳以后的阶段条（2026-12-06 补修：自己造出这个时刻，不靠课表碰运气）：这一阶段只剩一题、不是听力题时，答对它，
+       抢在自动跳之前进学习页、回来；回来时跳到下一阶段，阶段条的当前格要是新的阶段 */
+    const checkPhaseLearn = async () => {
+      f1a.phase = true;
+      const it = cur.item;
+      if (it.type === 'choice') click($$('.opt').find(b => b.dataset.v === it.answer)); else { inBox.value = it.accept[0]; inForm.requestSubmit(); }
+      n++;
+      if (!(autoAdv && cur && cur.item.id === it.id && sess.cur !== phaseIdx && sess.cur !== -1)) {
+        ck1a('phase-after-learn', false, `答对这一阶段最后一题以后没有在等自动跳到下一阶段：autoAdv=${autoAdv} sess.cur=${sess.cur} phaseIdx=${phaseIdx} ${it.id}`);
+        if (cur && cur.item.id === it.id && !nextBtn.hidden) click(nextBtn);
+        return;
+      }
+      const want = sess.cur, wantName = sess.phases[want].name;
+      {   // 1b 第 4 条：学习页画到一半抛错时，什么都不动：还在做题页、照旧等着自动跳、learnStack 和「从哪来」不变
+        const realMask = maskedIds, st0 = learnStack, fr0 = learnFrom;
+        maskedIds = () => { throw new Error('测试：画到一半抛错'); };
+        let err = '';
+        try { openPage(pageOf(it), {id: it.id, ans: it.answer, ok: true}); } catch (e) { err = e.message; } finally { maskedIds = realMask; }
+        ck1b('learn-render-fail', !err && view === 'play' && autoAdv && !pendAdv && learnStack === st0 && learnFrom === fr0 && cur && cur.item.id === it.id,
+          `err=${err} view=${view} autoAdv=${autoAdv} pendAdv=${pendAdv} stack=${learnStack === st0} from=${learnFrom === fr0}`);
+        f1b.render = true;
+      }
+      openPage(pageOf(it), {id: it.id, ans: it.answer, ok: true}); await tick(OUT_MS + 60);
+      const inLearn = view === 'learn' && pendAdv && phaseIdx !== want;
+      click(back); await tick(OUT_MS + 160);
+      const li = curLi(), idx = [...phasesEl.children].indexOf(li);
+      ck1a('phase-after-learn', inLearn && view === 'play' && shown === 'play' && !pendAdv && phaseIdx === want && idx === want && !!li && li.firstChild.textContent === wantName && !!cur && cur.item.id !== it.id,
+        `inLearn=${inLearn} phaseIdx=${phaseIdx} idx=${idx} want=${want}(${wantName}) li=${li && li.firstChild.textContent} cur=${cur && cur.item.id} ${it.id}`);
+      while (view === 'learn') { click(back); await tick(OUT_MS + 160); }
+    };
+    // 补跳以后直接进结算：一组的最后一题答对、抢在自动跳之前进学习页、回来；回来时是这一组的结算，阶段条的当前格是「结算」
+    const checkPhaseEnd = async it => {
+      f1a.phaseEnd = true;
+      const n0 = log.length;
+      openPage(pageOf(it), {id: it.id, ans: it.answer, ok: true}); await tick(OUT_MS + 60);
+      const inLearn = view === 'learn' && pendAdv;
+      click(back); await tick(OUT_MS + 160);
+      const li = curLi(), last = phasesEl.children.length - 1;
+      ck1a('phase-after-learn-end', inLearn && view === 'play' && shown === 'play' && !pendAdv && !sumEl.hidden && phaseIdx === last && [...phasesEl.children].indexOf(li) === last && curText() === '结算' && log.length === n0,
+        `inLearn=${inLearn} sum=${!sumEl.hidden} phaseIdx=${phaseIdx}/${last} li=${curText()} recs=${log.length - n0} ${it.id}`);
     };
     // 单词题没答时开它那个词的页（做题时进来）：读法、意思、例句收起，这一题那一行遮住
     const checkMaskWord = async () => {
@@ -4443,11 +4808,84 @@ async function selfTest() {
       ck1a('mask-drill', mode === 'drill' && pinOk && curOk && w.ok && !r1.bad.length && !r2.bad.length && view === 'play' && !!cur && cur.item.id === curIt.id && !locked && log.length === n0,
         `mode=${mode} pin=${pinOk} cur=${curOk} 课表里答过=${doneToday} r1=${r1.hid}/${r1.open} ${r1.bad.slice(0, 3)} r2=${r2.hid}/${r2.open} ${r2.bad.slice(0, 3)} ${w.got} ${curIt.id}`);
     };
+    /* 加练里同一个词排着两道题（2026-12-06 补修）：加练不按词去重。造一个：挑一个有读法、有意思、至少三道题、今天没碰过的词 X，
+       X 的第一道当作刚答完（置顶），第二道临时排进这一组（看完马上还原）。进 X 的词页：「题库里的题」里 X 的每一行都遮（包括没排着的那几道，
+       它们的答案就是读法或意思），顶上读法、意思收起；再进 X 所在的词组那一页：X 那一行读法、意思写「答完再看」，别的词照常 */
+    // 补修二第 2 条：两类词各查一个。带「看中文写日语」（qz）题的词（题干就是意思），和不带的。挑得到带 qz 题的词就一定查它；
+    // 除了原来那几样，再从地图那条路（不带置顶）开 X 的词页，在整页看得见的文字里搜 X 的意思和读法，搜到算失败
+    const checkMaskSameWord = async () => {
+      f1a.maskSame = true; f2.mask = true;
+      const triedToday = new Set(log.filter(r => r.d === today).map(r => r.item));
+      const pickX = qz => {
+        const ok = (k, needRead) => {
+          const f = wordFacts(k);
+          return f.mean && (!needRead || f.read) && f.list.length >= (qz ? 2 : 3) && f.list.some(i => i.qz) === qz && !f.list.some(i => triedToday.has(i.id)) && isWordPoint(f.list[0].points[0]);
+        };
+        const ks = [...wordsOf().keys()];
+        return ks.find(k => ok(k, true)) || (qz ? ks.find(k => ok(k, false)) : undefined);   // 带 qz 的多是假名词（没有另外的读法），有读法的先挑
+      };
+      const res = {};
+      for (const qz of [true, false]) {
+        const X = pickX(qz);
+        if (!X) { res[qz ? 'qz' : 'plain'] = {ok: false, got: '题库里找不到合用的词'}; continue; }
+        const f = wordFacts(X), [xm, xw] = f.list, gp = xm.points[0], keep = sess, curId = cur.item.id, n0 = log.length;
+        let r1, r2, r3, w1, itemsTxt = '', rowTxt = '', pageTxt = '', qzRows = 0;
+        const has = s => (f.read && s.includes(f.read)) || (f.mean && s.includes(f.mean));
+        try {
+          sess = Object.assign({}, sess, {phases: sess.phases.map((p, i) => (i === sess.cur ? Object.assign({}, p, {queue: p.queue.concat([xw])}) : p))});
+          const want = maskWant(xm.id, r => Core.isDrill(r)); want.add(xw.id);
+          openPage({kind: 'w', id: X}, {id: xm.id, ans: xm.answer, ok: true}); await tick(OUT_MS + 60);
+          r1 = maskRows(want); w1 = maskWord(X, want);
+          itemsTxt = (learnEl.querySelector('[data-sec="items"]') || {}).textContent || '';
+          openPage({kind: 'p', id: gp}); await tick(60);
+          r2 = maskRows(want);
+          const row = learnEl.querySelector(`.wrow.wd[data-w="${CSS.escape(X)}"]`); rowTxt = row ? row.textContent : '(没有这一行)';
+          await backToPlay();
+          // 不带置顶：做题时点「上一题」进了别的词的页、再点过来，X 的词页上没有「刚才那一题」。整页看得见的文字里不该有 X 的意思和读法
+          openPage({kind: 'w', id: X}); await tick(OUT_MS + 60);
+          r3 = maskRows(want);
+          pageTxt = document.body.innerText || '';
+          // 补修三：单词的 qz 题那一行只剩「答完再看」，提示也不出
+          qzRows = f.list.filter(i => i.qz).filter(i => { const li = learnEl.querySelector(`.ex[data-item="${CSS.escape(i.id)}"]`); return li && li.classList.contains('masked') && li.querySelector('.line').textContent === '答完再看' && !li.querySelector('.line .k'); }).length;
+        } finally { sess = keep; }
+        await backToPlay();
+        const hintLeak = f.list.filter(i => i.qz && i.hint).some(i => pageTxt.includes(i.hint) || itemsTxt.includes(i.hint));
+        const noLeak = !has(itemsTxt) && rowTxt.includes('答完再看') && !has(rowTxt) && !has(pageTxt) && !hintLeak && qzRows === f.list.filter(i => i.qz).length;
+        res[qz ? 'qz' : 'plain'] = {
+          ok: mode === 'drill' && noLeak && w1.ok && w1.hide && r1.hid === f.list.length - 1 && !r1.bad.length && r2.hidW >= 1 && !r2.bad.length && r3.hid === f.list.length && !r3.bad.length &&
+            view === 'play' && !!cur && cur.item.id === curId && log.length === n0,
+          got: `${X}（${xm.id} 答完、${xw.id} 排着，读法「${f.read}」意思「${f.mean}」）词页遮 ${r1.hid}/${f.list.length - 1} 行 ${r1.bad.slice(0, 3)} ${w1.got}；${gp} 词表遮 ${r2.hidW} 个词 ${r2.bad.slice(0, 3)}；` +
+            `不带置顶遮 ${r3.hid}/${f.list.length} 行 ${r3.bad.slice(0, 3)}，qz 题干换掉 ${qzRows} 行；整页露出=${has(pageTxt)} 提示露出=${hintLeak} noLeak=${noLeak}`,
+        };
+      }
+      {   // 补修三：文法的 qz 题被遮时照旧出题干和提示（只有单词的 qz 题换掉）
+        f2.maskGrammar = true;
+        const gq = content.items.filter(i => i.skill === 'grammar' && i.qz && !triedToday.has(i.id) && i.points.length && !isWordPoint(i.points[0]))
+          .sort((a, b) => !!b.hint - !!a.hint)[0];
+        if (!gq) ck2('mask-grammar-qz', false, '题库里找不到合用的文法 qz 题');
+        else {
+          const keep = sess, curId = cur.item.id, n0 = log.length;
+          let line = '(没有这一行)', masked = false, hasK = false;
+          try {
+            sess = Object.assign({}, sess, {phases: sess.phases.map((p, i) => (i === sess.cur ? Object.assign({}, p, {queue: p.queue.concat([gq])}) : p))});
+            openPage({kind: 'p', id: gq.points[0]}); await tick(OUT_MS + 60);
+            const li = learnEl.querySelector(`.ex[data-item="${CSS.escape(gq.id)}"]`);
+            if (li) { masked = li.classList.contains('masked'); line = li.querySelector('.line').textContent; hasK = !!li.querySelector('.line .k'); }
+          } finally { sess = keep; }
+          await backToPlay();
+          ck2('mask-grammar-qz', masked && line.startsWith(gq.q) && (!gq.hint || (hasK && line.includes(gq.hint))) && view === 'play' && !!cur && cur.item.id === curId && log.length === n0,
+            `${gq.id} 遮=${masked} 那一行「${line}」提示「${gq.hint || ''}」`);
+        }
+      }
+      ck1a('mask-same-word', res.qz.ok && res.plain.ok, `带 qz：${res.qz.got} ／ 不带：${res.plain.got}`.slice(0, 300));
+      ck2('mask-same-word-qz', res.qz.ok, res.qz.got);
+      ck2('mask-same-word-plain', res.plain.ok, res.plain.got);
+    };
     // 单按 Shift、Ctrl、Alt、Meta、CapsLock：横幅不收、按键不拦；别的键照旧收起横幅
     const checkModKeys = () => {
       f1a.mod = true;
       fire({t: '测试', ja: '', acc: 'hot', short: true, silent: true});
-      const t0 = bTimers.length, evs = ['Shift', 'Control', 'Alt', 'Meta', 'CapsLock'].map(k => pressKey(k));
+      const t0 = bTimers.length, evs = ['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'CapsLock', 'NumLock', 'ScrollLock'].map(k => pressKey(k));
       const kept = t0 > 0 && bTimers.length === t0;
       pressKey('x');
       const gone = bTimers.length === 0;
@@ -4456,13 +4894,16 @@ async function selfTest() {
     const run2 = async () => {
       while (cur && n < 2000) {
         if (!f1a.mod && prevChecked && mode === 'day' && cur && !locked) checkModKeys();
+        if (!f1a.space && mode === 'day' && cur && !locked && shown === 'play' && cur.item.type === 'choice') {   // 没答时按空格：不滚动页面，也不答题
+          f1a.space = true;
+          const n0 = log.length, id = cur.item.id, ev = pressKey(' ');
+          ck1a('space-noscroll', ev.defaultPrevented && !locked && !!cur && cur.item.id === id && log.length === n0, `dp=${ev.defaultPrevented} cur=${cur && cur.item.id}/${id}`);
+        }
         // 挑上一题那一页上正好有还没答的题的时候
         if (!f1a.maskPrev && prevChecked && mode === 'day' && cur && !locked && prevRec && !vPrev.hidden && cur.item.skill !== 'listening' && itemById.has(prevRec.id) &&
           listIds(pageOf(itemById.get(prevRec.id))).some(id => maskWant(prevRec.id).has(id))) await checkMaskPrev();
-        if (!f1a.maskWrong && f1a.wrongId && mode === 'day' && cur && !locked && prevRec && prevRec.id === f1a.wrongId && cur.item.skill !== 'listening') {
-          await waitPrev();
-          if (!vPrev.hidden && queueOf(sess).some(i => i.id === f1a.wrongId)) await checkMaskWrong(); else f1a.wrongId = '';
-        }
+        // 这一阶段只剩当前这一题（不是听力题、后面还有阶段）：答对它，查补跳以后的阶段条
+        if (!f1a.phase && phaseChecked && mode === 'day' && cur && !locked && cur.item.skill !== 'listening' && sess.cur < sess.phases.length - 1 && sess.phases[sess.cur].queue.length === 1) { await checkPhaseLearn(); continue; }
         if (!f1a.maskWord && mode === 'day' && cur && !locked && cur.item.skill === 'vocab' && pageOf(cur.item).kind === 'w' && (f => f.read || f.mean || f.ex)(wordFacts(pageOf(cur.item).id))) await checkMaskWord();
         if (!f1a.backGap && prevChecked && mode === 'day' && cur && !locked && cur.item.type === 'choice' && cur.item.skill !== 'listening' && prevRec && !vPrev.hidden) await checkBackGap();
         if (!phaseChecked && sess.cur !== lastCur && mode === 'day') await checkPhase();
@@ -4664,10 +5105,49 @@ async function selfTest() {
     {
       const day0 = dayNow();
       ck('custom-open', !eCustom.disabled, $('eCustomA').textContent);
-      click(eCustom); await tick(OUT_MS + 60);
+      {   // 1b 第 8 条乙：服务认得 drill、不认得 place，专注和摸底都开着：按钮亮着（今天的份做完了，加练进得去）时不写「要先重启服务」
+        const hadPlace = accepts.has('place');
+        if (focusOn() && Core.placeOn(cfg.engine)) {
+          accepts.delete('place'); renderHome();
+          const a = $('eCustomA').textContent, en = !eCustom.disabled;
+          if (hadPlace) accepts.add('place'); renderHome();
+          ck1b('custom-restart-text', en ? a !== '要先重启服务' : a === '要先重启服务', `按钮亮着=${en}，写的「${a}」`);
+        } else ck1b('custom-restart-text', true, '专注或摸底没开，不测');
+        // 丙：学过别的题、只是这个范围里没有题：自选第一步那张卡写「这个范围现在没有题」
+        const realPool = scopePool;
+        scopePool = k => (k === 'weak' ? {total: 0, ids: new Set()} : realPool(k));
+        let d;
+        try { d = stepDesc('scope', {v: 'weak', desc: ''})[1]; } finally { scopePool = realPool; }
+        ck1b('custom-empty-scope', state.size > 0 && d === '这个范围现在没有题', `学过 ${state.size} 题，写的「${d}」`);
+        // 第 10 条：上次存的选择今天没题、被 fixSel 换掉了：不写「上次」；没被换的照旧写「上次」
+        const keepSel = {...sel}, keepSaved = selSaved;
+        sel = {...sel, scope: 'weak'}; selSaved = true;
+        scopePool = k => (k === 'weak' ? {total: 0, ids: new Set()} : realPool(k));
+        let changed, a1;
+        try { renderHome(); changed = sel.scope !== 'weak'; a1 = $('eCustomA').textContent; } finally { scopePool = realPool; }
+        sel = {...keepSel}; selSaved = true; renderHome();
+        const a2 = $('eCustomA').textContent, en2 = !eCustom.disabled;
+        sel = keepSel; selSaved = keepSaved; renderHome();
+        ck1b('custom-fixed-no-last', changed && !a1.startsWith('上次') && (!en2 || a2.startsWith('上次')), `换掉了=${changed}「${a1}」；没换的「${a2}」`);
+      }
+      click(eCustom);
+      if (!RM) {   // 换屏那 160 毫秒（选范围那一屏还没露出来）：数字键不选、回车不往下走
+        f1a.stepsGap = true;
+        const s0 = JSON.stringify(sel), gap = shown !== 'steps', evs = ['1', '2', 'Enter'].map(k => pressKey(k));
+        await tick(OUT_MS + 60);
+        ck1a('steps-gap-keys', gap && JSON.stringify(sel) === s0 && view === 'steps' && shown === 'steps' && sNo._v === '1' && evs[2].defaultPrevented, `gap=${gap} ${s0} → ${JSON.stringify(sel)} 第 ${sNo._v} 步`);
+      } else { f1a.stepsGap = true; fix1a['steps-gap-keys'] = {ok: true, got: '减少动画时当场换屏，不测'}; await tick(OUT_MS + 60); }
       const ks = scopeKeys();
       ck('step1', shown === 'steps' && sNo._v === '1' && sName._v === '选范围' && !back.hidden && $$('.pick', picks).length === ks.length && picks.classList.contains('two') === (ks.length === 2), `${shown} ${sNo._v} ${$$('.pick', picks).length}`);
       goBoxes.s1 = box(go); backBoxes.s1 = box(back);
+      {   // 补修二第 1 条：自选第 1 步上带修饰键的回车、空格不往下走，也不拦
+        f2.steps = true;
+        if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+        const s0 = JSON.stringify(sel), evs = modKeys();
+        await tick(OUT_MS + 60);
+        ck2('steps-mod-keys', view === 'steps' && shown === 'steps' && sNo._v === '1' && JSON.stringify(sel) === s0 && !launching && evs.every(ev => !ev.defaultPrevented),
+          `第 ${sNo._v} 步 ${view} 拦了 ${evs.filter(ev => ev.defaultPrevented).length}/${evs.length}`);
+      }
       { const pk = $$('.pick', picks)[0]; pk.focus(); click(pk); await tick(20); ck('blur-after-click', document.activeElement !== pk); }   // 鼠标点过的卡片不留焦点，回车才落到确认键上
       press(String(ks.indexOf('all') + 1)); ck('pick-key', sel.scope === 'all' && $$('.pick', picks)[ks.indexOf('all')].classList.contains('on'), sel.scope);
       await tick(120); ck('sum-roll', $$('.n', sum3)[0].textContent === '全部', $$('.n', sum3)[0].textContent);
@@ -4742,7 +5222,7 @@ async function selfTest() {
       out.focus.dayKept = dayNow() === day0 && dayState() === 'done';
       // 刚练完：再进这个词的页，按钮灰着，写着今天练过了
       openPage({kind: 'w', id: w}); await tick(OUT_MS + 60);
-      out.focus.after = go.disabled && goTxt.textContent === '练这 0 题' && goWhy.textContent === '做过的题今天都练过了';
+      out.focus.after = go.disabled && goTxt.textContent === '练这 0 题' && goWhy.textContent === '做过的题今天到期或练过了';
       // 没做过的词：按钮灰着，写着还没做过
       const fresh = [...wordsOf().keys()].find(k => wordsOf().get(k).every(i => !state.has(i.id)));
       if (fresh) { openPage({kind: 'w', id: fresh}); await tick(20); out.focus.fresh = go.disabled && goWhy.textContent === '这里的题你还没做过'; }
@@ -4790,6 +5270,8 @@ async function selfTest() {
       ck('time-back', dayMin === 15 && dayState() === 'done' && dayPlan.total === out.time.m15, `${dayMin} ${dayState()}`);
       await settle();
     }
+    out.saveWait = await drainSaves();   // 读文件之前：存作答的队列真的排空（或者照实写出还剩几条、等了多久）
+    ck('save-drain', !out.saveWait.left, `还剩 ${out.saveWait.left} 条没存上，等了 ${out.saveWait.waitedRealS} 秒（真实时间）${out.saveWait.flushing ? '，请求还没回来' : ''}${out.saveWait.failed ? `，${out.saveWait.failed}` : ''}`);
     const disk = await (await fetch('/api/state')).json();
     // 存进文件的记录：摸底的带 place、加练和自选练习的带 drill（服务端会丢掉不认识的字段，所以要看文件里的）
     out.diskFields = disk.log.filter(r => r.place === 1).length === (out.place === 'off' ? 0 : out.place.total) &&
@@ -4806,6 +5288,19 @@ async function selfTest() {
     out.mapShown = shown === 'map' && view === 'map' && !VIEWS.map.hidden && !back.hidden && foot.hidden;
     out.mapCards = mapGroups.querySelectorAll('.card').length;
     backBoxes.map = box(back);
+    {   // 补修二第 1 条：焦点在地图的卡片上，带修饰键的回车、空格不进学习页，也不拦；不带的回车照常进
+      f2.card = true;
+      const c = mapGroups.querySelector('.card.tap[data-id="v-te"]');
+      c.focus();
+      const evs = modKeys(c);
+      await tick(OUT_MS + 60);
+      const stay = view === 'map' && shown === 'map' && evs.every(ev => !ev.defaultPrevented);
+      const evBare = pressKey('Enter', {}, c);
+      await tick(OUT_MS + 60);
+      const went = view === 'learn' && evBare.defaultPrevented;
+      if (view === 'learn') { press('Escape'); await tick(OUT_MS + 60); }
+      ck2('card-mod-keys', stay && went && view === 'map', `带修饰键后 ${stay}，不带的回车进了学习页 ${went}，回到 ${view}`);
+    }
     const planShown = !planBox.hidden;
     {
       out.learn = {};
@@ -5923,9 +6418,13 @@ async function selfTest() {
         }
       }
     }
-    // 这几项每天的课表都碰得到，没跑到算不过；阶段条、答错重问、单词页、加练那几项要看课表凑不凑得出那种时刻，没碰到只记下来（fix1a.notRun），不算不过
-    ck1a('fix1a-ran', f1a.hold && f1a.backGap && f1a.maskPrev && f1a.mod && f1a.inRepeat, JSON.stringify(f1a));
-    fix1a.notRun = ['phase', 'maskWrong', 'maskWord', 'maskDrill'].filter(k => !f1a[k]);
+    // 这几项没跑到算不过（阶段条的两项、答错重问那一项是自检自己造出来的时刻，2026-12-06 补修改回必过）；
+    // 单词页、加练那两项要看课表凑不凑得出那种时刻，没碰到只记下来（fix1a.notRun），不算不过
+    ck1b('fix1b-ran', Object.values(f1b).every(Boolean), JSON.stringify(f1b));   // 要在做题途中才查得到的几项，都真的跑到了
+    ck2('fix2-ran', Object.values(f2).every(Boolean), JSON.stringify(f2));
+    ck1a('fix1a-ran',f1a.hold && f1a.backGap && f1a.maskPrev && f1a.mod && f1a.inRepeat && f1a.maskSame && f1a.phase && f1a.phaseEnd && f1a.maskWrong &&
+      f1a.space && f1a.modEnter && f1a.stepsGap && (RM || f1a.homeGap), JSON.stringify(f1a));   // 减少动画时当场换屏，没有那 160 毫秒，主界面那一项不测
+    fix1a.notRun = ['maskWord', 'maskDrill'].filter(k => !f1a[k]);
     ck('prev-key-ran', prevKeyDone.none && prevKeyDone.main && prevKeyDone.input && prevKeyDone.readonly && prevKeyDone.readonlyEdit && prevKeyDone.readonlyListen && prevKeyDone.pend && prevKeyDone.listen && prevKeyDone.mapLearn, JSON.stringify(prevKeyDone));
     // 知识点卡在 runGroup 那几组里也查过（加练、自选、专注排在上面 layout 那一项之后，要在这里再看一次）
     out.layoutGroups = {pre: lay.gPre, post: lay.gPost, clinic: {pre: lay.cPre, post: lay.cPost, pos: lay.cPos.map(o => o.ok)}, bad: lay.bad.slice(0, 8)};

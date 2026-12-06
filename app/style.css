@@ -711,7 +711,7 @@ b.a{font-weight:700;color:var(--hot2)}
   .wk-row{grid-template-columns:minmax(0,1fr);gap:6px}
   .b-line{grid-template-columns:42px minmax(0,1fr) 48px;gap:6px}
   .cb-row{grid-template-columns:minmax(0,1fr);gap:2px}}
-@media (prefers-reduced-motion:reduce){.bg::after{animation:none}.phases li,.phases li.cur::after{transition:none}}
+@media (prefers-reduced-motion:reduce){.bg::after{animation:none}.phases li,.phases li.cur::after{transition:none}.voice.on .bars i{animation:none}}
 /* 动词变化表：沿用讲解表的边框和文字档；窄屏只让表格容器滚动，首列固定。 */
 #viewTables,#tablesStage{min-width:0;max-width:100%}
 .vt-tools{display:grid;gap:12px;min-width:0}
