@@ -2012,9 +2012,17 @@ const learnTop = () => learnStack[learnStack.length - 1] || null;
 // 进学习页。pg 是 {kind: 'p' 知识点 | 'w' 单词, id}；pin 是置顶的那一题 {id, ans, ok}
 function openPage(pg, pin) {
   if (!pg || (pg.kind === 'w' ? !wordsOf().has(pg.id) : !pointById.has(pg.id)) || launching) return;
+  // 先把这一页画出来，画成了才改「从哪来」「等着跳的那一题」：画到一半抛错的话，什么都不动，还停在原来那一屏
+  const fresh = view !== 'learn', stack0 = learnStack, from0 = learnFrom;
+  if (fresh) { learnFrom = view; learnStack = []; } else learnStack = learnStack.slice();
+  learnStack.push({kind: pg.kind, id: pg.id, pin: pin || null});
+  try { renderLearn(); } catch (e) {
+    learnStack = stack0; learnFrom = from0;
+    console.error('学习页画不出来', e);
+    return;
+  }
   sfx.tick();
-  if (view !== 'learn') {
-    learnFrom = view; learnStack = [];
+  if (fresh) {
     if (view === 'play') {
       // 做题做到一半：答对正在等自动跳的，先不跳，回来时再跳到下一题。
       // 在这里就跳的话，换阶段的横幅、最后一题之后的结算，都会在看不见的地方放掉（2026-11-14 复核时发现）
@@ -2024,8 +2032,6 @@ function openPage(pg, pin) {
       const a = document.activeElement; if (a && a !== document.body && a.blur) a.blur();
     }
   }
-  learnStack.push({kind: pg.kind, id: pg.id, pin: pin || null});
-  renderLearn();
   if (view === 'learn') { scrollTo(0, 0); enterView('learn', 1); } else nav('learn');
 }
 const openLearn = (pid, pin) => openPage({kind: 'p', id: pid}, pin);
@@ -2194,7 +2200,13 @@ function renderLearn() {
   } else {
     const p = pointById.get(t.id), s = stats.get(t.id) || {level: 1};
     // 讲解写坏了（内容检查会报，但页面不该因此点不动）：当作没有讲解，只出题库里的题
-    const ok = v => v && Array.isArray(v.what) && (!v.rule || (Array.isArray(v.rule.head) && Array.isArray(v.rule.rows) && v.rule.rows.every(Array.isArray))) && (!v.warn || Array.isArray(v.warn));
+    // 表格的每一格要是非空的字或一组（ruleCell 拿 [...c] 数字，数字会抛错）；see 要是一组 id（不然 filter 抛错）
+    const str = x => typeof x === 'string' && x !== '';
+    const cell = c => str(c) || (Array.isArray(c) && c.length > 0 && c.every(u => typeof u === 'string' || (Array.isArray(u) && u.length > 0 && u.every(x => typeof x === 'string'))));
+    const ok = v => v && Array.isArray(v.what) && v.what.every(x => typeof x === 'string') &&
+      (!v.rule || (Array.isArray(v.rule.head) && Array.isArray(v.rule.rows) && v.rule.rows.every(r => Array.isArray(r) && r.every(cell)))) &&
+      (!v.warn || (Array.isArray(v.warn) && v.warn.every(x => typeof x === 'string'))) &&
+      (v.see === undefined || (Array.isArray(v.see) && v.see.every(x => typeof x === 'string'))) && (v.tip === undefined || typeof v.tip === 'string');
     const l = ok(p.learn) ? p.learn : null;
     const list = pointItems(t.id), lw = l ? learnWords(p) : [], all = pageIds(t), missN = all.filter(id => miss.has(id)).length;
     lName.textContent = '知识点'; lHdr.textContent = pageOnly(t.id) ? p.level || '' : `${p.level ? p.level + ' · ' : ''}L${s.level}`;   // 不出题的页没有等级
@@ -3570,7 +3582,7 @@ async function selfTest() {
     // 2026-12-06 代码审查 1b 的几项：结果另外记在 out.fix1b（每一项也照常进 fails）
     const fix1b = out.fix1b = {};
     const ck1b = (name, ok, got) => { fix1b[name] = {ok: !!ok, got: String(got === undefined ? '' : got).slice(0, 300)}; ck(name, ok, got); };
-    const f1b = {flag: false, render: false};
+    const f1b = {render: false};
     {   // 第 2 条：现在的题库一道都不滤掉；写坏的几种都滤掉，出处不是字符串时题号那一格不写 undefined
       const ids = new Set(content.points.map(p => p.id)), base = content.items.find(i => i.skill === 'listening' && i.type === 'choice') || content.items[0];
       const bad = {skill: {...base, skill: 'xx'}, mode: {...base, mode: 'xx'}, type: {...base, type: 'xx', options: base.options}, audio: {...base, skill: 'listening', audio: undefined}, script: {...base, skill: 'listening', script: 7}};
@@ -3587,6 +3599,22 @@ async function selfTest() {
         if (typeof fake.onerror === 'function') fake.onerror({error: 'network'});
         ck1b('lead-onerror', before && then === 1 && leadUntil === 0, `等着=${before} 接着往下=${then} leadUntil=${leadUntil}`);
       } finally { speakJa = realSpeak; jaVoice = realVoice; leadUntil = 0; }
+    }
+    {   // 第 4 条：讲解的表格里有一格写坏了（数字、空的）、see 写成字符串，当作没有讲解，学习页照样打得开
+      const p = content.points.find(x => x.learn && x.learn.rule && !isWordPoint(x.id) && !pageOnly(x.id));
+      if (p) {
+        const keep = p.learn, bads = [{...keep, rule: {...keep.rule, rows: [[1, 'a']]}}, {...keep, rule: {...keep.rule, rows: [['', 'a']]}}, {...keep, see: 'v-te'}];
+        const got = [];
+        for (const b of bads) {
+          p.learn = b;
+          let err = '';
+          try { openLearn(p.id); await tick(OUT_MS + 60); } catch (e) { err = e.message; }
+          got.push(`${view}:${err ? '抛错 ' + err : learnEl.querySelector('[data-sec="rule"],[data-sec="what"]') ? '画了讲解' : '只有题'}`);
+          while (view === 'learn') { press('Escape'); await tick(OUT_MS + 60); }
+        }
+        p.learn = keep;
+        ck1b('learn-bad-cell', got.every(g => g === 'learn:只有题') && view === 'home', got.join(' '));
+      } else ck1b('learn-bad-cell', false, '题库里找不到带讲解表格的知识点');
     }
     // 主界面的版面：.home 里的东西（今天的课表、各个入口）不超出 .home，下面的选时间、最该回头看的不和它们相叠。不管露出几个入口都查。
     // 先把进场动画（下移 14px、一个接一个）收到终点再量。没毛病返回空字符串，有毛病返回量到的数
@@ -4507,6 +4535,15 @@ async function selfTest() {
         return;
       }
       const want = sess.cur, wantName = sess.phases[want].name;
+      {   // 1b 第 4 条：学习页画到一半抛错时，什么都不动：还在做题页、照旧等着自动跳、learnStack 和「从哪来」不变
+        const realMask = maskedIds, st0 = learnStack, fr0 = learnFrom;
+        maskedIds = () => { throw new Error('测试：画到一半抛错'); };
+        let err = '';
+        try { openPage(pageOf(it), {id: it.id, ans: it.answer, ok: true}); } catch (e) { err = e.message; } finally { maskedIds = realMask; }
+        ck1b('learn-render-fail', !err && view === 'play' && autoAdv && !pendAdv && learnStack === st0 && learnFrom === fr0 && cur && cur.item.id === it.id,
+          `err=${err} view=${view} autoAdv=${autoAdv} pendAdv=${pendAdv} stack=${learnStack === st0} from=${learnFrom === fr0}`);
+        f1b.render = true;
+      }
       openPage(pageOf(it), {id: it.id, ans: it.answer, ok: true}); await tick(OUT_MS + 60);
       const inLearn = view === 'learn' && pendAdv && phaseIdx !== want;
       click(back); await tick(OUT_MS + 160);
@@ -6087,7 +6124,8 @@ async function selfTest() {
     }
     // 这几项没跑到算不过（阶段条的两项、答错重问那一项是自检自己造出来的时刻，2026-12-06 补修改回必过）；
     // 单词页、加练那两项要看课表凑不凑得出那种时刻，没碰到只记下来（fix1a.notRun），不算不过
-    ck1a('fix1a-ran', f1a.hold && f1a.backGap && f1a.maskPrev && f1a.mod && f1a.inRepeat && f1a.maskSame && f1a.phase && f1a.phaseEnd && f1a.maskWrong &&
+    ck1b('fix1b-ran', Object.values(f1b).every(Boolean), JSON.stringify(f1b));   // 要在做题途中才查得到的几项，都真的跑到了
+    ck1a('fix1a-ran',f1a.hold && f1a.backGap && f1a.maskPrev && f1a.mod && f1a.inRepeat && f1a.maskSame && f1a.phase && f1a.phaseEnd && f1a.maskWrong &&
       f1a.space && f1a.modEnter && f1a.stepsGap && (RM || f1a.homeGap), JSON.stringify(f1a));   // 减少动画时当场换屏，没有那 160 毫秒，主界面那一项不测
     fix1a.notRun = ['maskWord', 'maskDrill'].filter(k => !f1a[k]);
     ck('prev-key-ran', prevKeyDone.none && prevKeyDone.main && prevKeyDone.input && prevKeyDone.readonly && prevKeyDone.readonlyEdit && prevKeyDone.readonlyListen && prevKeyDone.pend && prevKeyDone.listen && prevKeyDone.mapLearn, JSON.stringify(prevKeyDone));
