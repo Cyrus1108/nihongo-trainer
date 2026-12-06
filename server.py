@@ -685,7 +685,9 @@ class Backup:
             kept = newest.name
             if newest.name == f"reviews-{today}.jsonl":   # 坏的正好是今天的文件名：先改名留着（改了名就不算备份，不进「留 14 份」），再做今天的
                 kept = self.set_aside(newest)
-            note = f"最新一份备份（{newest.name}）坏了，记录本身没问题。坏的那一份没删（{kept}），今天的备份照常做了。"
+            # 第二新的对得上只证明记录的前半截没变（后半截被改坏也走到这里），所以只说对得上的那一段，不说「记录本身没问题」
+            note = (f"最新一份备份（{newest.name}）坏了。记录和再前一份备份（{second.name}）对得上。"
+                    f"坏的那一份没删（{kept}），今天的备份照常做了。")
         self.dest.mkdir(parents=True, exist_ok=True)
         target = self.dest / f"reviews-{today}.jsonl"
         tmp = self.dest / f"reviews-{today}.jsonl.tmp"

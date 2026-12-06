@@ -2381,8 +2381,10 @@ def backup_b4_tests(check):
         bk = server.Backup(prog, dest)
         bk.ensure("2026-11-14")
         err = bk.status["error"] or ""
-        check(f"备份：最新一份坏了、第二新的对得上：提示说是那份备份坏了、记录本身没问题，今天照常备份，坏的那份不删（{err}）",
-              "reviews-2026-11-13.jsonl" in err and "坏了" in err and "记录本身没问题" in err and "对不上" not in err
+        # 补修第四条：第二新的对得上只证明记录的前半截没变，所以不说「记录本身没问题」，只说记录和再前一份备份对得上
+        check(f"备份：最新一份坏了、第二新的对得上：提示说那份备份坏了、记录和再前一份备份（点名）对得上，不说「记录本身没问题」，今天照常备份，坏的那份不删（{err}）",
+              "最新一份备份（reviews-2026-11-13.jsonl）坏了。" in err and "记录和再前一份备份（reviews-2026-11-12.jsonl）对得上。" in err
+              and "没问题" not in err and "对不上" not in err and "可能" not in err
               and (dest / "reviews-2026-11-14.jsonl").read_bytes() == log.read_bytes() and (dest / "reviews-2026-11-13.jsonl").read_bytes() == b"\0" * 16
               and bk.status["last"] == "2026-11-14")
 
