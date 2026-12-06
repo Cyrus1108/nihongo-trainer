@@ -15,7 +15,8 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PORT = 8791
+# 主测试服务的端口。两个工作树同时跑这份测试时，用环境变量各给一个，免得测到别人的服务（不设时照旧 8791）
+PORT = int(__import__("os").environ.get("NIHONGO_TEST_PORT") or 8791)
 BASE = f"http://127.0.0.1:{PORT}"
 sys.path.insert(0, str(ROOT))
 import server  # noqa: E402  只用里面的函数，不启动真正的服务
@@ -64,13 +65,13 @@ def lines_of(folder, name="reviews.jsonl"):
 
 
 def free_port():
-    """一个现在没人听的端口（不是 8765、8791）。"""
+    """一个现在没人听的端口（不是 8765、8791，也不是主测试服务的端口）。"""
     while True:
         s = socket.socket()
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
         s.close()
-        if port not in (8765, PORT):
+        if port not in (8765, 8791, PORT):
             return port
 
 
