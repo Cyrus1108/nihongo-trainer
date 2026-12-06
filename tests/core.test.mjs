@@ -3538,3 +3538,245 @@ test('clinic 开关关着、以及开关开着但诊所没答时，课表和重�
   assert.doesNotThrow(() => Core.clinicState(frozenItems, frozenLog, td, Object.assign({}, cfgR, {engine: Object.assign({}, cfgR.engine, {clinic: 3})})));
   console.log(`clinic 开关关着与开着未答：和 c3cf906 比了 ${n} 份记录、${total} 项`);
 });
+
+/* ==================== 重问的上限（2026-12-07，CYR-59）：同一道题在这一批记录里答错满 RETRY_MAX 条就离开队列 ==================== */
+// 起因：一个阶段只剩最后一道时，「答错排到本阶段队尾」等于马上又是它；答不对就一直锁在这一道上。
+const REASK_BASE = '158b247d1ca44c9be9583a96f82b8588616ca77e';   // 改之前 main 的 core.js（答对一次才算过，没有上限）
+const OldRA = coreFrom(srcAt(REASK_BASE));
+const raPlan = phases => ({phases: phases.map(([key, list]) => ({key, name: key, items: list.map(id => mk(id, 'pR'))})), total: phases.reduce((n, [, l]) => n + l.length, 0)});
+const raQueue = s => s.phases.map(p => p.queue.map(i => i.id));
+
+test('重问的上限：RETRY_MAX 是 3，从 Core 导出', () => {
+  assert.equal(Core.RETRY_MAX, 3);
+  assert.equal(OldRA.RETRY_MAX, undefined, '参照的旧版没有这个常数（确认钉对了提交）');
+});
+
+test('重问的上限：一个阶段只剩最后一道，连着答错 7 次（其中一次是「不知道」）也出得去；仍算答错的题', () => {
+  // 整组只有一个阶段
+  const one = raPlan([['grammar', ['g1', 'g2']]]);
+  let t = 1, log = [rx(D1, 'g1', true, {t: t++})];
+  const wrong = (item, more) => rx(D1, item, false, Object.assign({t: t++, ans: 'x'}, more));
+  log.push(wrong('g2'));
+  let s = Core.sessionState(one, log, D1);
+  assert.deepEqual(raQueue(s), [['g2']], '答错 1 次：还在，下一道又是它');
+  log.push(wrong('g2', {ans: '不知道', dk: 1}));
+  s = Core.sessionState(one, log, D1);
+  assert.deepEqual(raQueue(s), [['g2']], '答错 2 次（这次点的是「不知道」）：还在');
+  log.push(wrong('g2'));
+  s = Core.sessionState(one, log, D1);
+  assert.deepEqual(raQueue(s), [[]], '答错 3 次：离开队列');
+  assert.equal(s.cur, -1); assert.equal(s.done, true); assert.equal(s.cleared, 2);
+  for (let k = 0; k < 4; k++) log.push(wrong('g2'));   // 一共 7 次（旧版里这 4 条是被锁住时多答的）
+  assert.equal(log.filter(r => r.item === 'g2' && !r.ok).length, 7);
+  s = Core.sessionState(one, log, D1);
+  assert.deepEqual(raQueue(s), [[]]); assert.equal(s.cur, -1); assert.equal(s.done, true);
+  assert.equal(s.cleared, 2); assert.equal(s.total, 2);
+  assert.deepEqual(s.wrongItems, ['g2'], '离开了，但仍是答错的题，结算不算全对');
+  assert.equal(s.firstOk, 1); assert.equal(s.distinct, 2); assert.equal(s.answered, 8); assert.equal(s.combo, 0);
+  // 同一份记录，旧版一直锁在 g2 上
+  const o = OldRA.sessionState(one, log, D1);
+  assert.deepEqual(raQueue(o), [['g2']]); assert.equal(o.done, false);
+  // 后面还有阶段：cur 到了下一阶段
+  const two = raPlan([['vocab', ['v1']], ['grammar', ['g1', 'g2']]]);
+  t = 1; log = [];
+  for (let k = 0; k < 7; k++) log.push(rx(D1, 'v1', false, {t: t++, ans: k === 4 ? '不知道' : 'x'}));
+  s = Core.sessionState(two, log, D1);
+  assert.deepEqual(raQueue(s), [[], ['g1', 'g2']]);
+  assert.equal(s.cur, 1); assert.equal(s.done, false); assert.equal(s.cleared, 1);
+  assert.equal(s.phases[0].cleared, 1); assert.equal(s.phases[0].total, 1);
+  assert.deepEqual(s.wrongItems, ['v1']);
+});
+
+test('重问的上限：错 2 次还在队尾；错 2 次再答对算过；错 3 次离开', () => {
+  const plan = raPlan([['grammar', ['a', 'b', 'c']]]);
+  let t = 1;
+  const r = (item, ok) => rx(D1, item, ok, {t: t++});
+  let log = [r('a', false), r('a', false)];
+  let s = Core.sessionState(plan, log, D1);
+  assert.deepEqual(raQueue(s), [['b', 'c', 'a']], '错 2 次：没答过的在前，它在队尾');
+  assert.equal(s.cleared, 0);
+  log.push(r('a', true));
+  s = Core.sessionState(plan, log, D1);
+  assert.deepEqual(raQueue(s), [['b', 'c']]); assert.equal(s.cleared, 1, '错 2 次再答对：算过');
+  assert.deepEqual(s.wrongItems, ['a']);
+  log = [r('a', false), r('a', false), r('b', true), r('a', false)];
+  s = Core.sessionState(plan, log, D1);
+  assert.deepEqual(raQueue(s), [['c']]); assert.equal(s.cleared, 2, '错 3 次（中间隔了别的题也一样）：离开');
+  // 错满 3 次以后又答对（比如旧版留下的记录）：照样是过了，只算一次
+  log.push(r('a', true));
+  s = Core.sessionState(plan, log, D1);
+  assert.deepEqual(raQueue(s), [['c']]); assert.equal(s.cleared, 2);
+  // 只数今天的：昨天错的 2 条不算
+  log = [rx(D2, 'a', false, {t: 1}), rx(D2, 'a', false, {t: 2}), rx(D1, 'a', false, {t: 3})];
+  s = Core.sessionState(plan, log, D1);
+  assert.deepEqual(raQueue(s), [['b', 'c', 'a']]);
+});
+
+test('重问的上限：两道都答错过，队尾的先后照旧（按最后一次作答的先后）', () => {
+  const plan = raPlan([['grammar', ['a', 'b', 'c', 'd']]]);
+  let t = 1;
+  const r = (item, ok) => rx(D1, item, ok, {t: t++});
+  const log = [r('a', false), r('b', false)];
+  const both = (lg, want, msg) => {
+    assert.deepEqual(raQueue(Core.sessionState(plan, lg, D1)), want, msg);
+    if (want.flat().length === raQueue(OldRA.sessionState(plan, lg, D1)).flat().length) assert.deepEqual(raQueue(OldRA.sessionState(plan, lg, D1)), want, `${msg}（旧版也一样）`);
+  };
+  both(log, [['c', 'd', 'a', 'b']], 'a 先错、b 后错');
+  log.push(r('a', false));
+  both(log, [['c', 'd', 'b', 'a']], 'a 又错了一次：排到 b 后面');
+  log.push(r('c', true), r('d', true), r('b', false));
+  both(log, [['a', 'b']], '只剩两道：a、b 轮着来');
+  log.push(r('a', false));
+  both(log, [['b']], 'a 错满 3 次离开，b 还在');
+  log.push(r('b', false));
+  both(log, [[]], 'b 也错满 3 次');
+  const s = Core.sessionState(plan, log, D1);
+  assert.equal(s.done, true); assert.equal(s.cleared, 4); assert.deepEqual(s.wrongItems, ['a', 'b']);
+});
+
+test('重问的上限：drillState、focusState 同一条规矩；按各自那一批记录数；摸底题照旧答过一次就算过', () => {
+  const plan = raPlan([['grammar', ['a', 'b']]]);
+  let t = 1;
+  // 加练：只数加练的记录
+  let log = [rx(D1, 'a', false, {t: t++}), rx(D1, 'a', false, {t: t++}), rx(D1, 'a', false, {t: t++, drill: 1}), rx(D1, 'a', false, {t: t++, drill: 1})];
+  let d = Core.drillState(plan, log, D1);
+  assert.deepEqual(raQueue(d), [['b', 'a']], '加练里只错了 2 次（课表里那 2 次不算）');
+  let s = Core.sessionState(plan, log, D1);
+  assert.deepEqual(raQueue(s), [['b', 'a']], '课表里也只错了 2 次（加练那 2 次不算）');
+  log.push(rx(D1, 'a', false, {t: t++, drill: 1}));
+  d = Core.drillState(plan, log, D1);
+  assert.deepEqual(raQueue(d), [['b']]); assert.equal(d.cleared, 1); assert.deepEqual(d.wrongItems, ['a']);
+  s = Core.sessionState(plan, log, D1);
+  assert.deepEqual(raQueue(s), [['b', 'a']], '加练错满了，课表这边不受影响');
+  log.push(rx(D1, 'b', false, {t: t++, drill: 1}), rx(D1, 'b', false, {t: t++, drill: 1}), rx(D1, 'b', false, {t: t++, drill: 1, ans: '不知道'}));
+  d = Core.drillState(plan, log, D1);
+  assert.deepEqual(raQueue(d), [[]]); assert.equal(d.cur, -1); assert.equal(d.done, true); assert.equal(d.cleared, 2);
+
+  // 专注：普通、加练、摸底三种记录混着数；摸底题答错一次就算过
+  const g = {phases: [{key: 'vocab', name: 'vocab', items: [mk('p1', 'pR', 'vocab')]}, {key: 'grammar', name: 'grammar', items: [mk('x', 'pR'), mk('y', 'pR')]}], total: 3, probes: ['p1']};
+  t = 1;
+  log = [rx(D1, 'p1', false, {t: t++, place: 1})];
+  let f = Core.focusState(g, log, D1);
+  assert.deepEqual(raQueue(f), [[], ['x', 'y']], '摸底题答错一次：过了，不重问');
+  assert.equal(f.cleared, 1); assert.equal(f.placeUnknown, 1);
+  log.push(rx(D1, 'x', false, {t: t++}), rx(D1, 'x', false, {t: t++, drill: 1}));
+  f = Core.focusState(g, log, D1);
+  assert.deepEqual(raQueue(f), [[], ['y', 'x']], 'x 错 2 次（一条普通、一条加练）：还在队尾');
+  log.push(rx(D1, 'x', false, {t: t++, place: 1}));
+  f = Core.focusState(g, log, D1);
+  assert.deepEqual(raQueue(f), [[], ['y']], 'x 错满 3 次：离开');
+  assert.equal(f.cleared, 2); assert.deepEqual(f.wrongItems, ['p1', 'x']);
+  log.push(rx(D1, 'y', true, {t: t++}));
+  f = Core.focusState(g, log, D1);
+  assert.equal(f.done, true); assert.equal(f.cleared, 3); assert.equal(f.firstOk, 1);
+
+  // 课表里的摸底题（plan.probes）：答错一次就过，和上限无关
+  const pp = Object.assign(raPlan([['vocab', ['q1']], ['grammar', ['a']]]), {probes: ['q1']});
+  const eng = {placement: true, placePerDay: 2};
+  log = [rx(D1, 'q1', false, {t: 1, place: 1})];
+  s = Core.sessionState(pp, log, D1, eng);
+  assert.deepEqual(raQueue(s), [[], ['a']]); assert.equal(s.cleared, 1); assert.equal(s.placeUnknown, 1);
+  assert.deepEqual(s.wrongItems, [], '课表里的摸底题照旧不进 wrongItems');
+  assert.deepEqual(s, OldRA.sessionState(pp, log, D1, eng), '摸底题这一条和旧版一样');
+  // 摸底这一组（placeState）不走 sessionOf，答过就算过，照旧
+  const pg = {phases: [{key: 'place', name: '摸底', items: [mk('q1', 'pR', 'vocab')]}], total: 1};
+  assert.deepEqual(Core.placeState(pg, log, D1), OldRA.placeState(pg, log, D1));
+});
+
+// 没有哪道题在一批记录里错满 3 次时，新旧两版逐项一样；有的话，只差那几道离开了队列（cleared 多 1、cur 和 done 跟着变）。
+// cap 是期待离开的题：在这一批记录里、在这一组里、不是摸底题、没答对过、答错满 3 条。
+function raExpect(old, cap) {
+  const e = JSON.parse(JSON.stringify(old));
+  for (const ph of e.phases) {
+    const before = ph.queue.length;
+    ph.queue = ph.queue.filter(i => !cap.has(i.id));
+    ph.cleared += before - ph.queue.length;
+  }
+  e.cleared = e.phases.reduce((n, p) => n + p.cleared, 0);
+  e.cur = e.phases.findIndex(p => p.queue.length);
+  e.done = e.total > 0 && e.cur === -1;
+  return e;
+}
+function raCapped(batch, planIds, probes) {
+  const ok = new Set(), wrong = new Map();
+  for (const r of batch) {
+    if (!planIds.has(r.item) || probes.has(r.item)) continue;
+    if (r.ok) ok.add(r.item); else wrong.set(r.item, (wrong.get(r.item) || 0) + 1);
+  }
+  return new Set([...wrong].filter(([id, n]) => n >= 3 && !ok.has(id)).map(([id]) => id));
+}
+
+test('重问的上限：和改之前（158b247）比，sessionState、drillState、focusState 除了错满 3 次的题离开队列，其余逐项一样', () => {
+  const R = rng(20261207);
+  let compared = 0, cappedRuns = 0, cleanRuns = 0, cappedItems = 0;
+  for (let run = 0; run < 120; run++) {
+    const maxWrong = run % 2 ? 2 : 8;   // 一半的记录每道题一天最多错 2 次（一定逐项一样），一半放开
+    const nPh = 1 + Math.floor(R() * 3), phases = [];
+    let n = 0;
+    for (let k = 0; k < nPh; k++) {
+      const len = 1 + Math.floor(R() * 4), list = [];
+      for (let j = 0; j < len; j++) list.push(`i${n++}`);
+      phases.push([['vocab', 'grammar', 'listening'][k], list]);
+    }
+    const plan = raPlan(phases), all = plan.phases.flatMap(p => p.items.map(i => i.id));
+    const probeIds = run % 3 === 0 ? all.filter((_, j) => j % 4 === 1) : [];
+    if (probeIds.length) plan.probes = probeIds;
+    const eng = run % 3 === 0 ? {placement: true, placePerDay: 3} : (run % 3 === 1 ? {placement: true} : undefined);
+    const pool = all.concat(['out1', 'out2']);
+    const log = [], wrongs = new Map();
+    let t = 1;
+    const len = 5 + Math.floor(R() * 40);
+    for (let j = 0; j < len; j++) {
+      const item = pool[Math.floor(R() * pool.length)], d = R() < 0.85 ? D1 : D2;
+      const x = R(), flags = x < 0.2 ? {drill: 1} : (x < 0.3 || probeIds.includes(item) ? {place: 1} : {});
+      const key = `${d}|${item}`;
+      let ok = R() < 0.4;
+      if (!ok && (wrongs.get(key) || 0) >= maxWrong) ok = true;
+      if (!ok) wrongs.set(key, (wrongs.get(key) || 0) + 1);
+      log.push(rx(d, item, ok, Object.assign({t: t++, ans: ok ? 'a' : (R() < 0.3 ? '不知道' : 'x')}, flags)));
+    }
+    const inPlan = new Set(all), probes = new Set(probeIds), group = Object.assign({}, plan, {probes: probeIds});
+    // 每一段前缀都比（页面每答一题就重算一次）
+    for (let m = 0; m <= log.length; m++) {
+      const part = log.slice(0, m);
+      const today = part.filter(r => r.d === D1);
+      const pon = !!(eng && eng.placement);
+      const cases = [
+        ['sessionState', Core.sessionState(plan, part, D1, eng), OldRA.sessionState(plan, part, D1, eng),
+          today.filter(r => !r.drill && (!(pon && r.place) || probes.has(r.item))), probes],
+        ['drillState', Core.drillState(plan, part, D1), OldRA.drillState(plan, part, D1), today.filter(r => r.drill), new Set()],
+        ['focusState', Core.focusState(group, part, D1), OldRA.focusState(group, part, D1), today.filter(r => inPlan.has(r.item)), probes],
+      ];
+      for (const [name, now, old, batch, pr] of cases) {
+        const cap = raCapped(batch, inPlan, name === 'drillState' ? new Set() : pr);
+        if (!cap.size) assert.deepEqual(now, old, `run ${run} 前 ${m} 条 ${name}：没有错满 3 次的题，应当逐项一样`);
+        else { assert.deepEqual(now, raExpect(old, cap), `run ${run} 前 ${m} 条 ${name}：${[...cap]} 离开`); cappedItems += cap.size; }
+        if (maxWrong <= 2) assert.equal(cap.size, 0);
+        compared++;
+      }
+    }
+    if (maxWrong <= 2) cleanRuns++; else cappedRuns++;
+  }
+  assert.ok(cappedItems > 100, `离开队列的情况要真的碰到（碰到 ${cappedItems} 次）`);
+  console.log(`重问的上限：和 158b247 比了 ${compared} 次（${cleanRuns} 份记录每题一天最多错 2 次、${cappedRuns} 份放开），离开队列的情况碰到 ${cappedItems} 次`);
+});
+
+test('重问的上限：照页面的做法一题一题答（每道题都答不对），每个阶段都走得完，没有一道题被问到第 4 次', () => {
+  const plan = raPlan([['vocab', ['v1', 'v2']], ['grammar', ['g1']], ['listening', ['l1', 'l2', 'l3']]]);
+  const log = [];
+  let t = 1;
+  for (let guard = 0; guard < 100; guard++) {
+    const s = Core.sessionState(plan, log, D1);
+    if (s.cur < 0) break;
+    log.push(rx(D1, s.phases[s.cur].queue[0].id, false, {t: t++}));
+  }
+  const s = Core.sessionState(plan, log, D1);
+  assert.equal(s.done, true);
+  assert.equal(log.length, 6 * Core.RETRY_MAX);
+  for (const id of ['v1', 'v2', 'g1', 'l1', 'l2', 'l3']) assert.equal(log.filter(r => r.item === id).length, Core.RETRY_MAX, id);
+  assert.equal(s.wrongItems.length, 6); assert.equal(s.firstOk, 0);
+  // 同一阶段里两道轮着问：v1、v2、v1、v2、v1、v2，不是 v1 连问三次
+  assert.deepEqual(log.slice(0, 6).map(r => r.item), ['v1', 'v2', 'v1', 'v2', 'v1', 'v2']);
+  // 只剩一道的阶段（g1）就是连着三次，然后出去
+  assert.deepEqual(log.slice(6, 9).map(r => r.item), ['g1', 'g1', 'g1']);
+});

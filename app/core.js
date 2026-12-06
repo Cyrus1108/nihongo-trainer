@@ -884,14 +884,20 @@
     const probeSet = hasProbes && plan.probes.length ? new Set(plan.probes) : null;
     return sessionOf(plan, log.filter(r => r.d === today && !isDrill(r) && (!(pon && isPlace(r)) || (probeSet && probeSet.has(r.item)))), ppd > 0 || hasProbes);
   }
+  // 一道题在交给 sessionOf 的这一批记录里答错满这么多条，就离开队列（不再重问），免得一个阶段只剩它时被一直锁在这一道上。
+  // 离开的题照样算进 cleared，但仍在 wrongItems 里（结算不算全对）。「不知道」存下来也是一条答错的记录，照样数。
+  const RETRY_MAX = 3;
   function sessionOf(plan, todays, withPlace, opts) {
     const countProbes = !!(opts && opts.countProbes);
     const hasProbes = Array.isArray(plan && plan.probes);
     const probeSet = hasProbes && plan.probes.length ? new Set(plan.probes) : null;
     const seen = new Map();
     todays.forEach((r, idx) => {
-      const p = seen.get(r.item) || {cleared: false, lastIdx: -1};
-      p.lastIdx = idx; if (r.ok || (probeSet && probeSet.has(r.item))) p.cleared = true; seen.set(r.item, p);
+      const p = seen.get(r.item) || {cleared: false, lastIdx: -1, wrong: 0};
+      p.lastIdx = idx;
+      if (r.ok || (probeSet && probeSet.has(r.item))) p.cleared = true;
+      else if (++p.wrong >= RETRY_MAX) p.cleared = true;   // 答错满 RETRY_MAX 条：离开队列
+      seen.set(r.item, p);
     });
     const phases = plan.phases.map(ph => {
       const fresh = [], retry = []; let cleared = 0;
@@ -2092,7 +2098,7 @@
 
   return {LEARNED_AT, wordStats, wordKey, wordGroups, planValue, planDayFor, planStatus, planReport, rubyParts, rubySplit, furiPlain, showParts, showPlain,
           tidyLog, pickLog, INTERVALS, MATURE, LEVELS, localDay, addDays, dayDiff, nextInterval, replay, itemMastery, levelOf, levelProgress,
-          pointStats, focusOrder, buildPlan, sessionState, streak, norm, checkAnswer, seededShuffle, mergePacks, validateContent, checkLearn, LEARN,
+          pointStats, focusOrder, buildPlan, sessionState, RETRY_MAX, streak, norm, checkAnswer, seededShuffle, mergePacks, validateContent, checkLearn, LEARN,
           FORMS, FORM_KEYS, conj, makeConjTable, checkConj, normalizeConjAnswer, KANA, KANA_CELLS, pickKana, checkKana, ENGINE, isDrill, drillMode, weakness, activeLessons, buildDrill, drillState, leeches, retention, forecast, dailyStats, progress,
           isPlace, placeOn, placePerDayOf, placeGap, buildPlacement, placeState, placementStats,
           newFirstOf, rescueFirstOf, pointCapOf, clinicOf, clinicState, clinicBanner, focusPickOn, focusCatalog, buildFocus, focusState, SEC, minutesOf, itemsIn, minutesFor};
