@@ -82,7 +82,7 @@ for (let n = 1; n <= 31; n++) {
   rows.push(`${String(n).padStart(2)} 号 ${kanji}　${mine}（${how}）　${hit ? `对上 JMdict ${hit.id}` : '对不上'}${others.length ? `　JMdict 另列：${others.join('、')}` : ''}`);
   if (!es.length) problems.push(`${n} 号：JMdict 里找不到汉字写成「${kanji}」、释义是几号的词条`);
   else if (!hit) problems.push(`${n} 号：页上念「${mine}」，JMdict ${es.map(e => e.id).join('、')} 列的是 ${es.flatMap(e => e.readings.map(r => r.text + (r.ik ? '（不规范）' : ''))).join('、')}`);
-  if (n > 1 && !es.some(e => e.days)) problems.push(`${n} 号：「是什么」说这些念法也当几天讲，JMdict 的词条里没有「N days」这一项`);
+  if (n > 1 && !es.some(e => e.days)) problems.push(`${n} 号：「重点」说这些念法也当几天讲，JMdict 的词条里没有「N days」这一项`);
 }
 // 「一共 N 天要死背」：照上面逐天试出来的数对背法
 const tipN = +((/一共 (\d+) 天/.exec(pt.learn.tip) || [])[1]);
