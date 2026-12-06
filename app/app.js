@@ -1725,7 +1725,7 @@ function answerAfterMidnight(given, nowDay, dk = false) {
   if (it.skill === 'listening') { paintScript(it); qScript.hidden = false; qBox.classList.add('lsn-done'); }   // 听力题照 answer() 出原文和中文（2026-12-06 补修二）
   // 「这题有问题」照常出，标记里带他答的字。答对时那 1.5 秒放在 advT 上：点「这题有问题」会停掉它（和 answer() 的自动跳一样），
   // 所以答对也出「下一题」，标完了按它或回车再走
-  cur.given = rec.ans; showFlag(it);
+  cur.given = rec.ans; cur.flagDay = nowDay; showFlag(it);   // 标记的日期和这一题的作答记在同一天（新的一天，2026-12-06 补修三）
   nextBtn.textContent = '下一题'; nextBtn.hidden = false;
   showAlert(ok ? '过了半夜。这一题记在新的一天，存上以后换成今天的课表。' : '过了半夜。这一题记在新的一天，看完按回车或「下一题」，存上以后换成今天的课表。');
   let saved = false, seen = false;
@@ -1755,7 +1755,7 @@ flagBtn.addEventListener('click', () => {
 });
 flagChoices.forEach(b => b.addEventListener('click', async () => {
   if (!cur) return;
-  const it = cur.item, rec = {t: Date.now(), d: today, item: it.id, kind: b.dataset.flag, ans: cur.given || ''};
+  const it = cur.item, rec = {t: Date.now(), d: cur.flagDay || today, item: it.id, kind: b.dataset.flag, ans: cur.given || ''};   // flagDay：过了半夜答的那一题
   flagChoices.forEach(x => { x.hidden = true; });
   try {
     const r = await postJson('/api/flag', rec);   // 和存作答一样最多等 10 秒，服务卡住不回也会说没记上
