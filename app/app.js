@@ -150,6 +150,8 @@ const LADDER = [0, 2, 4, 7, 9];   // 答对越连越高：连对第几次，音�
 const rung = n => Math.pow(2, LADDER[Math.min(Math.max(n, 1), LADDER.length) - 1] / 12);
 const VOICE_VOL = .7;   // 人声（台词、读法、听力题的录音和浏览器语音）的音量。2026-11-13 他说音效调响以后人声盖住了音效，从 1 降到 .7（约轻 3 分贝）
 let sfxBuf = null;   // 十个文件都读到了才有。少一个就整套不用，退回合成音
+let sfxFailed = false;   // loadSfx 确定读不齐了才是 true。还在读的时候两套都不出声（不先放合成音、读齐了再换录音，两套混着出）
+const sy = name => { if (sfxFailed) synth[name](); };
 (function loadSfx() {   // 页面一打开就读，不等它：解码不用等他点一下，出声才要
   try {
     const dec = new OfflineAudioContext(1, 1, 44100);
@@ -162,8 +164,8 @@ let sfxBuf = null;   // 十个文件都读到了才有。少一个就整套不�
       if (peak < .001) throw new Error(n);
       let i0 = 0; while (i0 < ch.length && Math.abs(ch[i0]) < peak * .03) i0++;
       return [n, {buf, from: Math.max(0, i0 / buf.sampleRate - .004), norm: .9 / peak}];
-    })).then(list => { sfxBuf = Object.fromEntries(list); document.body.dataset.sfx = 'el'; }, () => { document.body.dataset.sfx = 'synth'; });
-  } catch (e) { document.body.dataset.sfx = 'synth'; }
+    })).then(list => { sfxBuf = Object.fromEntries(list); document.body.dataset.sfx = 'el'; }, () => { sfxFailed = true; document.body.dataset.sfx = 'synth'; });
+  } catch (e) { sfxFailed = true; document.body.dataset.sfx = 'synth'; }
 })();
 // 放一个文件：t0 多久以后，g 多响，rate 放快放慢（音高跟着变），skip 再往后跳过多少秒，dur 只放这么长，bus 接到哪（长的音效接到一条能整条淡掉的线上）
 function hit(name, t0, g, rate = 1, skip = 0, dur = 0, bus) {
@@ -190,23 +192,23 @@ function longSfx(play) {
 }
 const panelIn = b => { hit('riser', 0, .04, 1, .15, 0, b); hit('impact', .28, .14, 1, 0, 0, b); hit('impact', .28, .06, 3, 0, 0, b); hit('tail', .3, .03, 1, 0, 0, b); };   // 换阶段（面板打开）
 const sfx = {
-  tick()        { if (!sfxBuf) return synth.tick(); hit('tap', 0, .045, 1, 0, .15); hit('tap', .09, .016, 1.4, 0, .1); },   // 按下按钮、选项：按下一声，松开时再轻轻一下
-  num()         { if (!sfxBuf) return synth.tick(); hit('tap', 0, .02, 1.8, 0, .08); hit('tap', .08, .02, 2.2, 0, .08); },   // 数字变化
+  tick()        { if (!sfxBuf) return sy('tick'); hit('tap', 0, .045, 1, 0, .15); hit('tap', .09, .016, 1.4, 0, .1); },   // 按下按钮、选项：按下一声，松开时再轻轻一下
+  num()         { if (!sfxBuf) return sy('tick'); hit('tap', 0, .02, 1.8, 0, .08); hit('tap', .08, .02, 2.2, 0, .08); },   // 数字变化
   // 答对：n 是连对第几次。这一下已经有连对或升级的横幅在响（jingle）就不再叠一声
-  ok(n, jingle) { if (!sfxBuf) return synth.ok(); if (!jingle) hit('ding', 0, .075, rung(n)); },
-  no()          { if (!sfxBuf) return synth.no(); hit('bonk', 0, .08); },
+  ok(n, jingle) { if (!sfxBuf) return sy('ok'); if (!jingle) hit('ding', 0, .075, rung(n)); },
+  no()          { if (!sfxBuf) return sy('no'); hit('bonk', 0, .08); },
   // 横幅进场：全对和今天完成、升级、连对各有一段；别的横幅是面板打开
   banner(e)     {
-    if (!sfxBuf) { synth.whoosh(); if (e.chime) synth.up(); return; }
+    if (!sfxBuf) { sy('whoosh'); if (e.chime) sy('up'); return; }
     longSfx(b => e.seal ? hit('fanfare', 0, .24, 1, 0, 0, b) : e.chime === 'levelup' ? hit('levelup', 0, .17, 1, 0, 0, b) : e.chime ? hit('combo', 0, .15, 1, 0, 0, b) : panelIn(b));
   },
-  stamp()       { if (!sfxBuf) synth.stamp(); },             // 盖章那一下：全对的那一段从横幅一开始就在响，这里不另外出声
+  stamp()       { if (!sfxBuf) sy('stamp'); },             // 盖章那一下：全对的那一段从横幅一开始就在响，这里不另外出声
   bannerOut()   { if (sfxBuf) hit('close', 0, .025); },      // 横幅退场（旧的一套没有这一声）
   launch()      {                                            // 启动画面
-    if (!sfxBuf) return synth.whoosh();
+    if (!sfxBuf) return sy('whoosh');
     longSfx(b => { hit('riser', 0, .05, .85, 0, 0, b); hit('impact', .55, .16, 1, 0, 0, b); hit('impact', .55, .07, 3, 0, 0, b); hit('tail', .57, .03, 1, 0, 0, b); });
   },
-  launchHit()   { if (!sfxBuf) synth.go(); },                // 旧的一套在启动画面两成处的那一下
+  launchHit()   { if (!sfxBuf) sy('go'); },                // 旧的一套在启动画面两成处的那一下
   cut: cutLong,
 };
 
@@ -1084,7 +1086,13 @@ const selText = (s = sel) => {
   return `${SCOPES[s.scope].name} · ${SKILL_NAME[s.skill]} · ${lenText(s)}`;
 };
 // 选的东西在这个范围里没题了（比如上次选的听力，今天弱项里没有听力题），换成第一个有题的
+// 换过了就不再是上次存的那一个：主界面不写「上次」
 function fixSel() {
+  const before = JSON.stringify(sel);
+  fixSel0();
+  if (JSON.stringify(sel) !== before) selSaved = false;
+}
+function fixSel0() {
   if (focusOn()) cleanFocusSel();
   const ks = scopeKeys();
   const avail = k => (focusOn()
@@ -3231,6 +3239,8 @@ async function boot() {
   canListen = content.items.some(i => i.skill === 'listening' && canHear(i));
   const notes = [];
   if (!jaVoice && !stubVoice && content.items.some(i => i.skill === 'listening' && !canHear(i))) notes.push('这个浏览器没有日语语音，没录配音的听力题今天不出。换 Chrome 或 Edge 打开通常会有。');
+  // 没有日语语音时语音开关照样亮着（台词、听力有录好的配音），可答完念的读法和整句没录音的就不念：照实说一句（App 里也说得通，不提浏览器）
+  if (!jaVoice && !stubVoice) notes.push('没录音的读法和整句不念。');
   if (data.backup && data.backup.mirrorError) notes.push(data.backup.mirrorError);
   if (Core.placeOn(cfg.engine) && !accepts.has('place')) notes.push('摸底要先重启服务：关掉黑色窗口，再双击「启动.bat」。');
   if (notes.length) { noteEl.textContent = notes.join(' '); noteEl.hidden = false; }
@@ -3623,6 +3633,19 @@ async function selfTest() {
         if (typeof fake.onerror === 'function') fake.onerror({error: 'network'});
         ck1b('lead-onerror', before && then === 1 && leadUntil === 0, `等着=${before} 接着往下=${then} leadUntil=${leadUntil}`);
       } finally { speakJa = realSpeak; jaVoice = realVoice; leadUntil = 0; }
+    }
+    {   // 第 10 条：录好的音效还在读（没读齐、也还没确定读不齐）时，按下、答对、答错、横幅都不出声；确定读不齐了才出合成音
+      const realTone = tone, realNoise = noise, keepBuf = sfxBuf, keepFail = sfxFailed;
+      let n = 0;
+      tone = () => { n++; }; noise = () => { n++; };
+      try {
+        sfxBuf = null; sfxFailed = false;
+        sfx.tick(); sfx.num(); sfx.ok(1); sfx.no(); sfx.banner({chime: 'combo'}); sfx.stamp(); sfx.launchHit();
+        const waiting = n;
+        sfxFailed = true;
+        sfx.tick(); sfx.ok(1); sfx.no();
+        ck1b('sfx-wait', waiting === 0 && n > 0, `还在读时合成音响了 ${waiting} 下；读不齐以后 ${n} 下`);
+      } finally { tone = realTone; noise = realNoise; sfxBuf = keepBuf; sfxFailed = keepFail; }
     }
     {   // 第 6 条：同步那一行。正在同步时接在那一句后面；还没同步过时 warn 也要说、标红；
       // 登录、现在同步回来时服务还在忙：不刷新，2 秒后再问，问到同步完了、拉到了几条才刷新
@@ -4919,6 +4942,16 @@ async function selfTest() {
         let d;
         try { d = stepDesc('scope', {v: 'weak', desc: ''})[1]; } finally { scopePool = realPool; }
         ck1b('custom-empty-scope', state.size > 0 && d === '这个范围现在没有题', `学过 ${state.size} 题，写的「${d}」`);
+        // 第 10 条：上次存的选择今天没题、被 fixSel 换掉了：不写「上次」；没被换的照旧写「上次」
+        const keepSel = {...sel}, keepSaved = selSaved;
+        sel = {...sel, scope: 'weak'}; selSaved = true;
+        scopePool = k => (k === 'weak' ? {total: 0, ids: new Set()} : realPool(k));
+        let changed, a1;
+        try { renderHome(); changed = sel.scope !== 'weak'; a1 = $('eCustomA').textContent; } finally { scopePool = realPool; }
+        sel = {...keepSel}; selSaved = true; renderHome();
+        const a2 = $('eCustomA').textContent, en2 = !eCustom.disabled;
+        sel = keepSel; selSaved = keepSaved; renderHome();
+        ck1b('custom-fixed-no-last', changed && !a1.startsWith('上次') && (!en2 || a2.startsWith('上次')), `换掉了=${changed}「${a1}」；没换的「${a2}」`);
       }
       click(eCustom);
       if (!RM) {   // 换屏那 160 毫秒（选范围那一屏还没露出来）：数字键不选、回车不往下走
