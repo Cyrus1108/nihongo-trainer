@@ -1722,12 +1722,16 @@ function answerAfterMidnight(given, nowDay, dk = false) {
     qWhy.innerHTML = `<b lang="${it.type === 'choice' && it.oz ? 'zh-Hans' : 'ja'}"${[...String(it.answer)].length <= 12 ? ' class="big"' : ''}>${esc(it.answer)}</b><span class="why${rbCls(whyH)}">${whyH}</span>${dk ? '' : pickedHTML(it, given)}`;
     qWhy.hidden = false;
   }
-  nextBtn.hidden = ok;
+  if (it.skill === 'listening') { paintScript(it); qScript.hidden = false; qBox.classList.add('lsn-done'); }   // 听力题照 answer() 出原文和中文（2026-12-06 补修二）
+  // 「这题有问题」照常出，标记里带他答的字。答对时那 1.5 秒放在 advT 上：点「这题有问题」会停掉它（和 answer() 的自动跳一样），
+  // 所以答对也出「下一题」，标完了按它或回车再走
+  cur.given = rec.ans; showFlag(it);
+  nextBtn.textContent = '下一题'; nextBtn.hidden = false;
   showAlert(ok ? '过了半夜。这一题记在新的一天，存上以后换成今天的课表。' : '过了半夜。这一题记在新的一天，看完按回车或「下一题」，存上以后换成今天的课表。');
   let saved = false, seen = false;
   const go = () => { if (saved && seen) location.reload(); };
   midSeen = () => { seen = true; go(); };
-  if (ok) setTimeout(midSeen, 1500);
+  if (ok) advT = setTimeout(midSeen, 1500);
   addRec(rec);
   afterFlush = () => { if (!pending.includes(rec)) { saved = true; go(); } };
   save(rec);
