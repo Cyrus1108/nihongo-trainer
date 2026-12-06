@@ -3083,6 +3083,8 @@ addEventListener('keydown', e => {
   const t = e.target, tag = t && t.tagName, typing = tag === 'INPUT' || tag === 'TEXTAREA' || !!(t && t.isContentEditable), onBtn = !!(t && t.closest && t.closest('button'));
   const bare = !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && !composing;
   if (e.key === 'Escape') { if (!composing) { e.preventDefault(); backAct(); } return; }
+  // 焦点在按钮、链接或能点的卡上按住回车、空格：自动重复的那几下拦下，浏览器（和下面卡片那一行）不连着点。第一下照常
+  if (e.repeat && (e.key === 'Enter' || e.key === ' ') && t && t.closest && t.closest('button, a[href], [role="button"], .card.tap, summary')) { e.preventDefault(); return; }
   if ((e.key === 'Enter' || e.key === ' ') && t && t.matches && t.matches('.card.tap')) { e.preventDefault(); t.click(); return; }   // 用 Tab 移到卡片上，回车进学习页
   if (view === 'play') {
     // 输入题答完以后输入框设成只读、焦点还留在上面：只放开 R 和 P，回车、空格、数字键仍按打字拦截，避免和 inForm 的 submit 重复推进
