@@ -102,7 +102,9 @@ CONTENT_FORBID = re.compile(r"(^|/)(content-private|paudio|_ab)(/|$)|いろど�
 PUBLISH_UNTRACKED = ("app", "content", "android/web", "android/make_web.mjs", "config.json")   # 这些底下有没跟踪的文件就不发（别处的不管）
 PUBLISH_CMD_TIMEOUT = 120   # git、node 一条命令最多等多少秒
 SCRIPT_TAG = re.compile(r"<script\b([^>]*)>(.*?)</script\s*>", re.I | re.S)
-SCRIPT_TYPE = re.compile(r"""\btype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""", re.I)
+# 属性名前面要是开头或空白：data-type=、data-src= 不算 type、src（\b 会把 - 后面也当成词的开头）
+SCRIPT_TYPE = re.compile(r"""(?:^|\s)type\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""", re.I)
+SCRIPT_SRC = re.compile(r"(?:^|\s)src\s*=", re.I)
 JS_TYPES = ("", "text/javascript", "application/javascript", "application/x-javascript", "text/ecmascript", "application/ecmascript")
 # 内联脚本的语法检查：普通的脚本用 vm.Script 编译（和浏览器同一套规矩，只编译不运行），type="module" 的用 node --check
 JS_CHECKER = r"""
@@ -1914,7 +1916,7 @@ def page_script_problem(folder, node=None):
     segs = []
     for n, m in enumerate(SCRIPT_TAG.finditer(html), 1):
         attrs, code = m.group(1), m.group(2)
-        if re.search(r"\bsrc\s*=", attrs, re.I):
+        if SCRIPT_SRC.search(attrs):
             continue
         t = SCRIPT_TYPE.search(attrs)
         typ = (next(x for x in t.groups() if x is not None) if t else "").strip().lower()

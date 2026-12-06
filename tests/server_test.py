@@ -1849,6 +1849,11 @@ def publish_gate_tests(check):
         check(f"发布前查页面：有一段语法错（半截函数）就不发，写明是第几段（{bad}）", bad and "第 2 段" in bad and "SyntaxError" in bad)
         check("发布前查页面：module 段语法错、浏览器不认的顶层 return 都不发；一段 JS 都没找到也不发",
               J(module_bad) and J(top_return) and J(none_page) and "一段" in J(none_page))
+        data_src = J(page("data-src", (' data-src="x.js"', "function half( {")))
+        data_type = J(page("data-type", (' data-type="application/json"', "function half( {")))
+        both = J(page("两个都有", (' data-src="x.js" type="text/javascript"', "let ok = 1;"), (' data-type="module"\tsrc="y.js"', "function half( {")))
+        check(f"发布前查页面：data-src、data-type 不算 src、type：这样的内联脚本照样查，语法错就不发（{data_src}）；真的 src（前面是 Tab）照样跳过",
+              data_src and "语法错" in data_src and data_type and "语法错" in data_type and both is None)
         nn = J(ok_page, node=str(base / "没有这个" / "node.exe"))
         check(f"发布前查页面：找不到 node 时不发，原因写明是 node（{nn}）", nn and "node" in nn)
     finally:
