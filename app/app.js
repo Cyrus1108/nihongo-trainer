@@ -630,7 +630,7 @@ function renderVerbTable() {
   const body = verbTableNow.rows.map((row, ri) => verbRowHTML(row, ri, forms)).join('');
   tablesTitle.textContent = '动词变化表';
   tablesStage.innerHTML = `<section class="vt-tools sub-card in">
-    <div class="vt-options" role="group" aria-label="练习的形"><span class="vt-label">练习的形</span><div class="vt-choice-row">${formButtons}</div></div>
+    <div class="vt-options" role="group" aria-label="变化形"><span class="vt-label">变化形</span><div class="vt-choice-row">${formButtons}</div></div>
     <div class="vt-options" role="group" aria-label="动词类别"><span class="vt-label">动词类别</span><div class="vt-choice-row">${classButtons}</div></div>
     <div class="vt-options vt-actions" role="group" aria-label="空格"><span class="vt-label">空格</span><div class="vt-choice-row">${gapButtons}</div><div class="vt-action-buttons"><button class="btn" id="vtNew" type="button">换一张</button><button class="btn" id="vtReveal" type="button">对答案</button><span class="vt-readout" id="vtCount">填了 <b>${progress.filled}</b> 格 · 对了 <b>${progress.correct}</b> 格</span></div></div>
   </section>
@@ -1310,7 +1310,7 @@ function renderPCard() {
     const f = wordFacts(pg.id);
     note = `<b lang="ja">${esc(pg.id)}${f.read ? `（${esc(f.read)}）` : ''}</b>${f.mean ? `<span class="k" lang="zh-Hans">${esc(f.mean)}</span>` : ''}`;
   } else if (done) note = `<b lang="zh-Hans">${esc(p.name)}</b>`;
-  pCardEl.innerHTML = `<div class="pk-hd"><span class="pk-lv lv${lv}">L${lv}</span><span class="k">${word ? '当前词条' : '当前知识点'}</span><span class="read">${esc(p.level || '')}</span></div>
+  pCardEl.innerHTML = `<div class="pk-hd"><span class="pk-lv lv${lv}">L${lv}</span><span class="k">${word ? '当前单词' : '当前知识点'}</span><span class="read">${esc(p.level || '')}</span></div>
     <strong class="pk-t">${esc(p.group || p.name)}</strong>
     <i class="pk-bar"><b style="transform:scaleX(${s ? Core.levelProgress(s.m) : 0})"></b></i>${note ? `<div class="pk-note">${note}</div>` : ''}${
     // 去学习页的链接答完才出：答前点进去就看得到答案，回来再答照样算第一次答对（2026-12-05 协调者定的）
@@ -1425,7 +1425,7 @@ function cardHTML(p, s, full) {
     <div class="row"><span class="read">${esc(p.level || '')}</span></div>
     <strong>${esc(p.name)}</strong>${full ? `<span class="k meta">${n ? `${n} 个词` : '讲解'}</span>` : ''}<i class="glow"></i><i class="shine"></i></article>`;
   }
-  const duo = full ? `<div class="duo">${[['认得', s.recog], ['写出', s.prod]].filter(([, k]) => k.n).map(([name, k]) =>
+  const duo = full ? `<div class="duo">${[['看得懂', s.recog], ['写得出', s.prod]].filter(([, k]) => k.n).map(([name, k]) =>
       `<span class="k">${name}</span><i class="bar"><b style="transform:scaleX(${k.m})"></b></i>`).join('')}</div>
       <span class="k meta">${s.n} 题 · 到期 ${s.due}</span>`
     : `<i class="bar"><b style="transform:scaleX(${Core.levelProgress(s.m)})"></b></i>`;
@@ -1482,7 +1482,7 @@ function showCards(justDone, ups) {
 /* ---------- 题目面板 ---------- */
 function clearPanel() {
   clearTimeout(advT); stopCount(); disarmDk();
-  for (const n of [qTag, listenEl, opts, inForm, dkRow, sumEl, weakEl, qScript, qWhy, toClinicBtn, moreBtn, toHomeBtn, nextBtn, flagBox, endSide, endProg]) n.hidden = true;   // 知识点卡片和「这周的长进」做题时收起，结算时才出来
+  for (const n of [qTag, listenEl, opts, inForm, dkRow, sumEl, weakEl, qScript, qWhy, toClinicBtn, moreBtn, toHomeBtn, nextBtn, flagBox, endSide, endProg]) n.hidden = true;   // 知识点卡片和「本周进步」做题时收起，结算时才出来
   qBox.classList.remove('end', 'has-prog', 'lsn', 'lsn-done');   // lsn：这一题是听力题；lsn-done：听力题答完了（只在宽于 760 时有样子，见 style.css 的 listen-1）
   qNo.textContent = ''; qHint.textContent = ''; qWhy.className = 'q-why'; qScript.className = 'q-script';
 }
@@ -1791,7 +1791,7 @@ function showSummary() {
   qText.lang = 'zh-Hans';
   if (!plan.total) { qText.textContent = '今天没有要做的题'; qHint.textContent = '没有到期的复习，也没有新题了。'; renderClinicBtn(); toHomeBtn.hidden = false; return; }
   qNo.innerHTML = `<span class="read">${today}</span>`;
-  qText.textContent = '今天的份做完了';
+  qText.textContent = '今天的课表做完了';
   const startStats = Core.pointStats(content.points, content.items, Core.replay(log, today, cfg.engine, content.items), today);
   const hasTodayPlace = log.some(r => r.d === today && Core.isPlace(r));
   const endStats = hasTodayPlace
@@ -1841,7 +1841,7 @@ function showGroupSummary() {
   let rows, more;
   if (mode === 'place') {
     const left = placeLeft();
-    qText.textContent = '这一组摸完了';
+    qText.textContent = '这一组摸底做完了';
     rows = [[sess.known, '个词认得 · 两到四周后再考一次', 'good'], [sess.unknown, '个词不认得 · 明天开始学', sess.unknown ? 'bad' : ''], [left, '个词还没摸']];
     more = left > 0;
   } else {
@@ -2120,7 +2120,7 @@ function maskedIds(pinId) {
   return out.size ? out : null;
 }
 /* 上面遮住的题里，单词题是哪些词（2026-12-06 补修）。加练、自选、「练这 N 题」不按词去重，同一组里可以同时排着一个词的几道题：
-   这些词在学习页上出现的地方，读法、意思都写「答完再看」。这个词的词页上，「题库里的题」里它的每一道题都遮（不只排着的那几道，
+   这些词在学习页上出现的地方，读法、意思都写「答完再看」。这个词的词页上，「练习题」里它的每一道题都遮（不只排着的那几道，
    别的题的答案就是读法或意思）；别的页上列这个词的那一行（词组的页、知识页的词表），读法、意思那两格遮，词本身照旧。 */
 function maskedWords(mask) {
   if (!mask) return null;
@@ -2136,7 +2136,7 @@ function maskHTML(it) {
   const zhWord = it.skill === 'vocab' && it.qz;
   const hint = it.hint && !zhWord ? `<span class="k">${esc(it.hint)}</span>` : '';
   const q = zhWord ? `<span lang="zh-Hans">${MASK_TXT}</span>` : `<span lang="${it.qz ? 'zh-Hans' : 'ja'}">${esc(it.q)}</span>`;
-  return `<li class="ex masked" data-item="${esc(it.id)}" data-masked="1"><p class="line">${q}${hint}</p><p class="k">${MASK_TXT}</p></li>`;
+  return `<li class="ex masked" data-item="${esc(it.id)}" data-masked="1"><p class="line">${q}${hint}</p>${zhWord ? '' : `<p class="k">${MASK_TXT}</p>`}</li>`;   // 题干已经换成「答完再看」的，下面不再写一遍
 }
 const pinHTML = (pinIt, pin, misses = []) => {
   if (typeof pin.ok === 'boolean') {
@@ -2219,7 +2219,7 @@ function renderLearn() {
   const pinIt = t.pin && itemById.get(t.pin.id), pin = pinIt ? pinHTML(pinIt, t.pin, miss.get(pinIt.id) || []) : '';
   const mask = maskedIds(pinIt && pinIt.id), mw = maskedWords(mask);   // 做题做到一半进来时，这一组还没答过的题、还有没答过的题的词先遮住
   // allMasked：这一页是那个还有题没答的词的词页，它的题一道都不露答案（「刚才那一题」另在上面，照旧带答案）
-  const itemsSec = (list, allMasked) => `<section class="lsec in" data-sec="items"><h2>题库里的题</h2><ul class="exs">${list.filter(i => !pinIt || i.id !== pinIt.id).map(i => (allMasked || (mask && mask.has(i.id)) ? maskHTML(i) : exHTML(i, miss.get(i.id) || []))).join('')}</ul></section>`;
+  const itemsSec = (list, allMasked) => `<section class="lsec in" data-sec="items"><h2>练习题</h2><ul class="exs">${list.filter(i => !pinIt || i.id !== pinIt.id).map(i => (allMasked || (mask && mask.has(i.id)) ? maskHTML(i) : exHTML(i, miss.get(i.id) || []))).join('')}</ul></section>`;
   const out = [];
   if (t.kind === 'w') {
     const f = wordFacts(t.id), p = pointOf(f.list[0]), missN = f.list.filter(i => miss.has(i.id)).length;
@@ -2228,7 +2228,7 @@ function renderLearn() {
     const hide = !!mw && mw.has(t.id);   // 这个词在这一组里还有没答过的题：读法、意思、例句、这个词的每一道题先收起
     out.push(`<section class="lhead in"><span class="tag">${esc(p ? p.name : '单词')}</span><h1 lang="ja">${esc(t.id)}</h1>
       ${facts.length ? `<dl class="facts${hide ? ' masked' : ''}">${facts.map(([k, v, l]) => `<dt>${k}</dt>${hide ? `<dd><span class="k">${MASK_TXT}</span></dd>` : `<dd${l ? ` lang="${l}"` : ''}>${esc(v)}</dd>`}`).join('')}</dl>` : ''}
-      <p class="k">题库 ${f.list.length} 道 · 答错过 ${missN} 道</p>${seeHTML(pointsOfWord(t.id).map(x => x.id))}</section>`);
+      <p class="k">共 ${f.list.length} 道题 · 答错过 ${missN} 道</p>${seeHTML(pointsOfWord(t.id).map(x => x.id))}</section>`);
     if (pin) out.push(pin);
     // 例句的中文（2026-11-17 他要的）：先只给日语，点「看意思」才出中文。每次进这一页都整份重画，所以总是收起的；点之前中文不进页面
     if (f.ex && hide) out.push(`<section class="lsec in" data-sec="ex" data-masked="1"><h2>例句</h2><p class="k">${MASK_TXT}</p></section>`);   // 例句带注音，会露出读法
@@ -2248,16 +2248,16 @@ function renderLearn() {
     const list = pointItems(t.id), lw = l ? learnWords(p) : [], all = pageIds(t), missN = all.filter(id => miss.has(id)).length;
     lName.textContent = '知识点'; lHdr.textContent = pageOnly(t.id) ? p.level || '' : `${p.level ? p.level + ' · ' : ''}L${s.level}`;   // 不出题的页没有等级
     out.push(`<section class="lhead in"><span class="tag">${esc(p.group)}</span><h1>${esc(p.name)}</h1>
-      <p class="k">题库 ${all.length} 道 · 答错过 ${missN} 道</p></section>`);
+      <p class="k">共 ${all.length} 道题 · 答错过 ${missN} 道</p></section>`);
     if (pin) out.push(pin);
     if (l) {
-      out.push(`<section class="lsec in" data-sec="what"><h2>是什么</h2>${l.what.map(x => `<p>${jaMark(x)}</p>`).join('')}</section>`);
-      if (l.rule) out.push(`<section class="lsec in" data-sec="rule"><h2>${esc(l.rule.title || '怎么变')}</h2>
+      out.push(`<section class="lsec in" data-sec="what"><h2>${pageOnly(t.id) ? '重点' : '文法重点'}</h2>${l.what.map(x => `<p>${jaMark(x)}</p>`).join('')}</section>`);
+      if (l.rule) out.push(`<section class="lsec in" data-sec="rule"><h2>${esc(l.rule.title || '变化规则')}</h2>
         <table class="rule${Number.isInteger(l.rule.big) ? ' keyed' : ''}"><thead><tr>${l.rule.head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${l.rule.rows.map(r => `<tr>${r.map((c, k) => ruleCell(c, k, Number.isInteger(l.rule.big) ? l.rule.big : undefined)).join('')}</tr>`).join('')}</tbody></table>
         ${l.tip ? `<p class="note tip">${jaMark(l.tip)}</p>` : ''}</section>`);
       const see = (l.see || []).filter(id => pointById.has(id));
-      // 没有「容易混」的文字、只有相关的知识点时（で 的五种用法），这一节的标题就写「相关」，不挂一个空的「容易混」
-      if ((l.warn && l.warn.length) || see.length) out.push(`<section class="lsec in" data-sec="warn"><h2>${l.warn && l.warn.length ? '容易混' : '相关'}</h2>${(l.warn || []).map(x => `<p class="note">${jaMark(x)}</p>`).join('')}
+      // 没有「容易搞混」的文字、只有相关的知识点时（で 的五种用法），这一节的标题就写「相关知识点」，不挂一个空的「容易搞混」
+      if ((l.warn && l.warn.length) || see.length) out.push(`<section class="lsec in" data-sec="warn"><h2>${l.warn && l.warn.length ? '容易搞混' : '相关知识点'}</h2>${(l.warn || []).map(x => `<p class="note">${jaMark(x)}</p>`).join('')}
         ${seeHTML(see, !!(l.warn && l.warn.length))}</section>`);
     }
     // 一个词一行（写法、读法、意思、答错过几次），点一行进这个词的页
@@ -2268,9 +2268,9 @@ function renderLearn() {
         return `<button class="wrow wd${m ? ' missed' : ''}" type="button" data-w="${esc(w)}"${hid ? ' data-masked="1"' : ''}><span class="wq"><b lang="ja">${esc(w)}</b>${facts}</span>
           <span class="go-l">${m ? `答错过 ${m} 次` : ''}</span></button>`;
       }).join('')}</div></section>`;
-    if (isWordPoint(t.id)) out.push(wordsSec('这一组的词', [...new Set(list.map(i => Core.wordKey(i)))]));   // 单词的一组：词的先后照题库
+    if (isWordPoint(t.id)) out.push(wordsSec('本组单词', [...new Set(list.map(i => Core.wordKey(i)))]));   // 单词的一组：词的先后照题库
     else {
-      if (lw.length) out.push(wordsSec('题库里的这些词', lw));   // 讲解里列的词，先后照讲解
+      if (lw.length) out.push(wordsSec('本页单词', lw));   // 讲解里列的词，先后照讲解
       if (list.length || !lw.length) out.push(itemsSec(list));
     }
   }
@@ -2540,7 +2540,7 @@ function setDayMin(m) {
   if (!daySess.done) summaryFired = false;   // 改长以后又没做完：再做完时照常放「今天完成」的横幅、数结算的数
   renderHome();
 }
-/* 主界面「最该回头看的」：弱项评分里够格的（弱项或要留意，而且理由的第一句说的那段时间里答错过）文法知识点，最多三个，分数高的在前。
+/* 主界面「建议先回顾」：弱项评分里够格的（弱项或要留意，而且理由的第一句说的那段时间里答错过）文法知识点，最多三个，分数高的在前。
    只看文法：单词的知识点是按笔记出处分的，听力的知识点也不是一个可以回头学的规则。理由只写评分理由的第一句（近几天几次里错几次）。
    没有够格的就不出这一块。按内容判断，不按位置藏东西。记录条数和日子没变就用上一次的结果 */
 let weakMemo = {key: '', list: []};
@@ -2559,7 +2559,7 @@ function paintWeak(list) {
   hWeakList.innerHTML = list.map(w => `<button class="hw" type="button" data-p="${esc(w.id)}"><span class="hw-n">${esc(w.name)}</span><span class="k">${esc(w.why)}</span></button>`).join('');
 }
 
-/* ---------- 看得见的进步（甲：主界面顶条；乙：结算页「这周的长进」；丙：一整页「我的进步」） ----------
+/* ---------- 看得见的进步（甲：主界面顶条；乙：结算页「本周进步」；丙：一整页「我的进步」） ----------
    数据一律来自 Core.progress(content.items, log, today, {engine: cfg.engine})，用全部整理后的 log（不用 pickRecs）。
    只在回主界面、进结算、进「我的进步」时算，每答一题不算；记录和配置没变时复用上次结果。 */
 const WD = ['日', '一', '二', '三', '四', '五', '六'];
@@ -2581,17 +2581,17 @@ function renderProgStrip(data) {
   ).join('');
   const cbHTML = tw.comebacks > 0
     ? `<span class="v purp">${tw.comebacks}</span><span class="k">道</span>`
-    : `<span class="k">这周还没有</span>`;
+    : `<span class="k">本周还没有</span>`;
   pStrip.innerHTML =
     `<span class="pstrip-item"><span class="k">今天新学</span><span class="v">${tw.todayFresh}</span><span class="k">道</span></span>` +
-    `<span class="pstrip-week"><span class="k">这周来了</span><span class="v lit">${tw.cameDays}</span><span class="read">/7</span><span class="pstrip-dots" aria-label="近七天出勤">${dots}</span></span>` +
-    `<span class="pstrip-item"><span class="k">这周翻盘</span>${cbHTML}</span>`;
+    `<span class="pstrip-week"><span class="k">本周学习</span><span class="v lit">${tw.cameDays}</span><span class="read">/7</span><span class="pstrip-dots" aria-label="近七天出勤">${dots}</span></span>` +
+    `<span class="pstrip-item"><span class="k">本周翻盘</span>${cbHTML}</span>`;
   pStrip.hidden = false;
 }
 function renderEndProgress(data) {
   const recent5 = (data.comebacks && data.comebacks.recent || []).slice(0, 5);
   if (!recent5.length) {
-    cbList.innerHTML = '<li class="p-empty">这周还没有</li>';
+    cbList.innerHTML = '<li class="p-empty">本周还没有</li>';
   } else {
     cbList.innerHTML = recent5.map(x => {
       const it = itemById.get(x.item);
@@ -2605,7 +2605,7 @@ function renderEndProgress(data) {
   }
   const lr = data.longestRecall || [];
   if (!lr.length) {
-    longRow.innerHTML = '<span class="k">隔得最久还记得的</span><span class="p-empty">这周还没有</span>';
+    longRow.innerHTML = '<span class="k">隔得最久还记得的</span><span class="p-empty">本周还没有</span>';
   } else {
     const top = lr[0], topIt = itemById.get(top.item), topLang = topIt && topIt.qz ? 'zh-Hans' : 'ja';
     const rest = lr.slice(1).map(x => `<span class="lm-i">${esc(x.q)}（<span class="p-num">${x.gap}</span>天）</span>`).join(' · ');
@@ -2621,7 +2621,7 @@ function renderProgress() {
   const data = progressData();
   const wks = data.weeks || [];
   if (!wks.length || !data.meta.totalRecords) {
-    wkChart.innerHTML = '<div class="p-empty">这周还没有</div>';
+    wkChart.innerHTML = '<div class="p-empty">本周还没有</div>';
   } else {
     const maxFresh = Math.max(1, ...wks.map(w => w.fresh));
     const maxCb = Math.max(1, ...wks.map(w => w.comebacks));
@@ -2632,7 +2632,7 @@ function renderProgress() {
       return `<div class="wk-row">` +
         `<div class="wk-lbl"><span class="read">${esc(mdOf(w.from))}～${esc(mdOf(w.to))}</span><span class="k"><span class="p-num">${w.minutes}</span> 分钟</span></div>` +
         `<div class="wk-bars">` +
-          `<div class="b-line"><span class="k">来了</span><div class="b-track"><div class="b-fill came" style="width:${pCame}%"></div></div><span class="b-val">${w.came}<span class="u">天</span></span></div>` +
+          `<div class="b-line"><span class="k">学习</span><div class="b-track"><div class="b-fill came" style="width:${pCame}%"></div></div><span class="b-val">${w.came}<span class="u">天</span></span></div>` +
           `<div class="b-line"><span class="k">新学</span><div class="b-track"><div class="b-fill fresh" style="width:${pFresh}%"></div></div><span class="b-val">${w.fresh}<span class="u">道</span></span></div>` +
           `<div class="b-line"><span class="k">翻盘</span><div class="b-track"><div class="b-fill cb" style="width:${pCb}%"></div></div><span class="b-val">${w.comebacks}<span class="u">道</span></span></div>` +
         `</div></div>`;
@@ -2770,7 +2770,7 @@ syncForm.addEventListener('keydown', e => { if (e.key === 'Escape') { syncShowFo
 syncForm.addEventListener('submit', async e => {
   e.preventDefault();
   const email = syncEmail.value.trim(), password = syncPass.value;
-  if (!email || !password) return syncSay('要填邮箱和口令。');
+  if (!email || !password) return syncSay('要填邮箱和密码。');
   syncGo.disabled = syncNow.disabled = true; syncSay('正在登录');
   try {
     const j = await syncPost('/api/sync/login', {email, password});
@@ -2786,10 +2786,10 @@ syncNow.addEventListener('click', async () => {
   finally { syncGo.disabled = syncNow.disabled = false; }
 });
 
-/* ---------- 自选练习的三步（含专注范围：选范围 -> 挑范围 -> 选长度） ---------- */
+/* ---------- 自选练习的三步（含专注范围：选范围 -> 选范围（勾课） -> 选长度） ---------- */
 const STEPS = () => [
   {key: 'scope', name: '选范围', opts: scopeKeys().map(k => ({v: k, name: SCOPES[k].name, desc: SCOPES[k].desc}))},
-  isFocusSel() ? {key: 'focus', name: '挑范围', opts: []} : {key: 'skill', name: '选技能', opts: SKILL_OPTS},
+  isFocusSel() ? {key: 'focus', name: '选范围', opts: []} : {key: 'skill', name: '选技能', opts: SKILL_OPTS},
   {key: 'len', name: '选长度', opts: LEN_OPTS},
 ];
 const optOff = (key, v) => (key === 'scope' ? (v === 'focus' ? !focusScopeReady() : (focusOn() ? (!drillOpen() || !scopePool(v).total) : !scopePool(v).total)) : key === 'skill' ? !poolOf(sel.scope, v) : key === 'len' && isFocusSel() ? !focusPlanFor(focusSel, v).total : false);
@@ -3202,7 +3202,7 @@ addEventListener('keydown', e => {
     // 换屏那 160 毫秒（这一屏还没真的露出来）：回车、数字键都不认，回车、空格的默认动作照样拦下
     if (shown !== view) { if ((e.key === 'Enter' || e.key === ' ') && !mod) e.preventDefault(); return; }
     if (view === 'steps' && !(step === 1 && isFocusSel()) && /^[1-4]$/.test(e.key)) { if (bare) pick(+e.key - 1); return; }   // 同上：只认新按下的那一下
-    if ((e.key === 'Enter' || e.key === ' ') && !onBtn && !mod) { e.preventDefault(); if (!e.repeat) primary(); }   // 前进只认不带修饰键的那一下（和数字键一样）   // 前进只认不带修饰键的那一下（和数字键一样）
+    if ((e.key === 'Enter' || e.key === ' ') && !onBtn && !mod) { e.preventDefault(); if (!e.repeat) primary(); }   // 前进只认不带修饰键的那一下（和数字键一样）
   }
 }, true);
 
@@ -3805,7 +3805,7 @@ async function selfTest() {
         ck1b('learn-bad-cell', got.every(g => g === 'learn:只有题') && view === 'home', got.join(' '));
       } else ck1b('learn-bad-cell', false, '题库里找不到带讲解表格的知识点');
     }
-    // 主界面的版面：.home 里的东西（今天的课表、各个入口）不超出 .home，下面的选时间、最该回头看的不和它们相叠。不管露出几个入口都查。
+    // 主界面的版面：.home 里的东西（今天的课表、各个入口）不超出 .home，下面的选时间、建议先回顾不和它们相叠。不管露出几个入口都查。
     // 先把进场动画（下移 14px、一个接一个）收到终点再量。没毛病返回空字符串，有毛病返回量到的数
     const homeFit = () => {
       VIEWS.home.getAnimations({subtree: true}).forEach(an => an.finish());
@@ -4280,7 +4280,7 @@ async function selfTest() {
         bs.every(b => b.getAttribute('aria-pressed') === String(b.dataset.m === '0')) && rs.every(r => r.width > 0 && Math.abs(r.top - rs[0].top) < 1 && Math.abs(r.width - rs[0].width) < 1) &&
         document.documentElement.scrollWidth <= innerWidth + 1, `${hTime.hidden} ${bs.map(b => b.textContent).join()} ${rs.map(r => Math.round(r.top)).join()}`);
     }
-    // 最该回头看的：测试进度上没有够格的知识点，这一块不出现。再拿一份造出来的记录（四个文法知识点、一个单词知识点，六天里每次都错）
+    // 建议先回顾：测试进度上没有够格的知识点，这一块不出现。再拿一份造出来的记录（四个文法知识点、一个单词知识点，六天里每次都错）
     // 看它挑出来的：只有文法、最多三个、理由只有第一句；画出来三行，点一行进那一页学习页，返回回到主界面
     ck('home-weak-none', hWeak.hidden && !weakList(log).length, `${hWeak.hidden} ${weakList(log).length}`);
     {
@@ -4316,7 +4316,7 @@ async function selfTest() {
       const dotsAll = pStrip.querySelectorAll('.pstrip-dot').length, dotsOn = pStrip.querySelectorAll('.pstrip-dot.on').length;
       const cbOk = tw.comebacks > 0
         ? (items3[2] && items3[2].querySelector('.v') && items3[2].querySelector('.v').textContent === String(tw.comebacks))
-        : (items3[2] && items3[2].textContent.includes('这周还没有'));
+        : (items3[2] && items3[2].textContent.includes('本周还没有'));
       const sr = pStrip.getBoundingClientRect(), gr = go.getBoundingClientRect();
       const noHit = sr.bottom <= gr.top || sr.top >= gr.bottom || sr.right <= gr.left || sr.left >= gr.right;
       ck(tag, !pStrip.hidden && pStrip.tagName === 'BUTTON' && !pStrip.hasAttribute('data-v') && !pStrip.querySelector('[data-v]') &&
@@ -4351,7 +4351,7 @@ async function selfTest() {
       backBoxes.play = box(back);
       const g = await runGroup('place', true);
       await tick(150);   // 等顶上的数字滚完
-      const sumShown = !sumEl.hidden && !toHomeBtn.hidden && qText.textContent === '这一组摸完了';
+      const sumShown = !sumEl.hidden && !toHomeBtn.hidden && qText.textContent === '这一组摸底做完了';
       ck('place-no-endprog', endProg.hidden && !qBox.classList.contains('has-prog'));
       out.place = {total, asked: g.seen.length, distinct: new Set(g.seen).size, recs: g.recs.length,
         fields: g.recs.every(r => r.place === 1 && r.drill === undefined), firstWrong: g.recs[0] && g.recs[0].ok === false,
@@ -4692,7 +4692,7 @@ async function selfTest() {
       const exOk = !f.ex || (hide ? !!ex && ex.dataset.masked === '1' && !ex.querySelector('.ex-ja, [data-exzh]') : !!ex && !ex.dataset.masked && !!ex.querySelector('.ex-ja'));
       return {hide, ok: factsOk && exOk, got: `${w} hide=${hide} facts=${factsOk} ex=${exOk}`};
     };
-    const listIds = pg => (pg.kind === 'w' ? (wordsOf().get(pg.id) || []) : isWordPoint(pg.id) ? [] : pointItems(pg.id)).map(i => i.id);   // 学习页「题库里的题」那一节列出的题
+    const listIds = pg => (pg.kind === 'w' ? (wordsOf().get(pg.id) || []) : isWordPoint(pg.id) ? [] : pointItems(pg.id)).map(i => i.id);   // 学习页「练习题」那一节列出的题
     // 当前这题没答时点「上一题」：上一题那一页按上面的口径遮、「刚才那一题」照常有答案；再开当前这一题所在的那一页（同样是做题时进来的），当前这一题那一行遮住
     const checkMaskPrev = async () => {
       f1a.maskPrev = true;
@@ -4809,7 +4809,7 @@ async function selfTest() {
         `mode=${mode} pin=${pinOk} cur=${curOk} 课表里答过=${doneToday} r1=${r1.hid}/${r1.open} ${r1.bad.slice(0, 3)} r2=${r2.hid}/${r2.open} ${r2.bad.slice(0, 3)} ${w.got} ${curIt.id}`);
     };
     /* 加练里同一个词排着两道题（2026-12-06 补修）：加练不按词去重。造一个：挑一个有读法、有意思、至少三道题、今天没碰过的词 X，
-       X 的第一道当作刚答完（置顶），第二道临时排进这一组（看完马上还原）。进 X 的词页：「题库里的题」里 X 的每一行都遮（包括没排着的那几道，
+       X 的第一道当作刚答完（置顶），第二道临时排进这一组（看完马上还原）。进 X 的词页：「练习题」里 X 的每一行都遮（包括没排着的那几道，
        它们的答案就是读法或意思），顶上读法、意思收起；再进 X 所在的词组那一页：X 那一行读法、意思写「答完再看」，别的词照常 */
     // 补修二第 2 条：两类词各查一个。带「看中文写日语」（qz）题的词（题干就是意思），和不带的。挑得到带 qz 题的词就一定查它；
     // 除了原来那几样，再从地图那条路（不带置顶）开 X 的词页，在整页看得见的文字里搜 X 的意思和读法，搜到算失败
@@ -4846,7 +4846,7 @@ async function selfTest() {
           r3 = maskRows(want);
           pageTxt = document.body.innerText || '';
           // 补修三：单词的 qz 题那一行只剩「答完再看」，提示也不出
-          qzRows = f.list.filter(i => i.qz).filter(i => { const li = learnEl.querySelector(`.ex[data-item="${CSS.escape(i.id)}"]`); return li && li.classList.contains('masked') && li.querySelector('.line').textContent === '答完再看' && !li.querySelector('.line .k'); }).length;
+          qzRows = f.list.filter(i => i.qz).filter(i => { const li = learnEl.querySelector(`.ex[data-item="${CSS.escape(i.id)}"]`); return li && li.classList.contains('masked') && li.querySelector('.line').textContent === '答完再看' && !li.querySelector('.line .k') && li.textContent === '答完再看'; }).length;   // 整行只有一个「答完再看」
         } finally { sess = keep; }
         await backToPlay();
         const hintLeak = f.list.filter(i => i.qz && i.hint).some(i => pageTxt.includes(i.hint) || itemsTxt.includes(i.hint));
@@ -4936,7 +4936,7 @@ async function selfTest() {
       out.weakRows = lis.map((li, k) => `${names[k]} ${nums[k]}`);
       ck('end-weak', !weakEl.hidden && weakEl.querySelector('h2').textContent === '今天答错过' && names.length === want.size && names.every(x => want.has(x))
         && nums.reduce((a, b) => a + b, 0) === total && nums.every((x, k) => x >= 1 && (k === 0 || nums[k - 1] >= x)) && !/ · /.test(weakEl.textContent), JSON.stringify(out.weakRows));
-      ck('end-prog', !endProg.hidden && qBox.classList.contains('has-prog') && !endProg.hasAttribute('data-v') && endProg.querySelector('h2').textContent === '这周的长进' &&
+      ck('end-prog', !endProg.hidden && qBox.classList.contains('has-prog') && !endProg.hasAttribute('data-v') && endProg.querySelector('h2').textContent === '本周进步' &&
         cbList.textContent.trim().length > 0 && longRow.textContent.includes('隔得最久还记得的') &&
         document.documentElement.scrollWidth <= innerWidth + 1, `${endProg.hidden} ${cbList.textContent.slice(0, 40)}`);
     }
@@ -5234,7 +5234,7 @@ async function selfTest() {
     }
     // 今天能做多少分钟（2026-11-24）：干净的测试进度上没有复习，15 分钟放得下今天全部 60 道新题，选了也不变小。
     // 所以在今天的份做完以后按一次「再来一组」（新题目标多 60 道），回主界面选 15 分钟：课表变小、答过的都还在；
-    // 接着把这一份做完，结算是「今天的份做完了」，主界面写「做完了」、不写「做到一半」、确认键「今天完成」；改回「全部」又是原来那一份。
+    // 接着把这一份做完，结算是「今天的课表做完了」，主界面写「做完了」、不写「做到一半」、确认键「今天完成」；改回「全部」又是原来那一份。
     // 放在加练、自选、练这 N 题都测完以后（它们要今天的份是做完的），读文件之前（作答要先存完）
     {
       const btnOf = m => $$('[data-m]', hTimeList).find(b => b.dataset.m === m);
@@ -5257,7 +5257,7 @@ async function selfTest() {
       for (let g = 0; cur && g < 300; g++) await step();
       await tick(1300);   // 等结算的数一行一行数完
       out.time.did = log.length - nRec;
-      ck('time-sum', view === 'play' && !cur && qText.textContent === '今天的份做完了' && sess.done && daySess.done && sess.total === out.time.m15 && !sumEl.hidden, `${qText.textContent} ${sess.cleared}/${sess.total}`);
+      ck('time-sum', view === 'play' && !cur && qText.textContent === '今天的课表做完了' && sess.done && daySess.done && sess.total === out.time.m15 && !sumEl.hidden, `${qText.textContent} ${sess.cleared}/${sess.total}`);
       press('Enter'); await tick(OUT_MS + 60);   // 结算时按确认就是回主界面
       out.time.goTxt = goTxt.textContent;
       ck('time-done', shown === 'home' && dayState() === 'done' && tCard.textContent.includes('做完了') && !tCard.textContent.includes('做到一半') && !tCard.querySelector('.t-prog') &&
@@ -5642,7 +5642,7 @@ async function selfTest() {
           click(nextBtn);
         }
         await tick(900);
-        ck('nf-done', sess.done && sess.cleared === plan.total && !sumEl.hidden && qText.textContent === '今天的份做完了' &&
+        ck('nf-done', sess.done && sess.cleared === plan.total && !sumEl.hidden && qText.textContent === '今天的课表做完了' &&
           JSON.stringify(visited) === JSON.stringify(plan.phases.map(p => [p.key, p.items.length])), JSON.stringify({visited, cleared: sess.cleared, total: plan.total}));
         ck('nf-end-prog', !endProg.hidden && $$('.cb-row', cbList).length === revItems.length && longRow.textContent.includes('隔 1 天'),
           `${endProg.hidden} ${$$('.cb-row', cbList).length} ${longRow.textContent.slice(0, 60)}`);
@@ -5807,7 +5807,7 @@ async function selfTest() {
           ck('rc-done-flag', sess.done, String(sess.done));
           ck('rc-done-cleared', sess.cleared === plan.total, `${sess.cleared}/${plan.total}`);
           ck('rc-done-sum', !sumEl.hidden, String(sumEl.hidden));
-          ck('rc-done-title', qText.textContent === '今天的份做完了', qText.textContent);
+          ck('rc-done-title', qText.textContent === '今天的课表做完了', qText.textContent);
           const KNOWN_KEYS = new Set(['t', 'd', 'item', 'ok', 'ans', 'ms', 'plays', 'slow', 'dk', 'drill', 'place']);
           const newRecs = log.slice(seedLog.length);
           const postedCountOk = postedRecs.length === plan.total;
@@ -5818,7 +5818,7 @@ async function selfTest() {
           ck('rc-posted-fields', postedFieldsOk, [...new Set(postedRecs.flatMap(r => Object.keys(r)))].join(','));
           ck('rc-mem-fields', memFieldsOk, [...new Set(newRecs.flatMap(r => Object.keys(r)))].join(','));
           const reviewBannerOk = reviewTitleOk && reviewHueOk && reviewSameHueOk && reviewJaOk;
-          const doneOk = sess.done && sess.cleared === plan.total && !sumEl.hidden && qText.textContent === '今天的份做完了';
+          const doneOk = sess.done && sess.cleared === plan.total && !sumEl.hidden && qText.textContent === '今天的课表做完了';
           out.rescue = {
             rf, pc, phases: dayPlan.phases.map(p => [p.key, p.name, p.items.length]),
             rescueHue, reviewHue, droppedMulti, posted: postedRecs.length, noNewFields, done: sess.done, cleared: sess.cleared,
@@ -5917,7 +5917,7 @@ async function selfTest() {
         const pdRealUps = content.points.filter(p => pdNoPlStats.get(p.id).level > pdStartStats.get(p.id).level).map(p => p.id);
         const pdPlaceOnlyUps = pdRawUps.filter(id => !pdRealUps.includes(id));
         const upBadgeIds = [...cardsEl.querySelectorAll('.card')].filter(c => c.querySelector('.up')).map(c => c.dataset.id);
-        ck('pd-summary', !sumEl.hidden && qText.textContent === '今天的份做完了' &&
+        ck('pd-summary', !sumEl.hidden && qText.textContent === '今天的课表做完了' &&
           sumEl.firstChild.firstChild.textContent === String(wantReg) && sess.distinct === wantReg &&
           sess.placeKnown === wantKnown && sess.placeUnknown === 2 &&
           sumEl.textContent.includes(`${wantKnown}个词摸底认得`) && sumEl.textContent.includes('另 2 个不认得，明天开始学') &&
@@ -5963,7 +5963,7 @@ async function selfTest() {
     // 专注范围（&focus）：范围和长度现找。候选知识点（种子题的、今天课表里新题的、带没摸过底的词的）配上 LEN_OPTS 的每个长度，
     // 用开始时同一个函数（focusPlanFor）先算这一组会出什么：取第一组三类题（普通、加练、摸底）都有、且至少一道本来在今天课表里的；
     // 同时有「本来在课表里的新题」和「超出课表的新题」的优先。不写死哪一课、哪个题、几题。
-    // 走完自选练习 -> 专注范围 -> 挑范围 -> 选长度 -> 做完，核对每类记录标记、今天课表的四条（fp-day-kept）和半程课表回退。
+    // 走完自选练习 -> 专注范围 -> 选范围 -> 选长度 -> 做完，核对每类记录标记、今天课表的四条（fp-day-kept）和半程课表回退。
     if (focusOn()) {
       const keep = {log, pickRecs, extra, dayMin, summaryFired, answeredThisVisit, mode, group, sel: {...sel}, focusSel: normFocusSel(focusSel), lastFocusRun,
         lsCustom: localStorage.getItem('customSel'), lsFocus: localStorage.getItem('focusSel')};
@@ -6086,15 +6086,15 @@ async function selfTest() {
         ck('fp-card', fIdx >= 0 && !!fCard && fCard.textContent.includes('专注范围') && !fCard.disabled, fCard && fCard.textContent);
         click(fCard); await tick(20);
         click(go); await tick(OUT_MS + 60);
-        // 挑范围：未勾时确认键灰着；展开一组再收起；勾一课加一个分组
-        ck('fp-step2-empty', shown === 'steps' && sNo._v === '2' && sName._v === '挑范围' && !fpicks.hidden && go.disabled && sumMin.textContent === '还没选范围', `${sNo._v} ${sName._v} ${go.disabled} ${sumMin.textContent}`);
+        // 选范围（专注范围的第二步）：未勾时确认键灰着；展开一组再收起；勾一课加一个分组
+        ck('fp-step2-empty', shown === 'steps' && sNo._v === '2' && sName._v === '选范围' && !fpicks.hidden && go.disabled && sumMin.textContent === '还没选范围', `${sNo._v} ${sName._v} ${go.disabled} ${sumMin.textContent}`);
         testExpand = fpicks.querySelector('[data-fexp]')?.dataset.fexp || '';
         const keyActivate = b => { b.focus(); b.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true})); b.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, detail: 0})); };
         let keyA = testLesson && fpicks.querySelector(`[data-ftype="lesson"][data-fv="${CSS.escape(testLesson.name)}"]`);
         keyActivate(keyA);
         let keyB = testLevel && fpicks.querySelector(`[data-ftype="level"][data-fv="${CSS.escape(testLevel.name)}"]`);
         keyActivate(keyB);
-        ck('fp-keyboard-multiselect', sNo._v === '2' && sName._v === '挑范围' &&
+        ck('fp-keyboard-multiselect', sNo._v === '2' && sName._v === '选范围' &&
           fpicks.querySelector(`[data-ftype="lesson"][data-fv="${CSS.escape(testLesson?.name || '')}"]`)?.getAttribute('aria-pressed') === 'true' &&
           fpicks.querySelector(`[data-ftype="level"][data-fv="${CSS.escape(testLevel?.name || '')}"]`)?.getAttribute('aria-pressed') === 'true' &&
           document.activeElement?.dataset?.fv === testLevel?.name, `${sNo._v} ${sName._v} ${document.activeElement?.dataset?.fv}`);
