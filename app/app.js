@@ -4410,9 +4410,22 @@ async function selfTest() {
       openPage(pg, prevRec || undefined); await tick(OUT_MS + 60);
       const want = maskWant(prevRec ? prevRec.id : ''), w = maskWord(pg.id, want), r = maskRows(want);
       const row = learnEl.querySelector(`.ex[data-item="${CSS.escape(it.id)}"]`);
+      // 例句那一节：课表里的词不一定有例句，另挑一个有例句、有读法的词，把它的一道题临时排进这一组（造的，看完马上还原），看例句收起、读法不露
+      const triedToday = new Set(log.filter(r => r.d === today).map(r => r.item));
+      const wx = [...wordsOf().keys()].find(k => { const f = wordFacts(k); return f.ex && f.read && typeof f.ex.furigana === 'string' && f.ex.furigana.includes(f.read) && !f.list.some(i => triedToday.has(i.id)); });
+      let exOk = 'no-word';
+      if (wx && view === 'learn') {
+        const keep = sess, add = wordsOf().get(wx)[0];
+        try {
+          sess = Object.assign({}, sess, {phases: sess.phases.map((p, i) => (i === sess.cur ? Object.assign({}, p, {queue: [add].concat(p.queue)}) : p)), wrongItems: (sess.wrongItems || []).filter(id => id !== add.id)});
+          openPage({kind: 'w', id: wx}); await tick(60);
+          const wm = maskWord(wx, maskWant('')), lead = learnEl.querySelector('.lhead').textContent + (learnEl.querySelector('[data-sec="ex"]') || {}).textContent;
+          exOk = wm.ok && wm.hide && !!wordFacts(wx).ex && !lead.includes(wordFacts(wx).read) && !learnEl.querySelector('.lhead ruby, [data-sec="ex"] .ex-ja, [data-sec="ex"] ruby') ? 'ok' : `bad ${wm.got}`;
+        } finally { sess = keep; }
+      }
       await backToPlay();
-      ck1a('mask-word', view === 'play' && w.hide && w.ok && !!row && row.classList.contains('masked') && !r.bad.length && !!cur && cur.item.id === it.id && log.length === n0,
-        `${w.got} row=${row && row.className} ${r.bad.slice(0, 3)}`);
+      ck1a('mask-word', view === 'play' && w.hide && w.ok && !!row && row.classList.contains('masked') && !r.bad.length && exOk === 'ok' && !!cur && cur.item.id === it.id && log.length === n0,
+        `${w.got} row=${row && row.className} ${r.bad.slice(0, 3)} 例句（造的 ${wx}）=${exOk}`);
     };
     // 加练做到一半点「上一题」、再开当前这一题那一页：按加练这一组的记录算该遮的（今天课表里答过的不算），当前这一题遮住
     const checkMaskDrill = async () => {
