@@ -159,7 +159,21 @@ class Handler(BaseHTTPRequestHandler):
     def date_time_string(self, timestamp=None):   # 回应的 Date 头用服务器的钟（可以被测试往前拨）
         return format_datetime(self.fake.now(), usegmt=True)
 
+    def read_body(self) -> bytes:
+        """把这个请求的正文读出来（按 Content-Length，只读一次；读过就是空的）。"""
+        n = getattr(self, "_left", None)
+        if n is None:
+            n = int(self.headers.get("Content-Length") or 0)
+        self._left = 0
+        return self.rfile.read(n) if n else b""
+
+    def drain(self, code):
+        """回错误码之前先把没读的正文读完：不读完就回答、关连接，Windows 上客户端还在发的那一头会被掐断（ConnectionAbortedError）。"""
+        if code >= 400:
+            self.read_body()
+
     def reply_raw(self, code, body):
+        self.drain(code)
         self.send_response(code)
         self.send_header("Content-Type", "text/html")
         self.send_header("Content-Length", str(len(body)))
@@ -168,6 +182,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def reply(self, code, obj=None, extra=None):
         body = b"" if obj is None else json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.drain(code)
         self.send_response(code)
         if obj is not None:
             self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -178,13 +193,13 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def body(self):
-        n = int(self.headers.get("Content-Length") or 0)
-        raw = self.rfile.read(n) if n else b""
+        raw = self.read_body()
         return json.loads(raw.decode("utf-8")) if raw else None
 
     def gate(self):
         """所有请求先过这里：记一笔、照测试设的样子出毛病、查 apikey。返回 False 表示已经回答了（或掐断了）。"""
         f = self.fake
+        self._left = None   # 新的一个请求：正文还没读（同一个连接上可能来好几个请求）
         f.requests.append((self.command, self.path))
         if f.mode == "drop":
             self.close_connection = True
@@ -237,8 +252,7 @@ class Handler(BaseHTTPRequestHandler):
     # 桶：登录的人能读、能新放；同一个路径已经有了回 409 Duplicate（不带 x-upsert 时官方的样子）；改、删一律不行
     def storage_put(self, path):
         f = self.fake
-        n = int(self.headers.get("Content-Length") or 0)
-        data = self.rfile.read(n) if n else b""
+        data = self.read_body()
         uid = self.user()
         if uid is None:
             return
