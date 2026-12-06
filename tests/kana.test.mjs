@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
 import {createRequire} from 'node:module';
+import {fileURLToPath} from 'node:url';
+import path from 'node:path';
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const Core = createRequire(import.meta.url)('../app/core.js');
 const {KANA, KANA_CELLS} = Core;
 const rowCheck = (row, hira, romaji) => {
@@ -116,5 +120,41 @@ test('随机抽格数量与固定随机源可复现', () => {
     assert.deepEqual(a, b);
     assert.equal(new Set(a).size, a.length);
     assert.equal(a.length, {few: 26, half: 52, all: 104}[mode]);
+  }
+});
+
+test('输入法常用的七种打法照收，平片假名同格且不改动 romaji（D-page1-4）', () => {
+  const atHira = h => KANA_CELLS.find(c => c.hira === h);
+  const atKata = k => KANA_CELLS.find(c => c.kata === k);
+  const seven = [
+    ['じゃ', 'ジャ', 'jya'],
+    ['じゅ', 'ジュ', 'jyu'],
+    ['じょ', 'ジョ', 'jyo'],
+    ['ちゃ', 'チャ', 'cya'],
+    ['ちゅ', 'チュ', 'cyu'],
+    ['ちょ', 'チョ', 'cyo'],
+    ['ん', 'ン', "n'"],
+  ];
+  for (const [h, k, s] of seven) {
+    const ch = atHira(h), ck = atKata(k);
+    assert.ok(ch && ck && ch === ck, `${h}/${k}`);
+    assert.equal(Core.checkKana(ch, s), true, `${h} -> ${s}`);
+    assert.equal(Core.checkKana(ck, ` ${s.toUpperCase()} `), true, `${k} -> ${s.toUpperCase()}`);
+    assert.equal(ch.romaji.includes(s), false, `${h} 的 romaji 不应加入 ${s}`);
+  }
+  assert.equal(Core.checkKana(atHira('じゃ'), 'ｊｙａ'), true);
+  assert.equal(Core.checkKana(atHira('ん'), 'ｎ＇'), true);
+  assert.equal(Core.checkKana(atHira('ちゃ'), 'ＣＹＡ'), true);
+
+  // 每一格的 romaji 和 main 上的一模一样（内容和先后不变）
+  const mainSrc = execFileSync('git', ['show', 'main:app/core.js'], {cwd: ROOT, encoding: 'utf8'});
+  const m = {exports: {}};
+  new Function('module', 'exports', mainSrc)(m, m.exports);
+  const MainCore = m.exports;
+  assert.equal(KANA_CELLS.length, 104);
+  assert.equal(KANA_CELLS.length, MainCore.KANA_CELLS.length);
+  for (let i = 0; i < KANA_CELLS.length; i++) {
+    assert.equal(KANA_CELLS[i].id, MainCore.KANA_CELLS[i].id, `格序号 ${i}`);
+    assert.deepEqual(KANA_CELLS[i].romaji, MainCore.KANA_CELLS[i].romaji, `格 ${KANA_CELLS[i].hira} 的 romaji`);
   }
 });

@@ -159,3 +159,59 @@ test('两格以上的行：各档空几格和原来一样，同一格不重复',
     }
   }
 });
+
+test('判分去掉和做题页一样的句读，只填标点或空白仍然判错（J-judge-4）', () => {
+  const c = Core.conj({w: '書く', r: 'かく', cls: 'u'}, 'te');
+  for (const s of ['書いて。', '書いて．', '書いて.', '書いて、', '書いて,', '書いて，', '書いて！', '書いて!', '書いて？', '書いて?', '「書いて」', 'かいて。', '「カイテ？」']) {
+    assert.equal(Core.checkConj(c, s), true, `应判对：${s}`);
+  }
+  for (const bad of ['。', '、', '？', '「」', '  。！？「」  ', '']) {
+    assert.equal(Core.checkConj(c, bad), false, `应判错：${JSON.stringify(bad)}`);
+  }
+});
+
+test('假名写的动词也收 JMdict 里的汉字写法，显示和读音仍只用假名（J-judge-5）', () => {
+  const byW = w => pool.find(v => v.w === w);
+  const cases = [
+    ['あびる', [
+      ['te', ['浴びて'], 'あびて'],
+      ['masu', ['浴びます'], 'あびます'],
+    ]],
+    ['もらう', [
+      ['te', ['貰って'], 'もらって'],
+      ['nai', ['貰わない'], 'もらわない'],
+    ]],
+    ['かける', [
+      ['te', ['掛けて', '懸けて'], 'かけて'],
+      ['ta', ['掛けた', '懸けた'], 'かけた'],
+    ]],
+    ['いる', [
+      ['te', ['居て'], 'いて'],
+      ['masu', ['居ます'], 'います'],
+    ]],
+    ['ほめる', [
+      ['te', ['褒めて', '誉めて', '賞めて', '称めて', '讃めて'], 'ほめて'],
+      ['masu', ['褒めます', '誉めます'], 'ほめます'],
+    ]],
+  ];
+  for (const [w, formCases] of cases) {
+    const verb = byW(w);
+    assert.ok(verb, `词表里找不到 ${w}`);
+    const forms = formCases.map(([f]) => f);
+    const tbl = Core.makeConjTable([verb], {forms, classes: [verb.cls], gaps: 'all', random: () => 0});
+    assert.equal(tbl.rows.length, 1, w);
+    for (const [form, kanjiAnswers, kanaAnswer] of formCases) {
+      const cell = tbl.rows[0].cells.find(c => c.form === form);
+      assert.ok(cell, `${w} ${form}`);
+      // 表上显示的字和读音仍只用假名
+      assert.deepEqual(cell.w, [kanaAnswer], `${w} ${form} cell.w`);
+      assert.deepEqual(cell.r, [kanaAnswer], `${w} ${form} cell.r`);
+      assert.equal(Core.checkConj(cell, kanaAnswer), true, `${w} ${form} 假名`);
+      for (const ans of kanjiAnswers) {
+        assert.equal(Core.checkConj(cell, ans), true, `${w} ${form} 汉字 ${ans}`);
+        assert.equal(Core.checkConj(cell, `${ans}。`), true, `${w} ${form} 汉字带句号 ${ans}`);
+        assert.equal(Core.checkConj(Core.conj(verb, form), ans), true, `直接 conj ${w} ${form} ${ans}`);
+      }
+    }
+  }
+});
