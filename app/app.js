@@ -2593,7 +2593,7 @@ function renderProgStrip(data) {
     : `<span class="k">本周还没有</span>`;
   pStrip.innerHTML =
     `<span class="pstrip-item"><span class="k">今天新学</span><span class="v">${tw.todayFresh}</span><span class="k">道</span></span>` +
-    `<span class="pstrip-week"><span class="k">本周学习</span><span class="v lit">${tw.cameDays}</span><span class="read">/7</span><span class="pstrip-dots" aria-label="近七天出勤">${dots}</span></span>` +
+    `<span class="pstrip-week"><span class="k">本周学习</span><span class="v lit">${tw.cameDays}</span><span class="read">/7</span><span class="pstrip-dots" aria-label="近七天学习">${dots}</span></span>` +
     `<span class="pstrip-item"><span class="k">本周翻盘</span>${cbHTML}</span>`;
   pStrip.hidden = false;
 }
