@@ -248,13 +248,15 @@ button{font:inherit;color:inherit}
 .vprev .pv-s{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px;min-width:0}
 .go-l{font-weight:700;color:var(--hot2)}
 .voice.pv .bars{display:none}
-/* 快捷键键帽（R 回看上一题、P 听力再听一次）：只在有实体键盘和精细指针的设备上出现，手机和 App 不显示 */
+/* 快捷键键帽（R 回看上一题、P 听力再听一次；学习页上 P 重听这一句、S 看意思）：只在有实体键盘和精细指针的设备上出现，手机和 App 不显示 */
 .kbd{display:none}
 @media (hover:hover) and (pointer:fine){
   .kbd{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 5px;
     font:700 var(--fs-read)/1 var(--mono);color:var(--dim);background:var(--panel);border:1px solid var(--line);border-bottom-width:2px}
   .vprev .kbd{align-self:flex-end;margin:0 14px 8px 0}
   .btn.go .kbd{color:var(--on-fill);background:transparent;border-color:var(--on-fill)}
+  /* 「刚才那一题」的喇叭带键帽 P（2026-12-07）：按钮照内容放宽，喇叭留在原来的位置（左边还是 10px），键帽跟在右边；高度不变 */
+  .btn.ico.replay:has(.kbd){width:auto;padding:0 4px 0 10px;gap:6px}
 }
 
 /* 学习页：一栏，从上往下是标题、是什么、怎么变、容易混、题库里的题。字号还是三档 */

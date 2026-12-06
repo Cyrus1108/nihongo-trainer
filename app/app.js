@@ -2148,13 +2148,13 @@ function maskHTML(it) {
 }
 const pinHTML = (pinIt, pin, misses = []) => {
   if (typeof pin.ok === 'boolean') {
-    return `<section class="pin in" id="lPin" data-item="${esc(pinIt.id)}"><span class="k">刚才那一题</span><p class="line">${lineHTML(pinIt, true, replayBtnHTML(pinIt))}</p>
+    return `<section class="pin in" id="lPin" data-item="${esc(pinIt.id)}"><span class="k">刚才那一题</span><p class="line">${lineHTML(pinIt, true, replayBtnHTML(pinIt, true))}</p>
     <p class="said ${pin.ok ? 'ok' : 'no'}">${pin.ok ? '你答对了' : pin.dk ? '你点了不知道' : `你答了「<span lang="${ansLang(pinIt)}">${esc(pin.ans || '')}</span>」`}</p>${pinWhy(pinIt)}</section>`;
   }
   const head = inClinicStep() ? `错题诊所 · 第 ${clinicRun.idx + 1}/${clinicRun.items.length} 道` : '这一道题';
   const last = misses[misses.length - 1];
   const said = last ? `<p class="said no">答错过 ${misses.length} 次 · 最近一次${last.dk ? '你点了不知道' : `你答了「<span lang="${ansLang(pinIt)}">${esc(last.ans || '')}</span>」`}</p>` : '';
-  return `<section class="pin in" id="lPin" data-item="${esc(pinIt.id)}"><span class="k">${esc(head)}</span><p class="line">${lineHTML(pinIt, true, replayBtnHTML(pinIt))}</p>${said}${pinWhy(pinIt)}</section>`;
+  return `<section class="pin in" id="lPin" data-item="${esc(pinIt.id)}"><span class="k">${esc(head)}</span><p class="line">${lineHTML(pinIt, true, replayBtnHTML(pinIt, true))}</p>${said}${pinWhy(pinIt)}</section>`;
 };
 const pinWhy = it => { const h = whyShowHTML(it); return h ? `<p class="why${rbCls(h)}">${h}</p>` : ''; };
 /* ---------- 重听这一句（2026-11-15 他要的）：学习页「刚才那一题」那一行旁边的喇叭 ----------
@@ -2164,7 +2164,8 @@ const pinWhy = it => { const h = whyShowHTML(it); return h ? `<p class="why${rbC
    测试进度上（stubVoice）一句都不交给浏览器语音，要放的字记在 body 的 data-replay-text 上。题目列表的每一行先不放，REPLAY_IN_LIST 打开就有 */
 const REPLAY_IN_LIST = false;
 const SPEAKER = '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M4 9.5h3.2L12 5.6v12.8l-4.8-3.9H4z"/><path class="s w1" d="M15.6 9.2a4 4 0 0 1 0 5.6"/><path class="s w2" d="M18.3 6.6a7.6 7.6 0 0 1 0 10.8"/></svg>';
-const replayBtnHTML = it => (leadOf(it) ? `<button class="btn ico replay" type="button" data-replay="${esc(it.id)}" aria-pressed="false" aria-label="重听这一句" title="重听这一句">${SPEAKER}</button>` : '');
+// cap：带键帽 P（只给「刚才那一题」那一个喇叭：学习页上按 P 点的就是它。2026-12-07 CYR-47）
+const replayBtnHTML = (it, cap = false) => (leadOf(it) ? `<button class="btn ico replay" type="button" data-replay="${esc(it.id)}" aria-pressed="false" aria-label="重听这一句" title="重听这一句">${SPEAKER}${cap ? '<kbd class="kbd" aria-hidden="true">P</kbd>' : ''}</button>` : '');
 let replayOn = null, replayT = 0, replayK = 0;   // replayOn：正在放的那个喇叭；replayK：这一次放的编号，旧的结束通知认得出自己过期了
 // 兜底的定时器：放完的通知万一没来，到点也把喇叭恢复原样。只是兜底，宁长勿短，短了会在还在念的时候先复位。
 // 浏览器语音按字数估（照念的速度放宽），不像 playLead 那样封顶 8 秒：整句可以念十几秒。
@@ -2240,7 +2241,7 @@ function renderLearn() {
     if (pin) out.push(pin);
     // 例句的中文（2026-11-17 他要的）：先只给日语，点「看意思」才出中文。每次进这一页都整份重画，所以总是收起的；点之前中文不进页面
     if (f.ex && hide) out.push(`<section class="lsec in" data-sec="ex" data-masked="1"><h2>例句</h2><p class="k">${MASK_TXT}</p></section>`);   // 例句带注音，会露出读法
-    else if (f.ex) out.push(`<section class="lsec in" data-sec="ex"><h2>例句</h2><p class="ex-ja" lang="ja">${exJaHTML(f.ex)}</p>${exZh(f.ex) ? '<button class="btn ex-zh-btn" type="button" data-exzh>看意思</button>' : ''}</section>`);
+    else if (f.ex) out.push(`<section class="lsec in" data-sec="ex"><h2>例句</h2><p class="ex-ja" lang="ja">${exJaHTML(f.ex)}</p>${exZh(f.ex) ? '<button class="btn ex-zh-btn" type="button" data-exzh>看意思<kbd class="kbd" aria-hidden="true">S</kbd></button>' : ''}</section>`);   // 键帽 S：学习页上按 S 等于点它（2026-12-07 CYR-49）
     out.push(itemsSec(f.list, hide));
   } else {
     const p = pointById.get(t.id), s = stats.get(t.id) || {level: 1};
@@ -3210,6 +3211,14 @@ addEventListener('keydown', e => {
   } else if (view === 'learn') {
     if (!typing && bare && (e.key === 'r' || e.key === 'R') && shown === 'learn' && learnFrom === 'play' && !inClinicStep()) {
       e.preventDefault(); backAct();                            // 从做题页进来的学习页：按 R 返回（和 Esc、返回键走同一个函数）
+    } else if (!typing && bare && (e.key === 'p' || e.key === 'P') && shown === 'learn') {
+      // P：「刚才那一题」那张卡上的喇叭，等于点它一下（正在放时再按是停，和点一样走 replayPlay）。没有喇叭时不做也不拦（2026-12-07 CYR-47、49）
+      const rp = learnEl.querySelector('#lPin button[data-replay]');
+      if (rp) { e.preventDefault(); replayPlay(rp); }
+    } else if (!typing && bare && (e.key === 's' || e.key === 'S') && shown === 'learn') {
+      // S：单词页例句的「看意思」还没点开时，等于点它一下；点开以后键就没了，再按什么都不做（2026-12-07 CYR-49）
+      const xz = learnEl.querySelector('button[data-exzh]');
+      if (xz) { e.preventDefault(); showExZh(xz); }
     }
   } else if (view === 'home' || view === 'steps') {
     if (typing) return;                                         // 在同步的登录框里打字：回车、空格不开始今天的课表
@@ -5115,6 +5124,29 @@ async function selfTest() {
       // 没有可念的题，「刚才那一题」里没有喇叭
       openPage(pageOf(mute), {id: mute.id, ans: 'x', ok: false}); await tick(OUT_MS + 60);
       ck('replay-none', !!$('lPin') && !$('lPin').querySelector('[data-replay]'), mute.id);
+      {   // 学习页按 P（2026-12-07 CYR-47、49）：有喇叭的页按 P 开始放、再按停（和点一样）；带修饰键、自动重复、组字中的，和落在输入框上的，都不认；
+        // 没有喇叭的页按 P 不报错、不拦这个键
+        openPage(pageOf(qz), {id: qz.id, ans: 'x', ok: false}); await tick(OUT_MS + 60);
+        const rb = $('lPin').querySelector('[data-replay]'), cap = rb && rb.querySelector('.kbd');
+        const ig = [pressKey('p', {ctrlKey: true}), pressKey('p', {altKey: true}), pressKey('p', {metaKey: true}), pressKey('p', {repeat: true}),
+          pressKey('p', {isComposing: true}), pressKey('p', {keyCode: 229}), pressKey('p', {}, inBox)];
+        await tick(30);
+        const igOk = ig.every(e => !e.defaultPrevented) && rb.getAttribute('aria-pressed') === 'false' && !replayOn;
+        document.body.dataset.replayText = '';
+        const e1 = pressKey('p'); await tick(30);
+        const on1 = e1.defaultPrevented && shown === 'learn' && rb.getAttribute('aria-pressed') === 'true' && replayOn === rb && document.body.dataset.replayText === leadOf(qz).text;
+        const e2 = pressKey('P'); await tick(30);
+        const off2 = e2.defaultPrevented && rb.getAttribute('aria-pressed') === 'false' && !replayOn && !document.body.dataset.replayOn;
+        openPage(pageOf(mute), {id: mute.id, ans: 'x', ok: false}); await tick(OUT_MS + 60);
+        let err = '';
+        const onErr = ev => { err = ev.message || 'error'; };
+        addEventListener('error', onErr);
+        const e3 = pressKey('p'); await tick(30);
+        removeEventListener('error', onErr);
+        const none = !e3.defaultPrevented && !err && !replayOn && view === 'learn' && !$('lPin').querySelector('[data-replay]');
+        ckK('learn-p', !!cap && cap.textContent === 'P' && igOk && on1 && off2 && none,
+          `cap=${cap && cap.textContent} ig=${igOk}(${ig.map(e => +e.defaultPrevented).join('')}) on=${on1} off=${off2} none=${none} ${err}`);
+      }
       // 真的放录音的那条路（playLead 加录音的暂停事件）：挑一道有录音的题，把声音静掉，真的放。
       // 放出来、读到时长；中途暂停（pause），喇叭恢复。放完（ended）那一下这里等不到：自检的时间是快进的，录音按真的时间放，
       // 快进的兜底定时器总是先到。放完那条路由不快进的走查（?fakevoice 加 window.__replay）去走
@@ -5470,7 +5502,9 @@ async function selfTest() {
           const zh = wordFacts(wz).ex.zh, other = ws.find(w => w !== wz);
           openPage({kind: 'w', id: wz}); await tick(OUT_MS + 60);
           const b = learnEl.querySelector('button[data-exzh]');
-          if (!shut(zh) || !b || b.textContent !== '看意思' || b.closest('.lsec').dataset.sec !== 'ex') fail.push('进页没收起或没有键');
+          // 键上的字是「看意思」，后面跟键帽 S（2026-12-07 起；键帽只在有实体键盘的设备上显示）
+          if (!shut(zh) || !b || b.firstChild.textContent !== '看意思' || !b.querySelector('.kbd') || b.querySelector('.kbd').textContent !== 'S' || b.textContent !== '看意思S' ||
+            b.closest('.lsec').dataset.sec !== 'ex') fail.push('进页没收起或没有键');
           if (b) { click(b); await tick(20); }
           const p = learnEl.querySelector('[data-sec="ex"] .ex-zh');
           if (!p || p.textContent !== zh || learnEl.querySelector('button[data-exzh]') || p.previousElementSibling !== learnEl.querySelector('[data-sec="ex"] .ex-ja')) fail.push('点了没出中文');
@@ -5505,6 +5539,25 @@ async function selfTest() {
         if (Object.values(cnt).some(([a, b]) => a !== b)) fail.push('带 ex 的词有认不出例句的 ' + JSON.stringify(cnt));
         out.exZh = {with: wz || '', without: wn || '', withoutHasEx: !!wn && hasEx(wn), noFuri: wf || '', count: cnt, note: wz ? '' : '题库里没有带 ex.zh 的词：进页收起、点开、再进收起这一半没测到'};
         ck('ex-zh', !fail.length, `${fail.join('；')} ${JSON.stringify(out.exZh)}`);
+        // 学习页按 S（2026-12-07 CYR-49）：「看意思」还没点开时按 S 等于点它；点开以后再按页面不变、不拦这个键；
+        // 带修饰键、自动重复、组字中的，和落在输入框上的，都不认
+        if (wz) {
+          const zh = wordFacts(wz).ex.zh;
+          openPage({kind: 'w', id: wz}); await tick(OUT_MS + 60);
+          const b = learnEl.querySelector('button[data-exzh]'), cap = b && b.querySelector('.kbd');
+          const ig = [pressKey('s', {ctrlKey: true}), pressKey('s', {altKey: true}), pressKey('s', {metaKey: true}), pressKey('s', {repeat: true}),
+            pressKey('s', {isComposing: true}), pressKey('s', {keyCode: 229}), pressKey('s', {}, inBox)];
+          await tick(20);
+          const igOk = ig.every(e => !e.defaultPrevented) && !!learnEl.querySelector('button[data-exzh]') && !learnEl.querySelector('.ex-zh');
+          const e1 = pressKey('s'); await tick(20);
+          const p = learnEl.querySelector('[data-sec="ex"] .ex-zh');
+          const opened = e1.defaultPrevented && shown === 'learn' && !!p && p.textContent === zh && !learnEl.querySelector('button[data-exzh]');
+          const html = learnEl.innerHTML;
+          const e2 = pressKey('S'); await tick(20);
+          const same = !e2.defaultPrevented && learnEl.innerHTML === html && learnEl.querySelectorAll('.ex-zh').length === 1 && view === 'learn';
+          ckK('learn-s', !!cap && cap.textContent === 'S' && igOk && opened && same, `word=${wz} cap=${cap && cap.textContent} ig=${igOk}(${ig.map(e => +e.defaultPrevented).join('')}) opened=${opened} again=${same}`);
+          while (view === 'learn') { press('Escape'); await tick(OUT_MS + 60); }
+        } else ckK('learn-s', false, '题库里没有带 ex.zh 的词');
       }
       {   // 不出题的知识页「日期的念法」（2026-11-15）：从「二十日」的页点进去；页上一个词一行；点一个词再返回回到这一页；
           // 「练这 N 题」的 N 照 focus 的口径（这些词里他做过、今天没到期、今天没练过的题）；地图上的卡片不画等级
