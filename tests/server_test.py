@@ -1741,6 +1741,10 @@ def real_progress_tests(check):
         outs["环境变量 NIHONGO_DATA"] = run(None, {"NIHONGO_DATA": str(real).lower()})
         check(f"真的进度文件夹：--data 指到假主文件夹的 progress（{'、'.join(outs)}）都拒绝启动：退出码 2，说明里有原因和该怎么做",
               mk.returncode == 0 and all(rc == 2 and "真的进度文件夹" in out and "新建的空文件夹" in out for rc, out, _ in outs.values()))
+        env_out, data_out = outs["环境变量 NIHONGO_DATA"][1], outs["原样"][1]
+        check(f"真的进度文件夹：说明照来源说：环境变量那一句叫人先去掉它，不出现「用了 环境变量」；--data 那一句叫人换掉 --data（{env_out.strip()}）",
+              "设了这个环境变量就是测试进度" in env_out and "先去掉这个环境变量" in env_out and "用了 " not in env_out
+              and "带了 --data 就是测试进度" in data_out and "--data 换成一个新建的空文件夹" in data_out)
         check("真的进度文件夹：被拒时没开端口、progress 里没建任何文件（没备份、没同步、没锁文件）、假主文件夹里也没多东西",
               all(port_free(port) for _, _, port in outs.values()) and list(real.iterdir()) == []
               and sorted(x.name for x in fm.iterdir()) == ["progress", "server.py"])

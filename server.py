@@ -2212,9 +2212,11 @@ def main():
         # 什么都不做（不开端口、不建文件、不备份、不同步）。只拦这一种：拿真记录的副本走查是常事，不按里面有什么来判断
         real = real_progress_hit(data)
         if real:
-            how = "--data" if args.data else "环境变量 NIHONGO_DATA"
-            print(f"不启动      {how} 指的是真的进度文件夹（{real}）。用了 {how} 就是测试进度：页面自检会往里面追加一整天的假作答，而且不备份。"
-                  f"要用真的进度，什么都不带直接启动；要测试，换一个新建的空文件夹。", flush=True)
+            if args.data:
+                what, used, fix = "--data", "带了 --data ", "要用真的进度，什么都不带直接启动；要测试，--data 换成一个新建的空文件夹。"
+            else:
+                what, used, fix = "环境变量 NIHONGO_DATA", "设了这个环境变量", "要用真的进度，先去掉这个环境变量再启动；要测试，把它换成一个新建的空文件夹。"
+            print(f"不启动      {what} 指的是真的进度文件夹（{real}）。{used}就是测试进度：页面自检会往里面追加一整天的假作答，而且不备份。{fix}", flush=True)
             return 2
     progress = Path(data).resolve() if data else main_checkout(ROOT) / "progress"
     if not data:
