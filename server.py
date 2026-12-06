@@ -895,8 +895,10 @@ def read_flags(progress: Path) -> list:
 REVIEW_TAIL = 64 * 1024   # 存一条作答前，看文件最后这么多字节里有没有同一条（页面超时重发的那一条只会在最后面）
 
 
-def in_tail(path: Path, key: str, size: int = REVIEW_TAIL) -> bool:
-    """文件最后 size 字节里有没有「时间|题目」是 key 的记录。截出来的第一行可能是半行，不算。"""
+def in_tail(path: Path, rec: dict, size: int = REVIEW_TAIL) -> bool:
+    """文件最后 size 字节里有没有和 rec 一模一样的记录：「int(t)|题目」相同，并且每个字段都一样（页面重发的就是存着的那一条，原样）。
+    只是键相同、内容不同的（同一毫秒里先答错、再答对，页面自检在快进的时钟下就会这样）不算重发。截出来的第一行可能是半行，不算。"""
+    key, same = rec_key(rec), json.loads(encode_line(rec).decode("utf-8"))
     try:
         with path.open("rb") as fh:
             end = fh.seek(0, os.SEEK_END)
@@ -911,7 +913,7 @@ def in_tail(path: Path, key: str, size: int = REVIEW_TAIL) -> bool:
     for raw in lines:
         try:
             r = json.loads(raw.decode("utf-8"), parse_constant=_no_constant)
-            if isinstance(r, dict) and is_num(r.get("t")) and isinstance(r.get("item"), str) and rec_key(r) == key:
+            if isinstance(r, dict) and is_num(r.get("t")) and isinstance(r.get("item"), str) and rec_key(r) == key and r == same:
                 return True
         except Exception:
             continue
@@ -919,13 +921,13 @@ def in_tail(path: Path, key: str, size: int = REVIEW_TAIL) -> bool:
 
 
 def append_review(progress: Path, rec: dict, backup=None) -> bool:
-    """存一条作答。文件最后 64KB 里已经有同一条（「int(t)|题目」相同，页面超时以后重发的）就不再写，返回 False；写了返回 True。"""
+    """存一条作答。文件最后 64KB 里已经有一模一样的一条（页面超时以后重发的：「int(t)|题目」相同、每个字段都一样）就不再写，返回 False；写了返回 True。"""
     data = encode_line(rec)
     progress.mkdir(parents=True, exist_ok=True)
     with LOCK:
         if backup:
             backup.ensure()   # 服务开着过了一天，写新的一天之前先备份
-        if in_tail(progress / LOG_NAME, rec_key(rec)):
+        if in_tail(progress / LOG_NAME, rec):
             return False
         append_bytes(progress / LOG_NAME, data)
         return True

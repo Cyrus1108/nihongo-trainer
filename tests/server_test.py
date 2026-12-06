@@ -2505,7 +2505,9 @@ def folder_lock_tests(check):
 
 
 def review_dedupe_tests(check):
-    """第 4 批第 8 条（RC-record-1）第一部分：/api/review 同一条（「int(t)|题目」相同）发两遍只写一行，第二遍照样回 200。"""
+    """第 4 批第 8 条（RC-record-1）第一部分：/api/review 同一条发两遍只写一行，第二遍照样回 200。
+    「同一条」是「int(t)|题目」相同并且每个字段都一样（页面重发的就是存着的那一条）。键相同、内容不同的照写：
+    页面自检在快进的时钟下会在同一毫秒里先答错、再答对同一题，只比键会把答对的那条吞掉。"""
     tmp = tempfile.TemporaryDirectory()
     a = None
     try:
@@ -2514,13 +2516,17 @@ def review_dedupe_tests(check):
         rec = {"t": now_ms() - 5000 + 0.25, "d": time.strftime("%Y-%m-%d"), "item": "dup-01", "ok": True, "ans": "x", "ms": 900}
         c1, j1 = a.req("POST", "/api/review", rec)
         c2, j2 = a.req("POST", "/api/review", rec)
-        c3, _ = a.req("POST", "/api/review", {**rec, "t": rec["t"] + 0.5, "ok": False})   # 同一毫秒、同一题：页面重发时对错不会变，这里也当同一条
         items = [json.loads(x)["item"] for x in a.lines()]
-        check(f"同一条作答发两遍（页面超时重发）：两遍都回 200（{j1}、{j2}），文件里只有一行",
-              c1 == 200 and c2 == 200 and c3 == 200 and j1.get("ok") and j2.get("ok") and items == ["dup-01"])
+        check(f"同一条作答发两遍（页面超时重发）：两遍都回 200（{j1}、{j2}），第二遍是 dup，文件里只有一行",
+              c1 == 200 and c2 == 200 and j1 == {"ok": True} and j2 == {"ok": True, "dup": True} and items == ["dup-01"])
+        same_ms = {**rec, "ok": False, "ans": "まちがい", "ms": 0}
+        c3, j3 = a.req("POST", "/api/review", same_ms)   # 同一毫秒、同一题，对错和答案不一样：是另一条
+        got = [json.loads(x) for x in a.lines()]
+        check(f"同一毫秒、同一题，内容不一样（先答错再答对）：是两条，照常追加、不是 dup（{j3}）",
+              c3 == 200 and j3 == {"ok": True} and len(got) == 2 and got[1]["ok"] is False and got[1]["ans"] == "まちがい")
         c4, _ = a.req("POST", "/api/review", {**rec, "t": rec["t"] + 1})
         c5, _ = a.req("POST", "/api/review", {**rec, "item": "dup-02"})
-        check("时间差一毫秒、或者题目不同：是两条，照常追加", c4 == 200 and c5 == 200 and len(a.lines()) == 3)
+        check("时间差一毫秒、或者题目不同：是两条，照常追加", c4 == 200 and c5 == 200 and len(a.lines()) == 4)
         # 文件尾巴 64KB 以外的旧记录不比（只看尾巴，不每次读整份）
         old = {"t": now_ms() - 86400000, "d": time.strftime("%Y-%m-%d", time.localtime(time.time() - 86400)), "item": "old-01", "ok": True}
         pad_t0 = now_ms() - 80000000
@@ -2529,7 +2535,7 @@ def review_dedupe_tests(check):
             for i in range(800):
                 fh.write(server.encode_line({"t": pad_t0 + i, "d": old["d"], "item": f"pad-{i:03d}", "ok": True, "ans": "y" * 60}))
         size0 = (data / "reviews.jsonl").stat().st_size
-        c6, _ = a.req("POST", "/api/review", {**rec, "item": "pad-799", "t": pad_t0 + 799})
+        c6, _ = a.req("POST", "/api/review", {"t": pad_t0 + 799, "d": old["d"], "item": "pad-799", "ok": True, "ans": "y" * 60})
         tail_dup = (data / "reviews.jsonl").stat().st_size == size0
         c7, _ = a.req("POST", "/api/review", old)
         check(f"刚写进去的 pad-799 再发一遍：在尾巴里，不重复写；64KB 以前的 old-01 再发一遍不比、照常追加（文件 {size0} 字节）",
@@ -3042,7 +3048,8 @@ def main():
             check("文件里刚好两行，日语没有变成转义", len(lines) == 2 and "買って" in lines[0])
 
             listen = {**good, "item": "lw-01", "ans": "图书馆"}
-            # 三条的时间各差 1 毫秒：第 4 批第 8 条起「时间|题目」相同的当成同一条重发，只写一行
+            # 三条的时间各差 1 毫秒：第 4 批第 8 条起「时间|题目」相同、内容也一样的当成同一条重发，只写一行。
+            # 后两条的 plays、slow 不对会被丢掉，丢完两条一模一样，时间不错开就只剩一行
             codes = [post("/api/review", {**listen, "plays": 3, "slow": 1})[0],
                      post("/api/review", {**listen, "t": listen["t"] + 1, "plays": "三次", "slow": -1})[0],
                      post("/api/review", {**listen, "t": listen["t"] + 2, "plays": True, "slow": 2.5})[0]]
