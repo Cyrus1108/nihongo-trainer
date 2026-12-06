@@ -10,13 +10,13 @@ import path from 'node:path';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
+const fail = m => { console.error(m); process.exit(1); };   // 要在第一次用它之前定义（const 在定义之前用会抛错、印一整段调用栈）
 const args = process.argv.slice(2), opt = {};
 for (let i = 0; i < args.length; i++) { const k = args[i].replace(/^--/, ''); if (args[i + 1] !== undefined && !args[i + 1].startsWith('--')) opt[k] = args[++i]; else opt[k] = '1'; }
 for (const k of Object.keys(opt)) if (!['out', 'log', 'test'].includes(k)) fail(`不认识的参数 --${k}`);
 if (!opt.out) { console.error('用法：node android/make_web.mjs --out <输出文件夹> [--log <作答记录的副本>] [--test 1]'); process.exit(2); }
 const out = path.resolve(opt.out);
 if (out === root || root.startsWith(out + path.sep) || out.startsWith(path.join(root, 'app')) || out.startsWith(path.join(root, 'content'))) { console.error('输出文件夹不能是项目本身或它的 app、content'); process.exit(2); }
-const fail = m => { console.error(m); process.exit(1); };
 const read = f => readFileSync(path.join(root, f), 'utf8').replace(/\r\n/g, '\n');
 
 /* ---------- 页面 ---------- */
