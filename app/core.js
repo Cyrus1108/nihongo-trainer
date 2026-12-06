@@ -975,7 +975,7 @@
 
   /* ---------- 学习页的讲解：points[].learn ----------
      他说过讲解「读起来很烧脑」「密密麻麻不知道从哪下手」，所以篇幅在这里卡死：
-     「是什么」最多两句、「容易混」最多三条、背法一句；每一条只许一句话，字数有上限。
+     「重点」最多两句、「容易搞混」最多三条、背法一句；每一条只许一句话，字数有上限。
      日语写在「」里（页面靠它换日语字体）；不用 → ❌ 这类符号。prov 写每一条出自哪里，页面不显示，必须有。 */
   const LEARN = {whatMax: 2, whatLen: 40, warnMax: 3, warnLen: 55, tipLen: 40, cols: [2, 4]};
   // words（2026-11-15）：这一页讲到的、题库里已有的词（写法照 Core.wordKey 的口径），页面上一个词一行。
@@ -1000,8 +1000,8 @@
       v.forEach((s, i) => one(s, `${name}第 ${i + 1} 条`, len));
       return v;
     };
-    const what = list(l.what, '「是什么」', LEARN.whatMax, LEARN.whatLen, true);
-    const warn = list(l.warn, '「容易混」', LEARN.warnMax, LEARN.warnLen, false);
+    const what = list(l.what, '「重点」', LEARN.whatMax, LEARN.whatLen, true);
+    const warn = list(l.warn, '「容易搞混」', LEARN.warnMax, LEARN.warnLen, false);
     if (l.tip !== undefined) one(l.tip, '背法', LEARN.tipLen);
     const r = l.rule;
     if (r !== undefined) {
@@ -1030,8 +1030,8 @@
     const pv = l.prov;
     if (!pv || typeof pv !== 'object') errs.push(`${w}：缺少 prov（每一条出自哪份笔记哪一段）`);
     else {
-      if (!Array.isArray(pv.what) || pv.what.length !== what.length || !pv.what.every(str)) errs.push(`${w}：prov.what 要和「是什么」一条对一条`);
-      if (warn.length && (!Array.isArray(pv.warn) || pv.warn.length !== warn.length || !pv.warn.every(str))) errs.push(`${w}：prov.warn 要和「容易混」一条对一条`);
+      if (!Array.isArray(pv.what) || pv.what.length !== what.length || !pv.what.every(str)) errs.push(`${w}：prov.what 要和「重点」一条对一条`);
+      if (warn.length && (!Array.isArray(pv.warn) || pv.warn.length !== warn.length || !pv.warn.every(str))) errs.push(`${w}：prov.warn 要和「容易搞混」一条对一条`);
       if (r !== undefined && !str(pv.rule)) errs.push(`${w}：prov.rule 没写对照表出自哪里`);
       if (l.tip !== undefined && !str(pv.tip)) errs.push(`${w}：prov.tip 没写背法出自哪里`);
     }
