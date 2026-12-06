@@ -2733,12 +2733,13 @@ function syncLater(after) {
   if (view !== 'home') return syncStop(true);
   syncT = setTimeout(() => { if (view !== 'home') return syncStop(true); syncAt = 0; syncRefresh(after); }, 2000);
 }
-// 不再接着问了（离开了主界面、问不到一次）：那一行不留「正在同步」，登录、现在同步跟着的那一轮也算完了（之后照普通那一问走、不刷新页面）。
-// 服务卡住时带的 warn 照旧显示、标红。left：是因为离开了主界面才停的，syncAt 归零，回到主界面时那一问照常去问（问到还在忙再接着问）；
-// 问不到的那一种不归零，照旧隔 1.5 秒以上才再问
+// 不再接着问了（离开了主界面、问不到一次）：那一行不留「正在同步」。服务卡住时带的 warn 照旧显示、标红。
+// left：是因为离开了主界面才停的。只停问，「这一轮是登录、现在同步跟着的」（syncFollow）留着（2026-12-06 补修三）：回到主界面时那一问
+// 照 syncAfter 走，还在忙就接着问，做完了、拉下了记录就刷新页面；syncAt 归零，回来时那一问照常去问。
+// 问不到的那一种：跟着的那一轮也算完了（之后照普通那一问走、不刷新页面），syncAt 不归零，照旧隔 1.5 秒以上才再问
 function syncStop(left = false) {
-  clearTimeout(syncT); syncFollow = false;
-  if (left) syncAt = 0;
+  clearTimeout(syncT);
+  if (left) syncAt = 0; else syncFollow = false;
   if (syncSt && syncSt.busy) syncSt = {...syncSt, busy: false};
   renderSync();
 }
@@ -3679,7 +3680,7 @@ async function selfTest() {
     // 2026-12-06 1b 补修二的几项：结果另外记在 out.fix2（每一项也照常进 fails）
     const fix2 = out.fix2 = {};
     const ck2 = (name, ok, got) => { fix2[name] = {ok: !!ok, got: String(got === undefined ? '' : got).slice(0, 300)}; ck(name, ok, got); };
-    const f2 = {home: false, steps: false, card: false, mask: false, maskGrammar: false, syncLeave: false, syncFail: false};
+    const f2 = {home: false, steps: false, card: false, mask: false, maskGrammar: false, syncLeave: false, syncFail: false, syncBack: false};
     // 带 Alt、Ctrl、Win 的回车和空格各按一下：都不该拦（defaultPrevented 是假）
     const modKeys = target => [{altKey: true}, {ctrlKey: true}, {metaKey: true}].flatMap(o => ['Enter', ' '].map(k => pressKey(k, o, target)));
     {   // 第 2 条：现在的题库一道都不滤掉；写坏的几种都滤掉，出处不是字符串时题号那一格不写 undefined
@@ -3751,20 +3752,28 @@ async function selfTest() {
       const toMap = async () => { click(eMap); await tick(OUT_MS + 60); };
       const toHome = async () => { press('Escape'); await tick(OUT_MS + 160); };
       try {
-        for (const kind of ['after', 'plain']) {   // 登录、现在同步跟着的那一轮；回主界面时普通那一问问到还在忙
+        // 补修三：登录、现在同步跟着的那一轮（after），离开主界面只停问、还记着「跟着的」：回来那一问照 syncAfter 走，做完了、拉下了记录就刷新页面；
+        // 回来时还在忙（afterBusy）就在主界面上接着每 2 秒问，做完了再刷新。普通那一问问到还在忙（plain）：回来照普通那一问，不刷新页面
+        for (const kind of ['after', 'afterBusy', 'plain']) {
           clearTimeout(syncT); syncFollow = false; syncAt = 0; asked = 0; reloads = 0; how = 'busy';
-          if (kind === 'after') syncAfter({...base, busy: true, pulled: 3});
+          if (kind !== 'plain') syncAfter({...base, busy: true, pulled: 3});
           else { syncSt = {...base, busy: false}; syncRefresh(); await tick(60); }
-          const shownBusy = busyLine(), asked0 = asked;
-          if (kind === 'plain') f2.syncLeave = true;
+          const shownBusy = busyLine(), asked0 = asked, follow = kind !== 'plain';
+          if (kind === 'plain') f2.syncLeave = true; else f2.syncBack = true;
           await toMap();
-          await tick(2300);   // 到点的时候不在主界面：不问
-          const away = {asked: asked - asked0, follow: syncFollow, busy: !!(syncSt && syncSt.busy), view};
-          how = 'done';
-          await toHome();     // 回到主界面：照普通那一问问一次，同步完了不刷新页面
+          await tick(2300);   // 到点的时候不在主界面：不问、不刷新页面
+          const away = {asked: asked - asked0, follow: syncFollow, busy: !!(syncSt && syncSt.busy), view, reloads};
+          how = kind === 'afterBusy' ? 'busy' : 'done';
+          await toHome();     // 回到主界面：问一次
           await tick(60);
-          ck2(`sync-leave-home-${kind}`, shownBusy && view === 'home' && away.view === 'map' && away.asked === 0 && !away.follow && !away.busy && asked - asked0 === 1 && !busyLine() && !syncFollow && reloads === 0,
-            `离开前「正在同步」=${shownBusy}；不在主界面时问了 ${away.asked} 次、还跟着=${away.follow}、忙=${away.busy}；回来以后一共问了 ${asked - asked0} 次、那一行「${syncLine.textContent}」、刷新 ${reloads} 次`);
+          const back = {asked: asked - asked0, busy: busyLine(), reloads};
+          if (kind === 'afterBusy') { how = 'done'; await tick(2300); }   // 还在忙：主界面上 2 秒后接着问，问到做完了、拉到了就刷新
+          const wantAsked = kind === 'afterBusy' ? 2 : 1, wantReload = follow ? 1 : 0;
+          ck2(`sync-leave-home-${kind}`, shownBusy && view === 'home' && away.view === 'map' && away.asked === 0 && away.follow === follow && !away.busy && away.reloads === 0 &&
+            back.asked === 1 && back.busy === (kind === 'afterBusy') && (kind !== 'afterBusy' || back.reloads === 0) &&
+            asked - asked0 === wantAsked && !busyLine() && !syncFollow && reloads === wantReload,
+            `离开前「正在同步」=${shownBusy}；不在主界面时问了 ${away.asked} 次、还跟着=${away.follow}、忙=${away.busy}、刷新 ${away.reloads} 次；` +
+            `回来那一问 ${back.asked} 次、「正在同步」=${back.busy}；最后一共问了 ${asked - asked0} 次、那一行「${syncLine.textContent}」、刷新 ${reloads} 次`);
         }
         {   // 在主界面上问不到一次：那一行不写「正在同步」，也不再接着问
           clearTimeout(syncT); syncFollow = false; syncAt = 0; asked = 0; reloads = 0; how = 'fail';
