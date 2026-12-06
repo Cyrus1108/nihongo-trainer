@@ -1622,6 +1622,74 @@ def publish_tests(check):
         tmp_root.cleanup()
 
 
+def real_progress_tests(check):
+    """--data 指到真的进度文件夹时拒绝启动（代码审查 H-tests-2）。用临时造的假主文件夹（拷一份 server.py，没有 .git，main_checkout 就是它自己），绝不碰真的主文件夹。"""
+    import os
+    import shutil
+    tmp = tempfile.TemporaryDirectory()
+    base = Path(tmp.name)
+    procs = []
+    try:
+        fm = base / "假主文件夹"
+        (fm / "progress").mkdir(parents=True)
+        shutil.copy2(ROOT / "server.py", fm / "server.py")
+        real = fm / "progress"
+
+        def run(data=None, env=None):
+            port = free_port()
+            cmd = [sys.executable, str(fm / "server.py"), "--port", str(port), "--no-open"] + (["--data", data] if data is not None else [])
+            e = {k: v for k, v in os.environ.items() if k != "NIHONGO_DATA"}
+            e.update({"PYTHONIOENCODING": "utf-8", **(env or {})})
+            try:
+                r = subprocess.run(cmd, capture_output=True, timeout=30, env=e)
+            except subprocess.TimeoutExpired:
+                return None, "", port
+            return r.returncode, r.stdout.decode("utf-8", "replace"), port
+
+        def port_free(port):
+            s = socket.socket()
+            try:
+                s.bind(("127.0.0.1", port))
+                return True
+            except OSError:
+                return False
+            finally:
+                s.close()
+
+        spellings = {"原样": str(real), "大写": str(real).upper(), "末尾带斜杠": str(real) + "\\", "正斜杠": str(real).replace("\\", "/"),
+                     "带 ..": str(fm / "progress" / ".." / "progress")}
+        junction = base / "联接"
+        mk = subprocess.run(["cmd", "/c", "mklink", "/J", str(junction), str(real)], capture_output=True)
+        if mk.returncode == 0:
+            spellings["目录联接"] = str(junction)
+        outs = {k: run(v) for k, v in spellings.items()}
+        outs["环境变量 NIHONGO_DATA"] = run(None, {"NIHONGO_DATA": str(real).lower()})
+        check(f"真的进度文件夹：--data 指到假主文件夹的 progress（{'、'.join(outs)}）都拒绝启动：退出码 2，说明里有原因和该怎么做",
+              mk.returncode == 0 and all(rc == 2 and "真的进度文件夹" in out and "新建的空文件夹" in out for rc, out, _ in outs.values()))
+        check("真的进度文件夹：被拒时没开端口、progress 里没建任何文件（没备份、没同步、没锁文件）、假主文件夹里也没多东西",
+              all(port_free(port) for _, _, port in outs.values()) and list(real.iterdir()) == []
+              and sorted(x.name for x in fm.iterdir()) == ["progress", "server.py"])
+        # 别的文件夹（包括真记录的副本：有 sync.json、有记录）照常是测试模式
+        copy = base / "真记录的副本"
+        copy.mkdir()
+        (copy / "reviews.jsonl").write_text("".join(json.dumps({"t": 1794480000000 + i, "d": "2026-11-12", "item": f"x{i}", "ok": True}) + "\n" for i in range(500)), encoding="utf-8")
+        (copy / "sync.json").write_text(json.dumps({"url": "https://sync-guard.invalid", "key": "k123456"}), encoding="utf-8")
+        a = Svc(copy)
+        procs.append(a)
+        st = a.state()
+        check("真的进度文件夹：别的文件夹（真记录的副本：有 sync.json、有 500 条记录）照常起、照常是测试模式",
+              st["testMode"] is True and len(st["log"]) == 500 and Path(st["progressDir"]).resolve() == copy.resolve())
+        check("真的进度文件夹：判断是按文件系统认的：大小写、斜杠、末尾斜杠、.. 都认得出；别的文件夹、不在的文件夹不算",
+              all(server.same_folder(v, real) for v in spellings.values()) and not server.same_folder(copy, real)
+              and not server.same_folder(base / "没有这个", real) and server.same_folder(str(base / "没有这个") + "\\", base / "没有这个"))
+    finally:
+        for x in procs:
+            x.stop()
+        if (base / "联接").exists():
+            os.rmdir(base / "联接")   # 只删联接本身，不进去
+        tmp.cleanup()
+
+
 def raw_get(port, path):
     """原样发出请求行里的路径（urllib 会替你改写 //、%00 这类），回 (状态码, Content-Type, 正文)。"""
     import http.client
@@ -2080,6 +2148,7 @@ def main():
               and server.private_dir_for(None, None, {"privateAudio": str(base / "nope")})[0] is None and "找不到" in server.private_dir_for(None, None, {"privateAudio": str(base / "nope")})[1])
 
     static_tests(check)
+    real_progress_tests(check)
     hardening(check)
     phone_merge(check)
     sync_tests(check)

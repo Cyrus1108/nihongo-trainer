@@ -115,6 +115,20 @@ def main_checkout(root: Path) -> Path:
     return root
 
 
+def same_folder(a, b) -> bool:
+    """两个路径是不是同一个文件夹。两边都在时按文件系统认（大小写、斜杠方向、末尾的斜杠、目录联接、符号链接都认得出）；
+    有一边不在时比解析过的绝对路径（不分大小写）。"""
+    try:
+        if os.path.isdir(a) and os.path.isdir(b):
+            return os.path.samefile(a, b)
+    except OSError:
+        pass
+    try:
+        return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
+    except (OSError, ValueError):
+        return False
+
+
 def static_rel(raw: str):
     """静态文件的请求路径（原样的 self.path）→ ("app" 或 "sample", 文件夹里的相对路径)；不该去找的回 None。
     只看字符串，不碰文件系统：先百分号解码一次（文件名带空格、中文时浏览器发的是 %E6%B5%B7.webp），
@@ -2002,6 +2016,15 @@ def main():
     args = ap.parse_args()
 
     data = args.data or os.environ.get("NIHONGO_DATA")
+    if data:
+        # 用了 --data 就是测试进度（testMode）：页面自检会往里面追加一整天的假作答，而且不备份。指到真的进度文件夹就不启动，
+        # 什么都不做（不开端口、不建文件、不备份、不同步）。只拦这一种：拿真记录的副本走查是常事，不按里面有什么来判断
+        real = main_checkout(ROOT) / "progress"
+        if same_folder(data, real):
+            how = "--data" if args.data else "环境变量 NIHONGO_DATA"
+            print(f"不启动      {how} 指的是真的进度文件夹（{real}）。用了 {how} 就是测试进度：页面自检会往里面追加一整天的假作答，而且不备份。"
+                  f"要用真的进度，什么都不带直接启动；要测试，换一个新建的空文件夹。", flush=True)
+            return 2
     progress = Path(data).resolve() if data else main_checkout(ROOT) / "progress"
     cfg_errors = []
     cfg = read_config(cfg_errors)
