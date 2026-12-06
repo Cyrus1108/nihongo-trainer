@@ -5963,7 +5963,7 @@ async function selfTest() {
     // 专注范围（&focus）：范围和长度现找。候选知识点（种子题的、今天课表里新题的、带没摸过底的词的）配上 LEN_OPTS 的每个长度，
     // 用开始时同一个函数（focusPlanFor）先算这一组会出什么：取第一组三类题（普通、加练、摸底）都有、且至少一道本来在今天课表里的；
     // 同时有「本来在课表里的新题」和「超出课表的新题」的优先。不写死哪一课、哪个题、几题。
-    // 走完自选练习 -> 专注范围 -> 选范围 -> 选长度 -> 做完，核对每类记录标记、今天课表的四条（fp-day-kept）和半程课表回退。
+    // 走完自选练习 -> 专注范围 -> 选内容 -> 选长度 -> 做完，核对每类记录标记、今天课表的四条（fp-day-kept）和半程课表回退。
     if (focusOn()) {
       const keep = {log, pickRecs, extra, dayMin, summaryFired, answeredThisVisit, mode, group, sel: {...sel}, focusSel: normFocusSel(focusSel), lastFocusRun,
         lsCustom: localStorage.getItem('customSel'), lsFocus: localStorage.getItem('focusSel')};
