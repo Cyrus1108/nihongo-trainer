@@ -2267,7 +2267,7 @@ function pracOf(t) {   // 这一页能练几题；练不了时为什么
   const done = ids.filter(id => state.has(id));
   if (!done.length) return {n: 0, why: '这里的题你还没做过'};
   if (done.every(id => state.get(id).due <= today)) return {n: 0, why: '做过的题今天都要复习，在今天的课表里'};
-  return {n: 0, why: '做过的题今天都练过了'};
+  return {n: 0, why: '做过的题今天到期或练过了'};   // 有的到期、有的练过、有的听力题现在听不了：不说成「都练过了」
 }
 function startPractice() {
   const t = learnTop(), p = pracOf(t);
@@ -2458,12 +2458,15 @@ function renderHome() {
   // 自选练习、地图、摸底、加练
   const open = customOpen();
   eCustom.disabled = !open;
-  if (!accepts.has('drill') || (focusOn() && Core.placeOn(cfg.engine) && !accepts.has('place'))) { $('eCustomA').textContent = '要先重启服务'; $('eCustomB').textContent = ''; }
-  else if (!focusOn() && !drillOpen()) { $('eCustomA').textContent = '今天的课表做完后可以练'; $('eCustomB').textContent = ''; }
+  // 「要先重启服务」只在真的进不去时写：按钮亮着、点得进去的时候不叫他去重启
+  if (!open && (!accepts.has('drill') || (focusOn() && Core.placeOn(cfg.engine) && !accepts.has('place')))) { $('eCustomA').textContent = '要先重启服务'; $('eCustomB').textContent = ''; }
+  else if (!open && !focusOn() && !drillOpen()) { $('eCustomA').textContent = '今天的课表做完后可以练'; $('eCustomB').textContent = ''; }
   else if (!open) { $('eCustomA').textContent = focusOn() ? '今天没有能练的题' : (state.size ? '学过的题今天都到期了，先做今天的课表' : '还没有学过的题'); $('eCustomB').textContent = ''; }   // 今天到期还没做的题留给课表
   else {
     fixSel();
-    $('eCustomA').textContent = selSaved ? `上次 ${selText()}` : selText();
+    // 课表做到一半、开着专注范围：点进去临时选中的是专注范围（openCustom），这里就写专注范围，不写「上次」存的那个
+    const tmpFocus = focusOn() && !drillOpen() && sel.scope !== 'focus' && focusScopeReady();
+    $('eCustomA').textContent = tmpFocus ? selText({...sel, scope: 'focus'}) : selSaved ? `上次 ${selText()}` : selText();
     if (focusOn() && !drillOpen()) $('eCustomB').textContent = `专注范围 ${focusAllCount()} 题`;
     else $('eCustomB').textContent = scopeKeys().map(k => `${SCOPES[k].name} ${k === 'focus' ? focusAllCount() : scopePool(k).total} 题`).join(' · ');
   }
@@ -2739,7 +2742,7 @@ function stepDesc(key, o) {
   if (key === 'scope') {
     if (o.v === 'focus') return [o.desc, focusAllCount() ? `${focusAllCount()} 题` : '今天没有能练的题'];
     if (focusOn() && !drillOpen()) return [o.desc, '今天的课表做完后可以练'];
-    return [o.desc, scopePool(o.v).total ? `${scopePool(o.v).total} 题` : '还没有学过的题'];
+    return [o.desc, scopePool(o.v).total ? `${scopePool(o.v).total} 题` : state.size ? '这个范围现在没有题' : '还没有学过的题'];   // 学过别的题、只是这个范围里没有：不说「还没有学过」
   }
   if (key === 'skill') return [o.desc, poolOf(sel.scope, o.v) ? `${poolOf(sel.scope, o.v)} 题` : '这个范围里没有学过的题'];
   const s = {...sel, len: o.v};   // 卡片上写的和选中后左下角写的是同一句；题不够时两处都改说实际有几题
@@ -3482,6 +3485,19 @@ async function selfTest() {
         if (!wrongTyped) {
           wrongTyped = true; inBox.value = 'まちがい'; inForm.requestSubmit();
           if (qWhy.hidden || !inBox.classList.contains('no')) throw new Error('输入题答错后的显示不对');
+          if (!f1b.flag && !flagBtn.hidden) {   // 1b 第 5 条：标「这题有问题」时服务一直不回：10 秒以后算没记上，按钮回来，提示照原话
+            f1b.flag = true;
+            const real = window.fetch;
+            let asked = 0;
+            window.fetch = (u, o) => (String(u).includes('/api/flag') ? (asked++, new Promise(() => {})) : real(u, o));
+            try {
+              click(flagBtn); await tick(20);
+              click(document.querySelector('[data-flag="unclear"]')); await tick(SAVE_WAIT + 300);
+              const said = !alertEl.hidden ? alertText.textContent : '';
+              ck1b('flag-timeout', asked === 1 && said.includes('这题的标记没记上') && !flagBtn.hidden && flagDone.hidden && !flagged.has(flagKey(it.id)),
+                `请求 ${asked} 次，提示「${said}」，按钮回来=${!flagBtn.hidden}`);
+            } finally { window.fetch = real; showAlert(''); }
+          }
           layPost(it);   // 这一支提前 return，答完的知识点卡在这里查
           if (!prevKeyDone.readonly && mode === 'day' && prevRec) await checkReadonlyKey();
           else inForm.requestSubmit();
@@ -3533,19 +3549,6 @@ async function selfTest() {
         const n0 = log.length, evs = [{altKey: true}, {ctrlKey: true}, {metaKey: true}].map(o => pressKey('Enter', o));
         ck1a('mod-enter', locked && !!cur && cur.item.id === it.id && !nextBtn.hidden && log.length === n0 && evs.every(e => e.defaultPrevented), `cur=${cur && cur.item.id}/${it.id} locked=${locked} dp=${evs.map(e => +e.defaultPrevented).join('')}`);
         f1a.modEnter = true;
-        if (!f1b.flag && !flagBtn.hidden) {   // 1b 第 5 条：标「这题有问题」时服务一直不回：10 秒以后算没记上，按钮回来，提示照原话
-          f1b.flag = true;
-          const real = window.fetch;
-          let asked = 0;
-          window.fetch = (u, o) => (String(u).includes('/api/flag') ? (asked++, new Promise(() => {})) : real(u, o));
-          try {
-            click(flagBtn); await tick(20);
-            click(document.querySelector('[data-flag="unclear"]')); await tick(SAVE_WAIT + 300);
-            const said = !alertEl.hidden ? alertText.textContent : '';
-            ck1b('flag-timeout', asked === 1 && said.includes('这题的标记没记上') && !flagBtn.hidden && flagDone.hidden && !flagged.has(flagKey(it.id)),
-              `请求 ${asked} 次，提示「${said}」，按钮回来=${!flagBtn.hidden}`);
-          } finally { window.fetch = real; showAlert(''); }
-        }
       }
       if (prevChecked && !prevKeyDone.pend && mode === 'day' && autoAdv && prevRec && !vPrev.hidden && cur && cur.item.skill !== 'listening') {
         prevKeyDone.pend = true;
@@ -3602,7 +3605,7 @@ async function selfTest() {
     // 2026-12-06 代码审查 1b 的几项：结果另外记在 out.fix1b（每一项也照常进 fails）
     const fix1b = out.fix1b = {};
     const ck1b = (name, ok, got) => { fix1b[name] = {ok: !!ok, got: String(got === undefined ? '' : got).slice(0, 300)}; ck(name, ok, got); };
-    const f1b = {render: false, flag: false};
+    const f1b = {render: false, flag: false, halfText: false};
     {   // 第 2 条：现在的题库一道都不滤掉；写坏的几种都滤掉，出处不是字符串时题号那一格不写 undefined
       const ids = new Set(content.points.map(p => p.id)), base = content.items.find(i => i.skill === 'listening' && i.type === 'choice') || content.items[0];
       const bad = {skill: {...base, skill: 'xx'}, mode: {...base, mode: 'xx'}, type: {...base, type: 'xx', options: base.options}, audio: {...base, skill: 'listening', audio: undefined}, script: {...base, skill: 'listening', script: 7}};
@@ -4230,6 +4233,14 @@ async function selfTest() {
       await toHome(back);
       await checkStreak();
       ck('half-home', dayState() === 'half' && goTxt.textContent === '继续' && tCard.textContent.includes('做到一半') && eDrill.hidden && (focusOn() ? !eCustom.disabled : eCustom.disabled) && dayNow() === before, goTxt.textContent);
+      if (focusOn() && focusScopeReady()) {   // 1b 第 8 条甲：课表做到一半、上次存的是弱项：那一格写点进去真正会进的专注范围，不写「上次 弱项…」
+        const keepSel = {...sel}, keepSaved = selSaved;
+        sel.scope = 'weak'; selSaved = true; renderHome();
+        const a = $('eCustomA').textContent, want = selText({...sel, scope: 'focus'});
+        sel = keepSel; selSaved = keepSaved; renderHome();
+        ck1b('custom-half-text', a === want && !a.startsWith('上次'), `写的「${a}」，该是「${want}」`);
+        f1b.halfText = true;
+      } else f1b.halfText = true;
       {   // 做到一半时的数：复习和新题分开写（没有题的那一类不写），各还剩几题；底下一条整份的进度
         const isRv = p => p.key === 'review' || p.key === 'rescue';
         const rv = daySess.phases.filter(isRv), nw = daySess.phases.filter(p => !isRv(p));
@@ -4893,6 +4904,21 @@ async function selfTest() {
     {
       const day0 = dayNow();
       ck('custom-open', !eCustom.disabled, $('eCustomA').textContent);
+      {   // 1b 第 8 条乙：服务认得 drill、不认得 place，专注和摸底都开着：按钮亮着（今天的份做完了，加练进得去）时不写「要先重启服务」
+        const hadPlace = accepts.has('place');
+        if (focusOn() && Core.placeOn(cfg.engine)) {
+          accepts.delete('place'); renderHome();
+          const a = $('eCustomA').textContent, en = !eCustom.disabled;
+          if (hadPlace) accepts.add('place'); renderHome();
+          ck1b('custom-restart-text', en ? a !== '要先重启服务' : a === '要先重启服务', `按钮亮着=${en}，写的「${a}」`);
+        } else ck1b('custom-restart-text', true, '专注或摸底没开，不测');
+        // 丙：学过别的题、只是这个范围里没有题：自选第一步那张卡写「这个范围现在没有题」
+        const realPool = scopePool;
+        scopePool = k => (k === 'weak' ? {total: 0, ids: new Set()} : realPool(k));
+        let d;
+        try { d = stepDesc('scope', {v: 'weak', desc: ''})[1]; } finally { scopePool = realPool; }
+        ck1b('custom-empty-scope', state.size > 0 && d === '这个范围现在没有题', `学过 ${state.size} 题，写的「${d}」`);
+      }
       click(eCustom);
       if (!RM) {   // 换屏那 160 毫秒（选范围那一屏还没露出来）：数字键不选、回车不往下走
         f1a.stepsGap = true;
@@ -4977,7 +5003,7 @@ async function selfTest() {
       out.focus.dayKept = dayNow() === day0 && dayState() === 'done';
       // 刚练完：再进这个词的页，按钮灰着，写着今天练过了
       openPage({kind: 'w', id: w}); await tick(OUT_MS + 60);
-      out.focus.after = go.disabled && goTxt.textContent === '练这 0 题' && goWhy.textContent === '做过的题今天都练过了';
+      out.focus.after = go.disabled && goTxt.textContent === '练这 0 题' && goWhy.textContent === '做过的题今天到期或练过了';
       // 没做过的词：按钮灰着，写着还没做过
       const fresh = [...wordsOf().keys()].find(k => wordsOf().get(k).every(i => !state.has(i.id)));
       if (fresh) { openPage({kind: 'w', id: fresh}); await tick(20); out.focus.fresh = go.disabled && goWhy.textContent === '这里的题你还没做过'; }
