@@ -2693,6 +2693,66 @@ def file_rt_tests(check):
         tmp.cleanup()
 
 
+def deep_pull_tests(check):
+    """第 4 批第 12 条（C1-sync-8）：后端有一行 rec 嵌套六千层（这台机器的 json.loads 五千层就抛 RecursionError，一千一百层还解得开）。
+    拉的时候先查深度：那一行跳过、算「校验不收」，这张表照旧往下拉别的行，游标走过它，下一轮不再卡在它上面。
+    假后端的 json.dumps 也编不出这么深的东西：那一行存一个记号，回应时把记号换成六千层的原文。服务在子进程里跑。"""
+    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from fake_supabase import FakeSupabase
+    EMAIL, PASSWORD = "deep.pull@example.com", "fake-PASS-deep-pull-1"
+    fake = FakeSupabase()
+    uid = fake.add_user(EMAIL, PASSWORD)
+    tmp = tempfile.TemporaryDirectory()
+    s = None
+    H = fake.httpd.RequestHandlerClass   # 只是这个假后端自己的子类，改它不影响别的测试
+    real_reply = H.reply
+    MARK = "@@deep-nest@@"
+    DEEP = ('{"a":' * 6000 + "{}" + "}" * 6000).encode("utf-8")
+
+    def reply(self, code, obj=None, extra=None):
+        body = None if obj is None else json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        if body is None or MARK.encode() not in body:
+            return real_reply(self, code, obj, extra)
+        body = body.replace(json.dumps(MARK).encode(), DEEP)
+        self.drain(code)
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    H.reply = reply
+    try:
+        d = Path(tmp.name)
+        (d / "sync.json").write_text(json.dumps({"url": fake.url, "key": fake.key}), encoding="utf-8")
+        s = Svc(d)
+        s.login(EMAIL, PASSWORD)
+        today = time.strftime("%Y-%m-%d")
+        rec = lambda item, dt: {"t": now_ms() - dt, "d": today, "item": item, "ok": True, "ans": "phone", "ms": 800}
+        deep = rec("deep", 3000)
+        deep["x"] = MARK
+        past = _dt.now(_tz.utc) - _td(minutes=10)   # 早就到了的行：游标能走过它们
+        fake.insert("sync_reviews", uid, [rec("dp-1", 4000), deep, rec("dp-2", 2000)], arrived=past)
+        st1 = s.now()
+        items1 = [json.loads(x)["item"] for x in s.lines()]
+        cur1 = (json.loads((d / "sync.json").read_text(encoding="utf-8")).get("cursor") or {}).get("reviews", {}).get("pull")
+        fake.insert("sync_reviews", uid, [rec("dp-3", 1000)], arrived=past)
+        st2 = s.now()
+        items2 = [json.loads(x)["item"] for x in s.lines()]
+        check(f"后端有一行嵌套六千层：这一轮不出错（{st1['error']}），那一行算校验不收（badPull {st1['badPull']}），前后两行都拉下来，"
+              f"游标走过它（{cur1}）；下一轮新来的照常拉（{st2['error']}，{items2}）",
+              st1["error"] is None and st1["badPull"] == 1 and sorted(items1) == ["dp-1", "dp-2"] and cur1 == 3
+              and st2["error"] is None and st2["badPull"] == 0 and sorted(items2) == ["dp-1", "dp-2", "dp-3"])
+    finally:
+        H.reply = real_reply
+        if s:
+            s.stop()
+        fake.stop()
+        tmp.cleanup()
+
+
 def plan_of(root, state, use_full=False):
     """用页面同一套核心函数算今天的课表：Core.tidyLog 整理记录，按「给今天挑题的那一份」（或全部）排 buildPlan。"""
     sf = root / f"state-{time.time_ns()}.json"
@@ -3074,6 +3134,7 @@ def main():
     slow_mirror_tests(check)
     publish_b4_tests(check)
     file_rt_tests(check)
+    deep_pull_tests(check)
 
     bad = [n for n, ok in checks if not ok]
     print(f"\n{len(checks) - len(bad)}/{len(checks)} 通过")

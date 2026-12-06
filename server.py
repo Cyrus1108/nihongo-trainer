@@ -1854,15 +1854,7 @@ class Sync:
         """拉后端序号大于游标的行：一直翻到空页，收齐再一次追加。真的加进本机的、校验不收的条数记在 n 里。"""
         after, rows, server_now = c["pull"], [], None
         for _ in range(SYNC_PAGES_MAX):
-            code, raw, hdrs = self.rest(cfg, "GET", f"/rest/v1/{table}?select=seq,rec,arrived&seq=gt.{after}&order=seq.asc&limit={SYNC_PAGE}")
-            if not 200 <= code < 300:
-                raise self.failed(code, raw, "拉不下来")
-            try:
-                page = json.loads(raw.decode("utf-8"))
-                if not isinstance(page, list):
-                    raise ValueError
-            except ValueError:
-                raise SyncError("reject", "拉不下来：后端回的不是一列记录") from None
+            page, hdrs = self.pull_page(cfg, table, after, SYNC_PAGE)
             server_now = parse_time(hdrs.get("Date")) or server_now
             if not page:
                 break
@@ -1892,6 +1884,48 @@ class Sync:
         if settled:
             c["pull"] = max(c["pull"], max(settled))
         self.save(cfg)
+
+    def pull_page(self, cfg, table, after, limit):
+        """拉序号大于 after 的最多 limit 行。返回 (行, 回应头)。
+        后端回的正文先数嵌套（json_depth）：有一行嵌套太深，json 模块会抛 RecursionError，这张表就一直拉不下来。
+        太深时把这一页对半分开再拉，直到那一行单独一页；那一行只拉序号和到达时间，rec 记成 None（算「校验不收」，游标照样走过它）。"""
+        code, raw, hdrs = self.rest(cfg, "GET", f"/rest/v1/{table}?select=seq,rec,arrived&seq=gt.{after}&order=seq.asc&limit={limit}")
+        if not 200 <= code < 300:
+            raise self.failed(code, raw, "拉不下来")
+        try:
+            page = parse_body(raw)
+            if not isinstance(page, list):
+                raise ValueError
+            return page, hdrs
+        except RecursionError:   # 保险：json_depth 漏数了
+            pass
+        except ValueError:
+            try:
+                deep = json_depth(raw.decode("utf-8")) > MAX_DEPTH
+            except ValueError:
+                deep = False
+            if not deep:
+                raise SyncError("reject", "拉不下来：后端回的不是一列记录") from None
+        if limit > 1:   # 对半分：前一半拉完，后一半从前一半最后一行接着拉
+            first, hdrs = self.pull_page(cfg, table, after, limit // 2)
+            if len(first) < limit // 2:
+                return first, hdrs
+            last = first[-1].get("seq") if isinstance(first[-1], dict) else None
+            if not isinstance(last, int) or isinstance(last, bool) or last <= after:
+                raise SyncError("reject", "拉不下来：后端给的序号不是从小到大")
+            rest, hdrs = self.pull_page(cfg, table, last, limit - limit // 2)
+            return first + rest, hdrs
+        code, raw, hdrs = self.rest(cfg, "GET", f"/rest/v1/{table}?select=seq,arrived&seq=gt.{after}&order=seq.asc&limit=1")
+        if not 200 <= code < 300:
+            raise self.failed(code, raw, "拉不下来")
+        try:
+            one = parse_body(raw)
+            if not (isinstance(one, list) and len(one) == 1 and isinstance(one[0], dict)):
+                raise ValueError
+        except (ValueError, RecursionError):
+            raise SyncError("reject", "拉不下来：后端回的不是一列记录") from None
+        self.say(f"后端第 {one[0].get('seq')} 行（{table}）嵌套太深，不收，接着往下拉")
+        return [{"seq": one[0].get("seq"), "rec": None, "arrived": one[0].get("arrived")}], hdrs
 
     # ---- 登录 ----
     def login(self, email, password):
