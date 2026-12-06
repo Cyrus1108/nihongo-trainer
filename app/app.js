@@ -1725,7 +1725,7 @@ flagChoices.forEach(b => b.addEventListener('click', async () => {
   const it = cur.item, rec = {t: Date.now(), d: today, item: it.id, kind: b.dataset.flag, ans: cur.given || ''};
   flagChoices.forEach(x => { x.hidden = true; });
   try {
-    const r = await fetch('/api/flag', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(rec)});
+    const r = await postJson('/api/flag', rec);   // 和存作答一样最多等 10 秒，服务卡住不回也会说没记上
     if (!r.ok) throw new Error(String(r.status));
     flagged.add(flagKey(it.id));
     if (cur && cur.item === it) flagDone.hidden = false;
@@ -3526,6 +3526,19 @@ async function selfTest() {
         const n0 = log.length, evs = [{altKey: true}, {ctrlKey: true}, {metaKey: true}].map(o => pressKey('Enter', o));
         ck1a('mod-enter', locked && !!cur && cur.item.id === it.id && !nextBtn.hidden && log.length === n0 && evs.every(e => e.defaultPrevented), `cur=${cur && cur.item.id}/${it.id} locked=${locked} dp=${evs.map(e => +e.defaultPrevented).join('')}`);
         f1a.modEnter = true;
+        if (!f1b.flag && !flagBtn.hidden) {   // 1b 第 5 条：标「这题有问题」时服务一直不回：10 秒以后算没记上，按钮回来，提示照原话
+          f1b.flag = true;
+          const real = window.fetch;
+          let asked = 0;
+          window.fetch = (u, o) => (String(u).includes('/api/flag') ? (asked++, new Promise(() => {})) : real(u, o));
+          try {
+            click(flagBtn); await tick(20);
+            click(document.querySelector('[data-flag="unclear"]')); await tick(SAVE_WAIT + 300);
+            const said = !alertEl.hidden ? alertText.textContent : '';
+            ck1b('flag-timeout', asked === 1 && said.includes('这题的标记没记上') && !flagBtn.hidden && flagDone.hidden && !flagged.has(flagKey(it.id)),
+              `请求 ${asked} 次，提示「${said}」，按钮回来=${!flagBtn.hidden}`);
+          } finally { window.fetch = real; showAlert(''); }
+        }
       }
       if (prevChecked && !prevKeyDone.pend && mode === 'day' && autoAdv && prevRec && !vPrev.hidden && cur && cur.item.skill !== 'listening') {
         prevKeyDone.pend = true;
@@ -3582,7 +3595,7 @@ async function selfTest() {
     // 2026-12-06 代码审查 1b 的几项：结果另外记在 out.fix1b（每一项也照常进 fails）
     const fix1b = out.fix1b = {};
     const ck1b = (name, ok, got) => { fix1b[name] = {ok: !!ok, got: String(got === undefined ? '' : got).slice(0, 300)}; ck(name, ok, got); };
-    const f1b = {render: false};
+    const f1b = {render: false, flag: false};
     {   // 第 2 条：现在的题库一道都不滤掉；写坏的几种都滤掉，出处不是字符串时题号那一格不写 undefined
       const ids = new Set(content.points.map(p => p.id)), base = content.items.find(i => i.skill === 'listening' && i.type === 'choice') || content.items[0];
       const bad = {skill: {...base, skill: 'xx'}, mode: {...base, mode: 'xx'}, type: {...base, type: 'xx', options: base.options}, audio: {...base, skill: 'listening', audio: undefined}, script: {...base, skill: 'listening', script: 7}};
