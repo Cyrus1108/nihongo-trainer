@@ -73,6 +73,7 @@ MERGE_RECS = 20000           # /api/merge 一次最多几条
 BACKUP_FOLDER = "日语训练台备份"
 KEEP_BACKUPS = 14
 MIRROR_RETRY = 60            # 网盘那份没放成时，至少隔这么多秒再试
+MIRROR_SLOW = 10             # 网盘那份复制了这么多秒还没完，页面顶上（errors）也说一句
 BACKUP_RETRY = 600           # 本机那份备份临时失败（文件被占着）时，隔这么多秒再试
 COUNTS = ("plays", "slow", "drill", "place", "dk")   # 听力题：答题前播放了几次、其中慢速几次；drill 是 1 表示这条是加练，place 是 1 表示这条是摸底，都不是正式课表里的；dk 是 1 表示点了「不知道」
 
@@ -479,6 +480,11 @@ def copy_synced(src: Path, dst: Path) -> None:
         os.fsync(b.fileno())
 
 
+def mirror_copy(src: Path, dst: Path) -> None:
+    """往网盘文件夹放一份（后台线程里跑；网盘卡住时会很久）。单独一个函数，测试拿慢的换掉它。"""
+    copy_synced(src, dst)
+
+
 def continues(src: Path, old: Path) -> bool:
     """进度记录只追加，所以现在的文件应该以旧备份的内容开头。"""
     if src.stat().st_size < old.stat().st_size:
@@ -500,6 +506,8 @@ class Backup:
         self.progress, self.dest, self.day = progress, dest, None
         self.mirror = mirror if dest else None
         self.mirror_due, self.mirror_tried = False, 0.0
+        self.mlock = threading.Lock()   # 管网盘那份的几个字段（后台复制线程也改它们）
+        self.mirror_thread, self.mirror_started, self.mirror_gen = None, 0.0, 0
         self.retry_at = 0.0   # 上次临时失败以后，单调时钟到这里之前不再试
         self.status = {"dir": str(dest) if dest else None, "last": None, "error": None,
                        "mirror": str(self.mirror) if self.mirror else None, "mirrorLast": None, "mirrorError": None}
@@ -522,24 +530,69 @@ class Backup:
             try:
                 self.status["error"] = self.run(today)
                 self.day = today   # 做成了（或者照规矩不做）才算今天看过；临时失败（文件被占着）隔一段再试
-                self.mirror_due, self.mirror_tried = self.mirror is not None, 0.0
+                with self.mlock:
+                    self.mirror_due, self.mirror_tried = self.mirror is not None, 0.0
+                    self.mirror_gen += 1
             except Exception as e:   # 备份坏了也要让答题继续
                 self.retry_at = time.monotonic() + BACKUP_RETRY
                 self.status["error"] = f"进度备份失败：{e}。{BACKUP_RETRY // 60} 分钟后再试"
-        if self.mirror_due and (not self.mirror_tried or time.monotonic() - self.mirror_tried >= MIRROR_RETRY):
+        with self.mlock:
+            if not self.mirror_due or self.mirror_thread is not None:   # 同一时间只有一个复制线程
+                return
+            if self.mirror_tried and time.monotonic() - self.mirror_tried < MIRROR_RETRY:
+                return
             self.mirror_tried = time.monotonic()
-            try:
-                self.status["mirrorError"] = self.run_mirror()
-            except Exception as e:
-                self.status["mirrorError"] = f"网盘里的备份没更新：{e}。本机的备份正常。"
-            self.mirror_due = self.status["mirrorError"] is not None
+            snaps = self.snapshots()
+            if not snaps:
+                self.status["mirrorError"], self.mirror_due = None, False
+                return
+            # 网盘那份在后台线程里复制（复制的是本机已经做好的那一份），不在 LOCK 里：网盘卡住时存作答、读状态都不用等它
+            t = threading.Thread(target=self._mirror_job, args=(snaps[-1], self.day, self.mirror_gen), name="网盘备份", daemon=True)
+            self.mirror_thread, self.mirror_started = t, time.monotonic()
+        t.start()
 
-    def run_mirror(self):
-        """把本机最新的一份备份再放一份到网盘文件夹。返回出错说明，成功返回 None。"""
-        snaps = self.snapshots()
-        if not snaps:
-            return None
-        newest = snaps[-1]
+    def _mirror_job(self, newest: Path, day, gen):
+        try:
+            err = self.run_mirror(newest, day)
+        except Exception as e:
+            err = f"网盘里的备份没更新：{e}。本机的备份正常。"
+        with self.mlock:
+            self.status["mirrorError"] = err
+            if gen == self.mirror_gen:   # 复制的时候过了一天、又要放新的一份：那一份还要放，不清掉
+                self.mirror_due = err is not None
+            self.mirror_thread = None
+
+    def mirror_busy(self):
+        """网盘那份正在复制时给页面的一句话，没在复制是 None。"""
+        with self.mlock:
+            if self.mirror_thread is None:
+                return None, 0
+            took = int(time.monotonic() - self.mirror_started)
+        return f"网盘那份正在复制（已经 {took} 秒）", took
+
+    def view(self) -> dict:
+        """给页面的样子：status 加上网盘那份是不是正在复制。"""
+        with self.mlock:
+            out = dict(self.status)
+        out["mirrorBusy"] = self.mirror_busy()[0]
+        return out
+
+    def wait_mirror(self, timeout=30.0) -> bool:
+        """等网盘那份复制完（测试用）。返回是不是等到了。"""
+        with self.mlock:
+            t = self.mirror_thread
+        if t is not None:
+            t.join(timeout)
+        return not (t is not None and t.is_alive())
+
+    def run_mirror(self, newest: Path = None, day=None):
+        """把本机最新的一份备份（newest）再放一份到网盘文件夹。返回出错说明，成功返回 None。在后台线程里跑。"""
+        if newest is None:
+            snaps = self.snapshots()
+            if not snaps:
+                return None
+            newest = snaps[-1]
+        day = day or self.day
         if not self.mirror.parent.is_dir():   # 只建最后一层文件夹，上一层不在就当网盘没开
             return f"网盘里的备份没更新，找不到 {self.mirror.parent}，网盘可能没打开。本机的备份正常，网盘打开后会自动补上。"
         self.mirror.mkdir(exist_ok=True)
@@ -550,10 +603,11 @@ class Backup:
             return f"网盘里的 {newest.name} 比本机的长，没有覆盖。请检查 {self.mirror}。"
         if have != size or file_hash(target) != file_hash(newest):   # 一样长不等于一样，比内容
             tmp = self.mirror / (newest.name + ".tmp")
-            shutil.copyfile(newest, tmp)
+            mirror_copy(newest, tmp)
             os.replace(tmp, target)
-        self.status["mirrorLast"] = newest.name[8:18]
-        for old in self.listing(self.mirror, self.day)[:-KEEP_BACKUPS]:
+        with self.mlock:
+            self.status["mirrorLast"] = newest.name[8:18]
+        for old in self.listing(self.mirror, day)[:-KEEP_BACKUPS]:
             try:
                 old.unlink()
             except OSError:
@@ -635,9 +689,12 @@ def load_state(progress: Path, test_mode: bool = False, backup=None, private=Non
     flags, fbad = read_records(progress / FLAG_NAME, read_flag)
     if fbad:
         errors.append(f"「这题有问题」的记录里有 {fbad} 行读不了，已跳过")
+    busy, took = backup.mirror_busy() if backup else (None, 0)
+    if busy and took >= MIRROR_SLOW:   # 网盘那份复制了好一阵还没完（网盘卡住了）：页面顶上也说一句。答题照常
+        errors.append(f"{busy}，网盘可能卡住了。本机的备份正常，答题照常存")
     # testMode：进度文件夹是手动指定的（测试用），页面的自动自检只在这种时候才允许运行
     return {"config": config, "packs": packs, "log": log, "errors": errors, "progressDir": str(progress), "testMode": test_mode,
-            "backup": dict(backup.status) if backup else None, "flags": flags, "clips": clips,
+            "backup": backup.view() if backup else None, "flags": flags, "clips": clips,
             "accepts": list(COUNTS),   # 这个服务认得哪些可选字段：页面靠它知道服务是不是新的，旧服务会把不认得的字段丢掉
             "sync": sync.status() if sync else {"on": False}}   # 同步的情况。没有 sync.json 时只有 {"on": false}，页面就不显示那一行
 
@@ -2425,12 +2482,14 @@ def main():
     url = f"http://127.0.0.1:{httpd.server_address[1]}/"
     print(f"训练台地址  {url}", flush=True)
     print(f"进度记录在  {progress}", flush=True)
-    st = backup.status
+    st = backup.view()
     if st["error"]:
         print(f"备份有问题  {st['error']}", flush=True)
     elif st["dir"]:
         print(f"进度备份在  {st['dir']}" + (f"（最近一份 {st['last']}）" if st["last"] else "（还没有记录可备份）"), flush=True)
-    if st["mirrorError"]:
+    if st["mirrorBusy"]:
+        print(f"网盘备份    正在后台复制到 {st['mirror']}，不用等它", flush=True)
+    elif st["mirrorError"]:
         print(f"网盘备份    {st['mirrorError']}", flush=True)
     elif st["mirror"] and st["mirrorLast"]:
         print(f"网盘备份在  {st['mirror']}（最近一份 {st['mirrorLast']}）", flush=True)

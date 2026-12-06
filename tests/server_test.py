@@ -336,6 +336,7 @@ def hardening(check):
         (mirror / "reviews-2026-11-14.jsonl").write_bytes(b'{"a":9}\n')   # 一样长、内容不同
         again = server.Backup(prog, dest, mirror)
         again.ensure("2026-11-14")
+        again.wait_mirror()   # 第 4 批第 8 条起网盘那份在后台线程里放
         check("网盘里同名的那份一样长、内容不同：换成本机的", (mirror / "reviews-2026-11-14.jsonl").read_bytes() == b'{"a":1}\n' and again.status["mirrorError"] is None)
 
 
@@ -2449,6 +2450,180 @@ def review_dedupe_tests(check):
         tmp.cleanup()
 
 
+SLOW_MIRROR = '''# 测试用：网盘那份复制要睡 N 秒（网盘卡住）。新版换 server.mirror_copy；旧版没有它，就只把往网盘文件夹的 shutil.copyfile 换慢
+import os, shutil, sys, time
+sys.path.insert(0, {root!r})
+import server
+secs = float(os.environ.get("FAKE_MIRROR_SLEEP", "4"))
+mirror = {mirror!r}
+if hasattr(server, "mirror_copy"):
+    real = server.mirror_copy
+    def slow(a, b):
+        time.sleep(secs)
+        real(a, b)
+    server.mirror_copy = slow
+else:
+    real = shutil.copyfile
+    def slow(a, b, *k, **kw):
+        if str(b).startswith(mirror):
+            time.sleep(secs)
+        return real(a, b, *k, **kw)
+    server.shutil.copyfile = slow
+sys.argv += ["--backup", {backup!r}, "--mirror", mirror]
+sys.exit(server.main())
+'''
+
+
+def slow_mirror_tests(check):
+    """第 4 批第 8 条（RC-record-1）第二部分：网盘那份在后台线程里复制。网盘卡住（复制要睡几秒，证据那一遍是 30 秒）时，
+    存作答、读状态都不用等它；状态里写「网盘那份正在复制（已经 N 秒）」；复制完照样记下结果。"""
+    import os
+    secs = float(os.environ.get("FAKE_MIRROR_SLEEP", "4"))
+    tmp = tempfile.TemporaryDirectory()
+    a = None
+    try:
+        base = Path(tmp.name)
+        data, bk, mroot = base / "data", base / "bk", base / "drive"
+        data.mkdir(); mroot.mkdir()
+        mirror = mroot / "m"
+        (data / "reviews.jsonl").write_bytes(server.encode_line({"t": now_ms() - 86400000, "d": time.strftime("%Y-%m-%d", time.localtime(time.time() - 86400)),
+                                                                 "item": "before", "ok": True}))
+        wrapper = base / "slow_mirror.py"
+        wrapper.write_text(SLOW_MIRROR.format(root=str(ROOT), mirror=str(mirror), backup=str(bk)), encoding="utf-8")
+        t0 = time.time()
+        a = Svc(data, script=wrapper)
+        up = time.time() - t0
+        took, codes = [], []
+        for i in range(5):
+            t1 = time.time()
+            codes.append(a.req("POST", "/api/review", {"t": now_ms(), "d": time.strftime("%Y-%m-%d"), "item": f"slow-{i}", "ok": True}, timeout=60)[0])
+            took.append(time.time() - t1)
+        t1 = time.time()
+        st = a.state()
+        took_state = time.time() - t1
+        busy = st["backup"].get("mirrorBusy")
+        check(f"网盘卡住（复制要睡 {secs:.0f} 秒）：服务 {up:.1f} 秒就起来了；存 5 条作答最慢 {max(took):.2f} 秒、读状态 {took_state:.2f} 秒，都不等网盘；"
+              f"状态里写「{busy}」，本机备份已经做好",
+              up < min(secs, 10) and all(c == 200 for c in codes) and max(took) < 2 and took_state < 2 and busy and busy.startswith("网盘那份正在复制（已经")
+              and len(list(bk.glob("reviews-*.jsonl"))) == 1 and st["backup"]["error"] is None)
+        if secs >= MIRROR_SLOW_FOR_TEST:
+            wait_until(lambda: (time.time() - t0) > server.MIRROR_SLOW + 1, server.MIRROR_SLOW + 5)
+            errs = a.state()["errors"]
+            check(f"复制过了 {server.MIRROR_SLOW} 秒还没完：页面顶上（errors）也说一句（{[e for e in errs if '网盘' in e]}）",
+                  any(e.startswith("网盘那份正在复制（已经") and "网盘可能卡住了" in e for e in errs))
+        done = wait_until(lambda: not a.state()["backup"].get("mirrorBusy"), secs + 15)
+        st2 = a.state()
+        cloud = sorted(mirror.glob("reviews-*.jsonl"))
+        check("复制完：网盘里有那一份（内容是启动时做好的本机备份），mirrorLast 记下，没有出错，后来存的 5 条都在记录里",
+              done and len(cloud) == 1 and cloud[0].read_bytes() == sorted(bk.glob("reviews-*.jsonl"))[0].read_bytes()
+              and st2["backup"]["mirrorLast"] == st2["backup"]["last"] and st2["backup"]["mirrorError"] is None and len(a.lines()) == 6)
+    finally:
+        if a:
+            a.stop()
+        tmp.cleanup()
+
+
+MIRROR_SLOW_FOR_TEST = 12   # 网盘那份睡这么久以上，才查「过了 10 秒页面顶上也说」
+
+
+def publish_b4_tests(check):
+    """第 4 批第 9、10 条（C1-sync-4、C1-sync-5）：清单按后端存的样子量，超过上限一个请求都不发；
+    只读最新那一行发布记录；上传的等待时间跟着文件大小走；出错写明哪一步、等了多久。都在本进程里对着本机假后端。"""
+    import os
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from fake_supabase import FakeSupabase
+    EMAIL, PASSWORD = "publish.b4@example.com", "fake-PASS-publish-b4-1"
+    fake = FakeSupabase()
+    fake.add_user(EMAIL, PASSWORD)
+    tmp = tempfile.TemporaryDirectory()
+    sy = None
+    try:
+        base = Path(tmp.name)
+        prog = base / "prog"
+        prog.mkdir()
+        (prog / "sync.json").write_text(json.dumps({"url": fake.url, "key": fake.key}), encoding="utf-8")
+        sy = server.Sync(prog)
+        sy.login(EMAIL, PASSWORD)
+
+        # ---- 第 9 条：清单大小 ----
+        tiny = {"ア/い.txt": {"sha256": "ab" * 32, "size": 3}, "x\n.js": {"sha256": "cd" * 32, "size": 12}}
+        by_hand = ('{"files": {"ア/い.txt": {"sha256": "' + "ab" * 32 + '", "size": 3}, "x\\n.js": {"sha256": "' + "cd" * 32 + '", "size": 12}}}').encode("utf-8")
+        check(f"清单的大小照后端存的样子量（jsonb 转成文字：逗号、冒号后面一个空格，中日文按 UTF-8 不转义）：{server.manifest_bytes(tiny)} 字节和手写的一样",
+              server.manifest_bytes(tiny) == len(by_hand) and server.CONTENT_MANIFEST_MAX == 262144)
+        big = base / "big"
+        big.mkdir()
+        (big / "index.html").write_text("<!doctype html><title>x</title>", encoding="utf-8")
+        (big / "seed-log.json").write_text("[]", encoding="utf-8")
+        for i in range(900):
+            (big / f"{'长' * 60}-{i:04d}.txt").write_text(str(i), encoding="utf-8")
+        n = server.manifest_bytes(server.content_manifest(big)[0])
+        reqs = fake.count()
+        jb = sy.publish(big, 1)
+        check(f"清单超过上限（{n} 字节）：不发，说「清单 N 字节，超过后端的上限 262144」，后端一个请求都没收到，桶里一个文件都没多",
+              not jb["ok"] and f"清单 {n} 字节，超过后端的上限 262144" in jb["error"] and n > 262144 and fake.count() == reqs and not fake.uploads)
+
+        # ---- 第 10 条：只读最新一行；传文件的等待跟着大小走 ----
+        site = base / "site"
+        site.mkdir()
+        (site / "index.html").write_text("<!doctype html><title>a</title>", encoding="utf-8")
+        (site / "seed-log.json").write_text("[]", encoding="utf-8")
+        (site / "a.txt").write_text("one", encoding="utf-8")
+        j1 = sy.publish(site, 1)
+        (site / "b.txt").write_text("two", encoding="utf-8")
+        j2 = sy.publish(site, 1)
+        (site / "b.txt").unlink()   # 第 3 版回到只有 a：a 在第 1 版里有，第 2 版清单里也有
+        (site / "c.txt").write_text("three", encoding="utf-8")
+        before = len(fake.requests)
+        j3 = sy.publish(site, 1)
+        reads = [p for m, p in fake.requests[before:] if m == "GET" and p.startswith("/rest/v1/content_releases")]
+        check(f"读发布记录只读最新那一行（{reads}）；最新那一版里有的不再传，只传新的那个",
+              j1["ok"] and j2["ok"] and j3["ok"] and len(reads) == 1 and "order=seq.desc" in reads[0] and "limit=1" in reads[0]
+              and j3["uploaded"] == 1 and j3["release"]["seq"] == 3)
+        (site / "b.txt").write_text("two", encoding="utf-8")   # 第 2 版传过、最新一版（第 3 版）清单里没有：照传，后端回 409 Duplicate 认作已经有了
+        n_up = len(fake.uploads)
+        j4 = sy.publish(site, 1)
+        check("最新一版里没有、更早的版本传过的文件：照传，后端回 409 认作已经有了（had），不算出错，插第 4 版",
+              j4["ok"] and j4["had"] >= 1 and len(fake.uploads) == n_up and j4["release"]["seq"] == 4)
+        check(f"传文件最多等多久跟着大小走：空文件 {server.upload_wait(0):g} 秒、256KB {server.upload_wait(256 * 1024):g} 秒、"
+              f"1MB {server.upload_wait(1 << 20):g} 秒、10MB {server.upload_wait(10 << 20):g} 秒",
+              server.upload_wait(0) == 6 and server.upload_wait(256 * 1024) == 7 and server.upload_wait(1 << 20) == 10 and server.upload_wait(10 << 20) == 46)
+
+        real_open = server.Sync.open_url
+        slow_for = {}
+
+        def slow_open(opener, req, wait=server.SYNC_WAIT):
+            s = slow_for.get("s") if "/storage/" in req.full_url else None
+            if s:
+                time.sleep(s)
+            return real_open(opener, req, wait)
+        sy.open_url = slow_open
+        (site / "d.bin").write_bytes(os.urandom(1 << 20))   # 1MB：最多等 10 秒
+        slow_for["s"] = 7.5
+        t0 = time.time()
+        j5 = sy.publish(site, 1)
+        took5 = time.time() - t0
+        check(f"传 1MB 的文件、后端 7.5 秒才回：等得起（最多等 {server.upload_wait(1 << 20):g} 秒），发布成功（用了 {took5:.1f} 秒；原来一律等 5 秒就算连不上）",
+              j5["ok"] and j5["uploaded"] == 1, )
+        (site / "e.txt").write_text("five", encoding="utf-8")   # 很小：最多等 6 秒
+        slow_for["s"] = 9
+        j6 = sy.publish(site, 1)
+        check(f"传很小的文件、后端 9 秒还没回：不等了，出错写明哪一步、等了多久（{j6['error']}）",
+              not j6["ok"] and "传文件" in j6["error"] and "e.txt" in j6["error"] and "最多等 6 秒" in j6["error"])
+        wait_until(lambda: sy.inflight is None or not sy.inflight["t"].is_alive(), 15)
+        sy.open_url = real_open
+        fake.mode, fake.slow = "slow", 7.5
+        j7 = sy.publish(site, 1)
+        fake.mode = "ok"
+        check(f"读发布记录那一步后端一直不回：出错写明是读发布记录、等了多久（{j7['error']}）",
+              not j7["ok"] and "读发布记录" in j7["error"] and "6 秒" in j7["error"])
+        wait_until(lambda: sy.inflight is None or not sy.inflight["t"].is_alive(), 15)
+    finally:
+        if sy is not None and sy.lockfh is not None:
+            os.close(sy.lockfh)
+        fake.stop()
+        tmp.cleanup()
+
+
 def plan_of(root, state, use_full=False):
     """用页面同一套核心函数算今天的课表：Core.tidyLog 整理记录，按「给今天挑题的那一份」（或全部）排 buildPlan。"""
     sf = root / f"state-{time.time_ns()}.json"
@@ -2508,9 +2683,10 @@ def main():
             check("文件里刚好两行，日语没有变成转义", len(lines) == 2 and "買って" in lines[0])
 
             listen = {**good, "item": "lw-01", "ans": "图书馆"}
+            # 三条的时间各差 1 毫秒：第 4 批第 8 条起「时间|题目」相同的当成同一条重发，只写一行
             codes = [post("/api/review", {**listen, "plays": 3, "slow": 1})[0],
-                     post("/api/review", {**listen, "plays": "三次", "slow": -1})[0],
-                     post("/api/review", {**listen, "plays": True, "slow": 2.5})[0]]
+                     post("/api/review", {**listen, "t": listen["t"] + 1, "plays": "三次", "slow": -1})[0],
+                     post("/api/review", {**listen, "t": listen["t"] + 2, "plays": True, "slow": 2.5})[0]]
             recs = [json.loads(x) for x in (Path(tmp) / "reviews.jsonl").read_text(encoding="utf-8").splitlines()]
             check("听力的播放次数和慢速次数会记下", codes[0] == 200 and recs[2].get("plays") == 3 and recs[2].get("slow") == 1)
             check("加练的标记 drill 也收", server.clean_review({**listen, "drill": 1}).get("drill") == 1 and "drill" not in server.clean_review({**listen, "drill": "是"}))
@@ -2652,34 +2828,41 @@ def main():
         retry, server.MIRROR_RETRY = server.MIRROR_RETRY, 3600
         bk = server.Backup(prog, dest, mirror)
         bk.ensure("2026-11-13")
+        bk.wait_mirror()   # 第 4 批第 8 条起网盘那份在后台线程里放；这一段每次 ensure 以后都等它放完再看
         st = bk.status
         check("网盘没连上：本机照常备份，网盘那份报告出来，不新建上层文件夹",
               (dest / "reviews-2026-11-13.jsonl").exists() and st["error"] is None and bool(st["mirrorError"]) and st["mirrorLast"] is None and not drive.exists())
         drive.mkdir()
         bk.ensure("2026-11-13")
+        bk.wait_mirror()
         check("刚试过不会马上再试", not mirror.exists() and bool(bk.status["mirrorError"]))
         server.MIRROR_RETRY = 0
         bk.ensure("2026-11-13")
+        bk.wait_mirror()
         check("网盘连上后同一天内自动补上，提示消失", (mirror / "reviews-2026-11-13.jsonl").read_bytes() == b'{"a":1}\n'
               and bk.status["mirrorError"] is None and bk.status["mirrorLast"] == "2026-11-13" and not list(mirror.glob("*.tmp")))
         with log.open("ab") as fh:
             fh.write(b'{"a":2}\n')
         bk.ensure("2026-11-14")
+        bk.wait_mirror()
         check("第二天两边都有新的一份", (mirror / "reviews-2026-11-14.jsonl").read_bytes() == (dest / "reviews-2026-11-14.jsonl").read_bytes() == b'{"a":1}\n{"a":2}\n'
               and (mirror / "reviews-2026-11-13.jsonl").read_bytes() == b'{"a":1}\n')
         again = server.Backup(prog, dest, mirror)   # 相当于同一天重启服务
         with log.open("ab") as fh:
             fh.write(b'{"a":3}\n')
         again.ensure("2026-11-14")
+        again.wait_mirror()
         check("同一天重启：两边当天的那份都换成更长的", (mirror / "reviews-2026-11-14.jsonl").read_bytes() == log.read_bytes() == (dest / "reviews-2026-11-14.jsonl").read_bytes())
         (mirror / "reviews-2026-11-15.jsonl").write_bytes(log.read_bytes() + b'{"a":99}\n')
         bk.ensure("2026-11-15")
+        bk.wait_mirror()
         check("网盘上同名的那份更长：不覆盖并报告", bool(bk.status["mirrorError"]) and (mirror / "reviews-2026-11-15.jsonl").read_bytes().endswith(b'{"a":99}\n') and bk.status["error"] is None)
         (mirror / "reviews-2026-11-15.jsonl").unlink()
         for i in range(1, 21):
             (mirror / f"reviews-2026-10-{i:02d}.jsonl").write_bytes(b"")
         (mirror / "别的文件.txt").write_text("x", encoding="utf-8")
         bk.ensure("2026-11-16")
+        bk.wait_mirror()
         kept = sorted(f.name for f in mirror.iterdir() if server.BACKUP_NAME.match(f.name))
         check("网盘那边也只留最近 14 份，别的文件不碰", len(kept) == server.KEEP_BACKUPS and kept[-1] == "reviews-2026-11-16.jsonl" and (mirror / "别的文件.txt").exists()
               and bk.status["mirrorError"] is None)
@@ -2694,7 +2877,9 @@ def main():
         finally:
             p.kill(); p.wait()
         p = start(tmp, bdir, str(mdir))
+        settled = lambda st: not st["backup"]["mirrorBusy"] and (st["backup"]["mirrorLast"] or st["backup"]["mirrorError"])
         try:
+            wait_until(lambda: settled(json.loads(get("/api/state")[1])), 10)   # 网盘那份在后台放（第 4 批第 8 条），等它放完
             st = json.loads(get("/api/state")[1])
             local, cloud = sorted(Path(bdir).glob("reviews-*.jsonl")), sorted(mdir.glob("reviews-*.jsonl"))
             check("带网盘位置启动：两边各有一份，内容和进度记录一样", len(local) == 1 and len(cloud) == 1 and cloud[0].name == local[0].name
@@ -2703,6 +2888,7 @@ def main():
             p.kill(); p.wait()
         p = start(tmp, bdir, str(Path(mroot) / "没有这个盘" / "m"))
         try:
+            wait_until(lambda: settled(json.loads(get("/api/state")[1])), 10)
             st = json.loads(get("/api/state")[1])
             code = post("/api/review", {"t": 1794480000001, "d": "2026-11-12", "item": "te-02", "ok": False})[0]
             check("网盘位置连不上时启动：页面能拿到说明，本机备份没报错，答题照常能存", bool(st["backup"]["mirrorError"]) and st["backup"]["error"] is None and code == 200)
@@ -2816,6 +3002,7 @@ def main():
     clip_index_tests(check)
     folder_lock_tests(check)
     review_dedupe_tests(check)
+    slow_mirror_tests(check)
 
     bad = [n for n, ok in checks if not ok]
     print(f"\n{len(checks) - len(bad)}/{len(checks)} 通过")
