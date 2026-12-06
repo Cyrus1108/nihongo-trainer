@@ -3129,11 +3129,19 @@ async function boot() {
   nav('home', {instant: true});
   if (location.protocol === 'file:') return halt('请双击「启动.bat」打开', '直接打开这个文件读不到题库，也存不了进度。');
   let data, stateErr = '';
-  try {
-    const r = await fetch('/api/state');
-    if (!r.ok) { stateErr = await errorOf(r); if (!stateErr) throw new Error(String(r.status)); }
-    else data = await r.json();
-  } catch (e) { return halt('连不上本地服务', '请双击「启动.bat」重新打开。'); }
+  // 读得久（服务卡在别的事上，比如往网盘复制备份）：不放弃，15 秒以后在「正在读取」底下加一句，读到了照常往下走
+  const slowT = setTimeout(() => { if (!ready && bootMsg[0] === '正在读取') { bootMsg = ['正在读取', '还在读取进度。超过一分钟还是这样，就关掉重新打开。']; renderHome(); } }, 15000);
+  let r;
+  try { r = await fetch('/api/state'); }
+  catch (e) { clearTimeout(slowT); return halt('连不上本地服务', '请双击「启动.bat」重新打开。'); }
+  if (!r.ok) {
+    stateErr = await errorOf(r);
+    if (!stateErr) { clearTimeout(slowT); return halt('读不到进度', `本地服务回了 ${r.status}。关掉重新打开再试一次。`); }
+  } else {
+    try { data = await r.json(); }
+    catch (e) { clearTimeout(slowT); return halt('读不到进度', '读到的进度不完整。关掉重新打开再试一次。'); }
+  }
+  clearTimeout(slowT);
   if (stateErr) return halt('读不到进度', `服务说：${stateErr}。关掉黑色窗口，再双击「启动.bat」。`);
   cfg = data.config;
   const errs = (data.errors || []).concat(Core.validateContent(data.packs));
