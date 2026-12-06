@@ -1543,7 +1543,8 @@ function answer(given, dk = false) {
   const it = cur.item, ok = dk ? false : Core.checkAnswer(it, given);
   const before = it.points.map(pid => (stats.get(pid) ? stats.get(pid).level : 1));
   const cleared0 = sess.cleared, combo0 = sess.combo;
-  const rec = {t: Date.now(), d: today, item: it.id, ok, ans: dk ? '不知道' : String(given).slice(0, 200), ms: Date.now() - cur.shownAt};
+  // 按字截（不按 UTF-16）：截在表情、扩展区汉字的半中间，服务会拒收整条
+  const rec = {t: Date.now(), d: today, item: it.id, ok, ans: dk ? '不知道' : Array.from(String(given)).slice(0, 200).join(''), ms: Date.now() - cur.shownAt};
   if (dk && accepts.has('dk')) rec.dk = 1;
   lastAns = {id: it.id, ans: rec.ans, ok, dk: !!dk};   // 换到下一题时，字幕条上显示它
   if (it.skill === 'listening') { rec.plays = cur.plays; rec.slow = cur.slow; }
@@ -1692,7 +1693,7 @@ function advance() {
 function answerAfterMidnight(given, nowDay, dk = false) {
   locked = true; dayOver = true; clearTimeout(advT); autoAdv = false; disarmDk(); dkRow.hidden = true;
   const it = cur.item, ok = dk ? false : Core.checkAnswer(it, given);
-  const rec = {t: Date.now(), d: nowDay, item: it.id, ok, ans: dk ? '不知道' : String(given).slice(0, 200), ms: Date.now() - cur.shownAt};
+  const rec = {t: Date.now(), d: nowDay, item: it.id, ok, ans: dk ? '不知道' : Array.from(String(given)).slice(0, 200).join(''), ms: Date.now() - cur.shownAt};   // 按字截，同 answer()
   if (dk && accepts.has('dk')) rec.dk = 1;
   if (it.skill === 'listening') { rec.plays = cur.plays; rec.slow = cur.slow; }
   const fk = focusKind(it), ckKind = clinicKind();
