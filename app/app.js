@@ -2062,14 +2062,16 @@ function exHTML(it, m) {
 }
 /* 做题做到一半进来的学习页：这一组里还要出、今天还没答过的题先遮住答案（2026-12-06）。
    不然看完回去再答，记下的就是「第一次就答对」（知识点卡上去学习页的链接答完才出，是同一个道理）。
-   遮哪些：这一组还排着的题（各阶段的 queue，含当前这一题）里，今天一条记录都没有的。答错了、等着重问的今天有记录，不遮
+   遮哪些：这一组还排着的题（各阶段的 queue，含当前这一题）里，在这一组里还没答过的。答错了、等着重问的不遮
    （答错时页面本来就亮出了正确答案）。置顶的「刚才那一题」永远不遮。
+   怎么认「在这一组里答过」：sess.wrongItems。还排着又答过的题，只能是在这一组里第一次就答错、一直没答对的（答对过就不排了；
+   摸底题答过就不排），正好都在 wrongItems 里。今天课表里答过、现在又排进加练或自选的题，在那一组里还没答过，照样遮。
    不遮：从地图、主界面、结算进来的（结算时这一组已经没有排着的题）；错题诊所（本来就是先看学习页再答）。 */
 function maskedIds(pinId) {
   if (learnFrom !== 'play' || mode === 'clinic' || !sess) return null;
   const q = queueOf(sess); if (!q.length) return null;
-  const seen = new Set(); for (const r of log) if (r.d === today) seen.add(r.item);
-  const out = new Set(q.filter(i => !seen.has(i.id) && i.id !== pinId).map(i => i.id));
+  const tried = new Set(sess.wrongItems || []);
+  const out = new Set(q.filter(i => !tried.has(i.id) && i.id !== pinId).map(i => i.id));
   return out.size ? out : null;
 }
 const MASK_TXT = '答完再看';
@@ -3204,7 +3206,7 @@ async function selfTest() {
   const fix1a = out.fix1a = {};
   try {
     const ck1a = (name, ok, got) => { fix1a[name] = {ok: !!ok, got: String(got === undefined ? '' : got).slice(0, 300)}; ck(name, ok, got); };
-    const f1a = {hold: false, phase: false, backGap: false, maskPrev: false, maskWrong: false, maskWord: false, wrongId: ''};
+    const f1a = {hold: false, phase: false, backGap: false, mod: false, inRepeat: false, maskPrev: false, maskWrong: false, maskWord: false, maskDrill: false, wrongId: ''};
     out.total = plan.total; out.cards = cardsEl.children.length;
     const used = {click: 0, key: 0, form: 0, nextBtn: 0, enter: 0, listen: 0, slow: 0, down: 0, read: 0, readG: 0, readL: 0, clip: 0, furi: 0, whyRuby: 0};
     const readBad = [];
@@ -3415,6 +3417,11 @@ async function selfTest() {
           used.enter++; n++; return;          // 答错后在输入框里按回车，应该进下一题
         }
         inBox.value = it.accept[0]; inForm.requestSubmit(); used.form++;
+        if (!f1a.inRepeat && locked && cur && cur.item.id === it.id) {   // 答完以后在输入框里按住回车：自动重复的那一下要被拦下（不然浏览器拿它提交表单，答完的反馈一闪就跳过去）
+          f1a.inRepeat = true;
+          const ev = pressKey('Enter', {repeat: true}, inBox);
+          ck1a('input-enter-repeat', ev.defaultPrevented && locked && !!cur && cur.item.id === it.id, `dp=${ev.defaultPrevented} cur=${cur && cur.item.id}/${it.id}`);
+        }
       }
       if (log.length !== before + 1) throw new Error(`第 ${n + 1} 步没有记下作答`);
       checkRead(it);
@@ -3487,6 +3494,7 @@ async function selfTest() {
         seen.push(it.id);
         if (it.skill === 'listening') click(playBtn);
         const wrong = wrongFirst && k === 0;
+        if (kind === 'drill' && k === 1 && !f1a.maskDrill && prevRec) await checkMaskDrill();   // 加练做到一半：这些题今天课表里都答过，在这一组里还没答，照样遮
         delete document.body.dataset.read;
         const p0 = lay.pre, q0 = lay.post;
         layPre(it);   // 知识点卡：答之前不剧透、没有去学习页的链接；答完有
@@ -4328,6 +4336,7 @@ async function selfTest() {
     // 当前这题没答时点「上一题」再点返回：返回以后马上按数字键、回车、空格（做题页还藏着，退场动画那 160 毫秒），不答那道还藏着的题
     const checkBackGap = async () => {
       f1a.backGap = true;
+      if (RM) { fix1a['back-gap-keys'] = {ok: true, got: '减少动画时当场换屏，没有那 160 毫秒，不测'}; return; }
       const curIt = cur.item, n0 = log.length;
       click(vPrev); await tick(OUT_MS + 60);
       const inLearn = view === 'learn';
@@ -4339,7 +4348,8 @@ async function selfTest() {
       ck1a('back-gap-keys', inLearn && gap && backOk, `learn=${inLearn} gap=${gap} back=${backOk} recs=${log.length - n0} cur=${cur && cur.item.id}/${curIt.id} type=${curIt.type}`);
     };
     // 做到一半偷看学习页（2026-12-06）：这一组还排着、今天还没答过的题，学习页上只有题干和「答完再看」；别的照常有答案。置顶的那一题照常
-    const maskWant = pinId => { const seen = new Set(log.filter(r => r.d === today).map(r => r.item)); return new Set(queueOf(sess).filter(i => !seen.has(i.id) && i.id !== pinId).map(i => i.id)); };
+    // 该遮的：这一组还排着、今天在这一组的记录里一条都没有的（课表看不是加练的记录，加练那一组看加练的记录）。和页面的认法（wrongItems）分开算，互相对照
+    const maskWant = (pinId, inGroup = r => !Core.isDrill(r)) => { const seen = new Set(log.filter(r => r.d === today && inGroup(r)).map(r => r.item)); return new Set(queueOf(sess).filter(i => !seen.has(i.id) && i.id !== pinId).map(i => i.id)); };
     const maskRows = want => {
       const bad = []; let hid = 0, open = 0;
       for (const li of learnEl.querySelectorAll('.ex')) {
@@ -4404,8 +4414,35 @@ async function selfTest() {
       ck1a('mask-word', view === 'play' && w.hide && w.ok && !!row && row.classList.contains('masked') && !r.bad.length && !!cur && cur.item.id === it.id && log.length === n0,
         `${w.got} row=${row && row.className} ${r.bad.slice(0, 3)}`);
     };
+    // 加练做到一半点「上一题」、再开当前这一题那一页：按加练这一组的记录算该遮的（今天课表里答过的不算），当前这一题遮住
+    const checkMaskDrill = async () => {
+      f1a.maskDrill = true;
+      const pinR = prevRec, curIt = cur.item, n0 = log.length, inDrillRec = r => Core.isDrill(r);
+      openPrev(); await tick(OUT_MS + 60);
+      const want = maskWant(pinR.id, inDrillRec), r1 = maskRows(want);
+      const pinOk = view === 'learn' && !!$('lPin') && $('lPin').dataset.item === pinR.id && !!$('lPin').querySelector('b.a');
+      const doneToday = log.some(r => r.d === today && !Core.isDrill(r) && r.item === curIt.id);
+      openPage(pageOf(curIt), pinR); await tick(60);
+      const r2 = maskRows(want), pg = learnTop(), row = learnEl.querySelector(`.ex[data-item="${CSS.escape(curIt.id)}"]`);
+      const w = pg.kind === 'w' ? maskWord(pg.id, want) : {ok: true, hide: false, got: ''};
+      const curOk = want.has(curIt.id) && (row ? row.classList.contains('masked') : w.hide);
+      await backToPlay();
+      ck1a('mask-drill', mode === 'drill' && pinOk && curOk && w.ok && !r1.bad.length && !r2.bad.length && view === 'play' && !!cur && cur.item.id === curIt.id && !locked && log.length === n0,
+        `mode=${mode} pin=${pinOk} cur=${curOk} 课表里答过=${doneToday} r1=${r1.hid}/${r1.open} ${r1.bad.slice(0, 3)} r2=${r2.hid}/${r2.open} ${r2.bad.slice(0, 3)} ${w.got} ${curIt.id}`);
+    };
+    // 单按 Shift、Ctrl、Alt、Meta、CapsLock：横幅不收、按键不拦；别的键照旧收起横幅
+    const checkModKeys = () => {
+      f1a.mod = true;
+      fire({t: '测试', ja: '', acc: 'hot', short: true, silent: true});
+      const t0 = bTimers.length, evs = ['Shift', 'Control', 'Alt', 'Meta', 'CapsLock'].map(k => pressKey(k));
+      const kept = t0 > 0 && bTimers.length === t0;
+      pressKey('x');
+      const gone = bTimers.length === 0;
+      ck1a('mod-keys', kept && gone && evs.every(e => !e.defaultPrevented) && !!cur && !locked, `timers=${t0}/${bTimers.length} kept=${kept} gone=${gone}`);
+    };
     const run2 = async () => {
       while (cur && n < 2000) {
+        if (!f1a.mod && prevChecked && mode === 'day' && cur && !locked) checkModKeys();
         // 挑上一题那一页上正好有还没答的题的时候
         if (!f1a.maskPrev && prevChecked && mode === 'day' && cur && !locked && prevRec && !vPrev.hidden && cur.item.skill !== 'listening' && itemById.has(prevRec.id) &&
           listIds(pageOf(itemById.get(prevRec.id))).some(id => maskWant(prevRec.id).has(id))) await checkMaskPrev();
@@ -5873,7 +5910,9 @@ async function selfTest() {
         }
       }
     }
-    ck1a('fix1a-ran', f1a.hold && f1a.phase && f1a.backGap && f1a.maskPrev && f1a.maskWrong && f1a.maskWord, JSON.stringify(f1a));
+    // 这几项每天的课表都碰得到，没跑到算不过；阶段条、答错重问、单词页、加练那几项要看课表凑不凑得出那种时刻，没碰到只记下来（fix1a.notRun），不算不过
+    ck1a('fix1a-ran', f1a.hold && f1a.backGap && f1a.maskPrev && f1a.mod && f1a.inRepeat, JSON.stringify(f1a));
+    fix1a.notRun = ['phase', 'maskWrong', 'maskWord', 'maskDrill'].filter(k => !f1a[k]);
     ck('prev-key-ran', prevKeyDone.none && prevKeyDone.main && prevKeyDone.input && prevKeyDone.readonly && prevKeyDone.readonlyEdit && prevKeyDone.readonlyListen && prevKeyDone.pend && prevKeyDone.listen && prevKeyDone.mapLearn, JSON.stringify(prevKeyDone));
     // 知识点卡在 runGroup 那几组里也查过（加练、自选、专注排在上面 layout 那一项之后，要在这里再看一次）
     out.layoutGroups = {pre: lay.gPre, post: lay.gPost, clinic: {pre: lay.cPre, post: lay.cPost, pos: lay.cPos.map(o => o.ok)}, bad: lay.bad.slice(0, 8)};
