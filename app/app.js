@@ -3120,6 +3120,8 @@ inBox.addEventListener('compositionend', () => { composing = false; });
 inBox.addEventListener('input', () => { if (dkArmed) disarmDk(); });
 // 单按什么都不做的键：修饰键、几个锁定键
 const LONE_KEYS = new Set(['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'CapsLock', 'NumLock', 'ScrollLock']);
+// 按钮看得见又能点（自己或外层没被藏起来、没停用）：快捷键「等于点它一下」之前先问这个
+const btnShown = b => !!b && !b.disabled && b.getClientRects().length > 0;
 // 输入框算不算空着：规范化（判对错用的那一套）以后是空串就算，只打了「、」「。」这类标点和空格的也一样，不交，走「再按一次回车算不知道」
 const blankIn = v => Core.norm(v) === '';
 inBox.addEventListener('keydown', e => {
@@ -3146,6 +3148,8 @@ inForm.addEventListener('submit', e => {
 dkBtn.addEventListener('click', () => { if (view === 'play' && cur && !locked) answer('不知道', true); });
 nextBtn.addEventListener('click', () => { sfx.tick(); advance(); });
 playBtn.insertAdjacentHTML('beforeend', '<kbd class="kbd" aria-hidden="true">P</kbd>');
+slowBtn.insertAdjacentHTML('beforeend', '<kbd class="kbd" aria-hidden="true">S</kbd>');   // 键帽：S 慢速、0 不知道（2026-12-07 CYR-62）
+dkBtn.insertAdjacentHTML('beforeend', '<kbd class="kbd" aria-hidden="true">0</kbd>');
 playBtn.addEventListener('click', () => speakQ(1));
 slowBtn.addEventListener('click', () => speakQ(0.7));
 toClinicBtn.addEventListener('click', () => { if (view === 'play') startClinic(); });
@@ -3187,9 +3191,9 @@ addEventListener('keydown', e => {
   if (e.repeat && (e.key === 'Enter' || e.key === ' ') && t && t.closest && t.closest('button, a[href], [role="button"], .card.tap, summary')) { e.preventDefault(); return; }
   if ((e.key === 'Enter' || e.key === ' ') && t && t.matches && t.matches('.card.tap')) { if (!mod) { e.preventDefault(); t.click(); } return; }   // 用 Tab 移到卡片上，回车进学习页
   if (view === 'play') {
-    // 输入题答完以后输入框设成只读、焦点还留在上面：只放开 R 和 P，回车、空格、数字键仍按打字拦截，避免和 inForm 的 submit 重复推进
+    // 输入题答完以后输入框设成只读、焦点还留在上面：只放开 R、P 和 S（S 和 P 认的条件一样），回车、空格、数字键仍按打字拦截，避免和 inForm 的 submit 重复推进
     const roIn = t === inBox && inBox.readOnly;
-    const roKey = roIn && (e.key === 'r' || e.key === 'R' || e.key === 'p' || e.key === 'P');
+    const roKey = roIn && (e.key === 'r' || e.key === 'R' || e.key === 'p' || e.key === 'P' || e.key === 's' || e.key === 'S');
     if (typing && !roKey) return;                               // 打字时不抢按键
     if (e.key === ' ' && !onBtn) e.preventDefault();            // 做题页上的空格一律不滚动页面（输入框里、按钮上除外）
     // 数字键只认新按下、不带 Alt/Ctrl/Meta 的那一下（bare）：按住不放时自动重复的那几下，会在自动跳到的下一题上照答。
@@ -3207,6 +3211,12 @@ addEventListener('keydown', e => {
       e.preventDefault(); openPrev();                           // 回看上一题（和点上一题那一条走同一个函数）
     } else if (bare && (e.key === 'p' || e.key === 'P') && shown === 'play' && cur && cur.item.skill === 'listening') {
       e.preventDefault(); speakQ(1);                            // 听力题再听一次
+    } else if (bare && (e.key === 's' || e.key === 'S') && shown === 'play' && cur && cur.item.skill === 'listening' && btnShown(slowBtn)) {
+      // S：等于点一下「慢速」，认的条件和上面的 P 一样；「慢速」不显示或停用时不做也不拦（2026-12-07 CYR-62）
+      e.preventDefault(); speakQ(0.7);
+    } else if (bare && e.key === '0' && shown === 'play' && cur && !locked && btnShown(dkBtn)) {
+      // 0（主键盘和开着 NumLock 的小键盘都是这个键）：题还没答、「不知道」看得见时，等于点它一下（2026-12-07 CYR-62）
+      e.preventDefault(); answer('不知道', true);
     }
   } else if (view === 'learn') {
     if (!typing && bare && (e.key === 'r' || e.key === 'R') && shown === 'learn' && learnFrom === 'play' && !inClinicStep()) {
@@ -4660,6 +4670,14 @@ async function selfTest() {
       const memSame = log.length === n0 && pickRecs.length === p0 && pending.length === q0 && !!cur && cur.item.id === id;
       ck('prev-key-readonly-listen', focus0 && pIgn && pPlay && pUp && memSame,
         `focus0=${focus0} pIgn=${pIgn} pPlay=${pPlay} pUp=${pUp} mem=${memSame} plays=${plays0}/${cur.plays}`);
+      // S 和 P 认的条件一样（2026-12-07 CYR-62）：答完、焦点还在只读的框里，S 放慢速（slow、plays 各加 1），不存东西
+      slowDone.readonly = true;
+      const plays1 = cur.plays, slow1 = cur.slow;
+      delete document.body.dataset.heard;
+      const evS = pressKey('s', {}, inBox);
+      const sOk = document.activeElement === inBox && inBox.readOnly && evS.defaultPrevented && cur.slow === slow1 + 1 && cur.plays === plays1 + 1 &&
+        document.body.dataset.heard === cur.item.audio && log.length === n0 && pickRecs.length === p0 && pending.length === q0 && cur.item.id === id;
+      ckK('key-s-readonly', sOk, `dp=${evS.defaultPrevented} plays=${plays1}->${cur.plays} slow=${slow1}->${cur.slow} recs=${log.length - n0}`);
     };
     // 听力题：按 R 进上一题学习页（不重放，plays 不变），返回后再按 P 再听一次（plays 加 1）
     const checkListenKey = async () => {
@@ -4699,6 +4717,8 @@ async function selfTest() {
     // 触摸设备（无界面浏览器开着触摸模拟时）：照旧自动对焦、没有占位的字。
     const atKey = (k, o) => pressKey(k, o, document.activeElement || document.body);
     let kbdInput = false, kbdListen = false;
+    // S 慢速、0 不知道（2026-12-07 CYR-62）那几项真的跑到了没有：最后由 keys-s0-checked 查
+    const slowDone = {choice: false, listenIn: false, readonly: false}, zeroDone = {choice: false, input: false, typing: false};
     const checkKbdInput = async () => {
       kbdInput = true;
       const id = cur.item.id, n0 = log.length, want = prevRec, a0 = document.activeElement;
@@ -4740,12 +4760,61 @@ async function selfTest() {
       kbdListen = true;
       await tick(400);   // 等进题时自动播放那一次跑完
       const n0 = log.length, plays0 = cur.plays, a0 = document.activeElement;
-      if (!hasKbd()) { ckK('input-touch-listen-focus', a0 === inBox, `active=${a0 && a0.id}`); return; }
+      if (!hasKbd()) { ckK('input-touch-listen-focus', a0 === inBox, `active=${a0 && a0.id}`); checkListenInKeys(a0); return; }
       delete document.body.dataset.heard;
       const ev = atKey('p'); await tick(20);
       ckK('input-kbd-listen-p', a0 !== inBox && ev.defaultPrevented && cur.plays === plays0 + 1 && document.body.dataset.heard === cur.item.audio &&
         inBox.value === '' && log.length === n0 && !locked && view === 'play',
         `active=${a0 && (a0.id || a0.tagName)} dp=${ev.defaultPrevented} plays=${plays0}->${cur.plays} v=${inBox.value}`);
+      checkListenInKeys(a0);
+    };
+    // 听力的输入题（2026-12-07 CYR-62）：光标在框里时 S、0 照旧是打字（没被拦、没出声、slow 不变、没存）；
+    // 有实体键盘、光标不在框里时 S 放慢速（slow 加 1）。跑完把焦点放回原来的地方，后面照常答
+    const checkListenInKeys = a0 => {
+      slowDone.listenIn = true;
+      const n0 = log.length, plays0 = cur.plays, slow0 = cur.slow;
+      inBox.focus({preventScroll: true});
+      delete document.body.dataset.heard;
+      const evS = atKey('s'), ev0 = atKey('0');
+      const typing = document.activeElement === inBox && !evS.defaultPrevented && !ev0.defaultPrevented && cur.plays === plays0 && cur.slow === slow0 &&
+        !document.body.dataset.heard && log.length === n0 && !locked;
+      let outS = true;
+      if (hasKbd()) {
+        inBox.blur();
+        const ev = atKey('s');
+        outS = document.activeElement !== inBox && ev.defaultPrevented && cur.slow === slow0 + 1 && cur.plays === plays0 + 1 && document.body.dataset.heard === cur.item.audio &&
+          log.length === n0 && !locked;
+      }
+      if (a0 === inBox) inBox.focus({preventScroll: true}); else if (document.activeElement === inBox) inBox.blur();
+      ckK('key-s0-listen-input', typing && outS,
+        `typing=${typing}(dpS=${evS.defaultPrevented} dp0=${ev0.defaultPrevented}) outS=${outS} kbd=${hasKbd()} slow=${slow0}->${cur.slow} recs=${log.length - n0}`);
+    };
+    // 听力的选择题没答时按 S（2026-12-07 CYR-62）：等于点「慢速」——slow、plays 各加 1，念的是这道题，没选选项、没存作答；
+    // 带修饰键、自动重复、组字中的不认也不拦；「慢速」停用或藏起来时不认也不拦。最后答对它，存下的 plays、slow 和按的次数对得上
+    const checkSlowKey = async () => {
+      slowDone.choice = true;
+      await tick(400);   // 等进题时自动播放那一次跑完
+      const it = cur.item, n0 = log.length, p0 = pickRecs.length, q0 = pending.length, plays0 = cur.plays, slow0 = cur.slow;
+      const ig = [{ctrlKey: true}, {metaKey: true}, {altKey: true}, {repeat: true}, {isComposing: true}, {keyCode: 229}].map(o => atKey('s', o));
+      slowBtn.disabled = true; const evDis = atKey('s'); slowBtn.disabled = false;
+      slowBtn.hidden = true; const evHid = atKey('s'); slowBtn.hidden = false;
+      const igOk = [...ig, evDis, evHid].every(ev => !ev.defaultPrevented) && cur.plays === plays0 && cur.slow === slow0;
+      delete document.body.dataset.heard;
+      const ev = atKey('s');
+      const one = ev.defaultPrevented && cur.slow === slow0 + 1 && cur.plays === plays0 + 1 && document.body.dataset.heard === it.audio;
+      delete document.body.dataset.heard;
+      const evU = atKey('S');
+      const two = evU.defaultPrevented && cur.slow === slow0 + 2 && cur.plays === plays0 + 2 && document.body.dataset.heard === it.audio;
+      const same = !locked && !!cur && cur.item.id === it.id && log.length === n0 && pickRecs.length === p0 && pending.length === q0 && opts.querySelectorAll('.opt').length > 0 &&
+        $$('.opt').every(b => !b.disabled);
+      const plays1 = cur.plays, slow1 = cur.slow;
+      click($$('.opt').find(b => b.dataset.v === it.answer));
+      const rec = log[n0], saved = !!rec && rec.item === it.id && rec.ok === true && rec.plays === plays1 && rec.slow === slow1;
+      ckK('key-s-choice', igOk && one && two && same && saved,
+        `ig=${igOk}(${[...ig, evDis, evHid].map(e => +e.defaultPrevented).join('')}) one=${one} two=${two} same=${same} saved=${saved} plays=${plays0}->${plays1} slow=${slow0}->${slow1} rec=${JSON.stringify(rec)}`);
+      for (let i = 0; i < 200 && cur && cur.item.id === it.id; i++) { if (!nextBtn.hidden) { click(nextBtn); break; } await tick(50); }   // 单个词的题答对自己跳，整句的点「下一题」
+      await tick(30);
+      n++;
     };
     const backToPlay = async () => { for (let i = 0; i < 6 && view === 'learn'; i++) { click(back); await tick(OUT_MS + 120); } };
     // 当前这题没答时点「上一题」再点返回：返回以后马上按数字键、回车、空格（做题页还藏着，退场动画那 160 毫秒），不答那道还藏着的题
@@ -5011,6 +5080,7 @@ async function selfTest() {
         lastCur = sess.cur;
         if (!kbdListen && mode === 'day' && cur && !locked && shown === 'play' && cur.item.skill === 'listening' && cur.item.type === 'input') await checkKbdListen();
         if (!prevKeyDone.listen && mode === 'day' && cur && !locked && cur.item.skill === 'listening' && prevRec && !vPrev.hidden) await checkListenKey();
+        if (!slowDone.choice && prevKeyDone.listen && mode === 'day' && cur && !locked && shown === 'play' && cur.item.skill === 'listening' && cur.item.type === 'choice') { await checkSlowKey(); continue; }
         // 输入题先不进输入框：等半路回主界面那一项做过（这里也要回一趟主界面），挑一道自检还没点进过输入框的
         if (!kbdInput && midDone && mode === 'day' && cur && !locked && shown === 'play' && cur.item.type === 'input' && cur.item.skill !== 'listening' &&
           cur.item.id !== inputPoked && prevRec && !vPrev.hidden) { await checkKbdInput(); continue; }
@@ -5662,8 +5732,11 @@ async function selfTest() {
         // 1. 选择题点「不知道」
         const hasChoice = await findType('choice');
         const cId = hasChoice ? cur.item.id : '', cIdx = sess.cur, n0 = log.length;
-        ck('dk-btn-choice', hasChoice && !dkRow.hidden && !dkBtn.hidden && dkBtn.textContent === '不知道' && dkHint.hidden && !dkBtn.hasAttribute('data-v'),
-          `${hasChoice} ${dkRow.hidden} ${dkBtn.textContent}`);
+        // 按钮上的字：键帽 0（2026-12-07）以外正好是「不知道」，键帽正好一个、写着 0
+        const dkLabel = [...dkBtn.childNodes].filter(nd => !(nd.classList && nd.classList.contains('kbd'))).map(nd => nd.textContent).join('');
+        const dkCaps = dkBtn.querySelectorAll('.kbd');
+        ck('dk-btn-choice', hasChoice && !dkRow.hidden && !dkBtn.hidden && dkLabel === '不知道' && dkCaps.length === 1 && dkCaps[0].textContent === '0' && dkHint.hidden && !dkBtn.hasAttribute('data-v'),
+          `${hasChoice} ${dkRow.hidden} ${dkLabel}|${[...dkCaps].map(k => k.textContent).join(',')}`);
         if (hasChoice) {
           click(dkBtn);
           const rec = log[n0], q = sess.phases[cIdx].queue;
@@ -5720,6 +5793,49 @@ async function selfTest() {
             q.length >= 2 && q[0].id !== iId2 && q[q.length - 1].id === iId2,
             JSON.stringify({rec, qEnd: q[q.length - 1] && q[q.length - 1].id}));
         } else ck('dk-input-btn', false, '没遇到第二道输入题');
+        // 4. 按 0 等于点「不知道」（2026-12-07 CYR-62）。键落在当时有焦点的元素上（atKey），和真的键盘一样。
+        // 存下的那一条和点按钮存下的（上面第 1、3 步）字段一样；答完以后再按 0 什么都不存；带修饰键、自动重复、组字中的不认也不拦
+        const keysOf = r => Object.keys(r || {}).filter(k => k !== 'plays' && k !== 'slow').sort().join(',');
+        const sameDk = (r, ref, id) => !!r && !!ref && r.item === id && r.ok === false && r.ans === '不知道' && r.dk === 1 && r.d === ref.d && typeof r.ms === 'number' &&
+          keysOf(r) === keysOf(ref) && ('plays' in r) === (itemById.get(id).skill === 'listening');
+        if (locked) click(nextBtn);
+        const hasChoice2 = await findType('choice');
+        if (hasChoice2) {
+          const id = cur.item.id, n4 = log.length, a4 = document.activeElement, a4s = a4 && (a4.id || a4.tagName);
+          await tick(60);   // 上一道输入题的框刚藏起来时焦点还挂在它上面，浏览器下一次排版才把焦点拿走（真的按键之前总有这一下）
+          const a4b = document.activeElement, a4bs = a4b && (a4b.id || a4b.tagName);
+          const ig = [{ctrlKey: true}, {altKey: true}, {metaKey: true}, {repeat: true}, {isComposing: true}, {keyCode: 229}].map(o => atKey('0', o));
+          const sNot = cur.item.skill === 'listening' ? null : atKey('s');   // 不是听力题：S 不做事也不拦
+          const igOk = ig.every(ev => !ev.defaultPrevented) && (!sNot || !sNot.defaultPrevented) && !locked && log.length === n4;
+          const ev = atKey('0');
+          const rec = log[n4], hit = ev.defaultPrevented && locked && log.length === n4 + 1 && dkRow.hidden && !qWhy.hidden && sameDk(rec, log[n0], id);
+          const evAfter = atKey('0');
+          const after = !evAfter.defaultPrevented && log.length === n4 + 1;
+          zeroDone.choice = true;
+          ckK('key-0-choice', igOk && hit && after,
+            `active=${a4s}->${a4bs} ig=${igOk}(${ig.map(e => +e.defaultPrevented).join('')}) hit=${hit} after=${after} rec=${JSON.stringify(rec)} ref=${JSON.stringify(log[n0])}`);
+          click(nextBtn);
+        } else ckK('key-0-choice', false, '没遇到第二道选择题');
+        // 输入题：光标在框里时 S、0 照旧是打字（合成的按键不会真的往框里写字：这里看的是没被拦、没出声、没存；真的写进框里另用真按键核对）；
+        // 光标不在框里时按小键盘的 0：存下正好一条「不知道」，再按什么都不存
+        const hasInput3 = await findType('input');
+        if (hasInput3) {
+          const id = cur.item.id, n5 = log.length, plays0 = cur.plays;
+          inBox.value = ''; inBox.focus({preventScroll: true});
+          delete document.body.dataset.heard;
+          const evS = atKey('s'), ev0 = atKey('0');
+          const typing = document.activeElement === inBox && !evS.defaultPrevented && !ev0.defaultPrevented && cur.plays === plays0 &&
+            !document.body.dataset.heard && log.length === n5 && !locked;
+          zeroDone.typing = true;
+          ckK('key-s0-typing', typing, `active=${document.activeElement && document.activeElement.id} dpS=${evS.defaultPrevented} dp0=${ev0.defaultPrevented} recs=${log.length - n5}`);
+          inBox.blur();
+          const ev = pressKey('0', {code: 'Numpad0'}, document.activeElement || document.body);
+          const rec = log[n5], hit = ev.defaultPrevented && locked && log.length === n5 + 1 && sameDk(rec, log[n2], id);
+          const after = !atKey('0').defaultPrevented && log.length === n5 + 1;
+          zeroDone.input = true;
+          ckK('key-0-input', hit && after, `hit=${hit} after=${after} active=${document.activeElement && (document.activeElement.id || document.activeElement.tagName)} rec=${JSON.stringify(rec)}`);
+          click(nextBtn);
+        } else { ckK('key-s0-typing', false, '没遇到第三道输入题'); ckK('key-0-input', false, '没遇到第三道输入题'); }
         renderWrongs();
         ck('dk-wrongs-text', wList.textContent.includes('你点了不知道') && !wList.textContent.includes('你答了「不知道」'), wList.textContent.slice(0, 80));
         await toHome(back);
@@ -5736,6 +5852,7 @@ async function selfTest() {
         recompute(); renderHome();
       }
     }
+    ckK('keys-s0-checked', Object.values(slowDone).every(Boolean) && Object.values(zeroDone).every(Boolean), JSON.stringify({slowDone, zeroDone}));   // S、0 那几项真的跑到了（2026-12-07 CYR-62）
     // 先出新题（&newfirst，2026-11-28）：在测试进度上种 3 道昨天答错的文法题（保证今天到期，不受 firstGap/probeWait 影响），
     // 走完一整份「新的 → 热身 → 剩下的新题」课表，核对阶段先后、每阶段题数、颜色、复习换阶段台词不带「先」、每次换阶段横幅序号从旧到新滚。
     const wantRescue = new URLSearchParams(location.search).has('rescue');
