@@ -2658,10 +2658,12 @@ function syncText(s) {   // [那一行的字, 是不是出了问题]
   if (s.needLogin) return [`同步 · ${err.startsWith('要重新登录') ? err : `要重新登录${err ? `（${err}）` : ''}`}`, true];
   if (!s.login) return ['同步 · 没登录', false];
   if (err) return [`同步不上：${err}${s.last ? ` · 上次同步 ${syncClock(s.last)}` : ''}`, true];
-  if (!s.last) return [s.busy ? '同步 · 正在同步' : '同步 · 还没同步过', false];
+  const busy = s.busy ? ' · 正在同步' : '';   // 正在同步：接在那一句后面，不盖掉上次同步到几点
+  const warn = typeof s.warn === 'string' && s.warn ? s.warn : '';
+  if (!s.last) return [`${s.busy ? '同步 · 正在同步' : '同步 · 还没同步过'}${warn ? ` · ${warn}` : ''}`, !!warn];   // 还没同步过也要说 sync.json 写不进
   // 收不了、推不了的几条，sync.json 写不进：照实接在后面，和出错一样醒目
-  const more = [s.badPull > 0 ? `后端有 ${s.badPull} 条收不了` : '', s.badPush > 0 ? `本机有 ${s.badPush} 条推不了` : '', typeof s.warn === 'string' ? s.warn : ''].filter(Boolean);
-  return [`同步 · 已同步到 ${syncClock(s.last)}${s.pushed ? ` · 推 ${s.pushed} 条` : ''}${s.pulled ? ` · 拉 ${s.pulled} 条` : ''}${more.map(x => ` · ${x}`).join('')}`, more.length > 0];
+  const more = [s.badPull > 0 ? `后端有 ${s.badPull} 条收不了` : '', s.badPush > 0 ? `本机有 ${s.badPush} 条推不了` : '', warn].filter(Boolean);
+  return [`同步 · 已同步到 ${syncClock(s.last)}${s.pushed ? ` · 推 ${s.pushed} 条` : ''}${s.pulled ? ` · 拉 ${s.pulled} 条` : ''}${more.map(x => ` · ${x}`).join('')}${busy}`, more.length > 0];
 }
 function renderSync() {
   syncBox.hidden = !syncOn(syncSt);
@@ -2673,12 +2675,14 @@ function renderSync() {
   if (!syncEmail.value && typeof syncSt.email === 'string') syncEmail.value = syncSt.email;
 }
 // 回到主界面时问一次服务现在的情况（服务只报它记着的，不联网）。正在同步就过两秒再问
-function syncRefresh() {
+// after：是登录、现在同步那一轮的后续（syncAfter 排的），问到的结果照 syncAfter 的规矩走（还忙就再排一次，拉到了就刷新）
+function syncRefresh(after = false) {
   renderSync();
   if (!syncOn(syncSt) || Date.now() - syncAt < 1500) return;
   syncAt = Date.now(); clearTimeout(syncT);
   fetch('/api/sync').then(r => (r.ok ? r.json() : null)).then(j => {
     if (!syncOn(j)) return;
+    if (after) return syncAfter(j);
     syncSt = j; renderSync();
     if (j.busy && view === 'home') syncT = setTimeout(() => { syncAt = 0; syncRefresh(); }, 2000);
   }).catch(() => {});
@@ -2689,11 +2693,14 @@ function syncShowForm(open) {
 }
 function syncSay(t) { syncMsg.textContent = t || ''; syncMsg.hidden = !t; }
 // 登录或现在同步以后拉下来了别的设备的记录：刷新一下页面，算进来（今天的课表照晚到的规矩不变）。还有没存上的作答时不刷新
+// 服务还在同步（busy）时，这一轮拉了几条还不算数：不刷新，2 秒后再问一次服务，同步完了照这里的规矩再看要不要刷新
 function syncAfter(s) {
   if (syncOn(s)) syncSt = s;
   renderSync();
-  if (s && s.pulled > 0 && !pending.length && view === 'home') location.reload();
+  if (s && s.busy) { clearTimeout(syncT); syncT = setTimeout(() => { syncAt = 0; syncRefresh(true); }, 2000); return; }
+  if (s && s.pulled > 0 && !pending.length && view === 'home') syncReload();
 }
+function syncReload() { location.reload(); }
 async function syncPost(path, body) {
   const r = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
   let j = null; try { j = await r.json(); } catch (e) {}
@@ -3612,6 +3619,24 @@ async function selfTest() {
         if (typeof fake.onerror === 'function') fake.onerror({error: 'network'});
         ck1b('lead-onerror', before && then === 1 && leadUntil === 0, `等着=${before} 接着往下=${then} leadUntil=${leadUntil}`);
       } finally { speakJa = realSpeak; jaVoice = realVoice; leadUntil = 0; }
+    }
+    {   // 第 6 条：同步那一行。正在同步时接在那一句后面；还没同步过时 warn 也要说、标红；
+      // 登录、现在同步回来时服务还在忙：不刷新，2 秒后再问，问到同步完了、拉到了几条才刷新
+      const now = Date.now(), base = {on: true, login: true, email: 't@example.invalid'};
+      const [t1, b1] = syncText({...base, busy: true, last: now - 60000, pushed: 2});
+      const [t2, b2] = syncText({...base, busy: true, warn: 'sync.json 写不进'});
+      const [t3, b3] = syncText({...base, busy: false, last: now - 60000});
+      ck1b('sync-text', t1.startsWith('同步 · 已同步到 ') && t1.endsWith(' · 推 2 条 · 正在同步') && !b1 && t2 === '同步 · 正在同步 · sync.json 写不进' && b2 && !t3.includes('正在同步') && !b3, `「${t1}」${b1}「${t2}」${b2}「${t3}」${b3}`);
+      const keepSt = syncSt, keepReload = syncReload, real = window.fetch;
+      let reloads = 0, asked = 0;
+      syncReload = () => { reloads++; };
+      window.fetch = (u, o) => (String(u).endsWith('/api/sync') && !(o && o.method) ? (asked++, Promise.resolve(new Response(JSON.stringify({...base, busy: false, last: Date.now(), pulled: 3}), {headers: {'Content-Type': 'application/json'}}))) : real(u, o));
+      try {
+        syncAfter({...base, busy: true, last: now - 60000, pulled: 3});
+        const early = reloads;
+        await tick(2300);
+        ck1b('sync-busy-after', early === 0 && asked === 1 && reloads === 1 && view === 'home', `忙的时候刷新了 ${early} 次；2 秒后问了 ${asked} 次，之后刷新 ${reloads} 次`);
+      } finally { window.fetch = real; syncReload = keepReload; clearTimeout(syncT); syncSt = keepSt; syncAt = 0; syncEmail.value = ''; renderSync(); }
     }
     {   // 第 4 条：讲解的表格里有一格写坏了（数字、空的）、see 写成字符串，当作没有讲解，学习页照样打得开
       const p = content.points.find(x => x.learn && x.learn.rule && !isWordPoint(x.id) && !pageOnly(x.id));
