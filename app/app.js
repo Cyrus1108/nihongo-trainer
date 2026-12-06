@@ -3177,6 +3177,8 @@ addEventListener('click', e => {
 }, true);
 addEventListener('keydown', e => {
   if (LONE_KEYS.has(e.key)) return;   // 单按这几个键：什么都不做（不收横幅、不切音效）
+  // 做题页上按住 Esc 不放：自动重复的那几下一律不做任何事（不然第一下出框，后面几下把页面返回掉）。只有新按下的那一下算（2026-12-07）
+  if (e.key === 'Escape' && e.repeat && view === 'play') { e.preventDefault(); return; }
   gesture = true;
   if (launching) { e.preventDefault(); e.stopPropagation(); swallowUntil = performance.now() + 400; endLaunch(true); return; }
   skipBanner(); sfx.cut();
@@ -4719,6 +4721,7 @@ async function selfTest() {
     let kbdInput = false, kbdListen = false;
     // S 慢速、0 不知道（2026-12-07 CYR-62）那几项真的跑到了没有：最后由 keys-s0-checked 查
     const slowDone = {choice: false, listenIn: false, readonly: false}, zeroDone = {choice: false, input: false, typing: false};
+    const escDone = {held: false};   // 按住 Esc 不放那一项（2026-12-07）
     const checkKbdInput = async () => {
       kbdInput = true;
       const id = cur.item.id, n0 = log.length, want = prevRec, a0 = document.activeElement;
@@ -5828,6 +5831,20 @@ async function selfTest() {
             !document.body.dataset.heard && log.length === n5 && !locked;
           zeroDone.typing = true;
           ckK('key-s0-typing', typing, `active=${document.activeElement && document.activeElement.id} dpS=${evS.defaultPrevented} dp0=${ev0.defaultPrevented} recs=${log.length - n5}`);
+          // 按住 Esc 不放（2026-12-07）：一串自动重复的 Esc，光标在框里时还在框里，不在框里时也还在做题页、这题没答；
+          // 有实体键盘时，接着新按一下 Esc 照旧只出框
+          inBox.value = 'あ';
+          const rIn = [1, 2, 3, 4, 5].map(() => atKey('Escape', {repeat: true}));
+          await tick(OUT_MS + 60);
+          const inKept = rIn.every(ev => ev.defaultPrevented) && document.activeElement === inBox && inBox.value === 'あ' && view === 'play' && shown === 'play' && !locked && log.length === n5;
+          let fresh = true;
+          if (hasKbd()) { const ev = atKey('Escape'); await tick(20); fresh = ev.defaultPrevented && document.activeElement !== inBox && inBox.value === 'あ' && view === 'play' && !locked; }
+          inBox.blur(); inBox.value = '';
+          const rOut = [1, 2, 3, 4, 5].map(() => atKey('Escape', {repeat: true}));
+          await tick(OUT_MS + 60);
+          const outKept = rOut.every(ev => ev.defaultPrevented) && view === 'play' && shown === 'play' && !!cur && cur.item.id === id && !locked && log.length === n5;
+          escDone.held = true;
+          ckK('esc-held', inKept && fresh && outKept, `in=${inKept} fresh=${fresh} out=${outKept} view=${view} active=${document.activeElement && (document.activeElement.id || document.activeElement.tagName)}`);
           inBox.blur();
           const ev = pressKey('0', {code: 'Numpad0'}, document.activeElement || document.body);
           const rec = log[n5], hit = ev.defaultPrevented && locked && log.length === n5 + 1 && sameDk(rec, log[n2], id);
@@ -5835,7 +5852,7 @@ async function selfTest() {
           zeroDone.input = true;
           ckK('key-0-input', hit && after, `hit=${hit} after=${after} active=${document.activeElement && (document.activeElement.id || document.activeElement.tagName)} rec=${JSON.stringify(rec)}`);
           click(nextBtn);
-        } else { ckK('key-s0-typing', false, '没遇到第三道输入题'); ckK('key-0-input', false, '没遇到第三道输入题'); }
+        } else { ckK('key-s0-typing', false, '没遇到第三道输入题'); ckK('esc-held', false, '没遇到第三道输入题'); ckK('key-0-input', false, '没遇到第三道输入题'); }
         renderWrongs();
         ck('dk-wrongs-text', wList.textContent.includes('你点了不知道') && !wList.textContent.includes('你答了「不知道」'), wList.textContent.slice(0, 80));
         await toHome(back);
@@ -5853,6 +5870,7 @@ async function selfTest() {
       }
     }
     ckK('keys-s0-checked', Object.values(slowDone).every(Boolean) && Object.values(zeroDone).every(Boolean), JSON.stringify({slowDone, zeroDone}));   // S、0 那几项真的跑到了（2026-12-07 CYR-62）
+    ckK('esc-held-checked', escDone.held, JSON.stringify(escDone));   // 按住 Esc 那一项真的跑到了（2026-12-07）
     // 先出新题（&newfirst，2026-11-28）：在测试进度上种 3 道昨天答错的文法题（保证今天到期，不受 firstGap/probeWait 影响），
     // 走完一整份「新的 → 热身 → 剩下的新题」课表，核对阶段先后、每阶段题数、颜色、复习换阶段台词不带「先」、每次换阶段横幅序号从旧到新滚。
     const wantRescue = new URLSearchParams(location.search).has('rescue');
