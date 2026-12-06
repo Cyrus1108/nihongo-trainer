@@ -2038,6 +2038,7 @@ function learnBack() {
   setTimeout(() => {
     if (view !== 'play') return;
     if (!adv) return armQ();
+    renderPhases();   // 上面跳题时做题页还藏着，阶段条没画（藏着量不到宽度）：露出来了补画一次，跨阶段、进结算时才对得上
     if (cur && !locked) { cur.shownAt = Date.now(); if (cur.item.type === 'input') inBox.focus({preventScroll: true}); }
   }, RM ? 0 : OUT_MS + 40);
 }
@@ -2991,7 +2992,10 @@ inBox.addEventListener('compositionstart', () => { composing = true; disarmDk();
 inBox.addEventListener('compositionend', () => { composing = false; });
 inBox.addEventListener('input', () => { if (dkArmed) disarmDk(); });
 inBox.addEventListener('keydown', e => {
-  if (e.key !== 'Enter' || e.repeat || e.altKey || e.ctrlKey || e.metaKey || e.isComposing || e.keyCode === 229 || composing) return;
+  if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || composing) return;
+  // 按住回车时自动重复的那几下：不让浏览器拿它去提交表单（不然答完的反馈一闪，就被下一下当成「下一题」跳过去）
+  if (e.repeat) { e.preventDefault(); return; }
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
   if (view !== 'play' || !cur || locked || inBox.value.trim()) return;
   // 只有键盘回车才走「再按一次回车算不知道」；空着点「确定」不触发（浏览器隐式提交时 submitter 也会是「确定」，不能靠 submitter 区分）
   e.preventDefault();
@@ -3036,6 +3040,7 @@ addEventListener('click', e => {
   if (b) setTimeout(() => { if (document.activeElement === b) b.blur(); }, 0);
 }, true);
 addEventListener('keydown', e => {
+  if (e.key === 'Shift' || e.key === 'Control' || e.key === 'Alt' || e.key === 'Meta' || e.key === 'CapsLock') return;   // 单按这几个键：什么都不做（不收横幅、不切音效）
   gesture = true;
   if (launching) { e.preventDefault(); e.stopPropagation(); swallowUntil = performance.now() + 400; endLaunch(true); return; }
   skipBanner(); sfx.cut();
@@ -3049,10 +3054,13 @@ addEventListener('keydown', e => {
     const roIn = t === inBox && inBox.readOnly;
     const roKey = roIn && (e.key === 'r' || e.key === 'R' || e.key === 'p' || e.key === 'P');
     if (typing && !roKey) return;                               // 打字时不抢按键
-    if (/^[1-4]$/.test(e.key) && cur && cur.item.type === 'choice' && !locked) {
+    // 数字键只认新按下、不带 Alt/Ctrl/Meta 的那一下（bare）：按住不放时自动重复的那几下，会在自动跳到的下一题上照答。
+    // 做题页要真的露出来（shown）才认：从学习页回来的退场动画那 160 毫秒里，题目还藏着
+    if (/^[1-4]$/.test(e.key) && bare && shown === 'play' && cur && cur.item.type === 'choice' && !locked) {
       const b = $$('.opt')[+e.key - 1]; if (b) answer(b.dataset.v);
     } else if ((e.key === 'Enter' || e.key === ' ') && !onBtn && (!nextBtn.hidden || !toHomeBtn.hidden)) {
-      e.preventDefault(); if (!nextBtn.hidden) advance(); else goHome();   // 结算时确认就是回主界面
+      e.preventDefault(); if (e.repeat || shown !== 'play') return;   // 自动重复的也吞掉（空格不滚动页面），只是不前进
+      if (!nextBtn.hidden) advance(); else goHome();   // 结算时确认就是回主界面
     } else if (bare && (e.key === 'r' || e.key === 'R') && shown === 'play' && !vPrev.hidden && prevRec) {
       e.preventDefault(); openPrev();                           // 回看上一题（和点上一题那一条走同一个函数）
     } else if (bare && (e.key === 'p' || e.key === 'P') && shown === 'play' && cur && cur.item.skill === 'listening') {
@@ -3064,8 +3072,8 @@ addEventListener('keydown', e => {
     }
   } else if (view === 'home' || view === 'steps') {
     if (typing) return;                                         // 在同步的登录框里打字：回车、空格不开始今天的课表
-    if (view === 'steps' && !(step === 1 && isFocusSel()) && /^[1-4]$/.test(e.key)) return pick(+e.key - 1);
-    if ((e.key === 'Enter' || e.key === ' ') && !onBtn) { e.preventDefault(); primary(); }
+    if (view === 'steps' && !(step === 1 && isFocusSel()) && /^[1-4]$/.test(e.key)) { if (bare) pick(+e.key - 1); return; }   // 同上：只认新按下的那一下
+    if ((e.key === 'Enter' || e.key === ' ') && !onBtn) { e.preventDefault(); if (!e.repeat) primary(); }
   }
 }, true);
 
@@ -3171,7 +3179,11 @@ async function selfTest() {
   };
   const prevKeyDone = {none: false, main: false, input: false, readonly: false, readonlyEdit: false, readonlyListen: false, pend: false, listen: false, mapLearn: false};
   const settle = async () => { for (let i = 0; i < 100 && (pending.length || flushing); i++) await tick(50); };
+  // 2026-12-06 代码审查第 1 批的几项：按住数字键、从学习页回来补跳后的阶段条、做到一半偷看学习页。结果另外记在 out.fix1a
+  const fix1a = out.fix1a = {};
   try {
+    const ck1a = (name, ok, got) => { fix1a[name] = {ok: !!ok, got: String(got === undefined ? '' : got).slice(0, 300)}; ck(name, ok, got); };
+    const f1a = {hold: false, phase: false, backGap: false};
     out.total = plan.total; out.cards = cardsEl.children.length;
     const used = {click: 0, key: 0, form: 0, nextBtn: 0, enter: 0, listen: 0, slow: 0, down: 0, read: 0, readG: 0, readL: 0, clip: 0, furi: 0, whyRuby: 0};
     const readBad = [];
@@ -3346,8 +3358,7 @@ async function selfTest() {
         const btns = $$('.opt'), right = btns.findIndex(b => b.dataset.v === it.answer);
         if (!wrongChoice && n >= 2) {
           const combo0 = sess.combo;
-          wrongChoice = true; click(btns.find(b => b.dataset.v !== it.answer));
-          if (qWhy.hidden) throw new Error('选择题答错后没显示解释');
+          wrongChoice = true; click(btns.find(b => b.dataset.v !== it.answer));          if (qWhy.hidden) throw new Error('选择题答错后没显示解释');
           {   // 解释里写着「漢字（かな）」的，读音要标到汉字上方、括号不留；没写的不该有注音（2026-11-15）
             const want = Core.rubySplit(it.why || '').some(x => typeof x !== 'string'), sp = qWhy.querySelector('.why');
             if (want !== !!sp.querySelector('ruby') || want !== sp.classList.contains('rb')) throw new Error(`题 ${it.id} 解释里的读音没有标到汉字上方`);
@@ -3399,6 +3410,33 @@ async function selfTest() {
       if (l1p) l1Post(it, l1p);
       if (!prevKeyDone.readonlyListen && mode === 'day' && cur && locked && cur.item.skill === 'listening' && cur.item.type === 'input' && inBox.readOnly) {
         checkReadonlyListen();
+      }
+      // 按住数字键：答对一道选择题、等它自动跳到下一道选择题，再来几下自动重复的数字键（和带 Alt、Ctrl 的）：下一题不被答、记录只多答对的那一条
+      if (!f1a.hold && mode === 'day' && n >= 3 && it.type === 'choice' && autoAdv && cur && cur.item.id === it.id && log[log.length - 1].item === it.id && log[log.length - 1].ok) {
+        const n0 = log.length;
+        for (let i = 0; i < 200 && cur && cur.item.id === it.id; i++) await tick(50);   // 等自动跳（正确的说法在念时等念完）
+        if (cur && cur.item.id === it.id) { click(nextBtn); n++; return; }
+        if (cur && !locked && cur.item.type === 'choice' && view === 'play') {
+          f1a.hold = true;
+          const id2 = cur.item.id, evs = [pressKey('1', {repeat: true}), pressKey('2', {repeat: true}), pressKey('1', {altKey: true}), pressKey('1', {ctrlKey: true}), pressKey('1', {metaKey: true})];
+          await tick(60);
+          ck1a('hold-digit', log.length === n0 && !locked && !!cur && cur.item.id === id2 && view === 'play',
+            `recs=${log.length - n0} locked=${locked} cur=${cur && cur.item.id}/${id2} dp=${evs.map(e => +e.defaultPrevented).join('')}`);
+        }
+        n++; return;
+      }
+      // 补跳以后的阶段条：答对这一阶段的最后一题、抢在自动跳之前进学习页、回来；回来时跳到下一阶段，阶段条的当前格要是新的阶段
+      if (!f1a.phase && phaseChecked && mode === 'day' && autoAdv && cur && cur.item.id === it.id && sess.cur !== phaseIdx && sess.cur !== -1) {
+        f1a.phase = true;
+        const want = sess.cur, wantName = sess.phases[want].name;
+        if (!vPrev.hidden && prevRec) click(vPrev); else openPage(pageOf(it), {id: it.id, ans: it.answer, ok: true});
+        await tick(OUT_MS + 60);
+        const inLearn = view === 'learn' && pendAdv && phaseIdx !== want;
+        click(back); await tick(OUT_MS + 160);
+        const li = curLi(), idx = [...phasesEl.children].indexOf(li);
+        ck1a('phase-after-learn', inLearn && view === 'play' && shown === 'play' && !pendAdv && phaseIdx === want && idx === want && !!li && li.firstChild.textContent === wantName && !!cur && cur.item.id !== it.id,
+          `inLearn=${inLearn} phaseIdx=${phaseIdx} idx=${idx} want=${want}(${wantName}) li=${li && li.firstChild.textContent} cur=${cur && cur.item.id}`);
+        if (!cur || cur.item.id !== it.id) { n++; return; }
       }
       if (prevChecked && !prevKeyDone.pend && mode === 'day' && autoAdv && prevRec && !vPrev.hidden && cur && cur.item.skill !== 'listening') {
         prevKeyDone.pend = true;
@@ -4265,8 +4303,23 @@ async function selfTest() {
       ck('prev-key-listen', rLearn && rBack && pPlay && pIgnored && memSame,
         `rLearn=${rLearn} rBack=${rBack} pPlay=${pPlay} pIgn=${pIgnored} mem=${memSame} plays=${plays0}/${plays1}/${cur.plays}`);
     };
+    const backToPlay = async () => { for (let i = 0; i < 6 && view === 'learn'; i++) { click(back); await tick(OUT_MS + 120); } };
+    // 当前这题没答时点「上一题」再点返回：返回以后马上按数字键、回车、空格（做题页还藏着，退场动画那 160 毫秒），不答那道还藏着的题
+    const checkBackGap = async () => {
+      f1a.backGap = true;
+      const curIt = cur.item, n0 = log.length;
+      click(vPrev); await tick(OUT_MS + 60);
+      const inLearn = view === 'learn';
+      click(back);
+      const gap = shown !== 'play';
+      pressKey('1'); pressKey('2'); pressKey('Enter'); pressKey(' ');
+      await tick(OUT_MS + 160); await backToPlay();
+      const backOk = view === 'play' && shown === 'play' && !!cur && cur.item.id === curIt.id && !locked && log.length === n0;
+      ck1a('back-gap-keys', inLearn && gap && backOk, `learn=${inLearn} gap=${gap} back=${backOk} recs=${log.length - n0} cur=${cur && cur.item.id}/${curIt.id} type=${curIt.type}`);
+    };
     const run2 = async () => {
       while (cur && n < 2000) {
+        if (!f1a.backGap && prevChecked && mode === 'day' && cur && !locked && cur.item.type === 'choice' && cur.item.skill !== 'listening' && prevRec && !vPrev.hidden) await checkBackGap();
         if (!phaseChecked && sess.cur !== lastCur && mode === 'day') await checkPhase();
         lastCur = sess.cur;
         if (!prevKeyDone.listen && mode === 'day' && cur && !locked && cur.item.skill === 'listening' && prevRec && !vPrev.hidden) await checkListenKey();
@@ -5725,6 +5778,7 @@ async function selfTest() {
         }
       }
     }
+    ck1a('fix1a-ran', f1a.hold && f1a.phase && f1a.backGap, JSON.stringify(f1a));
     ck('prev-key-ran', prevKeyDone.none && prevKeyDone.main && prevKeyDone.input && prevKeyDone.readonly && prevKeyDone.readonlyEdit && prevKeyDone.readonlyListen && prevKeyDone.pend && prevKeyDone.listen && prevKeyDone.mapLearn, JSON.stringify(prevKeyDone));
     // 知识点卡在 runGroup 那几组里也查过（加练、自选、专注排在上面 layout 那一项之后，要在这里再看一次）
     out.layoutGroups = {pre: lay.gPre, post: lay.gPost, clinic: {pre: lay.cPre, post: lay.cPost, pos: lay.cPos.map(o => o.ok)}, bad: lay.bad.slice(0, 8)};
