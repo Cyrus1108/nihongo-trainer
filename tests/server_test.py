@@ -2072,6 +2072,86 @@ def real_record_tests(check):
         tmp.cleanup()
 
 
+def real_record_b4_tests(check):
+    """第 4 批第 15 条：REAL_RECORD 一行一个文件夹、只追加、同一个不重写、最多 20 行、读不了改名重写；
+    第 16 条：被拒时那句话指对路。直接调函数，起的服务只是「导出副本」（没有 .git），被拒的文件夹都是临时造的，不碰真的进度。"""
+    import os
+    tmp = tempfile.TemporaryDirectory()
+    base = Path(tmp.name)
+    try:
+        export = base / "导出副本"
+        export.mkdir()
+        shutil.copy2(ROOT / "server.py", export / "server.py")
+        folders = []
+        for i in range(22):
+            f = base / f"进度{i:02d}"
+            f.mkdir()
+            folders.append(f)
+        hit = lambda d, rec: server.real_progress_hit(str(d), root=export, record=rec)
+        lines = lambda rec: rec.read_text(encoding="utf-8").splitlines()
+
+        rec = base / "记录" / "real-progress.txt"
+        e1 = server.remember_real_progress(folders[0], rec)
+        e2 = server.remember_real_progress(folders[1], rec)
+        check(f"记两个文件夹：两行都在，--data 指哪一个都拒（{lines(rec)}）",
+              e1 is None and e2 is None and len(lines(rec)) == 2 and same_path(hit(folders[0], rec), folders[0]) and same_path(hit(folders[1], rec), folders[1])
+              and hit(folders[2], rec) is None)
+        for spelling in (str(folders[0]).upper(), str(folders[0]) + "\\", str(folders[0]).replace("\\", "/")):
+            server.remember_real_progress(spelling, rec)
+        check(f"同一个文件夹换写法（大写、末尾带斜杠、正斜杠）再记：不多一行（{len(lines(rec))} 行）", len(lines(rec)) == 2)
+
+        rec21 = base / "记 21 个" / "real-progress.txt"
+        for f in folders[:21]:
+            server.remember_real_progress(f, rec21)
+        got = lines(rec21)
+        check(f"记 21 个：只剩最后 20 个（{len(got)} 行），最早的那个不再拦，最后一个拦",
+              len(got) == 20 and same_path(got[0], folders[1]) and same_path(got[-1], folders[20])
+              and hit(folders[0], rec21) is None and same_path(hit(folders[20], rec21), folders[20]))
+
+        old = base / "旧格式" / "real-progress.txt"
+        old.parent.mkdir()
+        old.write_text(str(folders[3].resolve()), encoding="utf-8")   # 第 3 批写的那一行（这里故意不带换行）
+        hit_old = hit(folders[3], old)
+        server.remember_real_progress(folders[4], old)
+        check(f"第 3 批的一行旧格式照样认得；再记一个是追加在后面，旧的那行原样留着（{lines(old)}）",
+              same_path(hit_old, folders[3]) and lines(old) == [str(folders[3].resolve()), str(folders[4].resolve())]
+              and same_path(hit(folders[3], old), folders[3]) and same_path(hit(folders[4], old), folders[4]))
+
+        bad = base / "乱码" / "real-progress.txt"
+        bad.parent.mkdir()
+        bad.write_bytes(b"\xff\xfe\x00 not a path")
+        skipped = hit(folders[5], bad)
+        werr = server.remember_real_progress(folders[5], bad)
+        kept = sorted(p.name for p in bad.parent.iterdir())
+        check(f"记录文件读不了：带 --data 时跳过这一道；正常启动把它改名留着（原名.坏了-时分秒）再重新写一份，之后照常拦（{kept}）",
+              skipped is None and werr is None and len(kept) == 2 and any(re.fullmatch(r"real-progress\.txt\.坏了-\d{6}", n) for n in kept)
+              and lines(bad) == [str(folders[5].resolve())] and same_path(hit(folders[5], bad), folders[5])
+              and (bad.parent / next(n for n in kept if "坏了" in n)).read_bytes() == b"\xff\xfe\x00 not a path")
+
+        # ---- 第 16 条：被拒时那句话 ----
+        def run(args, env_extra=None):
+            port = free_port()
+            e = {k: v for k, v in os.environ.items() if k != "NIHONGO_DATA"}
+            e.update({"PYTHONIOENCODING": "utf-8", "NIHONGO_REAL_RECORD": str(rec)}, **(env_extra or {}))
+            r = subprocess.run([sys.executable, str(export / "server.py"), "--port", str(port), "--no-open", *args], capture_output=True, timeout=30, env=e)
+            return r.returncode, r.stdout.decode("utf-8", "replace")
+        rc_other, out_other = run(["--data", str(folders[1])])
+        rc_env, out_env = run([], {"NIHONGO_DATA": str(folders[1])})
+        own = export / "progress"
+        own.mkdir()
+        rc_own, out_own = run(["--data", str(own)])
+        check(f"被拒的是记下的别处的真进度：说真的进度在哪、回到那个项目文件夹双击「启动.bat」，不叫人「什么都不带直接启动」；退出码 2（{out_other.strip()}）",
+              rc_other == 2 and f"真的进度在 {folders[1].resolve()}" in out_other and f"回到 {folders[1].resolve().parent} 这个项目文件夹" in out_other
+              and "启动.bat" in out_other and "什么都不带直接启动" not in out_other and "要测试，--data 换成一个新建的空文件夹" in out_other)
+        check(f"环境变量 NIHONGO_DATA 指到别处的真进度：同样指对路（{out_env.strip()}）",
+              rc_env == 2 and "先去掉这个环境变量" in out_env and f"真的进度在 {folders[1].resolve()}" in out_env and "要测试，把它换成一个新建的空文件夹" in out_env)
+        check(f"被拒的就是这一份自己的 progress：照旧说「什么都不带直接启动」（{out_own.strip()}）",
+              rc_own == 2 and "什么都不带直接启动" in out_own and "要测试，--data 换成一个新建的空文件夹" in out_own and "回到" not in out_own)
+        check("被拒的几次：记录文件一行都没多、没改", lines(rec) == [str(folders[0].resolve()), str(folders[1].resolve())])
+    finally:
+        tmp.cleanup()
+
+
 def same_path(a, b):
     return Path(a).resolve() == Path(b).resolve()
 
@@ -3287,6 +3367,7 @@ def main():
     deep_pull_tests(check)
     nits_b4_tests(check)
     make_web_private_tests(check)
+    real_record_b4_tests(check)
 
     bad = [n for n, ok in checks if not ok]
     print(f"\n{len(checks) - len(bad)}/{len(checks)} 通过")

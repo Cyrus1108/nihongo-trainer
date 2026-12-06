@@ -187,31 +187,67 @@ def same_folder(a, b) -> bool:
         return False
 
 
+REAL_KEEP = 20   # REAL_RECORD 最多记几个进度文件夹，多了丢最早的
+
+
+def read_real_record(record=None) -> list:
+    """REAL_RECORD 里记的进度文件夹，一行一个（第 3 批只记一行，照样认得）。文件不在是空的一列；
+    读不了（不是 UTF-8、有 NUL 这类乱码）抛 ValueError，打不开抛 OSError。"""
+    text = Path(record or REAL_RECORD).read_bytes().decode("utf-8")   # UnicodeDecodeError 是 ValueError
+    if "\x00" in text:
+        raise ValueError("文件里有 NUL")
+    return [x.strip() for x in text.splitlines() if x.strip()]
+
+
 def remember_real_progress(progress, record=None):
-    """正常启动时把真的进度文件夹解析后的完整路径写进 REAL_RECORD（只写路径）。写不进回原因，写进了回 None。"""
+    """正常启动时把真的进度文件夹解析后的完整路径记进 REAL_RECORD：一行一个文件夹，只追加；已经记着的同一个文件夹（按文件系统认）不再写；
+    最多 REAL_KEEP 行，多了丢最早的。原来只记一行，谁从别的克隆、导出的一份正常启动一次就被换掉，真的那个又认不出了。
+    记录文件读不了（乱码）：改名留着（原名.坏了-时分秒），再重新写一份；原来读和写在同一个 try 里，读抛错就整个放弃、以后每次都只印「没记下」。
+    写不进回原因，写进了（或者本来就记着）回 None。"""
     record = Path(record or REAL_RECORD)
     try:
         record.parent.mkdir(parents=True, exist_ok=True)
         text = str(Path(progress).resolve())
-        if not (record.is_file() and record.read_text(encoding="utf-8").strip() == text):
-            record.write_text(text + "\n", encoding="utf-8")
+        try:
+            noted = read_real_record(record)
+        except FileNotFoundError:
+            noted = []
+        except ValueError:
+            record.rename(record.with_name(f"{record.name}.坏了-{time.strftime('%H%M%S')}"))
+            noted = []
+        if any(same_folder(text, x) for x in noted):
+            return None
+        noted.append(text)
+        if len(noted) <= REAL_KEEP and record.is_file():
+            with record.open("rb+") as fh:   # 只追加：原来最后一行没有换行就先补一个
+                fh.seek(0, os.SEEK_END)
+                if fh.tell():
+                    fh.seek(-1, os.SEEK_END)
+                    if fh.read(1) not in (b"\n", b"\r"):
+                        fh.write(b"\n")
+                fh.write(text.encode("utf-8") + b"\n")
+        else:   # 新文件，或者超过 REAL_KEEP 行要丢最早的：整份重写（先写临时文件再改名）
+            tmp = record.with_name(record.name + ".tmp")
+            tmp.write_bytes("".join(x + "\n" for x in noted[-REAL_KEEP:]).encode("utf-8"))
+            os.replace(tmp, record)
     except (OSError, ValueError) as e:
         return f"{type(e).__name__}：{getattr(e, 'strerror', None) or e}"
     return None
 
 
 def real_progress_hit(data, root=None, record=None):
-    """--data（或 NIHONGO_DATA）指的是不是真的进度文件夹：和主文件夹的 progress 是同一个，或者和 REAL_RECORD 里记的是同一个。
+    """--data（或 NIHONGO_DATA）指的是不是真的进度文件夹：和主文件夹的 progress 是同一个，或者和 REAL_RECORD 里记的任何一个是同一个。
     是就回那个真的进度文件夹，不是回 None。REAL_RECORD 不在、读不了，就只看第一种。只认「同一个文件夹」，不看里面有什么。"""
     real = main_checkout(Path(root or ROOT)) / "progress"
     if same_folder(data, real):
         return real
     try:
-        noted = Path(record or REAL_RECORD).read_text(encoding="utf-8").strip()
+        noted = read_real_record(record)
     except (OSError, ValueError):
         return None
-    if noted and same_folder(data, noted):
-        return Path(noted)
+    for x in noted:
+        if same_folder(data, x):
+            return Path(x)
     return None
 
 
@@ -2546,10 +2582,16 @@ def main():
         # 什么都不做（不开端口、不建文件、不备份、不同步）。只拦这一种：拿真记录的副本走查是常事，不按里面有什么来判断
         real = real_progress_hit(data)
         if real:
+            # 被拒的就是这一份自己的 progress：什么都不带直接启动用的正是它。不是的话（从导出副本、工作树、别的克隆起），
+            # 照「什么都不带」做用的是这一份自己的 progress，还会往记录文件里添一行：要说真的进度在哪、回到那里去起
+            own = same_folder(real, main_checkout(ROOT) / "progress")
+            where = f"真的进度在 {real}，要用它就回到 {real.parent} 这个项目文件夹，双击那里的「启动.bat」，不要从这一份起"
             if args.data:
-                what, used, fix = "--data", "带了 --data ", "要用真的进度，什么都不带直接启动；要测试，--data 换成一个新建的空文件夹。"
+                what, used = "--data", "带了 --data "
+                fix = ("要用真的进度，什么都不带直接启动" if own else where) + "；要测试，--data 换成一个新建的空文件夹。"
             else:
-                what, used, fix = "环境变量 NIHONGO_DATA", "设了这个环境变量", "要用真的进度，先去掉这个环境变量再启动；要测试，把它换成一个新建的空文件夹。"
+                what, used = "环境变量 NIHONGO_DATA", "设了这个环境变量"
+                fix = ("要用真的进度，先去掉这个环境变量再启动" if own else f"先去掉这个环境变量；{where}") + "；要测试，把它换成一个新建的空文件夹。"
             print(f"不启动      {what} 指的是真的进度文件夹（{real}）。{used}就是测试进度：页面自检会往里面追加一整天的假作答，而且不备份。{fix}", flush=True)
             return 2
     progress = Path(data).resolve() if data else main_checkout(ROOT) / "progress"
