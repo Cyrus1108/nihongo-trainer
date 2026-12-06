@@ -18,6 +18,9 @@ ROOT = Path(__file__).resolve().parent.parent
 # 主测试服务的端口。两个工作树同时跑这份测试时，用环境变量各给一个，免得测到别人的服务（不设时照旧 8791）
 PORT = int(__import__("os").environ.get("NIHONGO_TEST_PORT") or 8791)
 BASE = f"http://127.0.0.1:{PORT}"
+# 「真的进度文件夹记在哪」（server.REAL_RECORD）一律换到临时文件夹：这份测试和它起的每一个服务都不读写真的 ~/.nihongo-trainer/
+_REAL_RECORD_DIR = tempfile.TemporaryDirectory(prefix="nihongo-real-record-")
+__import__("os").environ["NIHONGO_REAL_RECORD"] = str(Path(_REAL_RECORD_DIR.name) / "real-progress.txt")
 sys.path.insert(0, str(ROOT))
 import server  # noqa: E402  只用里面的函数，不启动真正的服务
 
@@ -1885,6 +1888,72 @@ def build_tests(check):
         tmp.cleanup()
 
 
+def real_record_tests(check):
+    """从导出副本（没有 .git）起服务、--data 指到真的进度文件夹：靠正常启动时记下的位置认出来（补修第 2 条）。
+    「真的进度文件夹」和记它的文件都是临时造的，不读写真的 ~/.nihongo-trainer/。"""
+    import os
+    import shutil
+    check("记真进度位置的文件，这份测试里换到了临时文件夹（不碰真的那一个）",
+          Path(server.REAL_RECORD).resolve().is_relative_to(Path(_REAL_RECORD_DIR.name).resolve()))
+    tmp = tempfile.TemporaryDirectory()
+    base = Path(tmp.name)
+    procs = []
+    try:
+        export = base / "导出副本"
+        export.mkdir()
+        shutil.copy2(ROOT / "server.py", export / "server.py")
+        real = base / "他的真进度"
+        real.mkdir()
+        (real / "reviews.jsonl").write_text(json.dumps({"t": 1794480000000, "d": "2026-11-12", "item": "x", "ok": True}) + "\n", encoding="utf-8")
+        record = base / "记录" / "real-progress.txt"
+        werr = server.remember_real_progress(real, record)
+        text = record.read_text(encoding="utf-8") if record.is_file() else None
+        blocked = base / "是文件"
+        blocked.write_text("x", encoding="utf-8")
+        check("正常启动时记下的：只有真进度解析后的完整路径一行；写不进（上一级是个文件）回原因、不抛错",
+              werr is None and text == str(real.resolve()) + "\n" and server.remember_real_progress(real, blocked / "real-progress.txt") is not None)
+
+        def run(data, rec):
+            port = free_port()
+            e = {k: v for k, v in os.environ.items() if k != "NIHONGO_DATA"}
+            e.update({"PYTHONIOENCODING": "utf-8", "NIHONGO_REAL_RECORD": str(rec)})
+            r = subprocess.run([sys.executable, str(export / "server.py"), "--port", str(port), "--data", data, "--no-open"],
+                               capture_output=True, timeout=30, env=e)
+            return r.returncode, r.stdout.decode("utf-8", "replace")
+        before = sorted(p.name for p in real.iterdir()), (real / "reviews.jsonl").read_bytes()
+        outs = {k: run(v, record) for k, v in {"原样": str(real), "大写": str(real).upper(), "末尾带斜杠": str(real) + "\\"}.items()}
+        check(f"导出副本（没有 .git）带 --data 指到记下的真进度（{'、'.join(outs)}）：都拒绝启动，退出码 2，说明里有原因；真进度里什么都没多、没改",
+              all(rc == 2 and "真的进度文件夹" in out and str(real) in out for rc, out in outs.values())
+              and (sorted(p.name for p in real.iterdir()), (real / "reviews.jsonl").read_bytes()) == before)
+        copy = base / "真进度的副本"
+        shutil.copytree(real, copy)
+        a = Svc(copy, env={"NIHONGO_REAL_RECORD": str(record)}, script=export / "server.py")
+        procs.append(a)
+        st = a.state()
+        check("导出副本带 --data 指到真进度的副本：照常起、是测试模式", st["testMode"] is True and len(st["log"]) == 1)
+        hits = {
+            "记下的": server.real_progress_hit(str(real), root=export, record=record),
+            "副本": server.real_progress_hit(str(copy), root=export, record=record),
+            "没记": server.real_progress_hit(str(real), root=export, record=base / "没有这个文件.txt"),
+        }
+        garbage = base / "坏的.txt"
+        garbage.write_bytes(b"\xff\xfe\x00 not a path")
+        hits["记的是乱码"] = server.real_progress_hit(str(real), root=export, record=garbage)
+        empty = base / "空的.txt"
+        empty.write_text("", encoding="utf-8")
+        hits["记的是空的"] = server.real_progress_hit(str(real), root=export, record=empty)
+        check("判断：和记下的是同一个文件夹才算；副本不算；记的文件不在、读不了、是空的，就跳过这一道",
+              hits["记下的"] is not None and same_path(hits["记下的"], real) and all(hits[k] is None for k in ("副本", "没记", "记的是乱码", "记的是空的")))
+    finally:
+        for x in procs:
+            x.stop()
+        tmp.cleanup()
+
+
+def same_path(a, b):
+    return Path(a).resolve() == Path(b).resolve()
+
+
 def raw_get(port, path):
     """原样发出请求行里的路径（urllib 会替你改写 //、%00 这类），回 (状态码, Content-Type, 正文)。"""
     import http.client
@@ -2344,6 +2413,7 @@ def main():
 
     static_tests(check)
     real_progress_tests(check)
+    real_record_tests(check)
     hardening(check)
     phone_merge(check)
     sync_tests(check)

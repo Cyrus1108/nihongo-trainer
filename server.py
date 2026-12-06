@@ -40,6 +40,9 @@ SAMPLE = ROOT / "style-sample"   # 样张：还没确认的做法先放这里给
 CLIP_DIR = APP / "audio" / "items"   # 听力题录好的配音，一题一个文件，登记在 index.json
 CLIP_TYPES = (".mp3", ".wav", ".ogg")
 CONFIG = Path(os.environ["NIHONGO_CONFIG"]) if os.environ.get("NIHONGO_CONFIG") else ROOT / "config.json"   # 环境变量只给测试用
+# 正常启动（不带 --data）时把真的进度文件夹的完整路径写在这里，只写这一行路径。带 --data 起时拿它再比一次：
+# 从导出的副本、别处的克隆起服务时 main_checkout 找不到主文件夹，靠它认。不放 AppData（从桌面版里起的进程读写 AppData 可能被重定向）
+REAL_RECORD = Path(os.environ["NIHONGO_REAL_RECORD"]) if os.environ.get("NIHONGO_REAL_RECORD") else Path.home() / ".nihongo-trainer" / "real-progress.txt"   # 环境变量只给测试用
 DEFAULT_CONFIG = {"newPerDay": 20, "reviewCap": 80, "focus": 3, "examDate": "2027-12-05", "examDateTentative": True, "browser": "chrome"}
 EDGE_PATHS = (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe")
 CHROME_PATHS = (r"C:\Program Files\Google\Chrome\Application\chrome.exe", r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
@@ -163,6 +166,34 @@ def same_folder(a, b) -> bool:
         return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
     except (OSError, ValueError):
         return False
+
+
+def remember_real_progress(progress, record=None):
+    """正常启动时把真的进度文件夹解析后的完整路径写进 REAL_RECORD（只写路径）。写不进回原因，写进了回 None。"""
+    record = Path(record or REAL_RECORD)
+    try:
+        record.parent.mkdir(parents=True, exist_ok=True)
+        text = str(Path(progress).resolve())
+        if not (record.is_file() and record.read_text(encoding="utf-8").strip() == text):
+            record.write_text(text + "\n", encoding="utf-8")
+    except (OSError, ValueError) as e:
+        return f"{type(e).__name__}：{getattr(e, 'strerror', None) or e}"
+    return None
+
+
+def real_progress_hit(data, root=None, record=None):
+    """--data（或 NIHONGO_DATA）指的是不是真的进度文件夹：和主文件夹的 progress 是同一个，或者和 REAL_RECORD 里记的是同一个。
+    是就回那个真的进度文件夹，不是回 None。REAL_RECORD 不在、读不了，就只看第一种。只认「同一个文件夹」，不看里面有什么。"""
+    real = main_checkout(Path(root or ROOT)) / "progress"
+    if same_folder(data, real):
+        return real
+    try:
+        noted = Path(record or REAL_RECORD).read_text(encoding="utf-8").strip()
+    except (OSError, ValueError):
+        return None
+    if noted and same_folder(data, noted):
+        return Path(noted)
+    return None
 
 
 def static_rel(raw: str):
@@ -2171,13 +2202,17 @@ def main():
     if data:
         # 用了 --data 就是测试进度（testMode）：页面自检会往里面追加一整天的假作答，而且不备份。指到真的进度文件夹就不启动，
         # 什么都不做（不开端口、不建文件、不备份、不同步）。只拦这一种：拿真记录的副本走查是常事，不按里面有什么来判断
-        real = main_checkout(ROOT) / "progress"
-        if same_folder(data, real):
+        real = real_progress_hit(data)
+        if real:
             how = "--data" if args.data else "环境变量 NIHONGO_DATA"
             print(f"不启动      {how} 指的是真的进度文件夹（{real}）。用了 {how} 就是测试进度：页面自检会往里面追加一整天的假作答，而且不备份。"
                   f"要用真的进度，什么都不带直接启动；要测试，换一个新建的空文件夹。", flush=True)
             return 2
     progress = Path(data).resolve() if data else main_checkout(ROOT) / "progress"
+    if not data:
+        err = remember_real_progress(progress)   # 正常启动：记下真的进度文件夹在哪，以后从导出副本、别处的克隆带 --data 起也认得出
+        if err:
+            print(f"没记下      真的进度文件夹在哪没写进 {REAL_RECORD}（{err}）。不影响这次使用", flush=True)
     cfg_errors = []
     cfg = read_config(cfg_errors)
     for msg in cfg_errors:
