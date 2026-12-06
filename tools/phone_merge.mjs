@@ -51,7 +51,8 @@ function clean(b) {
   if (!realDay(b.d) || typeof b.ok !== 'boolean') return null;
   if (typeof b.t !== 'number' || !Number.isFinite(b.t) || b.t < T_MIN || b.t > Date.now() + DAY_MS) return null;
   const r = { t: Math.trunc(b.t), d: b.d, item: b.item, ok: b.ok };
-  if (typeof b.ans === 'string') r.ans = b.ans.slice(0, 200);
+  // 和服务一样：按字（码点）截到 200 个字，不会截出半个字；原来就有的半个字换成 U+FFFD，整条照收
+  if (typeof b.ans === 'string') r.ans = Array.from(b.ans).slice(0, 200).join('').replace(/\p{Surrogate}/gu, '�');
   if (typeof b.ms === 'number' && Number.isFinite(b.ms) && b.ms >= 0 && b.ms <= DAY_MS) r.ms = Math.trunc(b.ms);
   for (const k of COUNTS) if (Number.isInteger(b[k]) && b[k] >= 0 && b[k] <= 999) r[k] = b[k];
   if (!wellFormed(r.item) || (r.ans !== undefined && !wellFormed(r.ans))) return null;   // 存不成 UTF-8 的字
