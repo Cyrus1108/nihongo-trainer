@@ -2757,7 +2757,7 @@ SLOW_MIRROR = '''# 测试用：网盘那份复制要睡 N 秒（网盘卡住）�
 import os, shutil, sys, time
 sys.path.insert(0, {root!r})
 import server
-secs = float(os.environ.get("FAKE_MIRROR_SLEEP", "4"))
+secs = float(os.environ.get("FAKE_MIRROR_SLEEP", {default!r}))
 mirror = {mirror!r}
 if hasattr(server, "mirror_copy"):
     real = server.mirror_copy
@@ -2781,7 +2781,9 @@ def slow_mirror_tests(check):
     """第 4 批第 8 条（RC-record-1）第二部分：网盘那份在后台线程里复制。网盘卡住（复制要睡几秒，证据那一遍是 30 秒）时，
     存作答、读状态都不用等它；状态里写「网盘那份正在复制（已经 N 秒）」；复制完照样记下结果。"""
     import os
-    secs = float(os.environ.get("FAKE_MIRROR_SLEEP", "4"))
+    # 默认睡 15 秒（补修第六条）：比 MIRROR_SLOW_FOR_TEST 的 12 秒多留 3 秒，「过了 10 秒页面顶上也说」那一条默认就跑；
+    # 那一条在第 11 秒左右看，复制在第 15 秒左右才完，机器忙的时候也不会先复制完
+    secs = float(os.environ.get("FAKE_MIRROR_SLEEP", SLOW_MIRROR_DEFAULT))
     tmp = tempfile.TemporaryDirectory()
     a = None
     try:
@@ -2792,7 +2794,7 @@ def slow_mirror_tests(check):
         (data / "reviews.jsonl").write_bytes(server.encode_line({"t": now_ms() - 86400000, "d": time.strftime("%Y-%m-%d", time.localtime(time.time() - 86400)),
                                                                  "item": "before", "ok": True}))
         wrapper = base / "slow_mirror.py"
-        wrapper.write_text(SLOW_MIRROR.format(root=str(ROOT), mirror=str(mirror), backup=str(bk)), encoding="utf-8")
+        wrapper.write_text(SLOW_MIRROR.format(root=str(ROOT), mirror=str(mirror), backup=str(bk), default=SLOW_MIRROR_DEFAULT), encoding="utf-8")
         t0 = time.time()
         a = Svc(data, script=wrapper)
         up = time.time() - t0
@@ -2827,6 +2829,7 @@ def slow_mirror_tests(check):
 
 
 MIRROR_SLOW_FOR_TEST = 12   # 网盘那份睡这么久以上，才查「过了 10 秒页面顶上也说」
+SLOW_MIRROR_DEFAULT = "15"  # 不设 FAKE_MIRROR_SLEEP 时网盘那份睡几秒（补修第六条起默认就跑上面那一条）
 
 
 def publish_b4_tests(check):
