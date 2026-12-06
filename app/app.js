@@ -315,7 +315,8 @@ let lead = null;   // 排在下一句台词前面先念的那一段。答完题�
 function playLead(l, then) {
   const k = voiceSeq, done = () => { if (k !== voiceSeq) return; leadUntil = 0; if (then) then(); };
   leadUntil = Date.now() + Math.min(8000, 800 + l.text.length * 280);
-  const tts = () => { leadU = jaVoice && !l.noTts ? speakJa(l.text, l.rate) : null; if (leadU) leadU.onend = done; else done(); };
+  // 念出错（断网、App 里的语音报错）只发 error、不发 end：两个都接上，不然后面那句台词不放、自动跳题要等估的上限
+  const tts = () => { leadU = jaVoice && !l.noTts ? speakJa(l.text, l.rate) : null; if (leadU) leadU.onend = leadU.onerror = done; else done(); };
   if (stubVoice) document.body.dataset.leadSrc = l.src || '';   // 测试时记下这一段放的是哪个录音（空着就是交给浏览器语音）
   if (l.src) {   // 录好的配音；放不出来就退回浏览器语音
     // 录音有多长，要等它读进来才知道；按字数估的会偏短（两个字的词估 1.4 秒，录音自己就有 1.3 秒，还要加上读文件的时间），
@@ -3575,6 +3576,17 @@ async function selfTest() {
       const bad = {skill: {...base, skill: 'xx'}, mode: {...base, mode: 'xx'}, type: {...base, type: 'xx', options: base.options}, audio: {...base, skill: 'listening', audio: undefined}, script: {...base, skill: 'listening', script: 7}};
       const passed = Object.entries(bad).filter(([, it]) => usable(it, ids)).map(([k]) => k);
       ck1b('usable', bootItems === content.items.length && content.items.length > 0 && !passed.length && usable(base, ids), `题库 ${bootItems} 道，用得上 ${content.items.length} 道；写坏了还放过的：${passed.join(',') || '无'}`);
+    }
+    {   // 第 3 条：浏览器语音念读法时出错（onerror，不是 onend），也要接着往下走、放开自动跳题
+      const realSpeak = speakJa, realVoice = jaVoice, fake = {};
+      let then = 0;
+      speakJa = () => fake; jaVoice = jaVoice || {lang: 'ja-JP', name: 'fake'};
+      try {
+        playLead({text: 'てすと', rate: 1}, () => { then++; });
+        const before = leadUntil > Date.now();
+        if (typeof fake.onerror === 'function') fake.onerror({error: 'network'});
+        ck1b('lead-onerror', before && then === 1 && leadUntil === 0, `等着=${before} 接着往下=${then} leadUntil=${leadUntil}`);
+      } finally { speakJa = realSpeak; jaVoice = realVoice; leadUntil = 0; }
     }
     // 主界面的版面：.home 里的东西（今天的课表、各个入口）不超出 .home，下面的选时间、最该回头看的不和它们相叠。不管露出几个入口都查。
     // 先把进场动画（下移 14px、一个接一个）收到终点再量。没毛病返回空字符串，有毛病返回量到的数
