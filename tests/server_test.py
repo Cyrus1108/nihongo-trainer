@@ -1786,6 +1786,19 @@ def publish_gate_tests(check):
         g(repo, "commit", "-q", "-m", "init")
         P = server.publish_repo_problem
         clean = P(repo)
+        # 只读：被跟踪的文件内容不变、时间改了（.git/index 里记的不对了），查一遍以后 .git/index 一个字节不变、时间不变。
+        # 对照：不带 --no-optional-locks 的 git status 会顺手把 .git/index 重写一遍
+        idx = repo / ".git" / "index"
+        for rel in ("app/app.js", "config.json"):
+            os.utime(repo / rel, (time.time() + 120, time.time() + 120))
+        snap = lambda: (idx.read_bytes(), idx.stat().st_mtime_ns)
+        i0 = snap()
+        still_clean = P(repo)
+        i1 = snap()
+        subprocess.run([git, "-C", str(repo), "status", "--porcelain"], capture_output=True)
+        i2 = snap()
+        check("发布前查仓库是真的只读：被跟踪的文件时间改了，查一遍以后 .git/index 不变（对照：普通的 git status 会重写它）",
+              still_clean is None and i1 == i0 and i2 != i0)
         (repo / "docs" / "草稿.md").write_text("y\n", encoding="utf-8")
         (repo / "工具.txt").write_text("y\n", encoding="utf-8")
         other_untracked = P(repo)

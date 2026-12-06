@@ -1873,7 +1873,7 @@ def publish_repo_problem(root, git=None):
     def run(*args):
         shown = "git " + " ".join(args)
         try:
-            code, out, err = _cmd([git, "-C", str(root), *args])
+            code, out, err = _cmd([git, "--no-optional-locks", "-C", str(root), *args])   # 真的只读：git status 不顺手刷新 .git/index
         except (OSError, subprocess.TimeoutExpired) as e:
             raise ValueError(f"跑不了 {shown}（{type(e).__name__}）")
         if code != 0:
