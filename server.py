@@ -7,6 +7,7 @@
 每天第一次用到时把进度记录复制一份到备份文件夹（默认在「文档」下，项目文件夹之外）。
 """
 import argparse
+import copy
 import hashlib
 import http.client
 import json
@@ -64,13 +65,17 @@ FLAG_KINDS = ("answer", "audio", "unclear")   # 答案不对、念错了、题�
 BACKUP_NAME = re.compile(r"^reviews-([0-9]{4}-[0-9]{2}-[0-9]{2})\.jsonl\Z")   # \Z 不放过末尾的换行，日期还要是真的、不晚于今天（is_backup_name）
 DAY_MS = 86400000
 T_MIN = 1577836800000        # 2020-01-01（UTC）的毫秒数；记录的 t 不能比它早
+T_SHAPE_MAX = 253402300799999   # 9999-12-31 末（UTC）的毫秒数：读文件里的记录时 t 只查形状，上限是它（几百位的整数照旧算坏行）
 MAX_DEPTH = 32               # 收到的 JSON 最多嵌套几层；真的记录只有两层
 REVIEW_MAX = 8192            # 一条作答、一条标记的正文上限
 MERGE_MAX = 2 * 1024 * 1024  # /api/merge 的正文上限
 MERGE_RECS = 20000           # /api/merge 一次最多几条
+MERGE_WHY = 50               # /api/merge 的回应里最多列几条没收的（第几条、为什么）
 BACKUP_FOLDER = "日语训练台备份"
 KEEP_BACKUPS = 14
 MIRROR_RETRY = 60            # 网盘那份没放成时，至少隔这么多秒再试
+MIRROR_SLOW = 10             # 网盘那份复制了这么多秒还没完，页面顶上（errors）也说一句
+BACKUP_RETRY = 600           # 本机那份备份临时失败（文件被占着）时，隔这么多秒再试
 COUNTS = ("plays", "slow", "drill", "place", "dk")   # 听力题：答题前播放了几次、其中慢速几次；drill 是 1 表示这条是加练，place 是 1 表示这条是摸底，都不是正式课表里的；dk 是 1 表示点了「不知道」
 
 # 同步（docs/同步的约定.md）。进度文件夹里没有 sync.json 时，这一整套都不起作用
@@ -79,6 +84,7 @@ SYNC_WAIT = 5            # 页面最多等几秒；每个请求也最多等这�
 SYNC_EVERY = float(os.environ.get("NIHONGO_SYNC_EVERY") or 60)   # 页面来要状态时，离上一轮开始超过这么多秒才先同步（环境变量只给测试用）
 SYNC_SETTLE = 300        # 拉取的游标只挪到「到达时间比服务器现在早这么多秒」的行（登录的人语句超时几秒、管理员两分钟，见约定第 6 节）
 SYNC_PAGE = 1000         # 拉取一页要多少行（Supabase 默认最多给 1000）
+SECRETS_KEEP = 6         # 现在用着的密钥、令牌之外，再记最近见过的几个（印出来的话里遮掉它们）
 SYNC_BATCH = 500         # 推的时候一批最多几行
 SYNC_PAGES_MAX = 2000    # 一轮最多翻几页，防止后端出毛病时一直翻下去
 SYNC_EARLY = 60          # 访问令牌离过期不到这么多秒就先续期
@@ -96,6 +102,11 @@ SYNC_TABLES = (("reviews", "sync_reviews", LOG_NAME), ("flags", "sync_flags", FL
 CONTENT_BUCKET = "content"
 CONTENT_TABLE = "content_releases"
 CONTENT_FILE_MAX = 10 * 1024 * 1024   # 一个文件最多这么大（和建桶时的 file_size_limit 一样）
+# 一行发布记录的清单最多这么多字节：和后端的约束一样，tools/sync/content.sql 的
+# content_releases_manifest_size：octet_length(manifest::text) <= 262144。两边要一起改
+CONTENT_MANIFEST_MAX = 262144
+UPLOAD_WAIT_BASE = 6          # 传一个文件最多等的秒数：6 秒起，每 256KB 多等 1 秒（10MB 的文件 46 秒）
+UPLOAD_WAIT_CHUNK = 256 * 1024
 # 发布的清单里绝不许有的：只限私人使用的素材、作答记录、同步设置和令牌。查到就整次不发
 CONTENT_FORBID = re.compile(r"(^|/)(content-private|paudio|_ab)(/|$)|いろどり|irodori|(^|/)(sync\.json|sync\.json\.tmp|sync\.lock|sync-config\.json|reviews[^/]*\.jsonl|flags[^/]*\.jsonl)$", re.I)
 # 真的发布之前查的四样（代码审查 C1-sync-2）：前三样查仓库（publish_repo_problem，做网页之前），第四样查做出来的页面（page_script_problem，上传之前）
@@ -176,31 +187,67 @@ def same_folder(a, b) -> bool:
         return False
 
 
+REAL_KEEP = 20   # REAL_RECORD 最多记几个进度文件夹，多了丢最早的
+
+
+def read_real_record(record=None) -> list:
+    """REAL_RECORD 里记的进度文件夹，一行一个（第 3 批只记一行，照样认得）。文件不在是空的一列；
+    读不了（不是 UTF-8、有 NUL 这类乱码）抛 ValueError，打不开抛 OSError。"""
+    text = Path(record or REAL_RECORD).read_bytes().decode("utf-8")   # UnicodeDecodeError 是 ValueError
+    if "\x00" in text:
+        raise ValueError("文件里有 NUL")
+    return [x.strip() for x in text.splitlines() if x.strip()]
+
+
 def remember_real_progress(progress, record=None):
-    """正常启动时把真的进度文件夹解析后的完整路径写进 REAL_RECORD（只写路径）。写不进回原因，写进了回 None。"""
+    """正常启动时把真的进度文件夹解析后的完整路径记进 REAL_RECORD：一行一个文件夹，只追加；已经记着的同一个文件夹（按文件系统认）不再写；
+    最多 REAL_KEEP 行，多了丢最早的。原来只记一行，谁从别的克隆、导出的一份正常启动一次就被换掉，真的那个又认不出了。
+    记录文件读不了（乱码）：改名留着（原名.坏了-时分秒），再重新写一份；原来读和写在同一个 try 里，读抛错就整个放弃、以后每次都只印「没记下」。
+    写不进回原因，写进了（或者本来就记着）回 None。"""
     record = Path(record or REAL_RECORD)
     try:
         record.parent.mkdir(parents=True, exist_ok=True)
         text = str(Path(progress).resolve())
-        if not (record.is_file() and record.read_text(encoding="utf-8").strip() == text):
-            record.write_text(text + "\n", encoding="utf-8")
+        try:
+            noted = read_real_record(record)
+        except FileNotFoundError:
+            noted = []
+        except ValueError:
+            record.rename(record.with_name(f"{record.name}.坏了-{time.strftime('%H%M%S')}"))
+            noted = []
+        if any(same_folder(text, x) for x in noted):
+            return None
+        noted.append(text)
+        if len(noted) <= REAL_KEEP and record.is_file():
+            with record.open("rb+") as fh:   # 只追加：原来最后一行没有换行就先补一个
+                fh.seek(0, os.SEEK_END)
+                if fh.tell():
+                    fh.seek(-1, os.SEEK_END)
+                    if fh.read(1) not in (b"\n", b"\r"):
+                        fh.write(b"\n")
+                fh.write(text.encode("utf-8") + b"\n")
+        else:   # 新文件，或者超过 REAL_KEEP 行要丢最早的：整份重写（先写临时文件再改名）
+            tmp = record.with_name(record.name + ".tmp")
+            tmp.write_bytes("".join(x + "\n" for x in noted[-REAL_KEEP:]).encode("utf-8"))
+            os.replace(tmp, record)
     except (OSError, ValueError) as e:
         return f"{type(e).__name__}：{getattr(e, 'strerror', None) or e}"
     return None
 
 
 def real_progress_hit(data, root=None, record=None):
-    """--data（或 NIHONGO_DATA）指的是不是真的进度文件夹：和主文件夹的 progress 是同一个，或者和 REAL_RECORD 里记的是同一个。
+    """--data（或 NIHONGO_DATA）指的是不是真的进度文件夹：和主文件夹的 progress 是同一个，或者和 REAL_RECORD 里记的任何一个是同一个。
     是就回那个真的进度文件夹，不是回 None。REAL_RECORD 不在、读不了，就只看第一种。只认「同一个文件夹」，不看里面有什么。"""
     real = main_checkout(Path(root or ROOT)) / "progress"
     if same_folder(data, real):
         return real
     try:
-        noted = Path(record or REAL_RECORD).read_text(encoding="utf-8").strip()
+        noted = read_real_record(record)
     except (OSError, ValueError):
         return None
-    if noted and same_folder(data, noted):
-        return Path(noted)
+    for x in noted:
+        if same_folder(data, x):
+            return Path(x)
     return None
 
 
@@ -260,29 +307,50 @@ def read_json(path: Path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def config_problem(e) -> str:
-    """config.json 读不了时给他看的一句话。"""
+def read_problem(e) -> str:
+    """一个 JSON 文件读不了的原因，给他看的半句话。"""
     if isinstance(e, json.JSONDecodeError):
-        why = f"第 {e.lineno} 行第 {e.colno} 个字附近写法不对"
-    elif isinstance(e, UnicodeDecodeError):
-        why = "文件不是 UTF-8 编码"
-    elif isinstance(e, OSError):
-        why = "打不开，可能正被别的程序占着"
-    else:
-        why = str(e)
-    return (f"设置文件 config.json 读不了（{why}），这次全部用默认设置：每天新题 {DEFAULT_CONFIG['newPerDay']} 道，"
-            f"摸底和学习引擎都是关着的。改好 config.json 后刷新页面就会用上；备份放哪、私人录音这几项要重启服务才生效。")
+        return f"第 {e.lineno} 行第 {e.colno} 个字附近写法不对"
+    if isinstance(e, UnicodeDecodeError):
+        return "文件不是 UTF-8 编码"
+    if isinstance(e, FileNotFoundError):
+        return "文件不在"
+    if isinstance(e, OSError):
+        return "打不开，可能正被别的程序占着"
+    return str(e)
 
 
-def read_config(errors=None) -> dict:
+def config_problem(e) -> str:
+    """启动时 config.json 读不了（这个进程里还没读成功过），印在黑窗口里的一句话。页面那边由 /api/state 回 503。"""
+    why = read_problem(e)
+    return (f"设置文件 config.json 读不了（{why}）。改好之前页面不出课表（不拿默认设置排）；改好后刷新页面就会用上。"
+            f"备份放哪、私人录音这几项这次先用默认的，改好后要重启服务才生效。")
+
+
+_CONFIG_GOOD = {}   # 这个进程里每个 config.json 上一次读成功的那一份：{路径: (设置, "时:分")}
+
+
+def read_config(errors=None, need=False) -> dict:
+    """读 config.json，和默认设置合起来。没有这个文件就全用默认的（照旧）。
+    读不了时：这个进程里读成功过，就接着用上次那一份，errors 里说一句；从没读成功过，need 为真（给页面出课表）就抛 ConfigUnreadable
+    （接口回 503，不拿默认设置排课表），need 为假（启动时取备份位置这些）照旧用默认的、errors 里说一句。"""
     config = dict(DEFAULT_CONFIG)
+    key = str(CONFIG)
     if CONFIG.exists():
         try:
             got = read_json(CONFIG)
             if not isinstance(got, dict):
                 raise ValueError("里面不是一组设置")
             config.update(got)
+            _CONFIG_GOOD[key] = (copy.deepcopy(config), time.strftime("%H:%M"))
         except (OSError, ValueError) as e:
+            last = _CONFIG_GOOD.get(key)
+            if last:
+                if errors is not None:
+                    errors.append(f"config.json 现在读不了（{read_problem(e)}），先用 {last[1]} 读到的那一份")
+                return copy.deepcopy(last[0])   # 交出去的是副本：调用的人改了也不动记下的那一份
+            if need:
+                raise ConfigUnreadable(f"config.json 读不了（{read_problem(e)}）。改好它再刷新页面")
             if errors is not None:
                 errors.append(config_problem(e))
     return config
@@ -345,8 +413,14 @@ def is_num(x) -> bool:
 
 
 def good_t(t) -> bool:
-    """时间戳：有限的数，毫秒，在 2020-01-01 到现在加一天之间。"""
+    """时间戳：有限的数，毫秒，在 2020-01-01 到现在加一天之间。新收进来的（存作答、合并、同步拉下来的）和推出去的用它。"""
     return is_num(t) and T_MIN <= t <= time.time() * 1000 + DAY_MS
+
+
+def stored_t(t) -> bool:
+    """文件里已经存着的记录的时间戳：只查形状（有限的数，毫秒，2020-01-01 到 9999 年底），不拿「现在」比。
+    系统时钟往回调了以后，最近的记录不该从页面上消失；比今天晚的由页面的 tidyLog 先不算。"""
+    return is_num(t) and T_MIN <= t <= T_SHAPE_MAX
 
 
 def encode_line(rec: dict) -> bytes:
@@ -373,6 +447,10 @@ def append_bytes(path: Path, data: bytes) -> None:
 
 class Unreadable(Exception):
     """记录文件在，但读不了（多半是被别的程序锁住了）。"""
+
+
+class ConfigUnreadable(Unreadable):
+    """config.json 读不了，而且这个进程里从没读成功过：/api/state 同样回 503。"""
 
 
 def read_records(path: Path, clean):
@@ -437,6 +515,19 @@ def file_hash(path: Path) -> str:
     return h.hexdigest()
 
 
+def copy_synced(src: Path, dst: Path) -> None:
+    """复制一份并刷到盘上（flush 加 fsync）。改名之前要这样：没刷盘就改名，断电后可能留下长度对、内容是零的文件。"""
+    with src.open("rb") as a, dst.open("wb") as b:
+        shutil.copyfileobj(a, b, 1 << 20)
+        b.flush()
+        os.fsync(b.fileno())
+
+
+def mirror_copy(src: Path, dst: Path) -> None:
+    """往网盘文件夹放一份（后台线程里跑；网盘卡住时会很久）。单独一个函数，测试拿慢的换掉它。"""
+    copy_synced(src, dst)
+
+
 def continues(src: Path, old: Path) -> bool:
     """进度记录只追加，所以现在的文件应该以旧备份的内容开头。"""
     if src.stat().st_size < old.stat().st_size:
@@ -458,6 +549,9 @@ class Backup:
         self.progress, self.dest, self.day = progress, dest, None
         self.mirror = mirror if dest else None
         self.mirror_due, self.mirror_tried = False, 0.0
+        self.mlock = threading.Lock()   # 管网盘那份的几个字段（后台复制线程也改它们）
+        self.mirror_thread, self.mirror_started, self.mirror_gen = None, 0.0, 0
+        self.retry_at = 0.0   # 上次临时失败以后，单调时钟到这里之前不再试
         self.status = {"dir": str(dest) if dest else None, "last": None, "error": None,
                        "mirror": str(self.mirror) if self.mirror else None, "mirrorLast": None, "mirrorError": None}
 
@@ -468,34 +562,80 @@ class Backup:
             return []
         return sorted((f for f in folder.iterdir() if f.is_file() and is_backup_name(f.name, today)), key=lambda f: f.name)
 
-    def snapshots(self):
-        return self.listing(self.dest, self.day)
+    def snapshots(self, today=None):
+        return self.listing(self.dest, today or self.day)
 
     def ensure(self, today=None):
         today = today or date.today().isoformat()
         if self.dest is None:
             return
-        if today != self.day:
-            self.day = today
+        if today != self.day and time.monotonic() >= self.retry_at:
             try:
                 self.status["error"] = self.run(today)
+                self.day = today   # 做成了（或者照规矩不做）才算今天看过；临时失败（文件被占着）隔一段再试
+                with self.mlock:
+                    self.mirror_due, self.mirror_tried = self.mirror is not None, 0.0
+                    self.mirror_gen += 1
             except Exception as e:   # 备份坏了也要让答题继续
-                self.status["error"] = f"进度备份失败：{e}"
-            self.mirror_due, self.mirror_tried = self.mirror is not None, 0.0
-        if self.mirror_due and (not self.mirror_tried or time.monotonic() - self.mirror_tried >= MIRROR_RETRY):
+                self.retry_at = time.monotonic() + BACKUP_RETRY
+                self.status["error"] = f"进度备份失败：{e}。{BACKUP_RETRY // 60} 分钟后再试"
+        with self.mlock:
+            if not self.mirror_due or self.mirror_thread is not None:   # 同一时间只有一个复制线程
+                return
+            if self.mirror_tried and time.monotonic() - self.mirror_tried < MIRROR_RETRY:
+                return
             self.mirror_tried = time.monotonic()
-            try:
-                self.status["mirrorError"] = self.run_mirror()
-            except Exception as e:
-                self.status["mirrorError"] = f"网盘里的备份没更新：{e}。本机的备份正常。"
-            self.mirror_due = self.status["mirrorError"] is not None
+            snaps = self.snapshots()
+            if not snaps:
+                self.status["mirrorError"], self.mirror_due = None, False
+                return
+            # 网盘那份在后台线程里复制（复制的是本机已经做好的那一份），不在 LOCK 里：网盘卡住时存作答、读状态都不用等它
+            t = threading.Thread(target=self._mirror_job, args=(snaps[-1], self.day, self.mirror_gen), name="网盘备份", daemon=True)
+            self.mirror_thread, self.mirror_started = t, time.monotonic()
+        t.start()
 
-    def run_mirror(self):
-        """把本机最新的一份备份再放一份到网盘文件夹。返回出错说明，成功返回 None。"""
-        snaps = self.snapshots()
-        if not snaps:
-            return None
-        newest = snaps[-1]
+    def _mirror_job(self, newest: Path, day, gen):
+        try:
+            err = self.run_mirror(newest, day)
+        except Exception as e:
+            err = f"网盘里的备份没更新：{e}。本机的备份正常。"
+        with self.mlock:
+            self.status["mirrorError"] = err
+            if gen == self.mirror_gen:   # 复制的时候过了一天、又要放新的一份：那一份还要放，不清掉
+                self.mirror_due = err is not None
+            self.mirror_thread = None
+
+    def mirror_busy(self):
+        """网盘那份正在复制时给页面的一句话，没在复制是 None。"""
+        with self.mlock:
+            if self.mirror_thread is None:
+                return None, 0
+            took = int(time.monotonic() - self.mirror_started)
+        return f"网盘那份正在复制（已经 {took} 秒）", took
+
+    def view(self) -> dict:
+        """给页面的样子：status 加上网盘那份是不是正在复制。"""
+        with self.mlock:
+            out = dict(self.status)
+        out["mirrorBusy"] = self.mirror_busy()[0]
+        return out
+
+    def wait_mirror(self, timeout=30.0) -> bool:
+        """等网盘那份复制完（测试用）。返回是不是等到了。"""
+        with self.mlock:
+            t = self.mirror_thread
+        if t is not None:
+            t.join(timeout)
+        return not (t is not None and t.is_alive())
+
+    def run_mirror(self, newest: Path = None, day=None):
+        """把本机最新的一份备份（newest）再放一份到网盘文件夹。返回出错说明，成功返回 None。在后台线程里跑。"""
+        if newest is None:
+            snaps = self.snapshots()
+            if not snaps:
+                return None
+            newest = snaps[-1]
+        day = day or self.day
         if not self.mirror.parent.is_dir():   # 只建最后一层文件夹，上一层不在就当网盘没开
             return f"网盘里的备份没更新，找不到 {self.mirror.parent}，网盘可能没打开。本机的备份正常，网盘打开后会自动补上。"
         self.mirror.mkdir(exist_ok=True)
@@ -506,10 +646,11 @@ class Backup:
             return f"网盘里的 {newest.name} 比本机的长，没有覆盖。请检查 {self.mirror}。"
         if have != size or file_hash(target) != file_hash(newest):   # 一样长不等于一样，比内容
             tmp = self.mirror / (newest.name + ".tmp")
-            shutil.copyfile(newest, tmp)
+            mirror_copy(newest, tmp)
             os.replace(tmp, target)
-        self.status["mirrorLast"] = newest.name[8:18]
-        for old in self.listing(self.mirror, self.day)[:-KEEP_BACKUPS]:
+        with self.mlock:
+            self.status["mirrorLast"] = newest.name[8:18]
+        for old in self.listing(self.mirror, day)[:-KEEP_BACKUPS]:
             try:
                 old.unlink()
             except OSError:
@@ -518,33 +659,53 @@ class Backup:
 
     def run(self, today: str):
         src = self.progress / LOG_NAME
-        snaps = self.snapshots()
+        snaps = self.snapshots(today)
         newest = snaps[-1] if snaps else None
         self.status["last"] = newest.name[8:18] if newest else None
         has_src = src.is_file() and src.stat().st_size > 0
         if newest is None and not has_src:
             return None   # 还没有任何记录
+        note = None
         if newest is not None and (not has_src or not continues(src, newest)):
-            # 记录只该变长。变短、被改写或不见了，都先不动旧备份，留着恢复用
-            return (f"进度记录和最近一份备份（{newest.name[8:18]}）对不上，记录本来只会增加。"
-                    f"备份没有更新，旧备份都还在 {self.dest}。")
+            # 记录只该变长。变短、被改写或不见了，都先不动旧备份，留着恢复用。
+            # 但也可能是最新那一份备份自己坏了（比如断电后留下一份长度对、内容是零的）：拿第二新的再比一次，对得上就是备份坏了、记录没问题。
+            # 记录比最新那份短的不算：那是记录变短了（被截回到更早的样子，正好和第二新的对得上），照旧不更新
+            second = snaps[-2] if len(snaps) > 1 else None
+            if not (has_src and second is not None and src.stat().st_size >= newest.stat().st_size and continues(src, second)):
+                return (f"进度记录和最近一份备份（{newest.name[8:18]}）对不上，记录本来只会增加。"
+                        f"备份没有更新，旧备份都还在 {self.dest}。")
+            kept = newest.name
+            if newest.name == f"reviews-{today}.jsonl":   # 坏的正好是今天的文件名：先改名留着（改了名就不算备份，不进「留 14 份」），再做今天的
+                kept = self.set_aside(newest)
+            note = f"最新一份备份（{newest.name}）坏了，记录本身没问题。坏的那一份没删（{kept}），今天的备份照常做了。"
         self.dest.mkdir(parents=True, exist_ok=True)
         target = self.dest / f"reviews-{today}.jsonl"
         tmp = self.dest / f"reviews-{today}.jsonl.tmp"
-        shutil.copyfile(src, tmp)
+        copy_synced(src, tmp)   # 先刷盘再改名：不然断电后可能留下一份长度对、内容是零的备份
         os.replace(tmp, target)
         self.status["last"] = today
-        for old in self.snapshots()[:-KEEP_BACKUPS]:
+        for old in self.snapshots(today)[:-KEEP_BACKUPS]:
             try:
                 old.unlink()
             except OSError:
                 pass
-        return None
+        return note
+
+    @staticmethod
+    def set_aside(bad: Path) -> str:
+        """坏了的备份改名成「原名.坏了-时分秒」留着。返回新名字。"""
+        stamp = time.strftime("%H%M%S")
+        for i in range(100):
+            new = bad.with_name(f"{bad.name}.坏了-{stamp}" + (f"-{i}" if i else ""))
+            if not new.exists():
+                os.replace(bad, new)
+                return new.name
+        raise OSError(f"{bad.name} 改不了名")
 
 
 def load_state(progress: Path, test_mode: bool = False, backup=None, private=None, private_note=None, sync=None) -> dict:
     errors = []
-    config = read_config(errors)
+    config = read_config(errors, need=True)   # 从没读成功过就抛 ConfigUnreadable，接口回 503
     packs = []
     for f in sorted(CONTENT.glob("*.json")):
         try:
@@ -558,28 +719,40 @@ def load_state(progress: Path, test_mode: bool = False, backup=None, private=Non
     # 用私人素材做的题：指定了录音的文件夹才读。录音按题目 id 给（/paudio/<id>），登记的文字就是题目现在的 audio，页面照老办法比对
     if private_note:
         errors.append(private_note)
-    clips = read_clips()
+    clips = read_clips(errors=errors)
     private_packs, private_clips = read_private(private, errors=errors)
     packs += private_packs
     for pack in private_packs:
         for it in pack.get("items") if isinstance(pack.get("items"), list) else []:
             if isinstance(it, dict) and it.get("id") in private_clips and isinstance(it.get("audio"), str):
                 clips[it["id"]] = {"file": "paudio/" + it["id"], "text": it["audio"]}
-    log, bad = read_records(progress / LOG_NAME, clean_review)   # 读不了抛 Unreadable，由接口回 503
+    log, bad = read_records(progress / LOG_NAME, read_review)   # 给页面读：t 只查形状（钟往回调过也读得出）。读不了抛 Unreadable，由接口回 503
     if bad:
         errors.append(f"进度记录里有 {bad} 行读不了，已跳过")
-    flags, fbad = read_records(progress / FLAG_NAME, clean_flag)
+    flags, fbad = read_records(progress / FLAG_NAME, read_flag)
     if fbad:
         errors.append(f"「这题有问题」的记录里有 {fbad} 行读不了，已跳过")
+    busy, took = backup.mirror_busy() if backup else (None, 0)
+    if busy and took >= MIRROR_SLOW:   # 网盘那份复制了好一阵还没完（网盘卡住了）：页面顶上也说一句。答题照常
+        errors.append(f"{busy}，网盘可能卡住了。本机的备份正常，答题照常存")
     # testMode：进度文件夹是手动指定的（测试用），页面的自动自检只在这种时候才允许运行
     return {"config": config, "packs": packs, "log": log, "errors": errors, "progressDir": str(progress), "testMode": test_mode,
-            "backup": dict(backup.status) if backup else None, "flags": flags, "clips": clips,
+            "backup": backup.view() if backup else None, "flags": flags, "clips": clips,
             "accepts": list(COUNTS),   # 这个服务认得哪些可选字段：页面靠它知道服务是不是新的，旧服务会把不认得的字段丢掉
             "sync": sync.status() if sync else {"on": False}}   # 同步的情况。没有 sync.json 时只有 {"on": false}，页面就不显示那一行
 
 
-def clean_review(body) -> dict:
-    """只收认识的字段，类型不对就拒绝。"""
+_LONE_SURROGATE = re.compile("[\ud800-\udfff]")
+
+
+def clean_ans(ans: str) -> str:
+    """他答了什么：按字（码点）截到 200 个字，半个字（孤立的代理字符，存不成 UTF-8）换成 U+FFFD。
+    JSON 里成对的 \\ud83d\\ude00 解出来已经是一个字，剩下的代理字符都是落单的。答案里有半个字不该让这条作答（对错）丢掉"""
+    return _LONE_SURROGATE.sub("�", ans[:200])
+
+
+def clean_review(body, stored=False) -> dict:
+    """只收认识的字段，类型不对就拒绝。stored：读文件里已经存着的（给页面），t 只查形状、不拿现在比；别的（新收进来的、推出去的）照旧查上限。"""
     if not isinstance(body, dict):
         raise ValueError("不是对象")
     item, day, ok, t = body.get("item"), body.get("d"), body.get("ok"), body.get("t")
@@ -589,12 +762,12 @@ def clean_review(body) -> dict:
         raise ValueError("d 不对")
     if not isinstance(ok, bool):
         raise ValueError("ok 不对")
-    if not good_t(t):
+    if not (stored_t(t) if stored else good_t(t)):
         raise ValueError("t 不对")
     rec = {"t": int(t), "d": day, "item": item, "ok": ok}
     ans, ms = body.get("ans"), body.get("ms")
     if isinstance(ans, str):
-        rec["ans"] = ans[:200]
+        rec["ans"] = clean_ans(ans)
     if is_num(ms) and 0 <= ms <= DAY_MS:   # 用时超出一天就不要这个字段
         rec["ms"] = int(ms)
     for key in COUNTS:   # 可有可无的字段：不对就丢掉，不拒收整条记录（拒收的话页面会一直重试）
@@ -605,8 +778,8 @@ def clean_review(body) -> dict:
     return rec
 
 
-def clean_flag(body) -> dict:
-    """「这题有问题」的一条记录：哪道题、哪一类问题、当时答了什么。"""
+def clean_flag(body, stored=False) -> dict:
+    """「这题有问题」的一条记录：哪道题、哪一类问题、当时答了什么。stored 同 clean_review。"""
     if not isinstance(body, dict):
         raise ValueError("不是对象")
     item, day, t, kind = body.get("item"), body.get("d"), body.get("t"), body.get("kind")
@@ -614,15 +787,25 @@ def clean_flag(body) -> dict:
         raise ValueError("item 不对")
     if not is_day(day):
         raise ValueError("d 不对")
-    if not good_t(t):
+    if not (stored_t(t) if stored else good_t(t)):
         raise ValueError("t 不对")
     if not isinstance(kind, str) or kind not in FLAG_KINDS:
         raise ValueError("kind 不对")
     rec = {"t": int(t), "d": day, "item": item, "kind": kind}
     if isinstance(body.get("ans"), str):
-        rec["ans"] = body["ans"][:200]
+        rec["ans"] = clean_ans(body["ans"])
     encode_line(rec)
     return rec
+
+
+def read_review(body) -> dict:
+    """给页面读 reviews.jsonl 时用：只查形状，不查 t 晚不晚于现在（见 stored_t）。"""
+    return clean_review(body, stored=True)
+
+
+def read_flag(body) -> dict:
+    """给页面读 flags.jsonl 时用：同 read_review。"""
+    return clean_flag(body, stored=True)
 
 
 def append_flag(progress: Path, rec: dict) -> None:
@@ -632,13 +815,17 @@ def append_flag(progress: Path, rec: dict) -> None:
         append_bytes(progress / FLAG_NAME, data)
 
 
-def read_clips(folder=None) -> dict:
+def read_clips(folder=None, errors=None) -> dict:
     """听力题录好的配音。index.json 是 {题目 id: {"file": 文件名, "text": 录的时候念的那句话}}。
-    只报文件真的在这个文件夹里的；text 一起给页面，页面拿它和题目现在的 audio 比，决定放不放（文字改过以后旧录音就不该再放）。"""
+    只报文件真的在这个文件夹里的；text 一起给页面，页面拿它和题目现在的 audio 比，决定放不放（文字改过以后旧录音就不该再放）。
+    登记表读不了、解析不了（连不见了也算）：给了 errors 就记一句哪个文件、什么错，录音当没有。"""
     folder = Path(folder) if folder else CLIP_DIR
     try:
         raw = read_json(folder / "index.json")
-    except (OSError, ValueError):
+    except (OSError, ValueError) as e:
+        if errors is not None:
+            where = "app/audio/items/index.json" if folder == CLIP_DIR else str(folder / "index.json")
+            errors.append(f"听力录音的登记表 {where} 读不了（{read_problem(e)}），录好的听力配音这次都不放，改用浏览器的语音念")
         return {}
     out = {}
     if isinstance(raw, dict):
@@ -702,16 +889,48 @@ def read_private(root, folder=None, errors=None):
 
 
 def read_flags(progress: Path) -> list:
-    return read_records(progress / FLAG_NAME, clean_flag)[0]
+    return read_records(progress / FLAG_NAME, read_flag)[0]
 
 
-def append_review(progress: Path, rec: dict, backup=None) -> None:
+REVIEW_TAIL = 64 * 1024   # 存一条作答前，看文件最后这么多字节里有没有同一条（页面超时重发的那一条只会在最后面）
+
+
+def in_tail(path: Path, rec: dict, size: int = REVIEW_TAIL) -> bool:
+    """文件最后 size 字节里有没有和 rec 一模一样的记录：「int(t)|题目」相同，并且每个字段都一样（页面重发的就是存着的那一条，原样）。
+    只是键相同、内容不同的（同一毫秒里先答错、再答对，页面自检在快进的时钟下就会这样）不算重发。截出来的第一行可能是半行，不算。"""
+    key, same = rec_key(rec), json.loads(encode_line(rec).decode("utf-8"))
+    try:
+        with path.open("rb") as fh:
+            end = fh.seek(0, os.SEEK_END)
+            start = max(0, end - size)
+            fh.seek(start)
+            chunk = fh.read(end - start)
+    except FileNotFoundError:
+        return False
+    lines = chunk.split(b"\n")
+    if start > 0:
+        lines = lines[1:]
+    for raw in lines:
+        try:
+            r = json.loads(raw.decode("utf-8"), parse_constant=_no_constant)
+            if isinstance(r, dict) and is_num(r.get("t")) and isinstance(r.get("item"), str) and rec_key(r) == key and r == same:
+                return True
+        except Exception:
+            continue
+    return False
+
+
+def append_review(progress: Path, rec: dict, backup=None) -> bool:
+    """存一条作答。文件最后 64KB 里已经有一模一样的一条（页面超时以后重发的：「int(t)|题目」相同、每个字段都一样）就不再写，返回 False；写了返回 True。"""
     data = encode_line(rec)
     progress.mkdir(parents=True, exist_ok=True)
     with LOCK:
         if backup:
             backup.ensure()   # 服务开着过了一天，写新的一天之前先备份
+        if in_tail(progress / LOG_NAME, rec):
+            return False
         append_bytes(progress / LOG_NAME, data)
+        return True
 
 
 def rec_key(rec) -> str:
@@ -744,13 +963,16 @@ def merge_reviews(progress: Path, recs, backup=None) -> dict:
 
 def merge_records(progress: Path, name: str, clean, recs, backup=None):
     """merge_reviews 的做法，作答和标记都用（同步拉下来的也走这里）：过 clean、按「时间|题目」去重、按（日期，时间）稳定排好、在锁里一次追加。
-    返回 ({added, dup, bad}, 追加前文件多长, 追加后多长)。后两个给同步用：推的游标原来在末尾，就跟着挪到新的末尾。"""
-    good, bad = [], 0
-    for raw in recs:
+    返回 ({added, dup, bad, rejected}, 追加前文件多长, 追加后多长)。后两个给同步用：推的游标原来在末尾，就跟着挪到新的末尾。
+    rejected：没收的是这一批里的第几条（从 0 数）、为什么，最多 MERGE_WHY 条（bad 照旧是全部的条数）。"""
+    good, bad, rejected = [], 0, []
+    for i, raw in enumerate(recs):
         try:
             good.append(clean(raw))
-        except ValueError:
+        except ValueError as e:
             bad += 1
+            if len(rejected) < MERGE_WHY:
+                rejected.append({"i": i, "why": str(e)})
     progress.mkdir(parents=True, exist_ok=True)
     path = progress / name
     with LOCK:
@@ -770,7 +992,7 @@ def merge_records(progress: Path, name: str, clean, recs, backup=None):
         if add:
             append_bytes(path, b"".join(encode_line(r) for r in add))
         after = path.stat().st_size if path.exists() else 0
-    return {"added": len(add), "dup": dup, "bad": bad}, before, after
+    return {"added": len(add), "dup": dup, "bad": bad, "rejected": rejected}, before, after
 
 
 # ---------- 同步（docs/同步的约定.md） ----------
@@ -842,12 +1064,18 @@ def sync_url_ok(url) -> bool:
     return u.scheme == "https" or (u.scheme == "http" and _local_host(u.hostname))
 
 
-def net_reason(e) -> str:
-    """连不上时系统给的原因，原样说。"""
+def net_reason(e, wait=SYNC_WAIT, took=None) -> str:
+    """连不上时系统给的原因，原样说；took 给了就带上实际等了多久。"""
     r = getattr(e, "reason", None) or e
     if isinstance(r, (socket.timeout, TimeoutError)):
-        return f"等了 {SYNC_WAIT} 秒没有回应"
-    return f"{type(r).__name__}：{r}" if str(r) else type(r).__name__
+        return f"等了 {secs(wait)} 秒没有回应"
+    why = f"{type(r).__name__}：{r}" if str(r) else type(r).__name__
+    return why if took is None else f"{why}，等了 {took:.1f} 秒"
+
+
+def secs(x) -> str:
+    """几秒，给人看的：最多一位小数，整数不带小数点。"""
+    return f"{round(x, 1):g}"
 
 
 def body_msg(raw: bytes) -> str:
@@ -910,7 +1138,11 @@ class Sync:
         self.access, self.access_until = None, 0.0   # 访问令牌只放内存，过期时间按单调时钟算
         self.last_full = None                 # 上一轮推和拉开始的时间（单调时钟）
         self.full_done = None                 # 排着或正在做的那一轮推和拉做完时设上的 Event（启动时那一轮还没做完，页面要状态就等它）
-        self.secrets = set()                  # 出错的原话放进状态之前要遮掉的：口令、令牌、公开密钥
+        # 出错的原话放进状态之前要遮掉的（secrets）：现在的公开密钥、续期令牌、访问令牌、登录时的口令，加上最近见过的 SECRETS_KEEP 个。
+        # 原来只增不减：服务开十来天，每换一次令牌多两个，每印一句话、发布时查密钥都要逐个搜一遍
+        self.pinned = {}                      # 现在用着的：{"key", "refresh", "password"}
+        self.recent = []                      # 最近见过的，老的在前
+        self.lock_err = None                  # 拿不到 sync.lock 的原因：None 是被别的服务拿着，不然是打不开的原话
         self.live = None                      # 续期换来的新令牌没能存进 sync.json 时先留在内存：{"url", "file": 文件里那个旧的, "new"}
         self.file_rt = None                   # 这一轮读进来时文件里的续期令牌
         self.save_err = None                  # 最近一次写 sync.json 失败的原因
@@ -961,10 +1193,24 @@ class Sync:
         if cfg.get("refresh") is not None and not isinstance(cfg.get("refresh"), str):
             cfg.pop("refresh")
         cfg["url"] = cfg["url"].rstrip("/")
-        self.secrets.add(key)
-        if cfg.get("refresh"):
-            self.secrets.add(cfg["refresh"])
+        self.pinned["key"], self.pinned["refresh"] = key, cfg.get("refresh")
+        self.remember(key, cfg.get("refresh"))
         return cfg, None
+
+    @property
+    def secrets(self) -> frozenset:
+        """要遮掉的：现在用着的几个（不会被挤掉），加最近见过的。只读：要加用 remember()。"""
+        now = [v for v in self.pinned.values() if v] + ([self.access] if self.access else [])
+        return frozenset(now + self.recent)
+
+    def remember(self, *vals):
+        """记下见过的密钥、令牌：最近的排最后，只留 SECRETS_KEEP 个。"""
+        for v in vals:
+            if isinstance(v, str) and v:
+                if v in self.recent:
+                    self.recent.remove(v)
+                self.recent.append(v)
+        del self.recent[:-SECRETS_KEEP]
 
     def save(self, cfg) -> bool:
         """先写临时文件再改名，写到一半断电也不会留下半个文件。Windows 上目标正被别人读时改名会失败，稍等再试几次。
@@ -976,6 +1222,8 @@ class Sync:
                 try:
                     os.replace(tmp, self.path)
                     self.save_err = None
+                    # 文件里现在是这个续期令牌了：之后续期又存不进时，live 里记的「文件里那个」要是它，下一轮才认得出、补存内存里的新令牌
+                    self.file_rt = cfg.get("refresh")
                     return True
                 except PermissionError:
                     if i == 9:
@@ -1179,9 +1427,11 @@ class Sync:
         """同一个进度文件夹上只许一个服务同步：拿进度文件夹里 sync.lock 的独占锁，拿到就一直拿着，进程没了系统自己放掉。"""
         if self.lockfh:
             return True
+        self.lock_err = None
         try:
             fd = os.open(self.progress / "sync.lock", os.O_RDWR | os.O_CREAT, 0o600)
-        except OSError:
+        except OSError as e:   # 打不开（被杀毒软件、网盘占着，或者进度文件夹是只读的）：不是多开了服务，原因分开说
+            self.lock_err = e.strerror or type(e).__name__
             return False
         try:
             if os.name == "nt":
@@ -1201,6 +1451,13 @@ class Sync:
         except OSError:
             pass
         return True
+
+    def not_own(self, what) -> str:
+        """拿不到 sync.lock 时给他看的话：被别的服务拿着，和打不开这个文件，是两回事。"""
+        if self.lock_err:
+            return (f"打不开进度文件夹里的 sync.lock（{self.lock_err}），{what}。可能是杀毒软件或网盘正占着它，或者进度文件夹是只读的；"
+                    "没有多开服务，不用关窗口")
+        return f"另一个服务正在同步这个文件夹（同一份进度上开了两个服务），{what}。关掉多开的那个窗口"
 
     def status(self) -> dict:
         """给页面的样子。没有口令、令牌、公开密钥。"""
@@ -1336,7 +1593,7 @@ class Sync:
         if why:
             return "test", why
         if not self.own():
-            return "other", "另一个服务正在同步这个文件夹（同一份进度上开了两个服务），这个服务不同步。关掉多开的那个窗口"
+            return "other", self.not_own("这个服务不同步")
         self.file_rt = cfg.get("refresh")
         self.adopt_late(cfg)
         live = self.live
@@ -1415,9 +1672,13 @@ class Sync:
         return cur
 
     # ---- 联网 ----
-    def http(self, method, url, headers, body=None, late_cfg=None):
-        """发一个请求，最多等 SYNC_WAIT 秒。返回 (状态码, 正文, 回应头)。连不上、超时抛 SyncError('net')。
-        late_cfg：这是续期请求；不等了而它还在路上时记下来，迟到但成功了的新令牌下一轮照样存下（adopt_late）。"""
+    def http(self, method, url, headers, body=None, late_cfg=None, wait=None):
+        """发一个请求，最多等 wait 秒（不给就是 SYNC_WAIT；连同域名解析再多给 1 秒）。返回 (状态码, 正文, 回应头)。连不上、超时抛 SyncError('net')。
+        late_cfg：这是续期请求；不等了而它还在路上时记下来，迟到但成功了的新令牌下一轮照样存下（adopt_late）。
+        wait：发布内容时传文件按文件大小给（upload_wait），大文件在慢的网上也传得完。"""
+        wait = wait or SYNC_WAIT
+        hard = wait + (SYNC_HARD - SYNC_WAIT)
+        started = time.monotonic()
         u = urlparse(url)
         handlers = [_NoRedirect()]
         if _local_host(u.hostname):
@@ -1448,7 +1709,7 @@ class Sync:
                 if gone.is_set():
                     return
                 try:
-                    with self.open_url(opener, req) as r:
+                    with self.open_url(opener, req, wait) as r:
                         box["r"] = (r.status, r.read(SYNC_READ_MAX), r.headers)
                 except urllib.error.HTTPError as e:
                     try:
@@ -1468,23 +1729,23 @@ class Sync:
             t = threading.Thread(target=go, name="sync-net", daemon=True)
             self.inflight = {"t": t, "since": int(time.time() * 1000), "what": f"{method} {u.path}"}
             t.start()
-        t.join(SYNC_HARD)
+        t.join(hard)
         if t.is_alive():
             gone.set()
             if late_cfg is not None:
                 self.late = {"t": t, "box": box, "url": late_cfg["url"], "old": late_cfg.get("refresh")}
-            raise SyncError("net", f"连不上 {u.netloc}（等了 {SYNC_HARD:g} 秒还没有回应，可能卡在域名解析上；这个请求不等了）")
+            raise SyncError("net", f"连不上 {u.netloc}（等了 {secs(hard)} 秒还没有回应，可能卡在域名解析上；这个请求不等了）")
         e = box.get("e")
         if isinstance(e, (OSError, http.client.HTTPException)):
-            raise SyncError("net", f"连不上 {u.netloc}（{net_reason(e)}）") from None
+            raise SyncError("net", f"连不上 {u.netloc}（{net_reason(e, wait, time.monotonic() - started)}）") from None
         if e is not None:
             raise e
         return box["r"]
 
     @staticmethod
-    def open_url(opener, req):
+    def open_url(opener, req, wait=SYNC_WAIT):
         """真的发请求（测试换成卡住的假函数）。"""
-        return opener.open(req, timeout=SYNC_WAIT)
+        return opener.open(req, timeout=wait)
 
     def auth(self, cfg, grant, body):
         return self.http("POST", f"{cfg['url']}/auth/v1/token?grant_type={grant}",
@@ -1520,7 +1781,8 @@ class Sync:
             exp = float(exp) if is_num(exp) and 0 < exp < 10 ** 7 else 3600.0
         except Exception:
             raise SyncError("net", "登录接口回的内容读不懂") from None
-        self.secrets.update((at, rt))
+        self.pinned["refresh"] = rt
+        self.remember(at, rt)
         user = (j.get("user") or {}).get("id") if isinstance(j.get("user"), dict) else None
         if isinstance(user, str) and user:
             cfg["user"] = user
@@ -1562,15 +1824,15 @@ class Sync:
             raise SyncError("login", f"要重新登录（{why}）")
         raise SyncError("net", f"续期没成功：后端回了 {code}（{why}）")
 
-    def rest(self, cfg, method, path, body=None, prefer=None, ctype=None):
-        """数据接口（发布内容时也用它传文件，ctype 给文件的类型）。回 401 就续期一次再试一次。"""
+    def rest(self, cfg, method, path, body=None, prefer=None, ctype=None, wait=None):
+        """数据接口（发布内容时也用它传文件，ctype 给文件的类型，wait 是最多等几秒）。回 401 就续期一次再试一次。"""
         for attempt in (0, 1):
             headers = {"apikey": cfg["key"], "Authorization": f"Bearer {self.token(cfg, force=attempt == 1)}", "Accept": "application/json"}
             if body is not None:
                 headers["Content-Type"] = ctype or "application/json"
             if prefer:
                 headers["Prefer"] = prefer
-            code, raw, hdrs = self.http(method, cfg["url"] + path, headers, body)
+            code, raw, hdrs = self.http(method, cfg["url"] + path, headers, body, wait=wait)
             if code == 401 and attempt == 0:
                 continue
             return code, raw, hdrs
@@ -1663,15 +1925,7 @@ class Sync:
         """拉后端序号大于游标的行：一直翻到空页，收齐再一次追加。真的加进本机的、校验不收的条数记在 n 里。"""
         after, rows, server_now = c["pull"], [], None
         for _ in range(SYNC_PAGES_MAX):
-            code, raw, hdrs = self.rest(cfg, "GET", f"/rest/v1/{table}?select=seq,rec,arrived&seq=gt.{after}&order=seq.asc&limit={SYNC_PAGE}")
-            if not 200 <= code < 300:
-                raise self.failed(code, raw, "拉不下来")
-            try:
-                page = json.loads(raw.decode("utf-8"))
-                if not isinstance(page, list):
-                    raise ValueError
-            except ValueError:
-                raise SyncError("reject", "拉不下来：后端回的不是一列记录") from None
+            page, hdrs = self.pull_page(cfg, table, after, SYNC_PAGE)
             server_now = parse_time(hdrs.get("Date")) or server_now
             if not page:
                 break
@@ -1702,12 +1956,54 @@ class Sync:
             c["pull"] = max(c["pull"], max(settled))
         self.save(cfg)
 
+    def pull_page(self, cfg, table, after, limit):
+        """拉序号大于 after 的最多 limit 行。返回 (行, 回应头)。
+        后端回的正文先数嵌套（json_depth）：有一行嵌套太深，json 模块会抛 RecursionError，这张表就一直拉不下来。
+        太深时把这一页对半分开再拉，直到那一行单独一页；那一行只拉序号和到达时间，rec 记成 None（算「校验不收」，游标照样走过它）。"""
+        code, raw, hdrs = self.rest(cfg, "GET", f"/rest/v1/{table}?select=seq,rec,arrived&seq=gt.{after}&order=seq.asc&limit={limit}")
+        if not 200 <= code < 300:
+            raise self.failed(code, raw, "拉不下来")
+        try:
+            page = parse_body(raw)
+            if not isinstance(page, list):
+                raise ValueError
+            return page, hdrs
+        except RecursionError:   # 保险：json_depth 漏数了
+            pass
+        except ValueError:
+            try:
+                deep = json_depth(raw.decode("utf-8")) > MAX_DEPTH
+            except ValueError:
+                deep = False
+            if not deep:
+                raise SyncError("reject", "拉不下来：后端回的不是一列记录") from None
+        if limit > 1:   # 对半分：前一半拉完，后一半从前一半最后一行接着拉
+            first, hdrs = self.pull_page(cfg, table, after, limit // 2)
+            if len(first) < limit // 2:
+                return first, hdrs
+            last = first[-1].get("seq") if isinstance(first[-1], dict) else None
+            if not isinstance(last, int) or isinstance(last, bool) or last <= after:
+                raise SyncError("reject", "拉不下来：后端给的序号不是从小到大")
+            rest, hdrs = self.pull_page(cfg, table, last, limit - limit // 2)
+            return first + rest, hdrs
+        code, raw, hdrs = self.rest(cfg, "GET", f"/rest/v1/{table}?select=seq,arrived&seq=gt.{after}&order=seq.asc&limit=1")
+        if not 200 <= code < 300:
+            raise self.failed(code, raw, "拉不下来")
+        try:
+            one = parse_body(raw)
+            if not (isinstance(one, list) and len(one) == 1 and isinstance(one[0], dict)):
+                raise ValueError
+        except (ValueError, RecursionError):
+            raise SyncError("reject", "拉不下来：后端回的不是一列记录") from None
+        self.say(f"后端第 {one[0].get('seq')} 行（{table}）嵌套太深，不收，接着往下拉")
+        return [{"seq": one[0].get("seq"), "rec": None, "arrived": one[0].get("arrived")}], hdrs
+
     # ---- 登录 ----
     def login(self, email, password):
         """他在页面上输一次。成功返回 None，不然返回给他看的一句话。口令只在这个函数里用一下，不存、不写日志。"""
         if not self.grab("登录", 3 * SYNC_WAIT):
             return "正在同步，等一下再登录"
-        self.secrets.add(password)
+        self.pinned["password"] = password
         try:
             cfg, err = self.read()   # 拿到锁以后再读：正在做的那一轮可能刚改写过游标
             if err or cfg is None:
@@ -1716,7 +2012,7 @@ class Sync:
             if why:
                 return why
             if not self.own():
-                return "另一个服务正在同步这个文件夹（同一份进度上开了两个服务），在这里登录不了。关掉多开的那个窗口"
+                return self.not_own("在这里登录不了")
             self.file_rt = cfg.get("refresh")
             try:
                 code, raw, _ = self.auth(cfg, "password", {"email": email, "password": password})
@@ -1738,7 +2034,7 @@ class Sync:
                 return "这个邮箱还没确认"
             return self.scrub(f"登录不上：后端回了 {code}" + (f"（{body_msg(raw)}）" if body_msg(raw) else ""))
         finally:
-            self.secrets.discard(password)
+            self.pinned.pop("password", None)
             password = None
             self.drop()
 
@@ -1754,6 +2050,18 @@ class Sync:
             out["error"] = f"不发：{e}"
             return out
         out["files"], out["bytes"] = len(manifest), sum(v["size"] for v in manifest.values())
+        size = manifest_bytes(manifest)
+        if size > CONTENT_MANIFEST_MAX:   # 后端会拒收这一行发布记录：在传任何文件之前就停下，不白传
+            out["error"] = f"不发：清单 {size} 字节，超过后端的上限 {CONTENT_MANIFEST_MAX}"
+            return out
+
+        def step(name, limit, fn):
+            """发布的一步：出错时写明是哪一步、最多等几秒、实际等了多久。"""
+            t0 = time.monotonic()
+            try:
+                return fn()
+            except SyncError as e:
+                raise SyncError(e.kind, f"{name}没做成（这一步最多等 {secs(limit)} 秒，等了 {time.monotonic() - t0:.1f} 秒）：{e.msg}") from None
         if not self.grab("发布内容", 3 * SYNC_WAIT):
             out["error"] = "正在同步，等一下再发布"
             return out
@@ -1769,42 +2077,51 @@ class Sync:
             if not cfg.get("refresh"):
                 out["error"] = "没登录：先在页面最底下登录同步"
                 return out
-            # 已经发布过的：所有发布记录里出现过的文件都在桶里了（发布记录是文件都传完才插的）
-            known, latest, after = set(), None, 0
-            for _ in range(SYNC_PAGES_MAX):
-                code, raw, _ = self.rest(cfg, "GET", f"/rest/v1/{CONTENT_TABLE}?select=seq,manifest,min_shell&seq=gt.{after}&order=seq.asc&limit={SYNC_PAGE}")
+            # 只读最新那一行发布记录（原来每次把全部发布记录连清单读回来，越发越多）。它清单里的文件都在桶里了（发布记录是文件都传完才插的）；
+            # 更早的版本传过、最新一版没有的，照传，桶里已经有就回 409 Duplicate，认作已经有了
+            def read_latest():
+                code, raw, _ = self.rest(cfg, "GET", f"/rest/v1/{CONTENT_TABLE}?select=seq,manifest,min_shell&order=seq.desc&limit=1")
                 if not 200 <= code < 300:
-                    raise self.failed(code, raw, "读不到发布记录")
+                    raise self.failed(code, raw, "后端没给")
                 try:
                     page = json.loads(raw.decode("utf-8"))
                     if not isinstance(page, list):
                         raise ValueError
                 except ValueError:
-                    raise SyncError("reject", "读不到发布记录：后端回的不是一列记录") from None
-                if not page:
-                    break
-                for r in page:
-                    files = ((r.get("manifest") or {}).get("files") or {}) if isinstance(r, dict) else {}
-                    known.update(v.get("sha256") for v in files.values() if isinstance(v, dict))
-                    after, latest = r["seq"], r
-            if latest and (latest.get("manifest") or {}).get("files") == manifest and latest.get("min_shell") == min_shell:
+                    raise SyncError("reject", "后端回的不是一列记录") from None
+                return page[0] if page and isinstance(page[0], dict) else None
+            latest = step("读发布记录", SYNC_HARD, read_latest)
+            files = ((latest.get("manifest") or {}).get("files") or {}) if latest else {}
+            known = {v.get("sha256") for v in files.values() if isinstance(v, dict)} if isinstance(files, dict) else set()
+            if latest and files == manifest and latest.get("min_shell") == min_shell:
                 out.update(ok=True, unchanged=True, release={"seq": latest["seq"]})
                 return out
+            name_of = {}
+            for rel, v in sorted(manifest.items()):
+                name_of.setdefault(v["sha256"], rel)
             for sha in sorted(set(v["sha256"] for v in manifest.values())):
                 if sha in known:
                     out["had"] += 1
                     continue
-                code, raw, _ = self.rest(cfg, "POST", f"/storage/v1/object/{CONTENT_BUCKET}/blobs/{sha}", blobs[sha], ctype="application/octet-stream")
-                if 200 <= code < 300:
-                    out["uploaded"] += 1
-                elif code in (400, 409) and re.search(r"Duplicate|already exists", body_msg(raw) + raw[:300].decode("utf-8", "replace"), re.I):
-                    out["had"] += 1   # 上一次发布传了一半：桶里已经有了，按内容存的，一样
-                else:
-                    raise self.failed(code, raw, f"传不上去（{sha[:12]}）")
-            code, raw, _ = self.rest(cfg, "POST", f"/rest/v1/{CONTENT_TABLE}", {"manifest": {"files": manifest}, "min_shell": min_shell},
-                                     prefer="return=representation")
-            if not 200 <= code < 300:
-                raise self.failed(code, raw, "发布记录插不进去")
+                wait = upload_wait(len(blobs[sha]))
+
+                def upload():
+                    code, raw, _ = self.rest(cfg, "POST", f"/storage/v1/object/{CONTENT_BUCKET}/blobs/{sha}", blobs[sha], ctype="application/octet-stream", wait=wait)
+                    if 200 <= code < 300:
+                        out["uploaded"] += 1
+                    elif code in (400, 409) and re.search(r"Duplicate|already exists", body_msg(raw) + raw[:300].decode("utf-8", "replace"), re.I):
+                        out["had"] += 1   # 更早的版本或者上一次发布传了一半：桶里已经有了，按内容存的，一样
+                    else:
+                        raise self.failed(code, raw, f"传不上去（{sha[:12]}）")
+                step(f"传文件 {name_of[sha]}（{len(blobs[sha])} 字节）", wait + (SYNC_HARD - SYNC_WAIT), upload)
+
+            def insert():
+                code, raw, _ = self.rest(cfg, "POST", f"/rest/v1/{CONTENT_TABLE}", {"manifest": {"files": manifest}, "min_shell": min_shell},
+                                         prefer="return=representation")
+                if not 200 <= code < 300:
+                    raise self.failed(code, raw, "后端没收")
+                return raw
+            raw = step("插发布记录", SYNC_HARD, insert)
             try:
                 row = json.loads(raw.decode("utf-8"))[0]
                 out["release"] = {"seq": row["seq"], "published": row.get("published"), "minShell": row.get("min_shell")}
@@ -1818,6 +2135,17 @@ class Sync:
             return out
         finally:
             self.drop()
+
+
+def manifest_bytes(files: dict) -> int:
+    """清单存进后端以后有多少字节，照后端量的办法：manifest 列是 {"files": 清单}，jsonb 转成文字（逗号、冒号后面各一个空格，
+    中日文按 UTF-8 原样、不转义），再数 UTF-8 字节。键的先后 jsonb 会重排，字节数不变。"""
+    return len(json.dumps({"files": files}, ensure_ascii=False, separators=(", ", ": ")).encode("utf-8"))
+
+
+def upload_wait(size: int) -> float:
+    """传一个 size 字节的文件最多等几秒（不算多给的 1 秒）。"""
+    return UPLOAD_WAIT_BASE + size / UPLOAD_WAIT_CHUNK
 
 
 def content_manifest(folder: Path, secrets=()):
@@ -2014,11 +2342,23 @@ def make_handler(progress: Path, test_mode: bool = False, backup=None, private=N
             self.end_headers()
             self.wfile.write(body)
 
+        def end_headers(self):
+            # 别的网站不能把页面套进 iframe（骗他在看不见的页面上点）。CSP 只放这一条：加别的指令会把页面里的内联脚本挡掉。
+            # 放在这里而不是 send() 里：基类自己回的（PUT、HEAD 这类没写的方法回 501）也走 end_headers，一样带上
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
+            super().end_headers()
+
         def send_json(self, code: int, obj):
             self.send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"), MIME[".json"])
 
         def get(self):
             path = urlparse(self.path).path
+            # 别的网站放一张 <img src="http://127.0.0.1:端口/api/state">，浏览器会带上 Sec-Fetch-Site: cross-site（另一个端口的本机网页是 same-site）。
+            # 读不到回应，但会替他触发一轮同步、一次备份检查、整份题库重读：不答。没有这个头的（Node 的 fetch、phone_merge.mjs）和自己的页面（same-origin）、
+            # 地址栏直接打开（none）照旧
+            if path.startswith("/api/") and (self.headers.get("Sec-Fetch-Site") or "").strip().lower() in ("cross-site", "same-site"):
+                return self.send_json(403, {"error": "来源不对"})
             if path == "/api/state":
                 if backup:
                     with LOCK:
@@ -2137,7 +2477,8 @@ def make_handler(progress: Path, test_mode: bool = False, backup=None, private=N
                         sync.kick(False)
                     return self.send_json(200, res)
                 if what == "review":
-                    append_review(progress, rec, backup)
+                    if not append_review(progress, rec, backup):
+                        return self.send_json(200, {"ok": True, "dup": True})   # 已经存过（上一次其实存上了、页面没等到回答）：当作存好了，不重写、不再推
                 else:
                     append_flag(progress, rec)
             except OSError as e:
@@ -2155,6 +2496,12 @@ class Server(ThreadingHTTPServer):
     allow_reuse_address = False
     daemon_threads = True
     request_queue_size = 64   # 默认只排 5 个，电脑忙时一起来的请求会被直接拒绝连接
+
+    def handle_error(self, request, client_address):
+        """浏览器中途断开（换题时录音被换掉、刷新页面）不印整段调用栈：同步卡住的说明也印在这个窗口里，会被埋掉。别的错照旧印。"""
+        if isinstance(sys.exc_info()[1], (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)):
+            return
+        super().handle_error(request, client_address)
 
     def server_bind(self):
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
@@ -2194,6 +2541,33 @@ def probe_same(port: int, progress: Path):
     return {"version": version, "build": build} if same else None   # version、build 是 None：对方是旧版（没有 /api/whoami 或不报）
 
 
+SERVER_LOCK = "server.lock"
+_FOLDER_LOCK = []   # 拿到的 server.lock 的文件句柄：进程活着就一直拿着，进程没了（关窗口、被杀）系统自己放掉
+
+
+def lock_folder(progress: Path):
+    """同一个进度文件夹同一时间只许开一个服务：拿 progress/server.lock 的独占锁（和 sync.lock 同一个办法，锁在句柄上）。
+    返回 None 是拿到了；拿不到返回 ("busy", 原因) 或 ("open", 原因)：前者是别的进程拿着，后者是锁文件打不开（文件夹只读、没权限）。"""
+    try:
+        progress.mkdir(parents=True, exist_ok=True)
+        fd = os.open(progress / SERVER_LOCK, os.O_RDWR | os.O_CREAT, 0o600)
+    except OSError as e:
+        return "open", f"{e.strerror or e}"
+    try:
+        if os.name == "nt":
+            import msvcrt
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as e:
+        os.close(fd)
+        return "busy", f"{e.strerror or e}"
+    _FOLDER_LOCK.append(fd)
+    return None
+
+
 def main():
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -2214,10 +2588,16 @@ def main():
         # 什么都不做（不开端口、不建文件、不备份、不同步）。只拦这一种：拿真记录的副本走查是常事，不按里面有什么来判断
         real = real_progress_hit(data)
         if real:
+            # 被拒的就是这一份自己的 progress：什么都不带直接启动用的正是它。不是的话（从导出副本、工作树、别的克隆起），
+            # 照「什么都不带」做用的是这一份自己的 progress，还会往记录文件里添一行：要说真的进度在哪、回到那里去起
+            own = same_folder(real, main_checkout(ROOT) / "progress")
+            where = f"真的进度在 {real}，要用它就回到 {real.parent} 这个项目文件夹，双击那里的「启动.bat」，不要从这一份起"
             if args.data:
-                what, used, fix = "--data", "带了 --data ", "要用真的进度，什么都不带直接启动；要测试，--data 换成一个新建的空文件夹。"
+                what, used = "--data", "带了 --data "
+                fix = ("要用真的进度，什么都不带直接启动" if own else where) + "；要测试，--data 换成一个新建的空文件夹。"
             else:
-                what, used, fix = "环境变量 NIHONGO_DATA", "设了这个环境变量", "要用真的进度，先去掉这个环境变量再启动；要测试，把它换成一个新建的空文件夹。"
+                what, used = "环境变量 NIHONGO_DATA", "设了这个环境变量"
+                fix = ("要用真的进度，先去掉这个环境变量再启动" if own else f"先去掉这个环境变量；{where}") + "；要测试，把它换成一个新建的空文件夹。"
             print(f"不启动      {what} 指的是真的进度文件夹（{real}）。{used}就是测试进度：页面自检会往里面追加一整天的假作答，而且不备份。{fix}", flush=True)
             return 2
     progress = Path(data).resolve() if data else main_checkout(ROOT) / "progress"
@@ -2225,20 +2605,12 @@ def main():
         err = remember_real_progress(progress)   # 正常启动：记下真的进度文件夹在哪，以后从导出副本、别处的克隆带 --data 起也认得出
         if err:
             print(f"没记下      真的进度文件夹在哪没写进 {REAL_RECORD}（{err}）。不影响这次使用", flush=True)
-    cfg_errors = []
-    cfg = read_config(cfg_errors)
-    for msg in cfg_errors:
-        print(f"设置有问题  {msg}", flush=True)
-    backup = Backup(progress, backup_dir_for(data, args.backup, cfg, Path.home()), mirror_dir_for(data, args.mirror, cfg))
-    private, private_note = private_dir_for(data, args.private, cfg)
-    with LOCK:
-        backup.ensure()
-    sync = Sync(progress, backup, test_mode=bool(data))
-
+    # 先后：先看端口（同一个服务已经开着就打开那一页、退出），再拿进度文件夹的锁，再读设置、备份、起同步。
+    # 端口先占下来（还不处理请求，连上来的排着队），拿到锁、做好一切以后才换上真的处理程序、开始服务
     httpd = None
     for port in range(args.port, args.port + 10):
         try:
-            httpd = Server(("127.0.0.1", port), make_handler(progress, bool(data), backup, private, private_note, sync))
+            httpd = Server(("127.0.0.1", port), BaseHTTPRequestHandler)
             break
         except OSError:
             # 端口被占着：要是占着它的正是本训练台、读写同一个进度文件夹（比如又双击了一次「启动.bat」），就打开那一个，不再起第二个。
@@ -2253,25 +2625,46 @@ def main():
                           f"代码 {info['build'] or '不知道'}；这一份：版本 {SERVER_VERSION}、代码 {SERVER_BUILD}），多半是改之前的旧版本，新改的还没生效。"
                           f"要换上这一份：先关掉开着的那个黑窗口，再双击「启动.bat」。这次先打开开着的那一页。", flush=True)
                 if not args.no_open:
-                    open_page(url, cfg.get("browser"))
+                    open_page(url, read_config().get("browser"))   # 只读一下用哪个浏览器；读不了就是默认的
                     time.sleep(1)
                 return 0
             continue
     if httpd is None:
         print(f"端口 {args.port} 到 {args.port + 9} 都被占用了。")
         return 1
+    locked = lock_folder(progress)
+    if locked:
+        httpd.server_close()
+        kind, why = locked
+        if kind == "busy":
+            print(f"不启动      这个进度文件夹已经有一个服务开着（可能在别的端口），先关掉它。进度文件夹：{progress}", flush=True)
+        else:
+            print(f"不启动      进度文件夹里的 {SERVER_LOCK} 打不开（{why}），认不出是不是已经有一个服务开着。进度文件夹：{progress}", flush=True)
+        return 3
+    cfg_errors = []
+    cfg = read_config(cfg_errors)
+    for msg in cfg_errors:
+        print(f"设置有问题  {msg}", flush=True)
+    backup = Backup(progress, backup_dir_for(data, args.backup, cfg, Path.home()), mirror_dir_for(data, args.mirror, cfg))
+    private, private_note = private_dir_for(data, args.private, cfg)
+    with LOCK:
+        backup.ensure()
+    sync = Sync(progress, backup, test_mode=bool(data))
+    httpd.RequestHandlerClass = make_handler(progress, bool(data), backup, private, private_note, sync)
     if httpd.server_address[1] != args.port:
         print(f"端口 {args.port} 已经被占用（可能是之前开的服务还没关），这次改用 {httpd.server_address[1]}。"
               f"旧的那个窗口要是还开着，先关掉它，再重新打开。", flush=True)
     url = f"http://127.0.0.1:{httpd.server_address[1]}/"
     print(f"训练台地址  {url}", flush=True)
     print(f"进度记录在  {progress}", flush=True)
-    st = backup.status
+    st = backup.view()
     if st["error"]:
         print(f"备份有问题  {st['error']}", flush=True)
     elif st["dir"]:
         print(f"进度备份在  {st['dir']}" + (f"（最近一份 {st['last']}）" if st["last"] else "（还没有记录可备份）"), flush=True)
-    if st["mirrorError"]:
+    if st["mirrorBusy"]:
+        print(f"网盘备份    正在后台复制到 {st['mirror']}，不用等它", flush=True)
+    elif st["mirrorError"]:
         print(f"网盘备份    {st['mirrorError']}", flush=True)
     elif st["mirror"] and st["mirrorLast"]:
         print(f"网盘备份在  {st['mirror']}（最近一份 {st['mirrorLast']}）", flush=True)

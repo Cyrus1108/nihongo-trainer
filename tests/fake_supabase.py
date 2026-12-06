@@ -160,17 +160,17 @@ class Handler(BaseHTTPRequestHandler):
         return format_datetime(self.fake.now(), usegmt=True)
 
     def read_body(self) -> bytes:
-        """把这个请求的正文读出来（按 Content-Length，只读一次；读过就是空的）。"""
-        n = getattr(self, "_left", None)
-        if n is None:
-            n = int(self.headers.get("Content-Length") or 0)
-        self._left = 0
-        return self.rfile.read(n) if n else b""
+        """这个请求的正文：gate() 一进来就按 Content-Length 读完了（只读一次），这里交回读到的那一份，读几次都一样。"""
+        return getattr(self, "_body", b"")
+
+    def take_body(self):
+        """每个请求一进来先把正文读完。原来只在回错误码时补读（drain），回 200 的路靠各自去读：
+        以后加一条回 200 却不读正文的路，没读完就回答、关连接，Windows 上客户端还在发的那一头会被掐断（ConnectionAbortedError）。"""
+        n = int(self.headers.get("Content-Length") or 0)
+        self._body = self.rfile.read(n) if n > 0 else b""
 
     def drain(self, code):
-        """回错误码之前先把没读的正文读完：不读完就回答、关连接，Windows 上客户端还在发的那一头会被掐断（ConnectionAbortedError）。"""
-        if code >= 400:
-            self.read_body()
+        """正文在 gate() 里已经读完了，这里什么都不用做（留着给 reply 调）。"""
 
     def reply_raw(self, code, body):
         self.drain(code)
@@ -199,7 +199,7 @@ class Handler(BaseHTTPRequestHandler):
     def gate(self):
         """所有请求先过这里：记一笔、照测试设的样子出毛病、查 apikey。返回 False 表示已经回答了（或掐断了）。"""
         f = self.fake
-        self._left = None   # 新的一个请求：正文还没读（同一个连接上可能来好几个请求）
+        self.take_body()   # 新的一个请求（同一个连接上可能来好几个）：先把正文读完，后面都用这一份
         f.requests.append((self.command, self.path))
         if f.mode == "drop":
             self.close_connection = True
