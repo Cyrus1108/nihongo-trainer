@@ -15,8 +15,12 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PORT = 8791
+# 主测试服务的端口。两个工作树同时跑这份测试时，用环境变量各给一个，免得测到别人的服务（不设时照旧 8791）
+PORT = int(__import__("os").environ.get("NIHONGO_TEST_PORT") or 8791)
 BASE = f"http://127.0.0.1:{PORT}"
+# 「真的进度文件夹记在哪」（server.REAL_RECORD）一律换到临时文件夹：这份测试和它起的每一个服务都不读写真的 ~/.nihongo-trainer/
+_REAL_RECORD_DIR = tempfile.TemporaryDirectory(prefix="nihongo-real-record-")
+__import__("os").environ["NIHONGO_REAL_RECORD"] = str(Path(_REAL_RECORD_DIR.name) / "real-progress.txt")
 sys.path.insert(0, str(ROOT))
 import server  # noqa: E402  只用里面的函数，不启动真正的服务
 
@@ -64,13 +68,13 @@ def lines_of(folder, name="reviews.jsonl"):
 
 
 def free_port():
-    """一个现在没人听的端口（不是 8765、8791）。"""
+    """一个现在没人听的端口（不是 8765、8791，也不是主测试服务的端口）。"""
     while True:
         s = socket.socket()
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
         s.close()
-        if port not in (8765, PORT):
+        if port not in (8765, 8791, PORT):
             return port
 
 
@@ -384,11 +388,11 @@ def phone_merge(check):
 class Svc:
     """一个测试服务（自己的端口、自己的 --data），可以带环境变量。输出整份留着，最后查有没有漏出口令和令牌。"""
 
-    def __init__(self, data_dir, env=None):
+    def __init__(self, data_dir, env=None, script=None):
         import os
         self.data, self.port = Path(data_dir), free_port()
         self.base = f"http://127.0.0.1:{self.port}"
-        self.p = subprocess.Popen([sys.executable, str(ROOT / "server.py"), "--port", str(self.port), "--data", str(data_dir), "--no-open"],
+        self.p = subprocess.Popen([sys.executable, str(script or ROOT / "server.py"), "--port", str(self.port), "--data", str(data_dir), "--no-open"],
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                   env={**os.environ, "PYTHONIOENCODING": "utf-8", "NIHONGO_SYNC_EVERY": "3600", **(env or {})})
         for _ in range(100):
@@ -1245,7 +1249,7 @@ def sync_stuck_tests(check):
             old.shutdown(); old.server_close()
         check("同步（第五轮 ⑥）：认人用 /api/whoami（只回进度文件夹）：认得出同一个文件夹、认得出不是；问的时候对方没有同步（后端请求数不变）；"
               "对方是旧版、没有 /api/whoami：退回问 /api/state",
-              same and not other and c0 == c1 and whoami == (200, {"app": "nihongo", "progressDir": str(dd), "version": server.SERVER_VERSION})
+              same and not other and c0 == c1 and whoami == (200, {"app": "nihongo", "progressDir": str(dd), "version": server.SERVER_VERSION, "build": server.SERVER_BUILD})
               and old_same and hits == ["/api/whoami", "/api/state"])
     finally:
         for k, v in keep_consts.items():
@@ -1492,14 +1496,17 @@ def sync_r6_tests(check):
     outs = {}
     with tempfile.TemporaryDirectory() as t9:
         dd = Path(t9)
-        for label, whoami in (("没有 whoami", None), ("版本旧", server.SERVER_VERSION - 1), ("版本一样", server.SERVER_VERSION)):
+        B = server.SERVER_BUILD
+        for label, whoami in (("没有 whoami", None), ("版本旧", (server.SERVER_VERSION - 1, B)), ("版本一样", (server.SERVER_VERSION, B)),
+                              ("版本一样、没有 build", (server.SERVER_VERSION, None)), ("版本一样、build 不同", (server.SERVER_VERSION, "0123456789ab"))):
             class Stub(_B):
                 def log_message(self, *x):
                     pass
 
                 def do_GET(self, whoami=whoami):
                     if self.path == "/api/whoami" and whoami is not None:
-                        body, code = json.dumps({"app": "nihongo", "progressDir": str(dd), "version": whoami}).encode(), 200
+                        info = {"app": "nihongo", "progressDir": str(dd), "version": whoami[0], **({"build": whoami[1]} if whoami[1] else {})}
+                        body, code = json.dumps(info).encode(), 200
                     elif self.path == "/api/state":
                         body, code = json.dumps({"progressDir": str(dd)}).encode(), 200
                     else:
@@ -1517,9 +1524,19 @@ def sync_r6_tests(check):
             finally:
                 stub.shutdown(); stub.server_close()
     seen.extend(o for _, o in outs.values())
-    check("同步（第六轮 5）：开着的是旧版（没有 /api/whoami，或版本比自己旧）：窗口里照实说「开着的是旧版本……先关掉开着的那个黑窗口」，照旧退出；版本一样时不说",
-          all(outs[k][0] == 0 and "开着的是旧版本" in outs[k][1] and "训练台已经开着" in outs[k][1] for k in ("没有 whoami", "版本旧"))
-          and outs["版本一样"][0] == 0 and "开着的是旧版本" not in outs["版本一样"][1])
+    old = ("没有 whoami", "版本旧", "版本一样、没有 build", "版本一样、build 不同")
+    check("同步（第六轮 5）、B-server-9：开着的不是这一份代码（没有 /api/whoami、版本比自己旧、不报 build、build 不一样）："
+          "窗口里照实说「跑的不是这一份 server.py……先关掉开着的那个黑窗口」，印出两边的 build，照旧退出；版本和 build 都一样时不说",
+          all(outs[k][0] == 0 and "跑的不是这一份 server.py" in outs[k][1] and "先关掉开着的那个黑窗口" in outs[k][1]
+              and "训练台已经开着" in outs[k][1] and server.SERVER_BUILD in outs[k][1] for k in old)
+          and "0123456789ab" in outs["版本一样、build 不同"][1]
+          and outs["版本一样"][0] == 0 and "跑的不是这一份" not in outs["版本一样"][1] and "训练台已经开着" in outs["版本一样"][1])
+    src_bytes = (ROOT / "server.py").read_bytes()
+    lf, crlf = src_bytes.replace(b"\r\n", b"\n"), src_bytes.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+    check("B-server-9：build 是这一份 server.py 内容（CRLF 先换成 LF）的 sha256 前 12 位，启动时算好；同一份内容的 LF 版和 CRLF 版一样，改一个字就不一样",
+          len(server.SERVER_BUILD) == 12 and server.SERVER_BUILD == hashlib.sha256(lf).hexdigest()[:12]
+          and server.build_of(lf) == server.build_of(crlf) == server.SERVER_BUILD and lf != crlf
+          and server.build_of(lf.replace(b"SERVER_VERSION", b"SERVER_VERSIOM", 1)) != server.SERVER_BUILD)
 
     everything = "\n".join(seen)
     toks = list(fake.issued) + list(fake2.issued)
@@ -1602,6 +1619,16 @@ def publish_tests(check):
         check("发布：主机名不对回 403（和别的写接口一样只认本机）", hc == 403)
         j8 = pub()
         check("发布：后端恢复以后再发，只传改了的那一个", j8["ok"] and j8["uploaded"] == 1 and len(fake.releases) == 4)
+        # 第四样：做好的页面里有一段脚本语法错（半截函数），整次不发（代码审查 C1-sync-2 的重现办法）
+        reqs = fake.count()
+        idx = src / "index.html"
+        good_html = idx.read_bytes()
+        cut = good_html.rfind(b"</script>")
+        idx.write_bytes(good_html[:cut] + b"\nfunction half( {\n" + good_html[cut:])
+        j8b = pub()
+        idx.write_bytes(good_html)
+        check(f"发布：做好的页面里最后一段脚本是半截函数：不发（{j8b['error']}），后端一个请求都没收到",
+              not j8b["ok"] and j8b["error"].startswith("不发：") and "第 3 段" in j8b["error"] and "语法错" in j8b["error"] and fake.count() == reqs)
         out = s.stop()
         svcs.remove(s)
         check("发布：窗口里的输出没有令牌", not any(t in out for t in fake.issued))
@@ -1612,13 +1639,455 @@ def publish_tests(check):
         s2 = Svc(d2)
         svcs.append(s2)
         s2.login(EMAIL, PASSWORD)
+        # 这条路先查仓库：在工作树里、不在 main、有没提交的改动时照实不发（跑这份测试的地方多半是工作树）；干净的主文件夹 main 上才真的做网页再发
+        expect = server.publish_repo_problem(ROOT)
+        reqs = fake.count()
         j9 = s2.req("POST", "/api/publish", {}, timeout=300)[1]
-        check(f"发布：服务自己跑 make_web.mjs 做出的网页和装进安装包的同一份：{j9['files']} 个文件，桶里都有了，一个不传", j9["ok"] and j9["uploaded"] == 0 and j9["files"] == len(files))
+        if expect:
+            check(f"发布：服务自己做网页再发那条路：跑测试的这份代码不在干净的主文件夹 main 上，照实不发（{j9['error']}），后端一个请求都没收到",
+                  not j9["ok"] and j9["error"] == "不发：" + expect and fake.count() == reqs)
+        else:
+            check(f"发布：服务自己跑 make_web.mjs 做出的网页和装进安装包的同一份：{j9['files']} 个文件，桶里都有了，一个不传", j9["ok"] and j9["uploaded"] == 0 and j9["files"] == len(files))
+        # 真的发布那条路走一遍：临时建一个 git 仓库（main、干净），把服务、页面、题库拷进去提交，从那里起服务
+        G = ["-c", "user.name=测试", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false"]
+        repo = root / "临时主文件夹"
+
+        def g(*a):
+            r = subprocess.run(["git", "-C", str(repo), *G, *a], capture_output=True)
+            assert r.returncode == 0, r.stderr.decode("utf-8", "replace")
+        for rel in ("server.py", "config.json", "android/make_web.mjs", "android/web/android.js", "android/shell_version.txt",
+                    "app/index.html", "app/app.js", "app/core.js", "app/style.css", "app/audio/perfect.mp3"):
+            (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / rel, repo / rel)
+        shutil.copytree(ROOT / "content", repo / "content")
+        for sub in ("sfx", "lines", "read", "items"):
+            (repo / "app" / "audio" / sub).mkdir(parents=True, exist_ok=True)
+        (repo / "app" / "audio" / "items" / "index.json").write_text("{}", encoding="utf-8")
+        subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], capture_output=True, check=True)
+        g("config", "core.autocrlf", "false")
+        g("add", "-A")
+        g("commit", "-q", "-m", "init")
+        d3 = root / "pub3"
+        d3.mkdir()
+        (d3 / "sync.json").write_text(json.dumps({"url": fake.url, "key": fake.key}), encoding="utf-8")
+        s3 = Svc(d3, script=repo / "server.py")
+        svcs.append(s3)
+        s3.login(EMAIL, PASSWORD)
+        n_rel = len(fake.releases)
+        j10 = s3.req("POST", "/api/publish", {}, timeout=300)[1]
+        check(f"发布：从干净的主文件夹 main 上起的服务：查过四样，自己做网页、发出去（{j10['files']} 个文件，新插第 {len(fake.releases)} 版）",
+              j10["ok"] and len(fake.releases) == n_rel + 1 and j10["files"] > 3)
+        with open(repo / "app" / "app.js", "a", encoding="utf-8") as fh:
+            fh.write("\n// 没提交的一行\n")
+        reqs = fake.count()
+        j11 = s3.req("POST", "/api/publish", {}, timeout=300)[1]
+        g("checkout", "-q", "--", "app/app.js")
+        with open(repo / "app" / "app.js", "a", encoding="utf-8") as fh:
+            fh.write("\nfunction half( {\n")
+        g("commit", "-q", "-am", "半截函数")
+        j12 = s3.req("POST", "/api/publish", {}, timeout=300)[1]
+        check(f"发布：同一个服务，app/app.js 有没提交的改动不发（{j11['error']}）；提交了一个半截函数，做出来的页面过不了语法检查也不发（{j12['error']}）；"
+              "两次后端都一个请求没收到",
+              not j11["ok"] and j11["error"].startswith("不发：有没提交的改动") and "app/app.js" in j11["error"]
+              and not j12["ok"] and j12["error"].startswith("不发：") and "语法错" in j12["error"] and fake.count() == reqs and len(fake.releases) == n_rel + 1)
     finally:
         for x in svcs:
             x.stop()
         fake.stop()
         tmp_root.cleanup()
+
+
+def real_progress_tests(check):
+    """--data 指到真的进度文件夹时拒绝启动（代码审查 H-tests-2）。用临时造的假主文件夹（拷一份 server.py，没有 .git，main_checkout 就是它自己），绝不碰真的主文件夹。"""
+    import os
+    import shutil
+    tmp = tempfile.TemporaryDirectory()
+    base = Path(tmp.name)
+    procs = []
+    try:
+        fm = base / "假主文件夹"
+        (fm / "progress").mkdir(parents=True)
+        shutil.copy2(ROOT / "server.py", fm / "server.py")
+        real = fm / "progress"
+
+        def run(data=None, env=None):
+            port = free_port()
+            cmd = [sys.executable, str(fm / "server.py"), "--port", str(port), "--no-open"] + (["--data", data] if data is not None else [])
+            e = {k: v for k, v in os.environ.items() if k != "NIHONGO_DATA"}
+            e.update({"PYTHONIOENCODING": "utf-8", **(env or {})})
+            try:
+                r = subprocess.run(cmd, capture_output=True, timeout=30, env=e)
+            except subprocess.TimeoutExpired:
+                return None, "", port
+            return r.returncode, r.stdout.decode("utf-8", "replace"), port
+
+        def port_free(port):
+            s = socket.socket()
+            try:
+                s.bind(("127.0.0.1", port))
+                return True
+            except OSError:
+                return False
+            finally:
+                s.close()
+
+        spellings = {"原样": str(real), "大写": str(real).upper(), "末尾带斜杠": str(real) + "\\", "正斜杠": str(real).replace("\\", "/"),
+                     "带 ..": str(fm / "progress" / ".." / "progress")}
+        junction = base / "联接"
+        mk = subprocess.run(["cmd", "/c", "mklink", "/J", str(junction), str(real)], capture_output=True)
+        if mk.returncode == 0:
+            spellings["目录联接"] = str(junction)
+        outs = {k: run(v) for k, v in spellings.items()}
+        outs["环境变量 NIHONGO_DATA"] = run(None, {"NIHONGO_DATA": str(real).lower()})
+        check(f"真的进度文件夹：--data 指到假主文件夹的 progress（{'、'.join(outs)}）都拒绝启动：退出码 2，说明里有原因和该怎么做",
+              mk.returncode == 0 and all(rc == 2 and "真的进度文件夹" in out and "新建的空文件夹" in out for rc, out, _ in outs.values()))
+        env_out, data_out = outs["环境变量 NIHONGO_DATA"][1], outs["原样"][1]
+        check(f"真的进度文件夹：说明照来源说：环境变量那一句叫人先去掉它，不出现「用了 环境变量」；--data 那一句叫人换掉 --data（{env_out.strip()}）",
+              "设了这个环境变量就是测试进度" in env_out and "先去掉这个环境变量" in env_out and "用了 " not in env_out
+              and "带了 --data 就是测试进度" in data_out and "--data 换成一个新建的空文件夹" in data_out)
+        check("真的进度文件夹：被拒时没开端口、progress 里没建任何文件（没备份、没同步、没锁文件）、假主文件夹里也没多东西",
+              all(port_free(port) for _, _, port in outs.values()) and list(real.iterdir()) == []
+              and sorted(x.name for x in fm.iterdir()) == ["progress", "server.py"])
+        # 别的文件夹（包括真记录的副本：有 sync.json、有记录）照常是测试模式
+        copy = base / "真记录的副本"
+        copy.mkdir()
+        (copy / "reviews.jsonl").write_text("".join(json.dumps({"t": 1794480000000 + i, "d": "2026-11-12", "item": f"x{i}", "ok": True}) + "\n" for i in range(500)), encoding="utf-8")
+        (copy / "sync.json").write_text(json.dumps({"url": "https://sync-guard.invalid", "key": "k123456"}), encoding="utf-8")
+        a = Svc(copy)
+        procs.append(a)
+        st = a.state()
+        check("真的进度文件夹：别的文件夹（真记录的副本：有 sync.json、有 500 条记录）照常起、照常是测试模式",
+              st["testMode"] is True and len(st["log"]) == 500 and Path(st["progressDir"]).resolve() == copy.resolve())
+        check("真的进度文件夹：判断是按文件系统认的：大小写、斜杠、末尾斜杠、.. 都认得出；别的文件夹、不在的文件夹不算",
+              all(server.same_folder(v, real) for v in spellings.values()) and not server.same_folder(copy, real)
+              and not server.same_folder(base / "没有这个", real) and server.same_folder(str(base / "没有这个") + "\\", base / "没有这个"))
+    finally:
+        for x in procs:
+            x.stop()
+        if (base / "联接").exists():
+            os.rmdir(base / "联接")   # 只删联接本身，不进去
+        tmp.cleanup()
+
+
+def publish_gate_tests(check):
+    """发布之前查的四样（代码审查 C1-sync-2）：拿临时建的 git 仓库试前三样，拿临时造的页面试第四样。不碰真的主文件夹。"""
+    import os
+    import shutil
+    tmp = tempfile.TemporaryDirectory()
+    base = Path(tmp.name)
+    git = shutil.which("git")
+    G = ["-c", "user.name=测试", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"]
+
+    def g(repo, *a):
+        r = subprocess.run([git, "-C", str(repo), *G, *a], capture_output=True)
+        assert r.returncode == 0, r.stderr.decode("utf-8", "replace")
+        return r.stdout.decode("utf-8", "replace")
+    try:
+        repo = base / "主文件夹"
+        for rel, text in {"app/app.js": "let a = 1;\n", "content/题库.json": "{}\n", "config.json": "{}\n", "android/make_web.mjs": "//\n",
+                          "android/web/android.js": "//\n", "docs/说明.md": "x\n", "server.py": "#\n"}.items():
+            (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+            (repo / rel).write_text(text, encoding="utf-8")
+        g(repo, "init", "-q", "-b", "main")
+        g(repo, "config", "core.autocrlf", "false")
+        g(repo, "add", "-A")
+        g(repo, "commit", "-q", "-m", "init")
+        P = server.publish_repo_problem
+        clean = P(repo)
+        # 只读：被跟踪的文件内容不变、时间改了（.git/index 里记的不对了），查一遍以后 .git/index 一个字节不变、时间不变。
+        # 对照：不带 --no-optional-locks 的 git status 会顺手把 .git/index 重写一遍
+        idx = repo / ".git" / "index"
+        for rel in ("app/app.js", "config.json"):
+            os.utime(repo / rel, (time.time() + 120, time.time() + 120))
+        snap = lambda: (idx.read_bytes(), idx.stat().st_mtime_ns)
+        i0 = snap()
+        still_clean = P(repo)
+        i1 = snap()
+        subprocess.run([git, "-C", str(repo), "status", "--porcelain"], capture_output=True)
+        i2 = snap()
+        check("发布前查仓库是真的只读：被跟踪的文件时间改了，查一遍以后 .git/index 不变（对照：普通的 git status 会重写它）",
+              still_clean is None and i1 == i0 and i2 != i0)
+        (repo / "docs" / "草稿.md").write_text("y\n", encoding="utf-8")
+        (repo / "工具.txt").write_text("y\n", encoding="utf-8")
+        other_untracked = P(repo)
+        (repo / "content" / "新题库.json").write_text("{}\n", encoding="utf-8")
+        untracked_content = P(repo)
+        (repo / "content" / "新题库.json").unlink()
+        (repo / "app" / "assets" / "img").mkdir(parents=True)
+        (repo / "app" / "assets" / "img" / "海 1.webp").write_bytes(b"x")
+        untracked_app = P(repo)
+        shutil.rmtree(repo / "app" / "assets")
+        (repo / "android" / "web" / "新.js").write_text("//\n", encoding="utf-8")
+        untracked_web = P(repo)
+        (repo / "android" / "web" / "新.js").unlink()
+        (repo / "app" / "app.js").write_text("let a = 2;\n", encoding="utf-8")
+        modified = P(repo)
+        g(repo, "checkout", "-q", "--", "app/app.js")
+        (repo / "docs" / "说明.md").write_text("改了\n", encoding="utf-8")
+        g(repo, "add", "docs/说明.md")
+        staged_elsewhere = P(repo)
+        g(repo, "reset", "-q", "--hard")
+        g(repo, "checkout", "-q", "-b", "功能")
+        branch = P(repo)
+        g(repo, "checkout", "-q", "--detach")
+        detached = P(repo)
+        g(repo, "checkout", "-q", "main")
+        wt = base / "工作树"
+        g(repo, "worktree", "add", "-q", "-b", "wt", str(wt))
+        worktree = P(wt)
+        no_git = P(repo, git=str(base / "没有这个" / "git.exe"))
+        not_repo_dir = base / "不是仓库"
+        not_repo_dir.mkdir()
+        not_repo = P(not_repo_dir)
+        check("发布前查仓库：干净的 main 照常通过；仓库别处（docs/、根目录）没跟踪的文件不管", clean is None and other_untracked is None)
+        check(f"发布前查仓库：content/、app/（中文名、带空格）、android/web/ 底下有没跟踪的文件都不发（{untracked_content}）",
+              all(x and "没跟踪" in x for x in (untracked_content, untracked_app, untracked_web)) and "新题库.json" in untracked_content
+              and "海 1.webp" in untracked_app)
+        check(f"发布前查仓库：被跟踪的文件有改动（工作区的、暂存了的、在 docs/ 里的也算）不发（{modified}）",
+              modified and "没提交的改动" in modified and "app/app.js" in modified and staged_elsewhere and "docs/说明.md" in staged_elsewhere)
+        check(f"发布前查仓库：不在 main（别的分支、分离状态）不发（{branch}）", branch and "main" in branch and "功能" in branch and detached and "main" in detached)
+        check(f"发布前查仓库：从工作树起的服务不发（{worktree}）", worktree and "工作树" in worktree)
+        check(f"发布前查仓库：找不到 git、git 报错时不发，原因写明是 git、跑的是什么命令（{no_git}；{not_repo}）",
+              no_git and "git" in no_git and not_repo and "git" in not_repo and "rev-parse" in not_repo)
+
+        # ---- 第四样：做出来的页面里每一段内联 JS 过得了语法检查 ----
+        def page(name, *scripts):
+            d = base / name
+            d.mkdir()
+            (d / "index.html").write_text("<!doctype html><html><head><title>x</title></head><body>\n"
+                                          + "".join(f"<script{attr}>\n{code}\n</script>\n" for attr, code in scripts) + "</body></html>\n", encoding="utf-8")
+            return d
+        J = server.page_script_problem
+        ok_page = page("好", ("", "let a = 1;"), (' type="application/json"', '{"a": 1}'), (' type="module"', "export const b = 2;"),
+                       (' src="x.js"', ""), ("", "<!-- 旧写法的注释\nvar c = 3;"))
+        bad_page = page("坏", ("", "let a = 1;"), ("", "function half( {"))
+        module_bad = page("模块坏", (' type="module"', "export const = 2;"))
+        none_page = page("没有脚本", (' type="application/json"', "{}"))
+        top_return = page("顶层 return", ("", "return 1;"))
+        bad = J(bad_page)
+        check("发布前查页面：普通脚本、type=\"module\"、旧写法的 <!-- 注释照常通过；JSON 段（拿 JS 的规矩看是语法错）跳过不查；带 src 的不查",
+              J(ok_page) is None)
+        check(f"发布前查页面：有一段语法错（半截函数）就不发，写明是第几段（{bad}）", bad and "第 2 段" in bad and "SyntaxError" in bad)
+        check("发布前查页面：module 段语法错、浏览器不认的顶层 return 都不发；一段 JS 都没找到也不发",
+              J(module_bad) and J(top_return) and J(none_page) and "一段" in J(none_page))
+        data_src = J(page("data-src", (' data-src="x.js"', "function half( {")))
+        data_type = J(page("data-type", (' data-type="application/json"', "function half( {")))
+        both = J(page("两个都有", (' data-src="x.js" type="text/javascript"', "let ok = 1;"), (' data-type="module"\tsrc="y.js"', "function half( {")))
+        check(f"发布前查页面：data-src、data-type 不算 src、type：这样的内联脚本照样查，语法错就不发（{data_src}）；真的 src（前面是 Tab）照样跳过",
+              data_src and "语法错" in data_src and data_type and "语法错" in data_type and both is None)
+        nn = J(ok_page, node=str(base / "没有这个" / "node.exe"))
+        check(f"发布前查页面：找不到 node 时不发，原因写明是 node（{nn}）", nn and "node" in nn)
+    finally:
+        tmp.cleanup()
+
+
+def build_tests(check):
+    """B-server-9：换了 server.py（不碰同步）又双击，新起的认出开着的是旧代码。用临时拷的 server.py，不碰仓库里的。"""
+    import os
+    import shutil
+    tmp = tempfile.TemporaryDirectory()
+    base = Path(tmp.name)
+    a = None
+    try:
+        fm = base / "假主文件夹"
+        fm.mkdir()
+        shutil.copy2(ROOT / "server.py", fm / "server.py")
+        data = base / "data"
+        data.mkdir()
+        a = Svc(data, script=fm / "server.py")
+        w0 = a.req("GET", "/api/whoami")[1]
+        with open(fm / "server.py", "a", encoding="utf-8") as fh:
+            fh.write("\n# 合并了一处不碰同步的改动\n")
+        new = server.build_of((fm / "server.py").read_bytes())
+        w1 = a.req("GET", "/api/whoami")[1]
+        r = subprocess.run([sys.executable, str(fm / "server.py"), "--port", str(a.port), "--data", str(data), "--no-open"],
+                           capture_output=True, timeout=60, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+        out = r.stdout.decode("utf-8", "replace")
+        check(f"B-server-9：开着的服务报的 build 是它启动那一刻的代码（{w0.get('build')}），文件改了也不变；"
+              f"改过的 server.py（{new}）在同一个文件夹、同一个端口上又起一次：照实说开着的不是这一份，打开开着的那一页、退出码 0、不起第二个",
+              w0.get("build") == server.SERVER_BUILD and w1.get("build") == w0.get("build") and w0.get("version") == server.SERVER_VERSION
+              and r.returncode == 0 and "跑的不是这一份 server.py" in out and new in out and w0["build"] in out and "训练台已经开着" in out
+              and "训练台地址" not in out)
+    finally:
+        if a:
+            a.stop()
+        tmp.cleanup()
+
+
+def real_record_tests(check):
+    """从导出副本（没有 .git）起服务、--data 指到真的进度文件夹：靠正常启动时记下的位置认出来（补修第 2 条）。
+    「真的进度文件夹」和记它的文件都是临时造的，不读写真的 ~/.nihongo-trainer/。"""
+    import os
+    import shutil
+    check("记真进度位置的文件，这份测试里换到了临时文件夹（不碰真的那一个）",
+          Path(server.REAL_RECORD).resolve().is_relative_to(Path(_REAL_RECORD_DIR.name).resolve()))
+    tmp = tempfile.TemporaryDirectory()
+    base = Path(tmp.name)
+    procs = []
+    try:
+        export = base / "导出副本"
+        export.mkdir()
+        shutil.copy2(ROOT / "server.py", export / "server.py")
+        real = base / "他的真进度"
+        real.mkdir()
+        (real / "reviews.jsonl").write_text(json.dumps({"t": 1794480000000, "d": "2026-11-12", "item": "x", "ok": True}) + "\n", encoding="utf-8")
+        record = base / "记录" / "real-progress.txt"
+        werr = server.remember_real_progress(real, record)
+        text = record.read_text(encoding="utf-8") if record.is_file() else None
+        blocked = base / "是文件"
+        blocked.write_text("x", encoding="utf-8")
+        check("正常启动时记下的：只有真进度解析后的完整路径一行；写不进（上一级是个文件）回原因、不抛错",
+              werr is None and text == str(real.resolve()) + "\n" and server.remember_real_progress(real, blocked / "real-progress.txt") is not None)
+
+        def run(data, rec):
+            port = free_port()
+            e = {k: v for k, v in os.environ.items() if k != "NIHONGO_DATA"}
+            e.update({"PYTHONIOENCODING": "utf-8", "NIHONGO_REAL_RECORD": str(rec)})
+            r = subprocess.run([sys.executable, str(export / "server.py"), "--port", str(port), "--data", data, "--no-open"],
+                               capture_output=True, timeout=30, env=e)
+            return r.returncode, r.stdout.decode("utf-8", "replace")
+        before = sorted(p.name for p in real.iterdir()), (real / "reviews.jsonl").read_bytes()
+        outs = {k: run(v, record) for k, v in {"原样": str(real), "大写": str(real).upper(), "末尾带斜杠": str(real) + "\\"}.items()}
+        check(f"导出副本（没有 .git）带 --data 指到记下的真进度（{'、'.join(outs)}）：都拒绝启动，退出码 2，说明里有原因；真进度里什么都没多、没改",
+              all(rc == 2 and "真的进度文件夹" in out and str(real) in out for rc, out in outs.values())
+              and (sorted(p.name for p in real.iterdir()), (real / "reviews.jsonl").read_bytes()) == before)
+        copy = base / "真进度的副本"
+        shutil.copytree(real, copy)
+        a = Svc(copy, env={"NIHONGO_REAL_RECORD": str(record)}, script=export / "server.py")
+        procs.append(a)
+        st = a.state()
+        check("导出副本带 --data 指到真进度的副本：照常起、是测试模式", st["testMode"] is True and len(st["log"]) == 1)
+        hits = {
+            "记下的": server.real_progress_hit(str(real), root=export, record=record),
+            "副本": server.real_progress_hit(str(copy), root=export, record=record),
+            "没记": server.real_progress_hit(str(real), root=export, record=base / "没有这个文件.txt"),
+        }
+        garbage = base / "坏的.txt"
+        garbage.write_bytes(b"\xff\xfe\x00 not a path")
+        hits["记的是乱码"] = server.real_progress_hit(str(real), root=export, record=garbage)
+        empty = base / "空的.txt"
+        empty.write_text("", encoding="utf-8")
+        hits["记的是空的"] = server.real_progress_hit(str(real), root=export, record=empty)
+        check("判断：和记下的是同一个文件夹才算；副本不算；记的文件不在、读不了、是空的，就跳过这一道",
+              hits["记下的"] is not None and same_path(hits["记下的"], real) and all(hits[k] is None for k in ("副本", "没记", "记的是乱码", "记的是空的")))
+    finally:
+        for x in procs:
+            x.stop()
+        tmp.cleanup()
+
+
+def same_path(a, b):
+    return Path(a).resolve() == Path(b).resolve()
+
+
+def raw_get(port, path):
+    """原样发出请求行里的路径（urllib 会替你改写 //、%00 这类），回 (状态码, Content-Type, 正文)。"""
+    import http.client
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=15)
+    try:
+        c.putrequest("GET", path, skip_host=True, skip_accept_encoding=True)
+        c.putheader("Host", f"127.0.0.1:{port}")
+        c.endheaders()
+        r = c.getresponse()
+        return r.status, r.getheader("Content-Type"), r.read()
+    finally:
+        c.close()
+
+
+def static_tests(check):
+    """静态文件（代码审查 B-server-6）：新素材的扩展名、百分号解码、解码以后碰文件系统之前就拒掉的路径；make_web.mjs 拷 app/assets/。
+    新素材放在临时造的假主文件夹里（server.py、make_web.mjs 和页面拷一份过去），不碰仓库里的 app/。"""
+    import os
+    import shutil
+    # ---- 纯函数：只看字符串就拒，不碰文件系统 ----
+    evil = ["/%2e%2e/server.py", "/..%2fserver.py", "/%2E%2E%5Cserver.py", "/a/%2e%2e/%2e%2e/server.py", "/..%5cserver.py",
+            "/%5C%5Chost%5Cshare%5Ccore.js", "/%5c%5c127.0.0.1%5cc$%5ccore.js", "/%2F%2Fhost/core.js", "//host/core.js", "///core.js",
+            "/C:/Windows/win.ini", "/C%3A%5CWindows%5Cwin.ini", "/c%3a/core.js", "/core.js%00.png", "/core.js%00", "/core.js::$DATA",
+            "/sample/%2e%2e/config.json", "/sample/%2F%2Fhost/home.html", "/app/%2F%2Fhost/core.js", "/x/.../core.js", "/x/..%20/core.js", "/%ff.js"]
+    touched = []
+    keep = (server.Path.resolve, server.Path.is_file, server.os.stat)
+    try:
+        server.Path.resolve = lambda self, *a, **k: touched.append(("resolve", str(self))) or keep[0](self, *a, **k)
+        server.Path.is_file = lambda self, *a, **k: touched.append(("is_file", str(self))) or keep[1](self, *a, **k)
+        server.os.stat = lambda *a, **k: touched.append(("stat", a)) or keep[2](*a, **k)
+        got = {p: server.static_rel(p) for p in evil}
+    finally:
+        server.Path.resolve, server.Path.is_file, server.os.stat = keep
+    check(f"静态文件：编码过的 ..、反斜杠、//主机、盘符、NUL、备用数据流、坏的 UTF-8 这 {len(evil)} 种路径，解码以后只看字符串就拒掉，一次都没碰文件系统",
+          all(v is None for v in got.values()) and touched == [])
+    good = {"/": ("app", "index.html"), "/?selftest": ("app", "index.html"), "/core.js": ("app", "core.js"),
+            "/assets/img/%E6%B5%B7%201.webp": ("app", "assets/img/海 1.webp"), "/sample/home.html": ("sample", "home.html"),
+            "/app/audio/perfect.mp3": ("app", "audio/perfect.mp3"), "/assets/fonts/X.WOFF2#a": ("app", "assets/fonts/X.WOFF2"),
+            "http://127.0.0.1:8765/core.js": ("app", "core.js")}
+    check("静态文件：正常的路径照旧（默认页、带查询、样张、../app/ 引的配音），带空格和中文的解码成文件名",
+          all(server.static_rel(p) == v for p, v in good.items()))
+
+    tmp = tempfile.TemporaryDirectory()
+    base = Path(tmp.name)
+    p = None
+    try:
+        fr = base / "假主文件夹"   # 没有 .git，main_checkout 就是它自己
+        (fr / "android" / "web").mkdir(parents=True)
+        shutil.copy2(ROOT / "server.py", fr / "server.py")
+        shutil.copy2(ROOT / "config.json", fr / "config.json")
+        shutil.copy2(ROOT / "android" / "make_web.mjs", fr / "android" / "make_web.mjs")
+        shutil.copy2(ROOT / "android" / "web" / "android.js", fr / "android" / "web" / "android.js")
+        shutil.copytree(ROOT / "content", fr / "content")
+        for f in ("index.html", "app.js", "core.js", "style.css"):
+            (fr / "app").mkdir(exist_ok=True)
+            shutil.copy2(ROOT / "app" / f, fr / "app" / f)
+        for d in ("sfx", "lines", "read", "items"):
+            (fr / "app" / "audio" / d).mkdir(parents=True)
+        (fr / "app" / "audio" / "items" / "index.json").write_text("{}", encoding="utf-8")
+        shutil.copy2(ROOT / "app" / "audio" / "perfect.mp3", fr / "app" / "audio" / "perfect.mp3")
+        (fr / "style-sample").mkdir()
+        (fr / "style-sample" / "home.html").write_text("<title>样张</title>", encoding="utf-8")
+        assets = {"assets/fonts/x.woff2": b"wOF2 fake font", "assets/img/Y.WEBP": b"RIFF fake webp", "assets/img/海 1.webp": b"RIFF sea",
+                  "assets/img/a b.png": b"\x89PNG fake", "assets/img/sub/z.jpg": b"\xff\xd8 fake jpg", "assets/img/notes.txt": b"not an asset"}
+        for rel, b in assets.items():
+            (fr / "app" / rel).parent.mkdir(parents=True, exist_ok=True)
+            (fr / "app" / rel).write_bytes(b)
+        data = base / "data"
+        data.mkdir()
+        port = free_port()
+        p = subprocess.Popen([sys.executable, str(fr / "server.py"), "--port", str(port), "--data", str(data), "--no-open"],
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+        for _ in range(100):
+            try:
+                if raw_get(port, "/api/whoami")[0] == 200:
+                    break
+            except OSError:
+                time.sleep(0.1)
+        r = {u: raw_get(port, u) for u in ("/assets/fonts/x.woff2", "/assets/img/Y.WEBP", "/assets/img/%E6%B5%B7%201.webp",
+                                            "/assets/img/a%20b.png", "/assets/img/sub/z.jpg", "/assets/img/notes.txt")}
+        check("静态文件：.woff2、大写的 .WEBP、.jpg 回对的类型；带空格、中文名的文件取得到，内容一样；.txt 照旧 404",
+              r["/assets/fonts/x.woff2"] == (200, "font/woff2", b"wOF2 fake font") and r["/assets/img/Y.WEBP"] == (200, "image/webp", b"RIFF fake webp")
+              and r["/assets/img/%E6%B5%B7%201.webp"] == (200, "image/webp", b"RIFF sea") and r["/assets/img/a%20b.png"] == (200, "image/png", b"\x89PNG fake")
+              and r["/assets/img/sub/z.jpg"] == (200, "image/jpeg", b"\xff\xd8 fake jpg") and r["/assets/img/notes.txt"][0] == 404)
+        # 请求行里原样以 // 开头的，Python 自己的 http.server 先把开头的几个斜杠并成一个（gh-87389），到不了 static_rel：
+        # //host/core.js 成了 /host/core.js（没有这个文件），///core.js 成了 /core.js（还在 app 里）。所以走服务只测别的
+        codes = {u: raw_get(port, u)[0] for u in evil if not u.startswith("//")}
+        check(f"静态文件：同样那些路径（请求行开头不是 // 的 {len(codes)} 种）走服务都回 404（server.py、core.js、config.json 在假主文件夹里都真的有）；//host/core.js 也是 404",
+              all(c == 404 for c in codes.values()) and raw_get(port, "//host/core.js")[0] == 404 and raw_get(port, "/core.js")[0] == 200 and raw_get(port, "/sample/home.html")[0] == 200
+              and raw_get(port, "/app/audio/perfect.mp3")[:2] == (200, "audio/mpeg") and raw_get(port, "/")[0] == 200)
+        www = base / "www"
+        mk = subprocess.run(["node", str(fr / "android" / "make_web.mjs"), "--out", str(www)], capture_output=True)
+        copied = sorted(q.relative_to(www).as_posix() for q in (www / "assets").rglob("*") if q.is_file()) if (www / "assets").is_dir() else []
+        said = mk.stdout.decode("utf-8", "replace")
+        check(f"make_web.mjs：整个 app/assets/ 连子文件夹照原样拷，内容一样；不是字体、图、录音的（.txt）不拷；结尾那句录音和素材分开数（{said.strip()[-80:]}）",
+              mk.returncode == 0 and copied == sorted(k for k in assets if not k.endswith(".txt")) and "录音 1 个，素材 5 个。" in said
+              and all((www / k).read_bytes() == v for k, v in assets.items() if not k.endswith(".txt")))
+        shutil.rmtree(fr / "app" / "assets")
+        shutil.rmtree(www)
+        mk = subprocess.run(["node", str(fr / "android" / "make_web.mjs"), "--out", str(www)], capture_output=True)
+        said = mk.stdout.decode("utf-8", "replace")
+        check("make_web.mjs：没有 app/assets/ 时照常做出来，也没有 assets 文件夹；结尾那句照旧只写录音",
+              mk.returncode == 0 and (www / "index.html").is_file() and not (www / "assets").exists() and "录音 1 个。" in said and "素材" not in said)
+    finally:
+        if p:
+            p.kill()
+            p.wait()
+        tmp.cleanup()
 
 
 def plan_of(root, state, use_full=False):
@@ -1971,11 +2440,16 @@ def main():
               and server.private_dir_for(None, None, {"privateAudio": str(root)}) == (root, None) and server.private_dir_for(None, None, {}) == (None, None)
               and server.private_dir_for(None, None, {"privateAudio": str(base / "nope")})[0] is None and "找不到" in server.private_dir_for(None, None, {"privateAudio": str(base / "nope")})[1])
 
+    static_tests(check)
+    real_progress_tests(check)
+    real_record_tests(check)
     hardening(check)
     phone_merge(check)
     sync_tests(check)
     sync_stuck_tests(check)
     sync_r6_tests(check)
+    publish_gate_tests(check)
+    build_tests(check)
     publish_tests(check)
 
     bad = [n for n, ok in checks if not ok]

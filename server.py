@@ -29,7 +29,7 @@ from datetime import date, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "app"
@@ -40,6 +40,9 @@ SAMPLE = ROOT / "style-sample"   # 样张：还没确认的做法先放这里给
 CLIP_DIR = APP / "audio" / "items"   # 听力题录好的配音，一题一个文件，登记在 index.json
 CLIP_TYPES = (".mp3", ".wav", ".ogg")
 CONFIG = Path(os.environ["NIHONGO_CONFIG"]) if os.environ.get("NIHONGO_CONFIG") else ROOT / "config.json"   # 环境变量只给测试用
+# 正常启动（不带 --data）时把真的进度文件夹的完整路径写在这里，只写这一行路径。带 --data 起时拿它再比一次：
+# 从导出的副本、别处的克隆起服务时 main_checkout 找不到主文件夹，靠它认。不放 AppData（从桌面版里起的进程读写 AppData 可能被重定向）
+REAL_RECORD = Path(os.environ["NIHONGO_REAL_RECORD"]) if os.environ.get("NIHONGO_REAL_RECORD") else Path.home() / ".nihongo-trainer" / "real-progress.txt"   # 环境变量只给测试用
 DEFAULT_CONFIG = {"newPerDay": 20, "reviewCap": 80, "focus": 3, "examDate": "2027-12-05", "examDateTentative": True, "browser": "chrome"}
 EDGE_PATHS = (r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Microsoft\Edge\Application\msedge.exe")
 CHROME_PATHS = (r"C:\Program Files\Google\Chrome\Application\chrome.exe", r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
@@ -48,7 +51,11 @@ BROWSERS = {"chrome": ("Chrome", CHROME_PATHS), "edge": ("Edge", EDGE_PATHS)}
 MIME = {
     ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
     ".json": "application/json; charset=utf-8", ".mp3": "audio/mpeg", ".svg": "image/svg+xml", ".png": "image/png",
-}
+    # 全面升级的字体和图（字体放 app/assets/fonts/，图放 app/assets/img/）；.wav、.ogg 是录音登记表认的（CLIP_TYPES）
+    ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf", ".otf": "font/otf",
+    ".webp": "image/webp", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".avif": "image/avif", ".ico": "image/x-icon",
+    ".wav": "audio/wav", ".ogg": "audio/ogg",
+}   # 查的时候扩展名一律先转小写
 DAY = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}\Z")   # 不用 \d 和 $：\d 会收全角数字，$ 会放过末尾的换行
 LOCK = threading.Lock()
 LOG_NAME = "reviews.jsonl"
@@ -83,7 +90,7 @@ SYNC_TICK = float(os.environ.get("NIHONGO_SYNC_TICK") or 15)            # 定时
 SYNC_SELFCHECK = float(os.environ.get("NIHONGO_SYNC_SELFCHECK") or 60)  # 定时自查多久看一眼记录文件里有没有没推的
 SYNC_REPRINT = 300       # 同一次卡住，隔这么多秒才在窗口里再印一次
 SYNC_SELFCHECK_MAX = 1800   # 定时自查连着失败时间隔翻倍，最多隔这么多秒
-SERVER_VERSION = 6       # 本地服务的版本：/api/whoami 交出去，新起的服务认出开着的是旧版时照实说（每次改了 server.py 里同步的做法就加一）
+SERVER_VERSION = 6       # 同步做法的版本：/api/whoami 交出去（每次改了 server.py 里同步的做法就加一）。认不认得出「开着的是旧代码」看下面的 SERVER_BUILD
 SYNC_TABLES = (("reviews", "sync_reviews", LOG_NAME), ("flags", "sync_flags", FLAG_NAME))
 # 发布内容给安卓 App（docs/同步的约定.md 第 15 节）：桶里按内容的 sha256 存文件，表里每发布一次插一行清单
 CONTENT_BUCKET = "content"
@@ -91,9 +98,53 @@ CONTENT_TABLE = "content_releases"
 CONTENT_FILE_MAX = 10 * 1024 * 1024   # 一个文件最多这么大（和建桶时的 file_size_limit 一样）
 # 发布的清单里绝不许有的：只限私人使用的素材、作答记录、同步设置和令牌。查到就整次不发
 CONTENT_FORBID = re.compile(r"(^|/)(content-private|paudio|_ab)(/|$)|いろどり|irodori|(^|/)(sync\.json|sync\.json\.tmp|sync\.lock|sync-config\.json|reviews[^/]*\.jsonl|flags[^/]*\.jsonl)$", re.I)
+# 真的发布之前查的四样（代码审查 C1-sync-2）：前三样查仓库（publish_repo_problem，做网页之前），第四样查做出来的页面（page_script_problem，上传之前）
+PUBLISH_UNTRACKED = ("app", "content", "android/web", "android/make_web.mjs", "config.json")   # 这些底下有没跟踪的文件就不发（别处的不管）
+PUBLISH_CMD_TIMEOUT = 120   # git、node 一条命令最多等多少秒
+SCRIPT_TAG = re.compile(r"<script\b([^>]*)>(.*?)</script\s*>", re.I | re.S)
+# 属性名前面要是开头或空白：data-type=、data-src= 不算 type、src（\b 会把 - 后面也当成词的开头）
+SCRIPT_TYPE = re.compile(r"""(?:^|\s)type\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""", re.I)
+SCRIPT_SRC = re.compile(r"(?:^|\s)src\s*=", re.I)
+JS_TYPES = ("", "text/javascript", "application/javascript", "application/x-javascript", "text/ecmascript", "application/ecmascript")
+# 内联脚本的语法检查：普通的脚本用 vm.Script 编译（和浏览器同一套规矩，只编译不运行），type="module" 的用 node --check
+JS_CHECKER = r"""
+const fs = require('fs'), vm = require('vm'), {execFileSync} = require('child_process');
+const out = [];
+for (let i = 2; i < process.argv.length; i += 2) {
+  const kind = process.argv[i], f = process.argv[i + 1];
+  try {
+    if (kind === 'module') execFileSync(process.execPath, ['--check', f], {stdio: 'pipe'});
+    else new vm.Script(fs.readFileSync(f, 'utf8'), {filename: f});
+    out.push({f, ok: true});
+  } catch (e) {
+    const msg = e.stderr ? (String(e.stderr).split('\n').find(l => /Error/.test(l)) || String(e.stderr)) : `${e && e.name}: ${e && e.message}`;
+    out.push({f, ok: false, why: msg.trim().slice(0, 200)});
+  }
+}
+process.stdout.write(JSON.stringify(out));
+"""
 # 续期时后端回这些，说明续期令牌没了或作废，要重新登录（docs/同步的约定.md 第 4 节）。别的错都当暂时的
 SYNC_RELOGIN = {"refresh_token_not_found", "refresh_token_already_used", "session_expired", "session_not_found",
                 "user_not_found", "bad_jwt", "invalid_grant"}
+
+
+def build_of(data: bytes) -> str:
+    """一份 server.py 的内容哈希（前 12 位）。先把 CRLF 换成 LF 再算（只为算哈希，文件不动）：
+    仓库是 core.autocrlf=true，同一个提交在不同的检出里换行不一样，不能因为换行就说「不是这一份」。"""
+    return hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()[:12]
+
+
+def _build_of_this_file() -> str:
+    """这一份 server.py 的 build。启动时算一次：开着的进程报的是它启动那一刻的代码，换了文件也不变。"""
+    try:
+        return build_of(Path(__file__).read_bytes())
+    except OSError:
+        return ""
+
+
+# 代码的版本：/api/whoami 交出去。新起的服务认出同一个文件夹、对方的 build 和自己的不一样（或者对方不报），就照实说开着的不是这一份代码。
+# 和 SERVER_VERSION 的分别：VERSION 只跟同步的做法走（手动加一），BUILD 跟着 server.py 的每一个字走（自动算）
+SERVER_BUILD = _build_of_this_file()
 
 
 def main_checkout(root: Path) -> Path:
@@ -109,6 +160,79 @@ def main_checkout(root: Path) -> Path:
             if "/.git/worktrees/" in p:
                 return Path(p.split("/.git/worktrees/")[0])
     return root
+
+
+def same_folder(a, b) -> bool:
+    """两个路径是不是同一个文件夹。两边都在时按文件系统认（大小写、斜杠方向、末尾的斜杠、目录联接、符号链接都认得出）；
+    有一边不在时比解析过的绝对路径（不分大小写）。"""
+    try:
+        if os.path.isdir(a) and os.path.isdir(b):
+            return os.path.samefile(a, b)
+    except OSError:
+        pass
+    try:
+        return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
+    except (OSError, ValueError):
+        return False
+
+
+def remember_real_progress(progress, record=None):
+    """正常启动时把真的进度文件夹解析后的完整路径写进 REAL_RECORD（只写路径）。写不进回原因，写进了回 None。"""
+    record = Path(record or REAL_RECORD)
+    try:
+        record.parent.mkdir(parents=True, exist_ok=True)
+        text = str(Path(progress).resolve())
+        if not (record.is_file() and record.read_text(encoding="utf-8").strip() == text):
+            record.write_text(text + "\n", encoding="utf-8")
+    except (OSError, ValueError) as e:
+        return f"{type(e).__name__}：{getattr(e, 'strerror', None) or e}"
+    return None
+
+
+def real_progress_hit(data, root=None, record=None):
+    """--data（或 NIHONGO_DATA）指的是不是真的进度文件夹：和主文件夹的 progress 是同一个，或者和 REAL_RECORD 里记的是同一个。
+    是就回那个真的进度文件夹，不是回 None。REAL_RECORD 不在、读不了，就只看第一种。只认「同一个文件夹」，不看里面有什么。"""
+    real = main_checkout(Path(root or ROOT)) / "progress"
+    if same_folder(data, real):
+        return real
+    try:
+        noted = Path(record or REAL_RECORD).read_text(encoding="utf-8").strip()
+    except (OSError, ValueError):
+        return None
+    if noted and same_folder(data, noted):
+        return Path(noted)
+    return None
+
+
+def static_rel(raw: str):
+    """静态文件的请求路径（原样的 self.path）→ ("app" 或 "sample", 文件夹里的相对路径)；不该去找的回 None。
+    只看字符串，不碰文件系统：先百分号解码一次（文件名带空格、中文时浏览器发的是 %E6%B5%B7.webp），
+    再拒掉带反斜杠、冒号（盘符、备用数据流）、NUL 的，以 // 开头的，有 .. 段的。指向别的电脑的路径（\\\\host\\share）
+    在 Windows 上一碰文件系统就会去连那台主机，所以这些都要在碰文件系统之前拒掉；「必须在文件夹里」的检查在这之后另做。"""
+    if not raw.startswith("/"):              # 带主机名的写法（GET http://127.0.0.1:端口/x）照旧只取路径
+        u = urlparse(raw)
+        raw = u.path if u.scheme in ("http", "https") and u.netloc else ""
+    raw = raw.split("#", 1)[0].split("?", 1)[0]
+    # 原样以 // 开头的：Python 3.11 起 http.server 在交给这里之前就把请求行开头的几个 / 并成一个（gh-87389），线上走不到这一句；
+    # 留着是防别处直接调这个函数、或以后换了服务框架。解码以后才出现的 //（/%2F…、/app//…）在下面另拦，线上走得到
+    if not raw.startswith("/") or raw.startswith("//"):
+        return None
+    try:
+        path = unquote(raw, errors="strict")
+    except UnicodeDecodeError:
+        return None
+    if any(c in path for c in ("\\", ":", "\x00")) or path.startswith("//"):
+        return None
+    if any(seg and not seg.strip(". ") for seg in path.split("/")):   # ..（还有 Windows 会当成同一个的「... 」这类只有点和空格的段）
+        return None
+    where = "app"
+    if path.startswith("/sample/"):          # 样张，比如 /sample/home.html
+        where, path = "sample", path[len("/sample"):]
+    elif path.startswith("/app/"):           # 样张里用 ../app/ 引用配音
+        path = path[len("/app"):]
+    if path.startswith("//"):
+        return None
+    return where, ("index.html" if path in ("", "/") else path.lstrip("/"))
 
 
 def browser_command(prefer, exists=os.path.isfile):
@@ -1735,6 +1859,111 @@ def build_content(out_dir: Path):
         raise ValueError("make_web.mjs 没做成：" + (r.stderr or r.stdout).decode("utf-8", "replace").strip()[-300:])
 
 
+def _cmd(args, timeout=PUBLISH_CMD_TIMEOUT):
+    """跑一条命令，回 (退出码, 输出, 错误输出)；跑不起来、超时抛 OSError、subprocess.TimeoutExpired。"""
+    r = subprocess.run(args, capture_output=True, timeout=timeout)
+    return r.returncode, r.stdout, r.stderr
+
+
+def publish_repo_problem(root, git=None):
+    """真的发布之前查仓库（只读，不改任何东西）。不该发就回原因（中文，写明是哪一样、跑的是什么命令），都过了回 None：
+    1. root 就是主文件夹（从工作树起的服务不发）；2. 在 main 上；
+    3. 整个仓库里被跟踪的文件没有改动（暂存了的也算），app/、content/、android/web/、android/make_web.mjs、config.json 底下没有没跟踪的文件。
+    git 找不到、跑起来报错，都算不过。"""
+    root = Path(root)
+    mc = main_checkout(root)
+    if not same_folder(mc, root):
+        return f"服务是从工作树（{root}）起的，不是主文件夹（{mc}）。到主文件夹起服务再发"
+    git = git if git is not None else shutil.which("git")
+    if not git or not os.path.isfile(git):
+        return "找不到 git，查不了是不是在 main、有没有没提交的改动"
+
+    def run(*args):
+        shown = "git " + " ".join(args)
+        try:
+            code, out, err = _cmd([git, "--no-optional-locks", "-C", str(root), *args])   # 真的只读：git status 不顺手刷新 .git/index
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise ValueError(f"跑不了 {shown}（{type(e).__name__}）")
+        if code != 0:
+            raise ValueError(f"{shown} 出错（退出码 {code}：{(err or out).decode('utf-8', 'replace').strip()[-200:]}）")
+        return out
+
+    try:
+        branch = run("rev-parse", "--abbrev-ref", "HEAD").decode("utf-8", "replace").strip()
+        if branch != "main":
+            return f"不在 main 上（现在是 {branch}；查的是 git rev-parse --abbrev-ref HEAD）"
+        fields = run("status", "--porcelain=v1", "-z", "--untracked-files=no").split(b"\0")
+        changed, i = [], 0
+        while i < len(fields):
+            f = fields[i]
+            i += 1
+            if len(f) > 3:
+                changed.append(f[3:].decode("utf-8", "replace"))
+                if f[:1] in (b"R", b"C"):   # 改名、复制的后面还跟着原来的路径
+                    i += 1
+        if changed:
+            return (f"有没提交的改动：{'、'.join(changed[:5])}{f' 等 {len(changed)} 个' if len(changed) > 5 else ''}"
+                    f"（查的是 git status --porcelain --untracked-files=no）")
+        others = [x.decode("utf-8", "replace") for x in run("ls-files", "--others", "--exclude-standard", "-z", "--", *PUBLISH_UNTRACKED).split(b"\0") if x]
+        if others:
+            return (f"有没跟踪的文件：{'、'.join(others[:5])}{f' 等 {len(others)} 个' if len(others) > 5 else ''}"
+                    f"（查的是 git ls-files --others --exclude-standard -- {' '.join(PUBLISH_UNTRACKED)}）")
+    except ValueError as e:
+        return f"查不了仓库：{e}"
+    return None
+
+
+def page_script_problem(folder, node=None):
+    """做出来的 index.html 里每一段内联的 JS 都过得了语法检查才发。带 src 的、type 不是 JS 的（JSON 这类）跳过。
+    普通脚本照浏览器的规矩编译（vm.Script，只编译不运行），type="module" 的用 node --check。
+    一段内联 JS 都没找到也不发（make_web.mjs 的样子变了，这里不能空着放过）。不该发就回原因，都过了回 None。"""
+    try:
+        html = (Path(folder) / "index.html").read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as e:
+        return f"读不了做出来的 index.html（{type(e).__name__}）"
+    segs = []
+    for n, m in enumerate(SCRIPT_TAG.finditer(html), 1):
+        attrs, code = m.group(1), m.group(2)
+        if SCRIPT_SRC.search(attrs):
+            continue
+        t = SCRIPT_TYPE.search(attrs)
+        typ = (next(x for x in t.groups() if x is not None) if t else "").strip().lower()
+        if typ == "module":
+            segs.append((n, "module", code))
+        elif typ in JS_TYPES:
+            segs.append((n, "classic", code))
+    if not segs:
+        return "做出来的 index.html 里一段内联的 JS 都没找到（make_web.mjs 的样子变了？），查不了语法"
+    node = node if node is not None else shutil.which("node")
+    if not node or not os.path.isfile(node):
+        return "找不到 node，查不了做出来的页面脚本的语法"
+    tmp = Path(tempfile.mkdtemp(prefix="nihongo-jscheck-"))   # 不写进要发布的文件夹（写进去就进清单了）
+    try:
+        (tmp / "check.cjs").write_text(JS_CHECKER, encoding="utf-8")
+        args = [node, str(tmp / "check.cjs")]
+        names = {}
+        for n, kind, code in segs:
+            f = tmp / f"seg{n}.{'mjs' if kind == 'module' else 'js'}"
+            f.write_text(code, encoding="utf-8")
+            args += [kind, str(f)]
+            names[str(f)] = n
+        try:
+            code, out, err = _cmd(args)
+            res = json.loads(out.decode("utf-8", "replace")) if code == 0 else None
+        except (OSError, subprocess.TimeoutExpired, ValueError) as e:
+            return f"查页面脚本的语法时 node 跑不起来（{type(e).__name__}；跑的是 node check.cjs）"
+        if not isinstance(res, list) or len(res) != len(segs):
+            return f"查页面脚本的语法时 node 出错（退出码 {code}：{(err or out).decode('utf-8', 'replace').strip()[-200:]}；跑的是 node check.cjs）"
+        bad = [r for r in res if not (isinstance(r, dict) and r.get("ok") is True)]
+        if bad:
+            r = bad[0]
+            n = names.get(r.get("f") if isinstance(r, dict) else None, "?")
+            return f"做出来的页面第 {n} 段 <script> 有语法错：{r.get('why') if isinstance(r, dict) else r}（一共查了 {len(segs)} 段内联 JS）"
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return None
+
+
 def shell_version() -> int:
     """现在这份代码配的安卓壳的版本（android/shell_version.txt）。发布时默认要求壳至少是这一版。"""
     try:
@@ -1802,7 +2031,7 @@ def make_handler(progress: Path, test_mode: bool = False, backup=None, private=N
                     return self.send_json(503, {"error": str(e)})
                 return self.send_json(200, state)
             if path == "/api/whoami":            # 只回读写哪个进度文件夹（又双击了一次启动.bat 时，新起的那个拿它认人；不同步、不备份、不读记录）
-                return self.send_json(200, {"app": "nihongo", "progressDir": str(progress), "version": SERVER_VERSION})
+                return self.send_json(200, {"app": "nihongo", "progressDir": str(progress), "version": SERVER_VERSION, "build": SERVER_BUILD})
             if path == "/api/sync":              # 同步的情况，不联网
                 return self.send_json(200, sync.status() if sync else {"on": False})
             if path.startswith("/paudio/"):      # 私人素材的录音：只按题目 id 给，路径由服务自己从题库里查，不接受外面传进来的路径
@@ -1813,16 +2042,15 @@ def make_handler(progress: Path, test_mode: bool = False, backup=None, private=N
                     return self.send(200, clip.read_bytes(), MIME[clip.suffix.lower()])
                 except OSError:
                     return self.send_json(404, {"error": "没有这个录音"})
-            base = APP
-            if path.startswith("/sample/"):      # 样张，比如 /sample/home.html
-                base, path = SAMPLE, path[len("/sample"):]
-            elif path.startswith("/app/"):       # 样张里用 ../app/ 引用配音
-                path = path[len("/app"):]
-            rel = "index.html" if path in ("", "/") else path.lstrip("/")
-            target = (base / rel).resolve()
-            if base.resolve() not in target.parents or not target.is_file() or target.suffix not in MIME:
+            hit = static_rel(self.path)          # 只有静态文件这一支解码；上面的 /api/、/paudio/ 照旧按原始路径认
+            if hit is None:
                 return self.send_json(404, {"error": "没有这个文件"})
-            self.send(200, target.read_bytes(), MIME[target.suffix])
+            base = SAMPLE if hit[0] == "sample" else APP
+            target = (base / hit[1]).resolve()
+            ext = target.suffix.lower()
+            if base.resolve() not in target.parents or not target.is_file() or ext not in MIME:
+                return self.send_json(404, {"error": "没有这个文件"})
+            self.send(200, target.read_bytes(), MIME[ext])
 
         def post(self):
             what = {"/api/review": "review", "/api/flag": "flag", "/api/merge": "merge",
@@ -1871,15 +2099,24 @@ def make_handler(progress: Path, test_mode: bool = False, backup=None, private=N
             if what == "publish":   # 发布内容给安卓 App：只认本机（上面的主机名、来源核对），走同步的锁和令牌
                 if not (sync and sync.path.exists()):
                     return self.send_json(404, {"error": "没开同步"})
-                src = os.environ.get("NIHONGO_PUBLISH_DIR") if test_mode else None   # 只给测试用：直接拿一个做好的文件夹
+                src = os.environ.get("NIHONGO_PUBLISH_DIR") if test_mode else None   # 只给测试用：直接拿一个做好的文件夹（只查第四样，前三样不查）
                 if src:
+                    bad = page_script_problem(Path(src))
+                    if bad:
+                        return self.send_json(200, {"ok": False, "error": f"不发：{bad}"})
                     return self.send_json(200, sync.publish(Path(src), min_shell))
+                bad = publish_repo_problem(ROOT)   # 前三样：主文件夹、在 main、没有没提交的改动。做网页之前查
+                if bad:
+                    return self.send_json(200, {"ok": False, "error": f"不发：{bad}"})
                 tmp = Path(tempfile.mkdtemp(prefix="nihongo-publish-"))
                 try:
                     try:
                         build_content(tmp / "www")
                     except (ValueError, OSError, subprocess.TimeoutExpired) as e:
                         return self.send_json(200, {"ok": False, "error": f"做不出要发布的网页：{e}"})
+                    bad = page_script_problem(tmp / "www")   # 第四样：做出来的页面里每段内联 JS 过得了语法检查。上传之前查
+                    if bad:
+                        return self.send_json(200, {"ok": False, "error": f"不发：{bad}"})
                     return self.send_json(200, sync.publish(tmp / "www", min_shell))
                 finally:
                     shutil.rmtree(tmp, ignore_errors=True)
@@ -1933,7 +2170,7 @@ def probe_same(port: int, progress: Path):
     """这个端口上是不是已经有本训练台的服务、读写的就是这个进度文件夹。先问只回文件夹位置的 /api/whoami；
     对方是旧版、没有这个接口（404）才退回问 /api/state（它会顺手同步一轮、备份一次、交回整份记录）。10 秒没回答就当不是。"""
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    got, version = None, None
+    got, version, build = None, None, None
     for path in ("/api/whoami", "/api/state"):
         try:
             with opener.open(f"http://127.0.0.1:{port}{path}", timeout=10) as r:
@@ -1941,6 +2178,8 @@ def probe_same(port: int, progress: Path):
             got = j.get("progressDir")
             v = j.get("version") if path == "/api/whoami" else None
             version = v if isinstance(v, int) and not isinstance(v, bool) else None
+            b = j.get("build") if path == "/api/whoami" else None
+            build = b if isinstance(b, str) and b else None
             break
         except urllib.error.HTTPError as e:
             if e.code == 404 and path == "/api/whoami":
@@ -1952,7 +2191,7 @@ def probe_same(port: int, progress: Path):
         same = isinstance(got, str) and os.path.normcase(str(Path(got).resolve())) == os.path.normcase(str(progress.resolve()))
     except OSError:
         return None
-    return {"version": version} if same else None   # version 是 None：对方是旧版（没有 /api/whoami 或不报版本）
+    return {"version": version, "build": build} if same else None   # version、build 是 None：对方是旧版（没有 /api/whoami 或不报）
 
 
 def main():
@@ -1970,7 +2209,22 @@ def main():
     args = ap.parse_args()
 
     data = args.data or os.environ.get("NIHONGO_DATA")
+    if data:
+        # 用了 --data 就是测试进度（testMode）：页面自检会往里面追加一整天的假作答，而且不备份。指到真的进度文件夹就不启动，
+        # 什么都不做（不开端口、不建文件、不备份、不同步）。只拦这一种：拿真记录的副本走查是常事，不按里面有什么来判断
+        real = real_progress_hit(data)
+        if real:
+            if args.data:
+                what, used, fix = "--data", "带了 --data ", "要用真的进度，什么都不带直接启动；要测试，--data 换成一个新建的空文件夹。"
+            else:
+                what, used, fix = "环境变量 NIHONGO_DATA", "设了这个环境变量", "要用真的进度，先去掉这个环境变量再启动；要测试，把它换成一个新建的空文件夹。"
+            print(f"不启动      {what} 指的是真的进度文件夹（{real}）。{used}就是测试进度：页面自检会往里面追加一整天的假作答，而且不备份。{fix}", flush=True)
+            return 2
     progress = Path(data).resolve() if data else main_checkout(ROOT) / "progress"
+    if not data:
+        err = remember_real_progress(progress)   # 正常启动：记下真的进度文件夹在哪，以后从导出副本、别处的克隆带 --data 起也认得出
+        if err:
+            print(f"没记下      真的进度文件夹在哪没写进 {REAL_RECORD}（{err}）。不影响这次使用", flush=True)
     cfg_errors = []
     cfg = read_config(cfg_errors)
     for msg in cfg_errors:
@@ -1993,10 +2247,11 @@ def main():
             if info is not None:
                 url = f"http://127.0.0.1:{port}/"
                 print(f"训练台已经开着  {url}（进度记录在 {progress}），不再起第二个，直接打开它。这个窗口可以关掉。", flush=True)
-                if info["version"] is None or info["version"] < SERVER_VERSION:
-                    # 他多半是想换上新版才双击的：照实说开着的是旧的，要他自己关；不替他关别人的进程
-                    print(f"注意        开着的是旧版本的服务（版本 {info['version'] if info['version'] is not None else '不知道'}，这一份是 {SERVER_VERSION}）。"
-                          f"要换新版：先关掉开着的那个黑窗口，再双击「启动.bat」。这次先打开开着的那一页。", flush=True)
+                if info["version"] is None or info["version"] < SERVER_VERSION or info["build"] != SERVER_BUILD:
+                    # 他多半是想换上新改的代码才双击的：照实说开着的不是这一份，要他自己关；不替他关别人的进程
+                    print(f"注意        开着的服务跑的不是这一份 server.py（开着的：版本 {info['version'] if info['version'] is not None else '不知道'}、"
+                          f"代码 {info['build'] or '不知道'}；这一份：版本 {SERVER_VERSION}、代码 {SERVER_BUILD}），多半是改之前的旧版本，新改的还没生效。"
+                          f"要换上这一份：先关掉开着的那个黑窗口，再双击「启动.bat」。这次先打开开着的那一页。", flush=True)
                 if not args.no_open:
                     open_page(url, cfg.get("browser"))
                     time.sleep(1)
