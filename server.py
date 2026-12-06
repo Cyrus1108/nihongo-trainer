@@ -95,6 +95,29 @@ CONTENT_TABLE = "content_releases"
 CONTENT_FILE_MAX = 10 * 1024 * 1024   # 一个文件最多这么大（和建桶时的 file_size_limit 一样）
 # 发布的清单里绝不许有的：只限私人使用的素材、作答记录、同步设置和令牌。查到就整次不发
 CONTENT_FORBID = re.compile(r"(^|/)(content-private|paudio|_ab)(/|$)|いろどり|irodori|(^|/)(sync\.json|sync\.json\.tmp|sync\.lock|sync-config\.json|reviews[^/]*\.jsonl|flags[^/]*\.jsonl)$", re.I)
+# 真的发布之前查的四样（代码审查 C1-sync-2）：前三样查仓库（publish_repo_problem，做网页之前），第四样查做出来的页面（page_script_problem，上传之前）
+PUBLISH_UNTRACKED = ("app", "content", "android/web", "android/make_web.mjs", "config.json")   # 这些底下有没跟踪的文件就不发（别处的不管）
+PUBLISH_CMD_TIMEOUT = 120   # git、node 一条命令最多等多少秒
+SCRIPT_TAG = re.compile(r"<script\b([^>]*)>(.*?)</script\s*>", re.I | re.S)
+SCRIPT_TYPE = re.compile(r"""\btype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""", re.I)
+JS_TYPES = ("", "text/javascript", "application/javascript", "application/x-javascript", "text/ecmascript", "application/ecmascript")
+# 内联脚本的语法检查：普通的脚本用 vm.Script 编译（和浏览器同一套规矩，只编译不运行），type="module" 的用 node --check
+JS_CHECKER = r"""
+const fs = require('fs'), vm = require('vm'), {execFileSync} = require('child_process');
+const out = [];
+for (let i = 2; i < process.argv.length; i += 2) {
+  const kind = process.argv[i], f = process.argv[i + 1];
+  try {
+    if (kind === 'module') execFileSync(process.execPath, ['--check', f], {stdio: 'pipe'});
+    else new vm.Script(fs.readFileSync(f, 'utf8'), {filename: f});
+    out.push({f, ok: true});
+  } catch (e) {
+    const msg = e.stderr ? (String(e.stderr).split('\n').find(l => /Error/.test(l)) || String(e.stderr)) : `${e && e.name}: ${e && e.message}`;
+    out.push({f, ok: false, why: msg.trim().slice(0, 200)});
+  }
+}
+process.stdout.write(JSON.stringify(out));
+"""
 # 续期时后端回这些，说明续期令牌没了或作废，要重新登录（docs/同步的约定.md 第 4 节）。别的错都当暂时的
 SYNC_RELOGIN = {"refresh_token_not_found", "refresh_token_already_used", "session_expired", "session_not_found",
                 "user_not_found", "bad_jwt", "invalid_grant"}
@@ -1782,6 +1805,111 @@ def build_content(out_dir: Path):
         raise ValueError("make_web.mjs 没做成：" + (r.stderr or r.stdout).decode("utf-8", "replace").strip()[-300:])
 
 
+def _cmd(args, timeout=PUBLISH_CMD_TIMEOUT):
+    """跑一条命令，回 (退出码, 输出, 错误输出)；跑不起来、超时抛 OSError、subprocess.TimeoutExpired。"""
+    r = subprocess.run(args, capture_output=True, timeout=timeout)
+    return r.returncode, r.stdout, r.stderr
+
+
+def publish_repo_problem(root, git=None):
+    """真的发布之前查仓库（只读，不改任何东西）。不该发就回原因（中文，写明是哪一样、跑的是什么命令），都过了回 None：
+    1. root 就是主文件夹（从工作树起的服务不发）；2. 在 main 上；
+    3. 整个仓库里被跟踪的文件没有改动（暂存了的也算），app/、content/、android/web/、android/make_web.mjs、config.json 底下没有没跟踪的文件。
+    git 找不到、跑起来报错，都算不过。"""
+    root = Path(root)
+    mc = main_checkout(root)
+    if not same_folder(mc, root):
+        return f"服务是从工作树（{root}）起的，不是主文件夹（{mc}）。到主文件夹起服务再发"
+    git = git if git is not None else shutil.which("git")
+    if not git or not os.path.isfile(git):
+        return "找不到 git，查不了是不是在 main、有没有没提交的改动"
+
+    def run(*args):
+        shown = "git " + " ".join(args)
+        try:
+            code, out, err = _cmd([git, "-C", str(root), *args])
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise ValueError(f"跑不了 {shown}（{type(e).__name__}）")
+        if code != 0:
+            raise ValueError(f"{shown} 出错（退出码 {code}：{(err or out).decode('utf-8', 'replace').strip()[-200:]}）")
+        return out
+
+    try:
+        branch = run("rev-parse", "--abbrev-ref", "HEAD").decode("utf-8", "replace").strip()
+        if branch != "main":
+            return f"不在 main 上（现在是 {branch}；查的是 git rev-parse --abbrev-ref HEAD）"
+        fields = run("status", "--porcelain=v1", "-z", "--untracked-files=no").split(b"\0")
+        changed, i = [], 0
+        while i < len(fields):
+            f = fields[i]
+            i += 1
+            if len(f) > 3:
+                changed.append(f[3:].decode("utf-8", "replace"))
+                if f[:1] in (b"R", b"C"):   # 改名、复制的后面还跟着原来的路径
+                    i += 1
+        if changed:
+            return (f"有没提交的改动：{'、'.join(changed[:5])}{f' 等 {len(changed)} 个' if len(changed) > 5 else ''}"
+                    f"（查的是 git status --porcelain --untracked-files=no）")
+        others = [x.decode("utf-8", "replace") for x in run("ls-files", "--others", "--exclude-standard", "-z", "--", *PUBLISH_UNTRACKED).split(b"\0") if x]
+        if others:
+            return (f"有没跟踪的文件：{'、'.join(others[:5])}{f' 等 {len(others)} 个' if len(others) > 5 else ''}"
+                    f"（查的是 git ls-files --others --exclude-standard -- {' '.join(PUBLISH_UNTRACKED)}）")
+    except ValueError as e:
+        return f"查不了仓库：{e}"
+    return None
+
+
+def page_script_problem(folder, node=None):
+    """做出来的 index.html 里每一段内联的 JS 都过得了语法检查才发。带 src 的、type 不是 JS 的（JSON 这类）跳过。
+    普通脚本照浏览器的规矩编译（vm.Script，只编译不运行），type="module" 的用 node --check。
+    一段内联 JS 都没找到也不发（make_web.mjs 的样子变了，这里不能空着放过）。不该发就回原因，都过了回 None。"""
+    try:
+        html = (Path(folder) / "index.html").read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as e:
+        return f"读不了做出来的 index.html（{type(e).__name__}）"
+    segs = []
+    for n, m in enumerate(SCRIPT_TAG.finditer(html), 1):
+        attrs, code = m.group(1), m.group(2)
+        if re.search(r"\bsrc\s*=", attrs, re.I):
+            continue
+        t = SCRIPT_TYPE.search(attrs)
+        typ = (next(x for x in t.groups() if x is not None) if t else "").strip().lower()
+        if typ == "module":
+            segs.append((n, "module", code))
+        elif typ in JS_TYPES:
+            segs.append((n, "classic", code))
+    if not segs:
+        return "做出来的 index.html 里一段内联的 JS 都没找到（make_web.mjs 的样子变了？），查不了语法"
+    node = node if node is not None else shutil.which("node")
+    if not node or not os.path.isfile(node):
+        return "找不到 node，查不了做出来的页面脚本的语法"
+    tmp = Path(tempfile.mkdtemp(prefix="nihongo-jscheck-"))   # 不写进要发布的文件夹（写进去就进清单了）
+    try:
+        (tmp / "check.cjs").write_text(JS_CHECKER, encoding="utf-8")
+        args = [node, str(tmp / "check.cjs")]
+        names = {}
+        for n, kind, code in segs:
+            f = tmp / f"seg{n}.{'mjs' if kind == 'module' else 'js'}"
+            f.write_text(code, encoding="utf-8")
+            args += [kind, str(f)]
+            names[str(f)] = n
+        try:
+            code, out, err = _cmd(args)
+            res = json.loads(out.decode("utf-8", "replace")) if code == 0 else None
+        except (OSError, subprocess.TimeoutExpired, ValueError) as e:
+            return f"查页面脚本的语法时 node 跑不起来（{type(e).__name__}；跑的是 node check.cjs）"
+        if not isinstance(res, list) or len(res) != len(segs):
+            return f"查页面脚本的语法时 node 出错（退出码 {code}：{(err or out).decode('utf-8', 'replace').strip()[-200:]}；跑的是 node check.cjs）"
+        bad = [r for r in res if not (isinstance(r, dict) and r.get("ok") is True)]
+        if bad:
+            r = bad[0]
+            n = names.get(r.get("f") if isinstance(r, dict) else None, "?")
+            return f"做出来的页面第 {n} 段 <script> 有语法错：{r.get('why') if isinstance(r, dict) else r}（一共查了 {len(segs)} 段内联 JS）"
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return None
+
+
 def shell_version() -> int:
     """现在这份代码配的安卓壳的版本（android/shell_version.txt）。发布时默认要求壳至少是这一版。"""
     try:
@@ -1917,15 +2045,24 @@ def make_handler(progress: Path, test_mode: bool = False, backup=None, private=N
             if what == "publish":   # 发布内容给安卓 App：只认本机（上面的主机名、来源核对），走同步的锁和令牌
                 if not (sync and sync.path.exists()):
                     return self.send_json(404, {"error": "没开同步"})
-                src = os.environ.get("NIHONGO_PUBLISH_DIR") if test_mode else None   # 只给测试用：直接拿一个做好的文件夹
+                src = os.environ.get("NIHONGO_PUBLISH_DIR") if test_mode else None   # 只给测试用：直接拿一个做好的文件夹（只查第四样，前三样不查）
                 if src:
+                    bad = page_script_problem(Path(src))
+                    if bad:
+                        return self.send_json(200, {"ok": False, "error": f"不发：{bad}"})
                     return self.send_json(200, sync.publish(Path(src), min_shell))
+                bad = publish_repo_problem(ROOT)   # 前三样：主文件夹、在 main、没有没提交的改动。做网页之前查
+                if bad:
+                    return self.send_json(200, {"ok": False, "error": f"不发：{bad}"})
                 tmp = Path(tempfile.mkdtemp(prefix="nihongo-publish-"))
                 try:
                     try:
                         build_content(tmp / "www")
                     except (ValueError, OSError, subprocess.TimeoutExpired) as e:
                         return self.send_json(200, {"ok": False, "error": f"做不出要发布的网页：{e}"})
+                    bad = page_script_problem(tmp / "www")   # 第四样：做出来的页面里每段内联 JS 过得了语法检查。上传之前查
+                    if bad:
+                        return self.send_json(200, {"ok": False, "error": f"不发：{bad}"})
                     return self.send_json(200, sync.publish(tmp / "www", min_shell))
                 finally:
                     shutil.rmtree(tmp, ignore_errors=True)

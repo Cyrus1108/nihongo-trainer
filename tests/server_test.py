@@ -385,11 +385,11 @@ def phone_merge(check):
 class Svc:
     """一个测试服务（自己的端口、自己的 --data），可以带环境变量。输出整份留着，最后查有没有漏出口令和令牌。"""
 
-    def __init__(self, data_dir, env=None):
+    def __init__(self, data_dir, env=None, script=None):
         import os
         self.data, self.port = Path(data_dir), free_port()
         self.base = f"http://127.0.0.1:{self.port}"
-        self.p = subprocess.Popen([sys.executable, str(ROOT / "server.py"), "--port", str(self.port), "--data", str(data_dir), "--no-open"],
+        self.p = subprocess.Popen([sys.executable, str(script or ROOT / "server.py"), "--port", str(self.port), "--data", str(data_dir), "--no-open"],
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                   env={**os.environ, "PYTHONIOENCODING": "utf-8", "NIHONGO_SYNC_EVERY": "3600", **(env or {})})
         for _ in range(100):
@@ -1603,6 +1603,16 @@ def publish_tests(check):
         check("发布：主机名不对回 403（和别的写接口一样只认本机）", hc == 403)
         j8 = pub()
         check("发布：后端恢复以后再发，只传改了的那一个", j8["ok"] and j8["uploaded"] == 1 and len(fake.releases) == 4)
+        # 第四样：做好的页面里有一段脚本语法错（半截函数），整次不发（代码审查 C1-sync-2 的重现办法）
+        reqs = fake.count()
+        idx = src / "index.html"
+        good_html = idx.read_bytes()
+        cut = good_html.rfind(b"</script>")
+        idx.write_bytes(good_html[:cut] + b"\nfunction half( {\n" + good_html[cut:])
+        j8b = pub()
+        idx.write_bytes(good_html)
+        check(f"发布：做好的页面里最后一段脚本是半截函数：不发（{j8b['error']}），后端一个请求都没收到",
+              not j8b["ok"] and j8b["error"].startswith("不发：") and "第 3 段" in j8b["error"] and "语法错" in j8b["error"] and fake.count() == reqs)
         out = s.stop()
         svcs.remove(s)
         check("发布：窗口里的输出没有令牌", not any(t in out for t in fake.issued))
@@ -1613,8 +1623,57 @@ def publish_tests(check):
         s2 = Svc(d2)
         svcs.append(s2)
         s2.login(EMAIL, PASSWORD)
+        # 这条路先查仓库：在工作树里、不在 main、有没提交的改动时照实不发（跑这份测试的地方多半是工作树）；干净的主文件夹 main 上才真的做网页再发
+        expect = server.publish_repo_problem(ROOT)
+        reqs = fake.count()
         j9 = s2.req("POST", "/api/publish", {}, timeout=300)[1]
-        check(f"发布：服务自己跑 make_web.mjs 做出的网页和装进安装包的同一份：{j9['files']} 个文件，桶里都有了，一个不传", j9["ok"] and j9["uploaded"] == 0 and j9["files"] == len(files))
+        if expect:
+            check(f"发布：服务自己做网页再发那条路：跑测试的这份代码不在干净的主文件夹 main 上，照实不发（{j9['error']}），后端一个请求都没收到",
+                  not j9["ok"] and j9["error"] == "不发：" + expect and fake.count() == reqs)
+        else:
+            check(f"发布：服务自己跑 make_web.mjs 做出的网页和装进安装包的同一份：{j9['files']} 个文件，桶里都有了，一个不传", j9["ok"] and j9["uploaded"] == 0 and j9["files"] == len(files))
+        # 真的发布那条路走一遍：临时建一个 git 仓库（main、干净），把服务、页面、题库拷进去提交，从那里起服务
+        G = ["-c", "user.name=测试", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false"]
+        repo = root / "临时主文件夹"
+
+        def g(*a):
+            r = subprocess.run(["git", "-C", str(repo), *G, *a], capture_output=True)
+            assert r.returncode == 0, r.stderr.decode("utf-8", "replace")
+        for rel in ("server.py", "config.json", "android/make_web.mjs", "android/web/android.js", "android/shell_version.txt",
+                    "app/index.html", "app/app.js", "app/core.js", "app/style.css", "app/audio/perfect.mp3"):
+            (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / rel, repo / rel)
+        shutil.copytree(ROOT / "content", repo / "content")
+        for sub in ("sfx", "lines", "read", "items"):
+            (repo / "app" / "audio" / sub).mkdir(parents=True, exist_ok=True)
+        (repo / "app" / "audio" / "items" / "index.json").write_text("{}", encoding="utf-8")
+        subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], capture_output=True, check=True)
+        g("config", "core.autocrlf", "false")
+        g("add", "-A")
+        g("commit", "-q", "-m", "init")
+        d3 = root / "pub3"
+        d3.mkdir()
+        (d3 / "sync.json").write_text(json.dumps({"url": fake.url, "key": fake.key}), encoding="utf-8")
+        s3 = Svc(d3, script=repo / "server.py")
+        svcs.append(s3)
+        s3.login(EMAIL, PASSWORD)
+        n_rel = len(fake.releases)
+        j10 = s3.req("POST", "/api/publish", {}, timeout=300)[1]
+        check(f"发布：从干净的主文件夹 main 上起的服务：查过四样，自己做网页、发出去（{j10['files']} 个文件，新插第 {len(fake.releases)} 版）",
+              j10["ok"] and len(fake.releases) == n_rel + 1 and j10["files"] > 3)
+        with open(repo / "app" / "app.js", "a", encoding="utf-8") as fh:
+            fh.write("\n// 没提交的一行\n")
+        reqs = fake.count()
+        j11 = s3.req("POST", "/api/publish", {}, timeout=300)[1]
+        g("checkout", "-q", "--", "app/app.js")
+        with open(repo / "app" / "app.js", "a", encoding="utf-8") as fh:
+            fh.write("\nfunction half( {\n")
+        g("commit", "-q", "-am", "半截函数")
+        j12 = s3.req("POST", "/api/publish", {}, timeout=300)[1]
+        check(f"发布：同一个服务，app/app.js 有没提交的改动不发（{j11['error']}）；提交了一个半截函数，做出来的页面过不了语法检查也不发（{j12['error']}）；"
+              "两次后端都一个请求没收到",
+              not j11["ok"] and j11["error"].startswith("不发：有没提交的改动") and "app/app.js" in j11["error"]
+              and not j12["ok"] and j12["error"].startswith("不发：") and "语法错" in j12["error"] and fake.count() == reqs and len(fake.releases) == n_rel + 1)
     finally:
         for x in svcs:
             x.stop()
@@ -1687,6 +1746,100 @@ def real_progress_tests(check):
             x.stop()
         if (base / "联接").exists():
             os.rmdir(base / "联接")   # 只删联接本身，不进去
+        tmp.cleanup()
+
+
+def publish_gate_tests(check):
+    """发布之前查的四样（代码审查 C1-sync-2）：拿临时建的 git 仓库试前三样，拿临时造的页面试第四样。不碰真的主文件夹。"""
+    import os
+    import shutil
+    tmp = tempfile.TemporaryDirectory()
+    base = Path(tmp.name)
+    git = shutil.which("git")
+    G = ["-c", "user.name=测试", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"]
+
+    def g(repo, *a):
+        r = subprocess.run([git, "-C", str(repo), *G, *a], capture_output=True)
+        assert r.returncode == 0, r.stderr.decode("utf-8", "replace")
+        return r.stdout.decode("utf-8", "replace")
+    try:
+        repo = base / "主文件夹"
+        for rel, text in {"app/app.js": "let a = 1;\n", "content/题库.json": "{}\n", "config.json": "{}\n", "android/make_web.mjs": "//\n",
+                          "android/web/android.js": "//\n", "docs/说明.md": "x\n", "server.py": "#\n"}.items():
+            (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+            (repo / rel).write_text(text, encoding="utf-8")
+        g(repo, "init", "-q", "-b", "main")
+        g(repo, "config", "core.autocrlf", "false")
+        g(repo, "add", "-A")
+        g(repo, "commit", "-q", "-m", "init")
+        P = server.publish_repo_problem
+        clean = P(repo)
+        (repo / "docs" / "草稿.md").write_text("y\n", encoding="utf-8")
+        (repo / "工具.txt").write_text("y\n", encoding="utf-8")
+        other_untracked = P(repo)
+        (repo / "content" / "新题库.json").write_text("{}\n", encoding="utf-8")
+        untracked_content = P(repo)
+        (repo / "content" / "新题库.json").unlink()
+        (repo / "app" / "assets" / "img").mkdir(parents=True)
+        (repo / "app" / "assets" / "img" / "海 1.webp").write_bytes(b"x")
+        untracked_app = P(repo)
+        shutil.rmtree(repo / "app" / "assets")
+        (repo / "android" / "web" / "新.js").write_text("//\n", encoding="utf-8")
+        untracked_web = P(repo)
+        (repo / "android" / "web" / "新.js").unlink()
+        (repo / "app" / "app.js").write_text("let a = 2;\n", encoding="utf-8")
+        modified = P(repo)
+        g(repo, "checkout", "-q", "--", "app/app.js")
+        (repo / "docs" / "说明.md").write_text("改了\n", encoding="utf-8")
+        g(repo, "add", "docs/说明.md")
+        staged_elsewhere = P(repo)
+        g(repo, "reset", "-q", "--hard")
+        g(repo, "checkout", "-q", "-b", "功能")
+        branch = P(repo)
+        g(repo, "checkout", "-q", "--detach")
+        detached = P(repo)
+        g(repo, "checkout", "-q", "main")
+        wt = base / "工作树"
+        g(repo, "worktree", "add", "-q", "-b", "wt", str(wt))
+        worktree = P(wt)
+        no_git = P(repo, git=str(base / "没有这个" / "git.exe"))
+        not_repo_dir = base / "不是仓库"
+        not_repo_dir.mkdir()
+        not_repo = P(not_repo_dir)
+        check("发布前查仓库：干净的 main 照常通过；仓库别处（docs/、根目录）没跟踪的文件不管", clean is None and other_untracked is None)
+        check(f"发布前查仓库：content/、app/（中文名、带空格）、android/web/ 底下有没跟踪的文件都不发（{untracked_content}）",
+              all(x and "没跟踪" in x for x in (untracked_content, untracked_app, untracked_web)) and "新题库.json" in untracked_content
+              and "海 1.webp" in untracked_app)
+        check(f"发布前查仓库：被跟踪的文件有改动（工作区的、暂存了的、在 docs/ 里的也算）不发（{modified}）",
+              modified and "没提交的改动" in modified and "app/app.js" in modified and staged_elsewhere and "docs/说明.md" in staged_elsewhere)
+        check(f"发布前查仓库：不在 main（别的分支、分离状态）不发（{branch}）", branch and "main" in branch and "功能" in branch and detached and "main" in detached)
+        check(f"发布前查仓库：从工作树起的服务不发（{worktree}）", worktree and "工作树" in worktree)
+        check(f"发布前查仓库：找不到 git、git 报错时不发，原因写明是 git、跑的是什么命令（{no_git}；{not_repo}）",
+              no_git and "git" in no_git and not_repo and "git" in not_repo and "rev-parse" in not_repo)
+
+        # ---- 第四样：做出来的页面里每一段内联 JS 过得了语法检查 ----
+        def page(name, *scripts):
+            d = base / name
+            d.mkdir()
+            (d / "index.html").write_text("<!doctype html><html><head><title>x</title></head><body>\n"
+                                          + "".join(f"<script{attr}>\n{code}\n</script>\n" for attr, code in scripts) + "</body></html>\n", encoding="utf-8")
+            return d
+        J = server.page_script_problem
+        ok_page = page("好", ("", "let a = 1;"), (' type="application/json"', '{"a": 1}'), (' type="module"', "export const b = 2;"),
+                       (' src="x.js"', ""), ("", "<!-- 旧写法的注释\nvar c = 3;"))
+        bad_page = page("坏", ("", "let a = 1;"), ("", "function half( {"))
+        module_bad = page("模块坏", (' type="module"', "export const = 2;"))
+        none_page = page("没有脚本", (' type="application/json"', "{}"))
+        top_return = page("顶层 return", ("", "return 1;"))
+        bad = J(bad_page)
+        check("发布前查页面：普通脚本、type=\"module\"、旧写法的 <!-- 注释照常通过；JSON 段（拿 JS 的规矩看是语法错）跳过不查；带 src 的不查",
+              J(ok_page) is None)
+        check(f"发布前查页面：有一段语法错（半截函数）就不发，写明是第几段（{bad}）", bad and "第 2 段" in bad and "SyntaxError" in bad)
+        check("发布前查页面：module 段语法错、浏览器不认的顶层 return 都不发；一段 JS 都没找到也不发",
+              J(module_bad) and J(top_return) and J(none_page) and "一段" in J(none_page))
+        nn = J(ok_page, node=str(base / "没有这个" / "node.exe"))
+        check(f"发布前查页面：找不到 node 时不发，原因写明是 node（{nn}）", nn and "node" in nn)
+    finally:
         tmp.cleanup()
 
 
@@ -2154,6 +2307,7 @@ def main():
     sync_tests(check)
     sync_stuck_tests(check)
     sync_r6_tests(check)
+    publish_gate_tests(check)
     publish_tests(check)
 
     bad = [n for n, ok in checks if not ok]
