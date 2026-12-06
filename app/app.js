@@ -2130,10 +2130,12 @@ function maskedWords(mask) {
 }
 const MASK_TXT = '答完再看';
 // 遮住的题：只出题干（和做题页上看到的一样，不带读音、不填答案；听力题只有题目说明），下面一行「答完再看」。
-// 题干是中文（qz，看中文写日语）的，题干就是同一个词选意思那道题的答案、词页上遮住的那个意思：题干也换成「答完再看」（2026-12-06 补修二）
+// 单词题里题干是中文（qz，看中文写日语）的，题干就是同一个词选意思那道题的答案、词页上遮住的那个意思：题干换成「答完再看」，
+// 提示也不出（「来自英语 …」、挖空的例句也透出意思）（2026-12-06 补修二、补修三）。文法题、听力题照旧出题干和提示
 function maskHTML(it) {
-  const hint = it.hint ? `<span class="k">${esc(it.hint)}</span>` : '';
-  const q = it.qz ? `<span lang="zh-Hans">${MASK_TXT}</span>` : `<span lang="ja">${esc(it.q)}</span>`;
+  const zhWord = it.skill === 'vocab' && it.qz;
+  const hint = it.hint && !zhWord ? `<span class="k">${esc(it.hint)}</span>` : '';
+  const q = zhWord ? `<span lang="zh-Hans">${MASK_TXT}</span>` : `<span lang="${it.qz ? 'zh-Hans' : 'ja'}">${esc(it.q)}</span>`;
   return `<li class="ex masked" data-item="${esc(it.id)}" data-masked="1"><p class="line">${q}${hint}</p><p class="k">${MASK_TXT}</p></li>`;
 }
 const pinHTML = (pinIt, pin, misses = []) => {
@@ -3677,7 +3679,7 @@ async function selfTest() {
     // 2026-12-06 1b 补修二的几项：结果另外记在 out.fix2（每一项也照常进 fails）
     const fix2 = out.fix2 = {};
     const ck2 = (name, ok, got) => { fix2[name] = {ok: !!ok, got: String(got === undefined ? '' : got).slice(0, 300)}; ck(name, ok, got); };
-    const f2 = {home: false, steps: false, card: false, mask: false, syncLeave: false, syncFail: false};
+    const f2 = {home: false, steps: false, card: false, mask: false, maskGrammar: false, syncLeave: false, syncFail: false};
     // 带 Alt、Ctrl、Win 的回车和空格各按一下：都不该拦（defaultPrevented 是假）
     const modKeys = target => [{altKey: true}, {ctrlKey: true}, {metaKey: true}].flatMap(o => ['Enter', ' '].map(k => pressKey(k, o, target)));
     {   // 第 2 条：现在的题库一道都不滤掉；写坏的几种都滤掉，出处不是字符串时题号那一格不写 undefined
@@ -4834,16 +4836,37 @@ async function selfTest() {
           openPage({kind: 'w', id: X}); await tick(OUT_MS + 60);
           r3 = maskRows(want);
           pageTxt = document.body.innerText || '';
-          qzRows = f.list.filter(i => i.qz).filter(i => { const li = learnEl.querySelector(`.ex[data-item="${CSS.escape(i.id)}"]`); return li && li.classList.contains('masked') && li.querySelector('.line').textContent.startsWith('答完再看'); }).length;
+          // 补修三：单词的 qz 题那一行只剩「答完再看」，提示也不出
+          qzRows = f.list.filter(i => i.qz).filter(i => { const li = learnEl.querySelector(`.ex[data-item="${CSS.escape(i.id)}"]`); return li && li.classList.contains('masked') && li.querySelector('.line').textContent === '答完再看' && !li.querySelector('.line .k'); }).length;
         } finally { sess = keep; }
         await backToPlay();
-        const noLeak = !has(itemsTxt) && rowTxt.includes('答完再看') && !has(rowTxt) && !has(pageTxt) && qzRows === f.list.filter(i => i.qz).length;
+        const hintLeak = f.list.filter(i => i.qz && i.hint).some(i => pageTxt.includes(i.hint) || itemsTxt.includes(i.hint));
+        const noLeak = !has(itemsTxt) && rowTxt.includes('答完再看') && !has(rowTxt) && !has(pageTxt) && !hintLeak && qzRows === f.list.filter(i => i.qz).length;
         res[qz ? 'qz' : 'plain'] = {
           ok: mode === 'drill' && noLeak && w1.ok && w1.hide && r1.hid === f.list.length - 1 && !r1.bad.length && r2.hidW >= 1 && !r2.bad.length && r3.hid === f.list.length && !r3.bad.length &&
             view === 'play' && !!cur && cur.item.id === curId && log.length === n0,
           got: `${X}（${xm.id} 答完、${xw.id} 排着，读法「${f.read}」意思「${f.mean}」）词页遮 ${r1.hid}/${f.list.length - 1} 行 ${r1.bad.slice(0, 3)} ${w1.got}；${gp} 词表遮 ${r2.hidW} 个词 ${r2.bad.slice(0, 3)}；` +
-            `不带置顶遮 ${r3.hid}/${f.list.length} 行 ${r3.bad.slice(0, 3)}，qz 题干换掉 ${qzRows} 行；整页露出=${has(pageTxt)} noLeak=${noLeak}`,
+            `不带置顶遮 ${r3.hid}/${f.list.length} 行 ${r3.bad.slice(0, 3)}，qz 题干换掉 ${qzRows} 行；整页露出=${has(pageTxt)} 提示露出=${hintLeak} noLeak=${noLeak}`,
         };
+      }
+      {   // 补修三：文法的 qz 题被遮时照旧出题干和提示（只有单词的 qz 题换掉）
+        f2.maskGrammar = true;
+        const gq = content.items.filter(i => i.skill === 'grammar' && i.qz && !triedToday.has(i.id) && i.points.length && !isWordPoint(i.points[0]))
+          .sort((a, b) => !!b.hint - !!a.hint)[0];
+        if (!gq) ck2('mask-grammar-qz', false, '题库里找不到合用的文法 qz 题');
+        else {
+          const keep = sess, curId = cur.item.id, n0 = log.length;
+          let line = '(没有这一行)', masked = false, hasK = false;
+          try {
+            sess = Object.assign({}, sess, {phases: sess.phases.map((p, i) => (i === sess.cur ? Object.assign({}, p, {queue: p.queue.concat([gq])}) : p))});
+            openPage({kind: 'p', id: gq.points[0]}); await tick(OUT_MS + 60);
+            const li = learnEl.querySelector(`.ex[data-item="${CSS.escape(gq.id)}"]`);
+            if (li) { masked = li.classList.contains('masked'); line = li.querySelector('.line').textContent; hasK = !!li.querySelector('.line .k'); }
+          } finally { sess = keep; }
+          await backToPlay();
+          ck2('mask-grammar-qz', masked && line.startsWith(gq.q) && (!gq.hint || (hasK && line.includes(gq.hint))) && view === 'play' && !!cur && cur.item.id === curId && log.length === n0,
+            `${gq.id} 遮=${masked} 那一行「${line}」提示「${gq.hint || ''}」`);
+        }
       }
       ck1a('mask-same-word', res.qz.ok && res.plain.ok, `带 qz：${res.qz.got} ／ 不带：${res.plain.got}`.slice(0, 300));
       ck2('mask-same-word-qz', res.qz.ok, res.qz.got);
