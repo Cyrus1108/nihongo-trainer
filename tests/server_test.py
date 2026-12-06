@@ -1531,8 +1531,12 @@ def sync_r6_tests(check):
               and "训练台已经开着" in outs[k][1] and server.SERVER_BUILD in outs[k][1] for k in old)
           and "0123456789ab" in outs["版本一样、build 不同"][1]
           and outs["版本一样"][0] == 0 and "跑的不是这一份" not in outs["版本一样"][1] and "训练台已经开着" in outs["版本一样"][1])
-    check("B-server-9：build 是这一份 server.py 内容的 sha256 前 12 位，启动时算好",
-          len(server.SERVER_BUILD) == 12 and server.SERVER_BUILD == hashlib.sha256((ROOT / "server.py").read_bytes()).hexdigest()[:12])
+    src_bytes = (ROOT / "server.py").read_bytes()
+    lf, crlf = src_bytes.replace(b"\r\n", b"\n"), src_bytes.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+    check("B-server-9：build 是这一份 server.py 内容（CRLF 先换成 LF）的 sha256 前 12 位，启动时算好；同一份内容的 LF 版和 CRLF 版一样，改一个字就不一样",
+          len(server.SERVER_BUILD) == 12 and server.SERVER_BUILD == hashlib.sha256(lf).hexdigest()[:12]
+          and server.build_of(lf) == server.build_of(crlf) == server.SERVER_BUILD and lf != crlf
+          and server.build_of(lf.replace(b"SERVER_VERSION", b"SERVER_VERSIOM", 1)) != server.SERVER_BUILD)
 
     everything = "\n".join(seen)
     toks = list(fake.issued) + list(fake2.issued)
@@ -1890,7 +1894,7 @@ def build_tests(check):
         w0 = a.req("GET", "/api/whoami")[1]
         with open(fm / "server.py", "a", encoding="utf-8") as fh:
             fh.write("\n# 合并了一处不碰同步的改动\n")
-        new = hashlib.sha256((fm / "server.py").read_bytes()).hexdigest()[:12]
+        new = server.build_of((fm / "server.py").read_bytes())
         w1 = a.req("GET", "/api/whoami")[1]
         r = subprocess.run([sys.executable, str(fm / "server.py"), "--port", str(a.port), "--data", str(data), "--no-open"],
                            capture_output=True, timeout=60, env={**os.environ, "PYTHONIOENCODING": "utf-8"})

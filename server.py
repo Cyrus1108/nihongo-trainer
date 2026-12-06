@@ -128,10 +128,16 @@ SYNC_RELOGIN = {"refresh_token_not_found", "refresh_token_already_used", "sessio
                 "user_not_found", "bad_jwt", "invalid_grant"}
 
 
+def build_of(data: bytes) -> str:
+    """一份 server.py 的内容哈希（前 12 位）。先把 CRLF 换成 LF 再算（只为算哈希，文件不动）：
+    仓库是 core.autocrlf=true，同一个提交在不同的检出里换行不一样，不能因为换行就说「不是这一份」。"""
+    return hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()[:12]
+
+
 def _build_of_this_file() -> str:
-    """这一份 server.py 的内容哈希（前 12 位）。启动时算一次：开着的进程报的是它启动那一刻的代码，换了文件也不变。"""
+    """这一份 server.py 的 build。启动时算一次：开着的进程报的是它启动那一刻的代码，换了文件也不变。"""
     try:
-        return hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:12]
+        return build_of(Path(__file__).read_bytes())
     except OSError:
         return ""
 
