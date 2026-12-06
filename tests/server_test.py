@@ -2411,6 +2411,44 @@ def folder_lock_tests(check):
         tmp.cleanup()
 
 
+def review_dedupe_tests(check):
+    """第 4 批第 8 条（RC-record-1）第一部分：/api/review 同一条（「int(t)|题目」相同）发两遍只写一行，第二遍照样回 200。"""
+    tmp = tempfile.TemporaryDirectory()
+    a = None
+    try:
+        data = Path(tmp.name)
+        a = Svc(data)
+        rec = {"t": now_ms() - 5000 + 0.25, "d": time.strftime("%Y-%m-%d"), "item": "dup-01", "ok": True, "ans": "x", "ms": 900}
+        c1, j1 = a.req("POST", "/api/review", rec)
+        c2, j2 = a.req("POST", "/api/review", rec)
+        c3, _ = a.req("POST", "/api/review", {**rec, "t": rec["t"] + 0.5, "ok": False})   # 同一毫秒、同一题：页面重发时对错不会变，这里也当同一条
+        items = [json.loads(x)["item"] for x in a.lines()]
+        check(f"同一条作答发两遍（页面超时重发）：两遍都回 200（{j1}、{j2}），文件里只有一行",
+              c1 == 200 and c2 == 200 and c3 == 200 and j1.get("ok") and j2.get("ok") and items == ["dup-01"])
+        c4, _ = a.req("POST", "/api/review", {**rec, "t": rec["t"] + 1})
+        c5, _ = a.req("POST", "/api/review", {**rec, "item": "dup-02"})
+        check("时间差一毫秒、或者题目不同：是两条，照常追加", c4 == 200 and c5 == 200 and len(a.lines()) == 3)
+        # 文件尾巴 64KB 以外的旧记录不比（只看尾巴，不每次读整份）
+        old = {"t": now_ms() - 86400000, "d": time.strftime("%Y-%m-%d", time.localtime(time.time() - 86400)), "item": "old-01", "ok": True}
+        pad_t0 = now_ms() - 80000000
+        with (data / "reviews.jsonl").open("ab") as fh:
+            fh.write(server.encode_line(old))
+            for i in range(800):
+                fh.write(server.encode_line({"t": pad_t0 + i, "d": old["d"], "item": f"pad-{i:03d}", "ok": True, "ans": "y" * 60}))
+        size0 = (data / "reviews.jsonl").stat().st_size
+        c6, _ = a.req("POST", "/api/review", {**rec, "item": "pad-799", "t": pad_t0 + 799})
+        tail_dup = (data / "reviews.jsonl").stat().st_size == size0
+        c7, _ = a.req("POST", "/api/review", old)
+        check(f"刚写进去的 pad-799 再发一遍：在尾巴里，不重复写；64KB 以前的 old-01 再发一遍不比、照常追加（文件 {size0} 字节）",
+              size0 > 70000 and c6 == 200 and tail_dup and c7 == 200 and json.loads(a.lines()[-1])["item"] == "old-01")
+        c_m, j_m = a.req("POST", "/api/merge", {"recs": [rec, {**rec, "item": "dup-03"}]})
+        check("/api/merge 照旧：整份去重，重复的算 dup", c_m == 200 and j_m["added"] == 1 and j_m["dup"] == 1)
+    finally:
+        if a:
+            a.stop()
+        tmp.cleanup()
+
+
 def plan_of(root, state, use_full=False):
     """用页面同一套核心函数算今天的课表：Core.tidyLog 整理记录，按「给今天挑题的那一份」（或全部）排 buildPlan。"""
     sf = root / f"state-{time.time_ns()}.json"
@@ -2777,6 +2815,7 @@ def main():
     backup_b4_tests(check)
     clip_index_tests(check)
     folder_lock_tests(check)
+    review_dedupe_tests(check)
 
     bad = [n for n, ok in checks if not ok]
     print(f"\n{len(checks) - len(bad)}/{len(checks)} 通过")
