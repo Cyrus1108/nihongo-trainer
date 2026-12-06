@@ -262,16 +262,22 @@ def read_json(path: Path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def read_problem(e) -> str:
+    """一个 JSON 文件读不了的原因，给他看的半句话。"""
+    if isinstance(e, json.JSONDecodeError):
+        return f"第 {e.lineno} 行第 {e.colno} 个字附近写法不对"
+    if isinstance(e, UnicodeDecodeError):
+        return "文件不是 UTF-8 编码"
+    if isinstance(e, FileNotFoundError):
+        return "文件不在"
+    if isinstance(e, OSError):
+        return "打不开，可能正被别的程序占着"
+    return str(e)
+
+
 def config_problem(e) -> str:
     """config.json 读不了时给他看的一句话。"""
-    if isinstance(e, json.JSONDecodeError):
-        why = f"第 {e.lineno} 行第 {e.colno} 个字附近写法不对"
-    elif isinstance(e, UnicodeDecodeError):
-        why = "文件不是 UTF-8 编码"
-    elif isinstance(e, OSError):
-        why = "打不开，可能正被别的程序占着"
-    else:
-        why = str(e)
+    why = read_problem(e)
     return (f"设置文件 config.json 读不了（{why}），这次全部用默认设置：每天新题 {DEFAULT_CONFIG['newPerDay']} 道，"
             f"摸底和学习引擎都是关着的。改好 config.json 后刷新页面就会用上；备份放哪、私人录音这几项要重启服务才生效。")
 
@@ -596,7 +602,7 @@ def load_state(progress: Path, test_mode: bool = False, backup=None, private=Non
     # 用私人素材做的题：指定了录音的文件夹才读。录音按题目 id 给（/paudio/<id>），登记的文字就是题目现在的 audio，页面照老办法比对
     if private_note:
         errors.append(private_note)
-    clips = read_clips()
+    clips = read_clips(errors=errors)
     private_packs, private_clips = read_private(private, errors=errors)
     packs += private_packs
     for pack in private_packs:
@@ -689,13 +695,17 @@ def append_flag(progress: Path, rec: dict) -> None:
         append_bytes(progress / FLAG_NAME, data)
 
 
-def read_clips(folder=None) -> dict:
+def read_clips(folder=None, errors=None) -> dict:
     """听力题录好的配音。index.json 是 {题目 id: {"file": 文件名, "text": 录的时候念的那句话}}。
-    只报文件真的在这个文件夹里的；text 一起给页面，页面拿它和题目现在的 audio 比，决定放不放（文字改过以后旧录音就不该再放）。"""
+    只报文件真的在这个文件夹里的；text 一起给页面，页面拿它和题目现在的 audio 比，决定放不放（文字改过以后旧录音就不该再放）。
+    登记表读不了、解析不了（连不见了也算）：给了 errors 就记一句哪个文件、什么错，录音当没有。"""
     folder = Path(folder) if folder else CLIP_DIR
     try:
         raw = read_json(folder / "index.json")
-    except (OSError, ValueError):
+    except (OSError, ValueError) as e:
+        if errors is not None:
+            where = "app/audio/items/index.json" if folder == CLIP_DIR else str(folder / "index.json")
+            errors.append(f"听力录音的登记表 {where} 读不了（{read_problem(e)}），录好的听力配音这次都不放，改用浏览器的语音念")
         return {}
     out = {}
     if isinstance(raw, dict):

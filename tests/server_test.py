@@ -2275,6 +2275,40 @@ def backup_b4_tests(check):
         tmp.cleanup()
 
 
+def clip_index_tests(check):
+    """第 4 批第 5 条（B-server-7）：听力录音的登记表读不了、解析不了时，errors 里说一句（哪个文件、什么错），录音照旧当没有。"""
+    real_dir = server.CLIP_DIR
+    tmp = tempfile.TemporaryDirectory()
+    try:
+        base = Path(tmp.name)
+        prog = base / "prog"
+        prog.mkdir()
+        cd = base / "items"
+        cd.mkdir()
+        (cd / "ls-01.mp3").write_bytes(b"ID3")
+        good = json.dumps({"ls-01": {"file": "ls-01.mp3", "text": "こんにちは。"}}, ensure_ascii=False)
+        server.CLIP_DIR = cd
+        errs = lambda: [e for e in server.load_state(prog)["errors"] if "index.json" in e]
+
+        (cd / "index.json").write_text(good, encoding="utf-8")
+        st = server.load_state(prog)
+        ok_case = st["clips"] == {"ls-01": {"file": "audio/items/ls-01.mp3", "text": "こんにちは。"}} and errs() == []
+        (cd / "index.json").write_text("{坏的", encoding="utf-8")
+        e_bad, c_bad = errs(), server.load_state(prog)["clips"]
+        (cd / "index.json").write_bytes(b'{"ls-01": "\xff\xfe"}')
+        e_utf = errs()
+        (cd / "index.json").unlink()
+        e_gone = errs()
+        (cd / "index.json").write_text(good, encoding="utf-8")
+        e_back = errs()
+        check(f"录音登记表好的时候 errors 里没有它；坏了（JSON 写坏、不是 UTF-8、不见了）各说一句哪个文件、什么错，录音当没有；改好就不再说（{e_bad}｜{e_utf}｜{e_gone}）",
+              ok_case and c_bad == {} and len(e_bad) == 1 and "app/audio/items/index.json" in e_bad[0] and "第 1 行" in e_bad[0]
+              and len(e_utf) == 1 and "UTF-8" in e_utf[0] and len(e_gone) == 1 and "不在" in e_gone[0] and e_back == [])
+    finally:
+        server.CLIP_DIR = real_dir
+        tmp.cleanup()
+
+
 def plan_of(root, state, use_full=False):
     """用页面同一套核心函数算今天的课表：Core.tidyLog 整理记录，按「给今天挑题的那一份」（或全部）排 buildPlan。"""
     sf = root / f"state-{time.time_ns()}.json"
@@ -2639,6 +2673,7 @@ def main():
     frame_tests(check)
     future_read_tests(check)
     backup_b4_tests(check)
+    clip_index_tests(check)
 
     bad = [n for n, ok in checks if not ok]
     print(f"\n{len(checks) - len(bad)}/{len(checks)} 通过")
