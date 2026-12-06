@@ -7,6 +7,11 @@ window.addEventListener('unhandledrejection', e => { const x = e.reason; documen
 
 const $ = id => document.getElementById(id), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// 有实体键盘的设备：和键帽 .kbd 同一个条件（style.css 的 (hover:hover) and (pointer:fine)）。每次现问，不存（外接键盘、换屏时会变）。
+// 这类设备上输入题露出来时光标不进输入框，按 Enter 才进（2026-12-07 CYR-58）；触摸设备照旧自动对焦
+const KBD_MQ = matchMedia('(hover:hover) and (pointer:fine)');
+const hasKbd = () => KBD_MQ.matches;
+const IN_HOLD = '按 Enter 开始输入';   // 输入框空着、光标不在里面时占位的字（只在有实体键盘的设备上）
 const EASE = 'cubic-bezier(.2,.8,.2,1)', SPRING = 'cubic-bezier(.3,1.6,.5,1)', OUT = 'cubic-bezier(.6,0,.9,.3)';
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 
@@ -1532,8 +1537,11 @@ function showCurrent() {
     enter([qText, qHint, opts, dkRow]);
   } else {
     inBox.value = ''; inBox.readOnly = false; inBox.className = 'inbox'; inForm.hidden = false; $('inGo').hidden = false;
+    inBox.placeholder = hasKbd() ? IN_HOLD : '';
     enter([qText, qHint, inForm, dkRow]);
-    if (view === 'play' && !launching) inBox.focus({preventScroll: true});
+    // 有实体键盘：光标不进输入框（R、P 照常能用），按 Enter 才进。上一道输入题留在框里的光标也拿走（同一个输入框，换题时焦点不会自己走）
+    if (hasKbd()) { if (document.activeElement === inBox) inBox.blur(); }
+    else if (view === 'play' && !launching) inBox.focus({preventScroll: true});
   }
   renderPCard();   // 这一题没答时的知识点卡
 }
@@ -1543,7 +1551,7 @@ function armQ() {
   const it = cur.item;
   cur.shownAt = Date.now();
   if (it.skill === 'listening' && gesture) setTimeout(() => { if (cur && cur.item === it && !locked && !launching && view === 'play') speakQ(1); }, 350);   // 第一次点击之前浏览器不让出声，那时靠「播放」按钮
-  if (it.type === 'input' && view === 'play') inBox.focus({preventScroll: true});
+  if (it.type === 'input' && view === 'play' && !hasKbd()) inBox.focus({preventScroll: true});   // 有实体键盘的设备不自动对焦，按 Enter 才进
 }
 function answer(given, dk = false) {
   if (locked || !cur || view !== 'play') return;   // 不在做题页（比如正看着学习页）时，什么路径都不许存下一条作答
@@ -2078,13 +2086,13 @@ function learnBack() {
   if (learnFrom !== 'play') return;
   const adv = pendAdv; pendAdv = false;
   if (adv) showCurrent();   // 进来之前等着跳的那一下，现在跳。它自己会计时、放听力题的声音
-  // 做题页要等退场动画完了才真的露出来：这时再对准焦点、重新计时（早了的话输入框还藏着，焦点落不上去）。
+  // 做题页要等退场动画完了才真的露出来：这时再对准焦点（只在触摸设备上）、重新计时（早了的话输入框还藏着，焦点落不上去）。
   // 刚跳过题的不能再整个 armQ 一遍：下一题是听力题时会把声音放两遍、plays 记成 2
   setTimeout(() => {
     if (view !== 'play') return;
     if (!adv) return armQ();
     renderPhases();   // 上面跳题时做题页还藏着，阶段条没画（藏着量不到宽度）：露出来了补画一次，跨阶段、进结算时才对得上
-    if (cur && !locked) { cur.shownAt = Date.now(); if (cur.item.type === 'input') inBox.focus({preventScroll: true}); }
+    if (cur && !locked) { cur.shownAt = Date.now(); if (cur.item.type === 'input' && !hasKbd()) inBox.focus({preventScroll: true}); }   // 有实体键盘的设备不自动对焦
   }, RM ? 0 : OUT_MS + 40);
 }
 // 对照表的一格。big 是这张表里用大字的那一栏（一行里最要紧的那一个，比如助词本身）；没指定时第二栏加粗。
@@ -3171,6 +3179,8 @@ addEventListener('keydown', e => {
   const t = e.target, tag = t && t.tagName, typing = tag === 'INPUT' || tag === 'TEXTAREA' || !!(t && t.isContentEditable), onBtn = !!(t && t.closest && t.closest('button'));
   const bare = !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && !composing;
   const mod = e.ctrlKey || e.metaKey || e.altKey;   // 带 Alt、Ctrl、Win 的回车、空格：不前进、不点卡片，也不拦（浏览器和系统的快捷键照常）
+  // 有实体键盘、光标在没答的输入题框里：Esc 只让光标离开输入框（打的字留着，「再按一次回车算不知道」收起），不离开做题页；再按一次才是返回
+  if (e.key === 'Escape' && !composing && hasKbd() && t === inBox && view === 'play' && cur && !locked && !inBox.readOnly) { e.preventDefault(); disarmDk(); inBox.blur(); return; }
   if (e.key === 'Escape') { if (!composing) { e.preventDefault(); backAct(); } return; }
   // 焦点在按钮、链接或能点的卡上按住回车、空格：自动重复的那几下拦下，浏览器（和下面卡片那一行）不连着点。第一下照常
   if (e.repeat && (e.key === 'Enter' || e.key === ' ') && t && t.closest && t.closest('button, a[href], [role="button"], .card.tap, summary')) { e.preventDefault(); return; }
@@ -3185,6 +3195,10 @@ addEventListener('keydown', e => {
     // 做题页要真的露出来（shown）才认：从学习页回来的退场动画那 160 毫秒里，题目还藏着
     if (/^[1-4]$/.test(e.key) && bare && shown === 'play' && cur && cur.item.type === 'choice' && !locked) {
       const b = $$('.opt')[+e.key - 1]; if (b) answer(b.dataset.v);
+    } else if (e.key === 'Enter' && bare && hasKbd() && shown === 'play' && !onBtn && cur && cur.item.type === 'input' && !locked && !inBox.readOnly) {
+      // 有实体键盘、光标不在输入框里、输入题还没答：Enter 让光标进输入框。这一下不交答案，也不算「空着按回车」
+      // （拦下默认动作：不然这个回车落到刚对焦的输入框上，浏览器会拿它提交表单）
+      e.preventDefault(); inBox.focus({preventScroll: true});
     } else if ((e.key === 'Enter' || e.key === ' ') && !onBtn && (!nextBtn.hidden || !toHomeBtn.hidden)) {
       e.preventDefault(); if (!bare || shown !== 'play') return;   // 自动重复的、带 Alt/Ctrl/Meta 的也吞掉（空格不滚动页面），只是不前进
       if (!nextBtn.hidden) advance(); else goHome();   // 结算时确认就是回主界面
@@ -3354,7 +3368,7 @@ async function selfTest() {
       if (!r || (fromAnswer ? r !== it.answer : !(KANA.test(r) || r === it.q))) readBad.push(`${it.id} 念的是「${r}」`);
       else used.read++;
     };
-    let n = 0, wrongChoice = false, wrongTyped = false, digitIgnored = null, saveFail = null, slowItem = null, flaggedItem = null;
+    let n = 0, wrongChoice = false, wrongTyped = false, digitIgnored = null, saveFail = null, slowItem = null, flaggedItem = null, kbdSubmit = false;
     // 版面 7a、乙（2026-12-05）：每道题答之前，知识点卡上不能有这道题的读音、意思、答案；答完要有答完的那一块。
     // 位置在第一次碰到的题上量一次：7a 量阶段条和题目卡同宽、右栏上沿和阶段条齐、右栏从上到下的先后；乙量读数在一行、知识点卡在题目卡和上一题之间
     const lay = {bad: [], pre: 0, post: 0, pos: null, gPre: 0, gPost: 0, cPre: 0, cPost: 0, cPos: []};   // gPre、gPost：摸底、加练、自选、专注那几组（runGroup）里查过几次
@@ -3542,6 +3556,11 @@ async function selfTest() {
         }
       } else {
         if (digitIgnored === null) { press('1', inBox); digitIgnored = log.length === before && !locked; }
+        // 有实体键盘的设备（2026-12-07 CYR-58）：输入题露出来时光标不在框里，照他的用法先按 Enter 进框再答（做题页还没真的露出来时，当作用鼠标点进去）
+        if (hasKbd() && !locked && document.activeElement !== inBox) {
+          if (shown === 'play') atKey('Enter'); else inBox.focus();
+          if (document.activeElement !== inBox) throw new Error(`输入题 ${it.id} 按 Enter 以后光标没进输入框`);
+        }
         if (!f1b.punct && mode === 'day' && !locked) {   // 1b 第 11 条：只打了标点就回车，当作空着：不交、亮「再按一次回车算不知道」；点「确定」也不交
           f1b.punct = true;
           const c0 = sess.combo;
@@ -3574,7 +3593,16 @@ async function selfTest() {
           else inForm.requestSubmit();
           used.enter++; n++; return;          // 答错后在输入框里按回车，应该进下一题
         }
-        inBox.value = it.accept[0]; inForm.requestSubmit(); used.form++;
+        if (hasKbd() && !kbdSubmit && mode === 'day') {   // 光标在框里打好字再按 Enter：存上正好一条（合成的回车不会真的提交表单：默认动作没被拦下，就照浏览器的做法提交一次）
+          kbdSubmit = true;
+          const n0 = log.length;
+          inBox.value = it.accept[0];
+          const evIn = pressKey('Enter', {}, inBox);
+          if (!evIn.defaultPrevented) inForm.requestSubmit();
+          ckK('input-kbd-submit', !evIn.defaultPrevented && log.length === n0 + 1 && log[log.length - 1].item === it.id && locked,
+            `dp=${evIn.defaultPrevented} recs=${log.length - n0} locked=${locked}`);
+        } else { inBox.value = it.accept[0]; inForm.requestSubmit(); }
+        used.form++;
         if (!f1a.inRepeat && locked && cur && cur.item.id === it.id) {   // 答完以后在输入框里按住回车：自动重复的那一下要被拦下（不然浏览器拿它提交表单，答完的反馈一闪就跳过去）
           f1a.inRepeat = true;
           const ev = pressKey('Enter', {repeat: true}, inBox);
@@ -3673,6 +3701,9 @@ async function selfTest() {
       if (name.startsWith('fp-')) focusChecks.push({name, ok: !!ok, ...(got === undefined ? {} : {detail: String(got)})});
       if (!ok) { fails.push(got === undefined ? name : `${name}(${got})`); out.fails = fails; }
     };   // 中途抛错时也看得到前面哪几项没过
+    // 按键那一批（2026-12-07 CYR-58、47、49）的几项：结果另外记在 out.keys（过了的也记，看得到实际比了什么；每一项也照常进 fails）
+    const keysOut = out.keys = {};
+    const ckK = (name, ok, got) => { keysOut[name] = {ok: !!ok, got: got === undefined ? '' : String(got)}; ck(name, ok, got); };
     // 2026-12-06 代码审查 1b 的几项：结果另外记在 out.fix1b（每一项也照常进 fails）
     const fix1b = out.fix1b = {};
     const ck1b = (name, ok, got) => { fix1b[name] = {ok: !!ok, got: String(got === undefined ? '' : got).slice(0, 300)}; ck(name, ok, got); };
@@ -4454,7 +4485,8 @@ async function selfTest() {
       ck('prev-return', view === 'play' && shown === 'play' && !!cur && cur.item.id === curId && !locked && dayNow() === day0 && !vPrev.hidden, `${view} ${cur && cur.item.id}`);
       // 回来以后作答的地方还看得见：选项一个个都在，或者输入框在（2026-11-14 他在手机上发现：从学习页返回，选项全没了）
       ck('return-shown', !!cur && (cur.item.type === 'choice' ? $$('.opt').length > 0 && $$('.opt').every(b => b.offsetHeight > 0) : inForm.offsetHeight > 0), cur && cur.item.type);
-      if (cur && cur.item.type === 'input') { ck('return-focus', document.activeElement === inBox); out.returnFocus = 'input'; }
+      // 回来以后的焦点（2026-12-07 CYR-58 起分两支）：有实体键盘的设备光标不在输入框（按 Enter 才进）；触摸设备照旧回到输入框
+      if (cur && cur.item.type === 'input') { ckK('return-focus', hasKbd() ? document.activeElement !== inBox : document.activeElement === inBox, `kbd=${hasKbd()} active=${document.activeElement && document.activeElement.id}`); out.returnFocus = 'input'; }
       else out.returnFocus = cur ? cur.item.type : '';
       {   // 做题页按 R 回看上一题、学习页再按 R 返回；修饰键、连发、组字中、台词遮住上一题条时都不触发
         prevKeyDone.main = true;
@@ -4501,11 +4533,13 @@ async function selfTest() {
           `caps=${capsOk} sub=${subIgnored} mod=${modIgnored} in=${rLearn} back=${rBack} upper=${upperOk}`);
       }
     };
-    // 没答的输入题：去一趟学习页再回来，焦点回到输入框（直接打字就能答），这一题重新计时，没有多存记录
-    let inputBack = false;
+    // 没答的输入题：去一趟学习页再回来，这一题重新计时，没有多存记录；焦点：触摸设备回到输入框（直接打字就能答），
+    // 有实体键盘的设备不回输入框（2026-12-07 CYR-58：按 Enter 才进）
+    let inputBack = false, inputPoked = '';   // inputPoked：哪一道没答的输入题被自检自己点进过输入框（那一道不再拿来查「露出来时光标不在框里」）
     const checkInputBack = async () => {
       inputBack = true;
       const id = cur.item.id, n0 = log.length;
+      inputPoked = id;
       {   // 焦点在输入题输入框里按 r、或组字中按 r：不离开做题页，不拦截默认输入
         prevKeyDone.input = true;
         inBox.focus();
@@ -4524,8 +4558,9 @@ async function selfTest() {
       const away = view === 'learn' && document.activeElement !== inBox;
       const t0 = Date.now(); await tick(30);
       click(back); await tick(OUT_MS + 120);
-      ck('input-back', away && view === 'play' && cur && cur.item.id === id && !locked && document.activeElement === inBox && cur.shownAt >= t0 && log.length === n0,
-        `${away} ${view} ${document.activeElement && document.activeElement.id}`);
+      const focusOk = hasKbd() ? document.activeElement !== inBox : document.activeElement === inBox;
+      ckK('input-back', away && view === 'play' && cur && cur.item.id === id && !locked && focusOk && cur.shownAt >= t0 && log.length === n0,
+        `${away} ${view} kbd=${hasKbd()} ${document.activeElement && document.activeElement.id}`);
       out.returnFocus = 'input';
     };
     // 输入题答完以后焦点还在只读的 inBox 上：按 R 进上一题学习页、再按 R 返回原题且记录不多；组字和修饰键不触发；按 Enter/空格/数字不被全局拦截、走表单提交只进一题
@@ -4583,6 +4618,7 @@ async function selfTest() {
     const checkReadonlyEdit = async () => {
       prevKeyDone.readonlyEdit = true;
       const id = cur.item.id;
+      inputPoked = id;
       inBox.focus();
       const evEdit = pressKey('r', {}, inBox);
       await tick(40);
@@ -4645,6 +4681,62 @@ async function selfTest() {
       const memSame = log.length === n0 && pickRecs.length === p0 && pending.length === q0;
       ck('prev-key-listen', rLearn && rBack && pPlay && pIgnored && memSame,
         `rLearn=${rLearn} rBack=${rBack} pPlay=${pPlay} pIgn=${pIgnored} mem=${memSame} plays=${plays0}/${plays1}/${cur.plays}`);
+    };
+    // 输入题先不进输入框（2026-12-07 CYR-58）。键一律落在当时有焦点的元素上（和真的键盘一样）：光标要是还在框里，R、P 就成了打字，这几项会不过。
+    // 合成的按键不会真的往框里写字，所以「框里一个字都没多」只是兜底，真正管用的是「键落在哪、做题页有没有换」。
+    // 有实体键盘的设备：露出来时光标不在框里、有占位的字；R 进上一题的学习页再 R 回来，框里还是空的、光标仍不在框里、重新计时；
+    // 带修饰键、自动重复、组字中的 Enter 不进框；Enter 进框，不存记录、不出「再按一次回车算不知道」；框里组字中的 Esc 不管；
+    // 框里 Esc 只出框、打的字留着；再按 Esc 回主界面，再从主界面接着做。
+    // 触摸设备（无界面浏览器开着触摸模拟时）：照旧自动对焦、没有占位的字。
+    const atKey = (k, o) => pressKey(k, o, document.activeElement || document.body);
+    let kbdInput = false, kbdListen = false;
+    const checkKbdInput = async () => {
+      kbdInput = true;
+      const id = cur.item.id, n0 = log.length, want = prevRec, a0 = document.activeElement;
+      if (!hasKbd()) {
+        ckK('input-touch-focus', a0 === inBox && inBox.placeholder === '', `active=${a0 && a0.id} ph=${inBox.placeholder}`);
+        return;
+      }
+      ckK('input-kbd-reveal', a0 !== inBox && inBox.placeholder === IN_HOLD && inBox.value === '' && !inBox.readOnly,
+        `active=${a0 && (a0.id || a0.tagName)} ph=${inBox.placeholder} v=${inBox.value}`);
+      const evR = atKey('r'); await tick(OUT_MS + 60);
+      const pin = $('lPin');
+      const rLearn = evR.defaultPrevented && view === 'learn' && shown === 'learn' && !!pin && pin.dataset.item === want.id && inBox.value === '';
+      const t0 = Date.now(); await tick(30);
+      if (view === 'learn') { atKey('r'); await tick(OUT_MS + 120); }
+      const rBack = view === 'play' && shown === 'play' && !!cur && cur.item.id === id && !locked && document.activeElement !== inBox && inBox.value === '' &&
+        cur.shownAt >= t0 && log.length === n0;
+      ckK('input-kbd-r', rLearn && rBack, `in=${rLearn} back=${rBack} view=${view} active=${document.activeElement && document.activeElement.id} v=${inBox.value}`);
+      const igE = [atKey('Enter', {ctrlKey: true}), atKey('Enter', {altKey: true}), atKey('Enter', {metaKey: true}), atKey('Enter', {repeat: true}),
+        atKey('Enter', {isComposing: true}), atKey('Enter', {keyCode: 229})];
+      await tick(20);
+      const igOk = document.activeElement !== inBox && log.length === n0 && !locked && view === 'play';
+      const evE = atKey('Enter'); await tick(20);
+      const entered = evE.defaultPrevented && document.activeElement === inBox && log.length === n0 && !locked && dkHint.hidden && !dkArmed && view === 'play';
+      ckK('input-kbd-enter', igOk && entered, `ig=${igOk}(${igE.map(e => +e.defaultPrevented).join('')}) dp=${evE.defaultPrevented} active=${document.activeElement && document.activeElement.id} recs=${log.length - n0} hint=${!dkHint.hidden}`);
+      inBox.value = 'あい';
+      const evC = pressKey('Escape', {isComposing: true}, inBox);
+      const compKept = !evC.defaultPrevented && document.activeElement === inBox && view === 'play';
+      const evX = atKey('Escape'); await tick(20);
+      const out1 = evX.defaultPrevented && document.activeElement !== inBox && inBox.value === 'あい' && view === 'play' && shown === 'play' && !locked && log.length === n0;
+      const evX2 = atKey('Escape'); await tick(OUT_MS + 60);
+      const home = evX2.defaultPrevented && view === 'home' && shown === 'home' && log.length === n0;
+      ckK('input-kbd-esc', compKept && out1 && home, `comp=${compKept} out=${out1}(v=${inBox.value}) home=${home} view=${view}`);
+      if (view === 'home') await startVia(go, '今天的课表');   // 接着做（和半路回主界面那一项同一个走法）
+      await tick(OUT_MS + 60);
+      ckK('input-kbd-resume', view === 'play' && !!cur && !locked && log.length === n0, `${view} ${cur && cur.item.id} recs=${log.length - n0}`);
+    };
+    // 听力的输入题：有实体键盘时露出来光标不在框里，P 再听一次（落在有焦点的元素上），框里一个字都没多、没存记录；触摸设备照旧自动对焦
+    const checkKbdListen = async () => {
+      kbdListen = true;
+      await tick(400);   // 等进题时自动播放那一次跑完
+      const n0 = log.length, plays0 = cur.plays, a0 = document.activeElement;
+      if (!hasKbd()) { ckK('input-touch-listen-focus', a0 === inBox, `active=${a0 && a0.id}`); return; }
+      delete document.body.dataset.heard;
+      const ev = atKey('p'); await tick(20);
+      ckK('input-kbd-listen-p', a0 !== inBox && ev.defaultPrevented && cur.plays === plays0 + 1 && document.body.dataset.heard === cur.item.audio &&
+        inBox.value === '' && log.length === n0 && !locked && view === 'play',
+        `active=${a0 && (a0.id || a0.tagName)} dp=${ev.defaultPrevented} plays=${plays0}->${cur.plays} v=${inBox.value}`);
     };
     const backToPlay = async () => { for (let i = 0; i < 6 && view === 'learn'; i++) { click(back); await tick(OUT_MS + 120); } };
     // 当前这题没答时点「上一题」再点返回：返回以后马上按数字键、回车、空格（做题页还藏着，退场动画那 160 毫秒），不答那道还藏着的题
@@ -4908,7 +5000,11 @@ async function selfTest() {
         if (!f1a.backGap && prevChecked && mode === 'day' && cur && !locked && cur.item.type === 'choice' && cur.item.skill !== 'listening' && prevRec && !vPrev.hidden) await checkBackGap();
         if (!phaseChecked && sess.cur !== lastCur && mode === 'day') await checkPhase();
         lastCur = sess.cur;
+        if (!kbdListen && mode === 'day' && cur && !locked && shown === 'play' && cur.item.skill === 'listening' && cur.item.type === 'input') await checkKbdListen();
         if (!prevKeyDone.listen && mode === 'day' && cur && !locked && cur.item.skill === 'listening' && prevRec && !vPrev.hidden) await checkListenKey();
+        // 输入题先不进输入框：等半路回主界面那一项做过（这里也要回一趟主界面），挑一道自检还没点进过输入框的
+        if (!kbdInput && midDone && mode === 'day' && cur && !locked && shown === 'play' && cur.item.type === 'input' && cur.item.skill !== 'listening' &&
+          cur.item.id !== inputPoked && prevRec && !vPrev.hidden) { await checkKbdInput(); continue; }
         await step();
         if (!prevChecked && mode === 'day' && n > 1 && cur && !locked && lastAns && lastAns.ok && cur.item.skill !== 'listening') await checkPrev();
         if (prevChecked && !inputBack && mode === 'day' && cur && !locked && cur.item.type === 'input' && prevRec && !vPrev.hidden) await checkInputBack();
@@ -5489,6 +5585,8 @@ async function selfTest() {
     out.skipOk = out.skip.length > 0 && out.skip.every(x => x === true);
     out.phaseOk = phaseChecked;
     ck('prev-checked', prevChecked); ck('input-back-checked', inputBack);
+    ckK('input-kbd-checked', kbdInput && kbdListen && (!hasKbd() || kbdSubmit), `input=${kbdInput} listen=${kbdListen} submit=${kbdSubmit} kbd=${hasKbd()}`);   // 输入题先不进输入框那几项真的跑到了（2026-12-07）
+    out.kbd = hasKbd();
     out.spoke = +document.body.dataset.spoke || 0;   // 假语音挡下了几次浏览器语音（一次都没交出去）
     out.sfx = document.body.dataset.sfx || '';       // 'el' 录好的音效读齐了；'synth' 没读齐、用的是合成音；空着是自检跑完时还没读完（快进时间时常见，不算错）
     // 「不知道」键（2026-11-28）：选择题点一次、输入题点一次 + 两次空回车（中途打字取消、离开页面清掉），
