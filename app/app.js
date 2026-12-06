@@ -3393,7 +3393,10 @@ async function selfTest() {
         const btns = $$('.opt'), right = btns.findIndex(b => b.dataset.v === it.answer);
         if (!wrongChoice && n >= 2) {
           const combo0 = sess.combo;
-          wrongChoice = true; click(btns.find(b => b.dataset.v !== it.answer)); if (mode === 'day') f1a.wrongId = it.id;          if (qWhy.hidden) throw new Error('选择题答错后没显示解释');
+          wrongChoice = true;
+          click(btns.find(b => b.dataset.v !== it.answer));
+          if (mode === 'day') f1a.wrongId = it.id;   // 这一题答完以后（step 收尾之前）去学习页查「答错等着重问的不遮」
+          if (qWhy.hidden) throw new Error('选择题答错后没显示解释');
           {   // 解释里写着「漢字（かな）」的，读音要标到汉字上方、括号不留；没写的不该有注音（2026-11-15）
             const want = Core.rubySplit(it.why || '').some(x => typeof x !== 'string'), sp = qWhy.querySelector('.why');
             if (want !== !!sp.querySelector('ruby') || want !== sp.classList.contains('rb')) throw new Error(`题 ${it.id} 解释里的读音没有标到汉字上方`);
@@ -3465,19 +3468,7 @@ async function selfTest() {
         }
         n++; return;
       }
-      // 补跳以后的阶段条：答对这一阶段的最后一题、抢在自动跳之前进学习页、回来；回来时跳到下一阶段，阶段条的当前格要是新的阶段
-      if (!f1a.phase && phaseChecked && mode === 'day' && autoAdv && cur && cur.item.id === it.id && sess.cur !== phaseIdx && sess.cur !== -1) {
-        f1a.phase = true;
-        const want = sess.cur, wantName = sess.phases[want].name;
-        if (!vPrev.hidden && prevRec) click(vPrev); else openPage(pageOf(it), {id: it.id, ans: it.answer, ok: true});
-        await tick(OUT_MS + 60);
-        const inLearn = view === 'learn' && pendAdv && phaseIdx !== want;
-        click(back); await tick(OUT_MS + 160);
-        const li = curLi(), idx = [...phasesEl.children].indexOf(li);
-        ck1a('phase-after-learn', inLearn && view === 'play' && shown === 'play' && !pendAdv && phaseIdx === want && idx === want && !!li && li.firstChild.textContent === wantName && !!cur && cur.item.id !== it.id,
-          `inLearn=${inLearn} phaseIdx=${phaseIdx} idx=${idx} want=${want}(${wantName}) li=${li && li.firstChild.textContent} cur=${cur && cur.item.id}`);
-        if (!cur || cur.item.id !== it.id) { n++; return; }
-      }
+      if (f1a.wrongId === it.id && !f1a.maskWrong && locked && cur && cur.item.id === it.id) await checkMaskWrong(it);   // 刚答错的这一题：去学习页看它照常带答案
       if (prevChecked && !prevKeyDone.pend && mode === 'day' && autoAdv && prevRec && !vPrev.hidden && cur && cur.item.skill !== 'listening') {
         prevKeyDone.pend = true;
         const wantId = prevRec.id, fromId = cur.item.id, n0 = log.length, p0 = pickRecs.length, q0 = pending.length;
@@ -3517,6 +3508,8 @@ async function selfTest() {
         layPost(it); lay.gPre += lay.pre - p0; lay.gPost += lay.post - q0;
         if (nextBtn.hidden) throw new Error('答完没有「下一题」');
         if (kind === 'place' && wrong && qWhy.hidden) throw new Error('摸底答错后没显示答案');
+        // 「练这几题」（一个词的题，都不是听力题）的最后一题答对：抢在自动跳之前进学习页再回来，回来就是结算
+        if (kind === 'focus' && !f1a.phaseEnd && !wrong && !queueOf(sess).length && autoAdv) { await checkPhaseEnd(it); break; }
         click(nextBtn);
       }
       return {seen, recs: log.slice(from)};
@@ -4410,20 +4403,53 @@ async function selfTest() {
       ck1a('mask-prev', pinOk && r1.hid > 0 && !r1.bad.length && !r2.bad.length && curOk && w1.ok && w2.ok && backOk,
         `pin=${pinOk} r1=${r1.hid}/${r1.open} ${r1.bad.slice(0, 3)} r2=${r2.hid}/${r2.open} ${r2.bad.slice(0, 3)} cur=${curOk} w1=${w1.got} w2=${w2.got} back=${backOk}`);
     };
-    // 答错一题以后点「上一题」：那一题置顶照常；再开它那一页（不置顶），今天答错、等着重问的这一题照常有答案，不遮
-    const checkMaskWrong = async () => {
+    /* 课表里答错一题、还停在这一题上（等着按「下一题」）时去它的学习页（2026-12-06 补修：不等下一题正好不是听力题，每次都跑到）：
+       置顶的这一题照常带答案；再开它那一页（不置顶），这一题已经排回队尾等着重问，那一行照常有答案，不遮；这一组别的没答的题照样遮 */
+    const checkMaskWrong = async it => {
       f1a.maskWrong = true;
-      const id = f1a.wrongId, n0 = log.length, curId = cur.item.id;
-      click(vPrev); await tick(OUT_MS + 60);
+      const id = it.id, n0 = log.length, last = log[log.length - 1];
+      const retry = queueOf(sess).some(i => i.id === id) && (sess.wrongItems || []).includes(id);
+      openPage(pageOf(it), {id, ans: last && last.item === id ? last.ans : '', ok: false}); await tick(OUT_MS + 60);
       const pin = $('lPin'), want = maskWant(id), r1 = maskRows(want);
       const pinOk = view === 'learn' && !!pin && pin.dataset.item === id && !!pin.querySelector('b.a');
-      openPage(pageOf(itemById.get(id))); await tick(60);
+      openPage(pageOf(it)); await tick(60);
       const r2 = maskRows(maskWant('')), row = learnEl.querySelector(`.ex[data-item="${CSS.escape(id)}"]`);
-      const retry = queueOf(sess).some(i => i.id === id);
-      const rowOk = !!row && !row.classList.contains('masked') && !!row.querySelector('b.a') && row.textContent.includes(itemById.get(id).answer);
+      const rowOk = !!row && !row.classList.contains('masked') && !!row.querySelector('b.a') && row.textContent.includes(it.answer);
       await backToPlay();
-      ck1a('mask-wrong-open', pinOk && retry && rowOk && !r1.bad.length && !r2.bad.length && view === 'play' && !!cur && cur.item.id === curId && log.length === n0,
+      ck1a('mask-wrong-open', pinOk && retry && rowOk && !r1.bad.length && !r2.bad.length && view === 'play' && !!cur && cur.item.id === id && locked && log.length === n0,
         `pin=${pinOk} retry=${retry} row=${rowOk} r1=${r1.hid}/${r1.open} ${r1.bad.slice(0, 3)} r2=${r2.hid}/${r2.open} ${r2.bad.slice(0, 3)} ${id}`);
+    };
+    /* 补跳以后的阶段条（2026-12-06 补修：自己造出这个时刻，不靠课表碰运气）：这一阶段只剩一题、不是听力题时，答对它，
+       抢在自动跳之前进学习页、回来；回来时跳到下一阶段，阶段条的当前格要是新的阶段 */
+    const checkPhaseLearn = async () => {
+      f1a.phase = true;
+      const it = cur.item;
+      if (it.type === 'choice') click($$('.opt').find(b => b.dataset.v === it.answer)); else { inBox.value = it.accept[0]; inForm.requestSubmit(); }
+      n++;
+      if (!(autoAdv && cur && cur.item.id === it.id && sess.cur !== phaseIdx && sess.cur !== -1)) {
+        ck1a('phase-after-learn', false, `答对这一阶段最后一题以后没有在等自动跳到下一阶段：autoAdv=${autoAdv} sess.cur=${sess.cur} phaseIdx=${phaseIdx} ${it.id}`);
+        if (cur && cur.item.id === it.id && !nextBtn.hidden) click(nextBtn);
+        return;
+      }
+      const want = sess.cur, wantName = sess.phases[want].name;
+      openPage(pageOf(it), {id: it.id, ans: it.answer, ok: true}); await tick(OUT_MS + 60);
+      const inLearn = view === 'learn' && pendAdv && phaseIdx !== want;
+      click(back); await tick(OUT_MS + 160);
+      const li = curLi(), idx = [...phasesEl.children].indexOf(li);
+      ck1a('phase-after-learn', inLearn && view === 'play' && shown === 'play' && !pendAdv && phaseIdx === want && idx === want && !!li && li.firstChild.textContent === wantName && !!cur && cur.item.id !== it.id,
+        `inLearn=${inLearn} phaseIdx=${phaseIdx} idx=${idx} want=${want}(${wantName}) li=${li && li.firstChild.textContent} cur=${cur && cur.item.id} ${it.id}`);
+      while (view === 'learn') { click(back); await tick(OUT_MS + 160); }
+    };
+    // 补跳以后直接进结算：一组的最后一题答对、抢在自动跳之前进学习页、回来；回来时是这一组的结算，阶段条的当前格是「结算」
+    const checkPhaseEnd = async it => {
+      f1a.phaseEnd = true;
+      const n0 = log.length;
+      openPage(pageOf(it), {id: it.id, ans: it.answer, ok: true}); await tick(OUT_MS + 60);
+      const inLearn = view === 'learn' && pendAdv;
+      click(back); await tick(OUT_MS + 160);
+      const li = curLi(), last = phasesEl.children.length - 1;
+      ck1a('phase-after-learn-end', inLearn && view === 'play' && shown === 'play' && !pendAdv && !sumEl.hidden && phaseIdx === last && [...phasesEl.children].indexOf(li) === last && curText() === '结算' && log.length === n0,
+        `inLearn=${inLearn} sum=${!sumEl.hidden} phaseIdx=${phaseIdx}/${last} li=${curText()} recs=${log.length - n0} ${it.id}`);
     };
     // 单词题没答时开它那个词的页（做题时进来）：读法、意思、例句收起，这一题那一行遮住
     const checkMaskWord = async () => {
@@ -4509,10 +4535,8 @@ async function selfTest() {
         // 挑上一题那一页上正好有还没答的题的时候
         if (!f1a.maskPrev && prevChecked && mode === 'day' && cur && !locked && prevRec && !vPrev.hidden && cur.item.skill !== 'listening' && itemById.has(prevRec.id) &&
           listIds(pageOf(itemById.get(prevRec.id))).some(id => maskWant(prevRec.id).has(id))) await checkMaskPrev();
-        if (!f1a.maskWrong && f1a.wrongId && mode === 'day' && cur && !locked && prevRec && prevRec.id === f1a.wrongId && cur.item.skill !== 'listening') {
-          await waitPrev();
-          if (!vPrev.hidden && queueOf(sess).some(i => i.id === f1a.wrongId)) await checkMaskWrong(); else f1a.wrongId = '';
-        }
+        // 这一阶段只剩当前这一题（不是听力题、后面还有阶段）：答对它，查补跳以后的阶段条
+        if (!f1a.phase && phaseChecked && mode === 'day' && cur && !locked && cur.item.skill !== 'listening' && sess.cur < sess.phases.length - 1 && sess.phases[sess.cur].queue.length === 1) { await checkPhaseLearn(); continue; }
         if (!f1a.maskWord && mode === 'day' && cur && !locked && cur.item.skill === 'vocab' && pageOf(cur.item).kind === 'w' && (f => f.read || f.mean || f.ex)(wordFacts(pageOf(cur.item).id))) await checkMaskWord();
         if (!f1a.backGap && prevChecked && mode === 'day' && cur && !locked && cur.item.type === 'choice' && cur.item.skill !== 'listening' && prevRec && !vPrev.hidden) await checkBackGap();
         if (!phaseChecked && sess.cur !== lastCur && mode === 'day') await checkPhase();
@@ -5973,9 +5997,10 @@ async function selfTest() {
         }
       }
     }
-    // 这几项每天的课表都碰得到，没跑到算不过；阶段条、答错重问、单词页、加练那几项要看课表凑不凑得出那种时刻，没碰到只记下来（fix1a.notRun），不算不过
-    ck1a('fix1a-ran', f1a.hold && f1a.backGap && f1a.maskPrev && f1a.mod && f1a.inRepeat && f1a.maskSame, JSON.stringify(f1a));
-    fix1a.notRun = ['phase', 'maskWrong', 'maskWord', 'maskDrill'].filter(k => !f1a[k]);
+    // 这几项没跑到算不过（阶段条的两项、答错重问那一项是自检自己造出来的时刻，2026-12-06 补修改回必过）；
+    // 单词页、加练那两项要看课表凑不凑得出那种时刻，没碰到只记下来（fix1a.notRun），不算不过
+    ck1a('fix1a-ran', f1a.hold && f1a.backGap && f1a.maskPrev && f1a.mod && f1a.inRepeat && f1a.maskSame && f1a.phase && f1a.phaseEnd && f1a.maskWrong, JSON.stringify(f1a));
+    fix1a.notRun = ['maskWord', 'maskDrill'].filter(k => !f1a[k]);
     ck('prev-key-ran', prevKeyDone.none && prevKeyDone.main && prevKeyDone.input && prevKeyDone.readonly && prevKeyDone.readonlyEdit && prevKeyDone.readonlyListen && prevKeyDone.pend && prevKeyDone.listen && prevKeyDone.mapLearn, JSON.stringify(prevKeyDone));
     // 知识点卡在 runGroup 那几组里也查过（加练、自选、专注排在上面 layout 那一项之后，要在这里再看一次）
     out.layoutGroups = {pre: lay.gPre, post: lay.gPost, clinic: {pre: lay.cPre, post: lay.cPost, pos: lay.cPos.map(o => o.ok)}, bad: lay.bad.slice(0, 8)};
