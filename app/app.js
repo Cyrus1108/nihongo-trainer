@@ -1108,6 +1108,7 @@ const customPlan = s => Core.buildDrill(pool(), pickRecs, today, cfg, {scope: s.
 /* ---------- 开始一组：今天的课表、摸底、加练、自选练习都先放启动画面 ---------- */
 // 过了半夜，重新出今天的课表。还有没存上的作答（或过了半夜答的那一题正等着存）时只拦住、不重载：重载会把它们丢掉，存上以后再重载
 const midnight = () => {
+  if (dayOver && midSeen) midSeen();   // 过了半夜答的那一题还等着他看：他已经离开那一题、要开始别的了，存上就重载
   if (dayOver || pending.length) { if (Core.localDay(new Date()) !== today || dayOver) { showAlert('过了半夜。还有作答没存上，存上以后换成今天的课表。'); if (!afterFlush) afterFlush = () => { if (!pending.length) location.reload(); }; return true; } return false; }
   if (Core.localDay(new Date()) !== today) { location.reload(); return true; }
   return false;
@@ -1223,6 +1224,7 @@ function startClinicItem() {
 }
 // 做到一半回主界面：作答都已经存了，进度不丢；再进来时今天的课表接着做，摸底、加练接着那一组，自选练习挑没做过的，错题诊所跳过已做过的
 function goHome() {
+  if (dayOver && midSeen) midSeen();   // 过了半夜答的那一题：没按「下一题」直接回主界面，也算看过了，存上就重载
   clearTimeout(advT); hush(); stopAnnounce(); skipBanner(); stopCount(); disarmDk();
   clearTimeout(voiceT); voiceT = 0; voice.classList.remove('on');   // 声音已经停了，音柱别带进下一组
   if (mode !== 'day') { mode = 'day'; group = null; clinicRun = null; recompute(); }
@@ -2712,7 +2714,7 @@ function syncRefresh(after = false) {
   syncAt = Date.now(); clearTimeout(syncT);
   fetch('/api/sync').then(r => (r.ok ? r.json() : null)).then(j => {
     if (!syncOn(j)) return;
-    if (after) return syncAfter(j);
+    if (after || syncFollow) return syncAfter(j);   // 回主界面时的普通一问清掉了 syncAfter 排的那一下：问到的照样按 syncAfter 走
     syncSt = j; renderSync();
     if (j.busy && view === 'home') syncT = setTimeout(() => { syncAt = 0; syncRefresh(); }, 2000);
   }).catch(() => {});
@@ -2724,10 +2726,12 @@ function syncShowForm(open) {
 function syncSay(t) { syncMsg.textContent = t || ''; syncMsg.hidden = !t; }
 // 登录或现在同步以后拉下来了别的设备的记录：刷新一下页面，算进来（今天的课表照晚到的规矩不变）。还有没存上的作答时不刷新
 // 服务还在同步（busy）时，这一轮拉了几条还不算数：不刷新，2 秒后再问一次服务，同步完了照这里的规矩再看要不要刷新
+let syncFollow = false;   // 登录、现在同步以后服务还在忙：这一轮还没完，之后不管是谁去问服务，问到的都照 syncAfter 走
 function syncAfter(s) {
   if (syncOn(s)) syncSt = s;
   renderSync();
-  if (s && s.busy) { clearTimeout(syncT); syncT = setTimeout(() => { syncAt = 0; syncRefresh(true); }, 2000); return; }
+  if (s && s.busy) { syncFollow = true; clearTimeout(syncT); syncT = setTimeout(() => { syncAt = 0; syncRefresh(true); }, 2000); return; }
+  syncFollow = false;
   if (s && s.pulled > 0 && !pending.length && view === 'home') syncReload();
 }
 function syncReload() { location.reload(); }
@@ -3694,7 +3698,13 @@ async function selfTest() {
         const early = reloads;
         await tick(2300);
         ck1b('sync-busy-after', early === 0 && asked === 1 && reloads === 1 && view === 'home', `忙的时候刷新了 ${early} 次；2 秒后问了 ${asked} 次，之后刷新 ${reloads} 次`);
-      } finally { window.fetch = real; syncReload = keepReload; clearTimeout(syncT); syncSt = keepSt; syncAt = 0; syncEmail.value = ''; renderSync(); }
+        // 排好那一下以后，回主界面的普通一问（renderHome 里的 syncRefresh）先到、清掉了定时器：问到同步完了、拉到了，照样刷新
+        reloads = 0; asked = 0;
+        syncAfter({...base, busy: true, last: now - 60000, pulled: 3});
+        syncAt = 0; syncRefresh();
+        await tick(2300);
+        ck1b('sync-busy-race', asked === 1 && reloads === 1 && !syncFollow, `普通一问问了 ${asked} 次，之后刷新 ${reloads} 次，还跟着=${syncFollow}`);
+      } finally { window.fetch = real; syncReload = keepReload; clearTimeout(syncT); syncFollow = false; syncSt = keepSt; syncAt = 0; syncEmail.value = ''; renderSync(); }
     }
     {   // 第 4 条：讲解的表格里有一格写坏了（数字、空的）、see 写成字符串，当作没有讲解，学习页照样打得开
       const p = content.points.find(x => x.learn && x.learn.rule && !isWordPoint(x.id) && !pageOnly(x.id));
