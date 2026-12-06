@@ -874,7 +874,7 @@
   }
   const NEW_SHARE = 0.3;   // 给了 minutes 时，新题占的时间
 
-  // 课表加上今天的作答记录，得到现在做到哪里。答错的题排到本阶段最后，答对一次才算过；答错满 RETRY_MAX 条也离开队列。
+  // 课表加上今天的作答记录，得到现在做到哪里。答错的题排到本阶段最后，答对一次才算过。
   // 加练的记录不算进正式课表的进度；加练自己的进度用 drillState。
   // eng 给了而且摸底开着时，课表外的摸底记录也不算（摸底自己的进度用 placeState）；
   // plan.probes 里的课表内摸底题只问一次（答过就算过，不进重问），不进 distinct、firstOk、wrongItems，另算 placeKnown、placeUnknown。
