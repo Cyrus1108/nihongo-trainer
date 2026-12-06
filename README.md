@@ -30,7 +30,7 @@ other models write the code, and separate models that took no part in the work r
 
 | Role | Who | What they do |
 |---|---|---|
-| Lead / product manager | Claude in Claude Code: mostly Fable 5.2; on 2026-12-05 an Opus 5.5 session took over as coordinator, and commits on 12-06 carry both signatures (the repo has no record of why) | Decides what to build next, writes task specs, checks results, merges |
+| Lead / product manager | Claude in Claude Code (mostly Fable 5.2; an Opus 5.5 session coordinated on 2026-12-05 and part of 12-06) | Decides what to build next, writes task specs, checks results, merges |
 | Coders | Claude Opus 5.5 (high or medium); Gemini Neon (high) for suitable code (not in `app/app.js`, checkable by a script, not touching the answer log or the next day's schedule); Codex as a fallback | Write the code from a written spec, in their own worktree |
 | Visual work | Gemini Neon (high) | Design mockups and screenshots, reading images and video |
 | Reviewers | A fresh model that did not take part (often Gemini Neon); Devin as a second code reader, never the only gate | Reads the change cold, runs the tests, tries to break it, screenshots the result |
