@@ -2786,10 +2786,10 @@ syncNow.addEventListener('click', async () => {
   finally { syncGo.disabled = syncNow.disabled = false; }
 });
 
-/* ---------- 自选练习的三步（含专注范围：选范围 -> 选范围（勾课） -> 选长度） ---------- */
+/* ---------- 自选练习的三步（含专注范围：选范围 -> 选内容（课、级别、分组和知识点） -> 选长度） ---------- */
 const STEPS = () => [
   {key: 'scope', name: '选范围', opts: scopeKeys().map(k => ({v: k, name: SCOPES[k].name, desc: SCOPES[k].desc}))},
-  isFocusSel() ? {key: 'focus', name: '选范围', opts: []} : {key: 'skill', name: '选技能', opts: SKILL_OPTS},
+  isFocusSel() ? {key: 'focus', name: '选内容', opts: []} : {key: 'skill', name: '选技能', opts: SKILL_OPTS},
   {key: 'len', name: '选长度', opts: LEN_OPTS},
 ];
 const optOff = (key, v) => (key === 'scope' ? (v === 'focus' ? !focusScopeReady() : (focusOn() ? (!drillOpen() || !scopePool(v).total) : !scopePool(v).total)) : key === 'skill' ? !poolOf(sel.scope, v) : key === 'len' && isFocusSel() ? !focusPlanFor(focusSel, v).total : false);
@@ -2914,7 +2914,7 @@ function renderSum() {
       setNum(n, vals[n.dataset.s]);
       n.classList.toggle('cur', i === step && !lockedIn); n.classList.toggle('later', i > step && !lockedIn);
     });
-    sumMin.textContent = step === 1 ? (pts.length ? `一共 ${avail} 题` : '还没选范围') : step === 0 ? `${focusAllCount()} 题` : minText();
+    sumMin.textContent = step === 1 ? (pts.length ? `一共 ${avail} 题` : '还没选内容') : step === 0 ? `${focusAllCount()} 题` : minText();
     return;
   }
   const vals = {scope: SCOPES[sel.scope].name, skill: SKILL_NAME[sel.skill], len: lenText()};
@@ -6086,15 +6086,15 @@ async function selfTest() {
         ck('fp-card', fIdx >= 0 && !!fCard && fCard.textContent.includes('专注范围') && !fCard.disabled, fCard && fCard.textContent);
         click(fCard); await tick(20);
         click(go); await tick(OUT_MS + 60);
-        // 选范围（专注范围的第二步）：未勾时确认键灰着；展开一组再收起；勾一课加一个分组
-        ck('fp-step2-empty', shown === 'steps' && sNo._v === '2' && sName._v === '选范围' && !fpicks.hidden && go.disabled && sumMin.textContent === '还没选范围', `${sNo._v} ${sName._v} ${go.disabled} ${sumMin.textContent}`);
+        // 选内容（专注范围的第二步）：未勾时确认键灰着；展开一组再收起；勾一课加一个分组
+        ck('fp-step2-empty', shown === 'steps' && sNo._v === '2' && sName._v === '选内容' && !fpicks.hidden && go.disabled && sumMin.textContent === '还没选内容', `${sNo._v} ${sName._v} ${go.disabled} ${sumMin.textContent}`);
         testExpand = fpicks.querySelector('[data-fexp]')?.dataset.fexp || '';
         const keyActivate = b => { b.focus(); b.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true})); b.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, detail: 0})); };
         let keyA = testLesson && fpicks.querySelector(`[data-ftype="lesson"][data-fv="${CSS.escape(testLesson.name)}"]`);
         keyActivate(keyA);
         let keyB = testLevel && fpicks.querySelector(`[data-ftype="level"][data-fv="${CSS.escape(testLevel.name)}"]`);
         keyActivate(keyB);
-        ck('fp-keyboard-multiselect', sNo._v === '2' && sName._v === '选范围' &&
+        ck('fp-keyboard-multiselect', sNo._v === '2' && sName._v === '选内容' &&
           fpicks.querySelector(`[data-ftype="lesson"][data-fv="${CSS.escape(testLesson?.name || '')}"]`)?.getAttribute('aria-pressed') === 'true' &&
           fpicks.querySelector(`[data-ftype="level"][data-fv="${CSS.escape(testLevel?.name || '')}"]`)?.getAttribute('aria-pressed') === 'true' &&
           document.activeElement?.dataset?.fv === testLevel?.name, `${sNo._v} ${sName._v} ${document.activeElement?.dataset?.fv}`);
