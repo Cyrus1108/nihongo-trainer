@@ -1593,7 +1593,7 @@ def publish_tests(check):
         files = [p for p in src.rglob("*") if p.is_file() and p.name != ".android-web"]
         uniq = len({hashlib.sha256(p.read_bytes()).hexdigest() for p in files})
         j1 = pub()
-        check(f"发布：第一次把全部 {uniq} 个不同的文件传上去（{j1['files']} 个路径），插一行发布记录，清单里的每个文件桶里都有、内容一样",
+        check(f"发布：第一次把全部 {uniq} 个不同的文件传上去（{j1['files']} 个路径），插一行发布记录，清单里的每个文件桶里都有、内容一样（出错时：{j1.get('error')}；传了 {j1.get('uploaded')} 个）",
               j1["ok"] and j1["uploaded"] == uniq and len(fake.uploads) == uniq and len(fake.releases) == 1 and j1["release"]["seq"] == 1
               and all(fake.objects.get("blobs/" + v["sha256"]) == (src / k).read_bytes() for k, v in fake.releases[0]["manifest"]["files"].items()))
         check("发布：清单里没有不该发的（content-private、paudio、いろどり、_ab、作答记录、sync.json），带 seed-log.json 但它是空的",
@@ -2180,6 +2180,101 @@ def future_read_tests(check):
         tmp.cleanup()
 
 
+def backup_b4_tests(check):
+    """第 4 批第 4 条（B-server-5）：备份的临时文件先刷盘再改名；最新一份坏了而第二新的对得上时照常备份；临时失败隔一段再试。"""
+    import os
+    tmp = tempfile.TemporaryDirectory()
+    base = Path(tmp.name)
+    try:
+        # ---- 先刷盘再改名 ----
+        prog, dest = base / "p1", base / "b1"
+        prog.mkdir()
+        (prog / "reviews.jsonl").write_bytes(b'{"a":1}\n')
+        seq, real_fsync, real_replace = [], os.fsync, os.replace
+
+        def spy_fsync(fd):
+            seq.append(("fsync",))
+            return real_fsync(fd)
+
+        def spy_replace(a, b):
+            seq.append(("replace", Path(a).name, Path(b).name))
+            return real_replace(a, b)
+        os.fsync, os.replace = spy_fsync, spy_replace
+        try:
+            server.Backup(prog, dest).ensure("2026-11-14")
+        finally:
+            os.fsync, os.replace = real_fsync, real_replace
+        rep = [i for i, s in enumerate(seq) if s[0] == "replace" and s[2] == "reviews-2026-11-14.jsonl"]
+        check(f"备份：临时文件先刷盘（fsync）再改名成今天的备份（顺序：{seq}）",
+              len(rep) == 1 and any(s[0] == "fsync" for s in seq[:rep[0]]) and (dest / "reviews-2026-11-14.jsonl").read_bytes() == b'{"a":1}\n')
+
+        # ---- 最新一份坏了（长度对、内容是零），第二新的对得上 ----
+        prog, dest = base / "p2", base / "b2"
+        prog.mkdir(); dest.mkdir()
+        log = prog / "reviews.jsonl"
+        log.write_bytes(b'{"a":1}\n{"a":2}\n{"a":3}\n')
+        (dest / "reviews-2026-11-12.jsonl").write_bytes(b'{"a":1}\n')
+        (dest / "reviews-2026-11-13.jsonl").write_bytes(b"\0" * len(b'{"a":1}\n{"a":2}\n'))
+        bk = server.Backup(prog, dest)
+        bk.ensure("2026-11-14")
+        err = bk.status["error"] or ""
+        check(f"备份：最新一份坏了、第二新的对得上：提示说是那份备份坏了、记录本身没问题，今天照常备份，坏的那份不删（{err}）",
+              "reviews-2026-11-13.jsonl" in err and "坏了" in err and "记录本身没问题" in err and "对不上" not in err
+              and (dest / "reviews-2026-11-14.jsonl").read_bytes() == log.read_bytes() and (dest / "reviews-2026-11-13.jsonl").read_bytes() == b"\0" * 16
+              and bk.status["last"] == "2026-11-14")
+
+        # 坏的正好是今天的文件名：先改名留着，再做今天的；改了名的不算进备份
+        prog, dest = base / "p3", base / "b3"
+        prog.mkdir(); dest.mkdir()
+        log = prog / "reviews.jsonl"
+        log.write_bytes(b'{"a":1}\n{"a":2}\n')
+        (dest / "reviews-2026-11-13.jsonl").write_bytes(b'{"a":1}\n')
+        (dest / "reviews-2026-11-14.jsonl").write_bytes(b"\0" * 16)
+        bk = server.Backup(prog, dest)
+        bk.ensure("2026-11-14")
+        kept = sorted(f.name for f in dest.iterdir())
+        broken = [n for n in kept if n.startswith("reviews-2026-11-14.jsonl.坏了-")]
+        check(f"备份：坏的正好是今天的文件名：改名成「原名.坏了-时分秒」留着，再做今天的；改了名的不算备份（{kept}）",
+              len(broken) == 1 and (dest / broken[0]).read_bytes() == b"\0" * 16 and (dest / "reviews-2026-11-14.jsonl").read_bytes() == log.read_bytes()
+              and [f.name for f in bk.snapshots()] == ["reviews-2026-11-13.jsonl", "reviews-2026-11-14.jsonl"] and "坏了" in (bk.status["error"] or ""))
+        many = [f"reviews-2026-10-{i:02d}.jsonl" for i in range(1, 20)]
+        for n in many:
+            (dest / n).write_bytes(b'{"a":1}\n')
+        bk2 = server.Backup(prog, dest)
+        bk2.ensure("2026-11-15")
+        check("备份：留 14 份时不算改了名的坏备份，它也不被删", len(bk2.snapshots()) == server.KEEP_BACKUPS and (dest / broken[0]).exists())
+
+        # 两份都对不上：照旧不备份、照旧提示
+        prog, dest = base / "p4", base / "b4"
+        prog.mkdir(); dest.mkdir()
+        (prog / "reviews.jsonl").write_bytes(b'{"x":1}\n')
+        (dest / "reviews-2026-11-12.jsonl").write_bytes(b'{"a":1}\n')
+        (dest / "reviews-2026-11-13.jsonl").write_bytes(b'{"a":1}\n{"a":2}\n')
+        bk = server.Backup(prog, dest)
+        bk.ensure("2026-11-14")
+        check("备份：两份都对不上：照旧不做备份，照旧说记录和备份对不上",
+              "对不上" in (bk.status["error"] or "") and not (dest / "reviews-2026-11-14.jsonl").exists() and len(list(dest.iterdir())) == 2)
+
+        # ---- 临时失败：不设 day，隔一段再试 ----
+        prog, dest = base / "p5", base / "b5"
+        prog.mkdir()
+        (prog / "reviews.jsonl").write_bytes(b'{"a":1}\n')
+        dest.write_bytes(b"not a folder")   # 备份文件夹的位置被一个文件占着：建不了
+        bk = server.Backup(prog, dest)
+        bk.ensure("2026-11-14")
+        first = bk.status["error"] or ""
+        dest.unlink()
+        bk.ensure("2026-11-14")   # 刚失败过：不马上再试
+        soon = not dest.exists()
+        bk.retry_at = 0           # 到了再试的时候
+        bk.ensure("2026-11-14")
+        check(f"备份：一次临时失败当天会再试：失败时说明、隔 {server.BACKUP_RETRY // 60} 分钟内不马上再试，到点再试就做成了（{first}）",
+              first.startswith("进度备份失败") and soon and (dest / "reviews-2026-11-14.jsonl").read_bytes() == b'{"a":1}\n'
+              and bk.status["error"] is None and bk.day == "2026-11-14")
+    finally:
+        tmp.cleanup()
+
+
 def plan_of(root, state, use_full=False):
     """用页面同一套核心函数算今天的课表：Core.tidyLog 整理记录，按「给今天挑题的那一份」（或全部）排 buildPlan。"""
     sf = root / f"state-{time.time_ns()}.json"
@@ -2543,6 +2638,7 @@ def main():
     publish_tests(check)
     frame_tests(check)
     future_read_tests(check)
+    backup_b4_tests(check)
 
     bad = [n for n, ok in checks if not ok]
     print(f"\n{len(checks) - len(bad)}/{len(checks)} 通过")

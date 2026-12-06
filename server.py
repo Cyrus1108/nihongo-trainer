@@ -72,6 +72,7 @@ MERGE_RECS = 20000           # /api/merge 一次最多几条
 BACKUP_FOLDER = "日语训练台备份"
 KEEP_BACKUPS = 14
 MIRROR_RETRY = 60            # 网盘那份没放成时，至少隔这么多秒再试
+BACKUP_RETRY = 600           # 本机那份备份临时失败（文件被占着）时，隔这么多秒再试
 COUNTS = ("plays", "slow", "drill", "place", "dk")   # 听力题：答题前播放了几次、其中慢速几次；drill 是 1 表示这条是加练，place 是 1 表示这条是摸底，都不是正式课表里的；dk 是 1 表示点了「不知道」
 
 # 同步（docs/同步的约定.md）。进度文件夹里没有 sync.json 时，这一整套都不起作用
@@ -444,6 +445,14 @@ def file_hash(path: Path) -> str:
     return h.hexdigest()
 
 
+def copy_synced(src: Path, dst: Path) -> None:
+    """复制一份并刷到盘上（flush 加 fsync）。改名之前要这样：没刷盘就改名，断电后可能留下长度对、内容是零的文件。"""
+    with src.open("rb") as a, dst.open("wb") as b:
+        shutil.copyfileobj(a, b, 1 << 20)
+        b.flush()
+        os.fsync(b.fileno())
+
+
 def continues(src: Path, old: Path) -> bool:
     """进度记录只追加，所以现在的文件应该以旧备份的内容开头。"""
     if src.stat().st_size < old.stat().st_size:
@@ -465,6 +474,7 @@ class Backup:
         self.progress, self.dest, self.day = progress, dest, None
         self.mirror = mirror if dest else None
         self.mirror_due, self.mirror_tried = False, 0.0
+        self.retry_at = 0.0   # 上次临时失败以后，单调时钟到这里之前不再试
         self.status = {"dir": str(dest) if dest else None, "last": None, "error": None,
                        "mirror": str(self.mirror) if self.mirror else None, "mirrorLast": None, "mirrorError": None}
 
@@ -475,20 +485,21 @@ class Backup:
             return []
         return sorted((f for f in folder.iterdir() if f.is_file() and is_backup_name(f.name, today)), key=lambda f: f.name)
 
-    def snapshots(self):
-        return self.listing(self.dest, self.day)
+    def snapshots(self, today=None):
+        return self.listing(self.dest, today or self.day)
 
     def ensure(self, today=None):
         today = today or date.today().isoformat()
         if self.dest is None:
             return
-        if today != self.day:
-            self.day = today
+        if today != self.day and time.monotonic() >= self.retry_at:
             try:
                 self.status["error"] = self.run(today)
+                self.day = today   # 做成了（或者照规矩不做）才算今天看过；临时失败（文件被占着）隔一段再试
+                self.mirror_due, self.mirror_tried = self.mirror is not None, 0.0
             except Exception as e:   # 备份坏了也要让答题继续
-                self.status["error"] = f"进度备份失败：{e}"
-            self.mirror_due, self.mirror_tried = self.mirror is not None, 0.0
+                self.retry_at = time.monotonic() + BACKUP_RETRY
+                self.status["error"] = f"进度备份失败：{e}。{BACKUP_RETRY // 60} 分钟后再试"
         if self.mirror_due and (not self.mirror_tried or time.monotonic() - self.mirror_tried >= MIRROR_RETRY):
             self.mirror_tried = time.monotonic()
             try:
@@ -525,28 +536,48 @@ class Backup:
 
     def run(self, today: str):
         src = self.progress / LOG_NAME
-        snaps = self.snapshots()
+        snaps = self.snapshots(today)
         newest = snaps[-1] if snaps else None
         self.status["last"] = newest.name[8:18] if newest else None
         has_src = src.is_file() and src.stat().st_size > 0
         if newest is None and not has_src:
             return None   # 还没有任何记录
+        note = None
         if newest is not None and (not has_src or not continues(src, newest)):
-            # 记录只该变长。变短、被改写或不见了，都先不动旧备份，留着恢复用
-            return (f"进度记录和最近一份备份（{newest.name[8:18]}）对不上，记录本来只会增加。"
-                    f"备份没有更新，旧备份都还在 {self.dest}。")
+            # 记录只该变长。变短、被改写或不见了，都先不动旧备份，留着恢复用。
+            # 但也可能是最新那一份备份自己坏了（比如断电后留下一份长度对、内容是零的）：拿第二新的再比一次，对得上就是备份坏了、记录没问题。
+            # 记录比最新那份短的不算：那是记录变短了（被截回到更早的样子，正好和第二新的对得上），照旧不更新
+            second = snaps[-2] if len(snaps) > 1 else None
+            if not (has_src and second is not None and src.stat().st_size >= newest.stat().st_size and continues(src, second)):
+                return (f"进度记录和最近一份备份（{newest.name[8:18]}）对不上，记录本来只会增加。"
+                        f"备份没有更新，旧备份都还在 {self.dest}。")
+            kept = newest.name
+            if newest.name == f"reviews-{today}.jsonl":   # 坏的正好是今天的文件名：先改名留着（改了名就不算备份，不进「留 14 份」），再做今天的
+                kept = self.set_aside(newest)
+            note = f"最新一份备份（{newest.name}）坏了，记录本身没问题。坏的那一份没删（{kept}），今天的备份照常做了。"
         self.dest.mkdir(parents=True, exist_ok=True)
         target = self.dest / f"reviews-{today}.jsonl"
         tmp = self.dest / f"reviews-{today}.jsonl.tmp"
-        shutil.copyfile(src, tmp)
+        copy_synced(src, tmp)   # 先刷盘再改名：不然断电后可能留下一份长度对、内容是零的备份
         os.replace(tmp, target)
         self.status["last"] = today
-        for old in self.snapshots()[:-KEEP_BACKUPS]:
+        for old in self.snapshots(today)[:-KEEP_BACKUPS]:
             try:
                 old.unlink()
             except OSError:
                 pass
-        return None
+        return note
+
+    @staticmethod
+    def set_aside(bad: Path) -> str:
+        """坏了的备份改名成「原名.坏了-时分秒」留着。返回新名字。"""
+        stamp = time.strftime("%H%M%S")
+        for i in range(100):
+            new = bad.with_name(f"{bad.name}.坏了-{stamp}" + (f"-{i}" if i else ""))
+            if not new.exists():
+                os.replace(bad, new)
+                return new.name
+        raise OSError(f"{bad.name} 改不了名")
 
 
 def load_state(progress: Path, test_mode: bool = False, backup=None, private=None, private_note=None, sync=None) -> dict:
