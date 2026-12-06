@@ -2510,6 +2510,39 @@ def mirror_fsync_tests(check):
         tmp.cleanup()
 
 
+def config_gone_tests(check):
+    """第 4 批补修第二条：config.json 这个进程里读成功过、后来整个不见了（被删、被改名、编辑器先删后建）：
+    和写坏了一样，接着用上一份、errors 里说一句，不悄悄换成默认设置。从没读成功过、文件又不在：照旧用默认的、不提示。"""
+    tmp = tempfile.TemporaryDirectory()
+    base = Path(tmp.name)
+    cdir, prog = base / "content", base / "p"
+    cdir.mkdir(); prog.mkdir()
+    (cdir / "b.json").write_text('{"items": []}', encoding="utf-8")
+    old = server.CONTENT, server.CONFIG
+    try:
+        server.CONTENT = cdir
+        server.CONFIG = cfg = base / "gone" / "config.json"
+        cfg.parent.mkdir()
+        cfg.write_bytes(b'{"newPerDay": 44, "engine": {"weak": true}}')
+        st1 = server.load_state(prog)
+        cfg.unlink()
+        st2 = server.load_state(prog)
+        msg = [e for e in st2["errors"] if "config.json" in e]
+        check(f"config.json 读成功过、后来整个不见了：接着用上一份（不是默认的），errors 里说「现在读不了（文件不在），先用 时分 读到的那一份」（{msg}）",
+              st1["config"]["newPerDay"] == 44 and st2["config"]["newPerDay"] == 44 and st2["config"]["engine"] == {"weak": True}
+              and len(msg) == 1 and re.fullmatch(r"config\.json 现在读不了（文件不在），先用 \d\d:\d\d 读到的那一份", msg[0]) is not None)
+        cfg.write_bytes(b'{"newPerDay": 45}')
+        st3 = server.load_state(prog)
+        check("config.json 又放回来了：不再提示，用放回来的", st3["config"]["newPerDay"] == 45 and not any("config.json" in e for e in st3["errors"]))
+        server.CONFIG = never = base / "never" / "config.json"   # 这个进程里从没读成功过的另一个位置
+        st4 = server.load_state(prog)
+        check("从没读成功过、文件又不在：照旧全用默认设置，不提示", not never.exists()
+              and st4["config"]["newPerDay"] == server.DEFAULT_CONFIG["newPerDay"] and not any("config.json" in e for e in st4["errors"]))
+    finally:
+        server.CONTENT, server.CONFIG = old
+        tmp.cleanup()
+
+
 def clip_index_tests(check):
     """第 4 批第 5 条（B-server-7）：听力录音的登记表读不了、解析不了时，errors 里说一句（哪个文件、什么错），录音照旧当没有。"""
     real_dir = server.CLIP_DIR
@@ -3460,6 +3493,7 @@ def main():
     future_read_tests(check)
     backup_b4_tests(check)
     mirror_fsync_tests(check)
+    config_gone_tests(check)
     clip_index_tests(check)
     folder_lock_tests(check)
     review_dedupe_tests(check)

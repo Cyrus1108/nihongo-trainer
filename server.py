@@ -331,12 +331,13 @@ _CONFIG_GOOD = {}   # 这个进程里每个 config.json 上一次读成功的那
 
 
 def read_config(errors=None, need=False) -> dict:
-    """读 config.json，和默认设置合起来。没有这个文件就全用默认的（照旧）。
+    """读 config.json，和默认设置合起来。从没读成功过、又没有这个文件，就全用默认的（照旧）。
     读不了时：这个进程里读成功过，就接着用上次那一份，errors 里说一句；从没读成功过，need 为真（给页面出课表）就抛 ConfigUnreadable
-    （接口回 503，不拿默认设置排课表），need 为假（启动时取备份位置这些）照旧用默认的、errors 里说一句。"""
+    （接口回 503，不拿默认设置排课表），need 为假（启动时取备份位置这些）照旧用默认的、errors 里说一句。
+    读成功过以后文件整个不见了（被删、被改名、编辑器先删后建），和写坏了一样算读不了：不悄悄换成默认的（每天的题量、开关都不一样）"""
     config = dict(DEFAULT_CONFIG)
     key = str(CONFIG)
-    if CONFIG.exists():
+    if CONFIG.exists() or key in _CONFIG_GOOD:   # 读成功过的不看在不在：不在就由下面读的时候抛「文件不在」
         try:
             got = read_json(CONFIG)
             if not isinstance(got, dict):
