@@ -27,7 +27,7 @@ Cyrus 每天用的日语学习工具，目标是 2027 年 12 月考过 N2（考�
 - 测试：`node --test tests/core.test.mjs`、`python tests/server_test.py`、`node tools/validate.mjs`。
 - 测试和试跑一律加 `--data <临时文件夹>`，不要往真正的进度里写。加了 `--data` 就不会备份，要测备份再加 `--backup <临时文件夹>`。
   临时文件夹一律新建、空的，绝不能指主文件夹的 `progress/`：页面自检会把一整天的假作答写进真记录。派活的任务说明里照写这一条。
-  第 3 批（2026-12-06 合并）以后服务会拦，但只是兜底：`--data` 或 `NIHONGO_DATA` 指到真的进度文件夹就不启动（退出码 2）。从导出副本、别处的克隆起时，靠他正常启动时记下的 `~/.nihongo-trainer/real-progress.txt` 来认，要等第 3 批以后他第一次重新双击 `启动.bat` 才写下。测试里用环境变量 `NIHONGO_REAL_RECORD` 换掉这个位置，不碰真的那个。
+  第 3 批（2026-12-06 合并）以后服务会拦，但只是兜底：`--data` 或 `NIHONGO_DATA` 指到真的进度文件夹就不启动（退出码 2）。从导出副本、别处的克隆起时，靠正常启动时记下的 `~/.nihongo-trainer/real-progress.txt` 来认。2026-12-06 13:22 主导照固定做法用第 3 批的代码起他的服务时已经写下（第 4 批会把它改成一行一个、只追加）。测试里用环境变量 `NIHONGO_REAL_RECORD` 换掉这个位置，不碰真的那个。
 - 改了 `server.py` 之后要关掉窗口重新双击 `启动.bat` 才生效；只改 `app/` 和 `content/` 刷新页面就行。
 - 页面自检（`http://127.0.0.1:<端口>/?selftest`，无界面浏览器加 `--virtual-time-budget`）会把当天的课表整份做一遍：每天 60 道新题时要给 150000，给少了停在半路。
   试跑服务不要用 8791 端口，`tests/server_test.py` 用的就是它，占着会让测试写错地方。
