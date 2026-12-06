@@ -2011,6 +2011,9 @@ def make_handler(progress: Path, test_mode: bool = False, backup=None, private=N
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
+            # 别的网站不能把页面套进 iframe（骗他在看不见的页面上点）。CSP 只放这一条：加别的指令会把页面里的内联脚本挡掉
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
             self.end_headers()
             self.wfile.write(body)
 

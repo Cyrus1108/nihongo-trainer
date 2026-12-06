@@ -2090,6 +2090,43 @@ def static_tests(check):
         tmp.cleanup()
 
 
+def frame_tests(check):
+    """第 4 批第 1 条（B-server-2）：每个回应都带「不许被别的网站套进 iframe」的两个头；CSP 只有 frame-ancestors 这一条。"""
+    tmp = tempfile.TemporaryDirectory()
+    a = None
+    try:
+        a = Svc(tmp.name)
+
+        def heads(method, path, body=None, headers=None):
+            data = None if body is None else (body if isinstance(body, bytes) else json.dumps(body).encode("utf-8"))
+            r = urllib.request.Request(a.base + path, data=data, method=method, headers={"Content-Type": "application/json", **(headers or {})})
+            try:
+                with urllib.request.urlopen(r, timeout=20) as resp:
+                    resp.read()
+                    return resp.status, resp.headers
+            except urllib.error.HTTPError as e:
+                e.read()
+                return e.code, e.headers
+        good = {"t": now_ms(), "d": time.strftime("%Y-%m-%d"), "item": "fr-01", "ok": True}
+        hits = {
+            "页面": heads("GET", "/"), "脚本": heads("GET", "/core.js"), "录音": heads("GET", "/audio/perfect.mp3"),
+            "样张": heads("GET", "/sample/home.html"), "状态": heads("GET", "/api/state"), "whoami": heads("GET", "/api/whoami"),
+            "404": heads("GET", "/no-such-file.html"), "存作答": heads("POST", "/api/review", good), "400": heads("POST", "/api/review", {"x": 1}),
+            "主机名不对 403": heads("GET", "/", headers={"Host": "evil.example"}),
+        }
+        bad = [k for k, (code, h) in hits.items() if h.get("X-Frame-Options") != "DENY" or h.get("Content-Security-Policy") != "frame-ancestors 'none'"]
+        codes = {k: v[0] for k, v in hits.items()}
+        check(f"不许被套进 iframe：页面、脚本、录音、样张、接口、404、400、403 的回应都带 X-Frame-Options: DENY 和 CSP frame-ancestors 'none'（没带的：{bad or '无'}）",
+              not bad and codes["页面"] == 200 and codes["录音"] == 200 and codes["样张"] == 200 and codes["存作答"] == 200
+              and codes["404"] == 404 and codes["400"] == 400 and codes["主机名不对 403"] == 403)
+        check("CSP 只有 frame-ancestors 一条指令（不加别的，免得挡掉页面里的内联脚本）",
+              all(len(h.get_all("Content-Security-Policy") or []) == 1 and ";" not in h.get("Content-Security-Policy", ";") for _, h in hits.values()))
+    finally:
+        if a:
+            a.stop()
+        tmp.cleanup()
+
+
 def plan_of(root, state, use_full=False):
     """用页面同一套核心函数算今天的课表：Core.tidyLog 整理记录，按「给今天挑题的那一份」（或全部）排 buildPlan。"""
     sf = root / f"state-{time.time_ns()}.json"
@@ -2451,6 +2488,7 @@ def main():
     publish_gate_tests(check)
     build_tests(check)
     publish_tests(check)
+    frame_tests(check)
 
     bad = [n for n, ok in checks if not ok]
     print(f"\n{len(checks) - len(bad)}/{len(checks)} 通过")
