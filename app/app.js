@@ -3146,10 +3146,11 @@ addEventListener('keydown', e => {
   if (e.isComposing || e.keyCode === 229 || !ready) return;
   const t = e.target, tag = t && t.tagName, typing = tag === 'INPUT' || tag === 'TEXTAREA' || !!(t && t.isContentEditable), onBtn = !!(t && t.closest && t.closest('button'));
   const bare = !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && !composing;
+  const mod = e.ctrlKey || e.metaKey || e.altKey;   // 带 Alt、Ctrl、Win 的回车、空格：不前进、不点卡片，也不拦（浏览器和系统的快捷键照常）
   if (e.key === 'Escape') { if (!composing) { e.preventDefault(); backAct(); } return; }
   // 焦点在按钮、链接或能点的卡上按住回车、空格：自动重复的那几下拦下，浏览器（和下面卡片那一行）不连着点。第一下照常
   if (e.repeat && (e.key === 'Enter' || e.key === ' ') && t && t.closest && t.closest('button, a[href], [role="button"], .card.tap, summary')) { e.preventDefault(); return; }
-  if ((e.key === 'Enter' || e.key === ' ') && t && t.matches && t.matches('.card.tap')) { e.preventDefault(); t.click(); return; }   // 用 Tab 移到卡片上，回车进学习页
+  if ((e.key === 'Enter' || e.key === ' ') && t && t.matches && t.matches('.card.tap')) { if (!mod) { e.preventDefault(); t.click(); } return; }   // 用 Tab 移到卡片上，回车进学习页
   if (view === 'play') {
     // 输入题答完以后输入框设成只读、焦点还留在上面：只放开 R 和 P，回车、空格、数字键仍按打字拦截，避免和 inForm 的 submit 重复推进
     const roIn = t === inBox && inBox.readOnly;
@@ -3175,9 +3176,9 @@ addEventListener('keydown', e => {
   } else if (view === 'home' || view === 'steps') {
     if (typing) return;                                         // 在同步的登录框里打字：回车、空格不开始今天的课表
     // 换屏那 160 毫秒（这一屏还没真的露出来）：回车、数字键都不认，回车、空格的默认动作照样拦下
-    if (shown !== view) { if (e.key === 'Enter' || e.key === ' ') e.preventDefault(); return; }
+    if (shown !== view) { if ((e.key === 'Enter' || e.key === ' ') && !mod) e.preventDefault(); return; }
     if (view === 'steps' && !(step === 1 && isFocusSel()) && /^[1-4]$/.test(e.key)) { if (bare) pick(+e.key - 1); return; }   // 同上：只认新按下的那一下
-    if ((e.key === 'Enter' || e.key === ' ') && !onBtn) { e.preventDefault(); if (!e.repeat) primary(); }
+    if ((e.key === 'Enter' || e.key === ' ') && !onBtn && !mod) { e.preventDefault(); if (!e.repeat) primary(); }   // 前进只认不带修饰键的那一下（和数字键一样）   // 前进只认不带修饰键的那一下（和数字键一样）
   }
 }, true);
 
@@ -3652,6 +3653,12 @@ async function selfTest() {
     const fix1b = out.fix1b = {};
     const ck1b = (name, ok, got) => { fix1b[name] = {ok: !!ok, got: String(got === undefined ? '' : got).slice(0, 300)}; ck(name, ok, got); };
     const f1b = {render: false, flag: false, halfText: false, punct: false};
+    // 2026-12-06 1b 补修二的几项：结果另外记在 out.fix2（每一项也照常进 fails）
+    const fix2 = out.fix2 = {};
+    const ck2 = (name, ok, got) => { fix2[name] = {ok: !!ok, got: String(got === undefined ? '' : got).slice(0, 300)}; ck(name, ok, got); };
+    const f2 = {home: false, steps: false, card: false};
+    // 带 Alt、Ctrl、Win 的回车和空格各按一下：都不该拦（defaultPrevented 是假）
+    const modKeys = target => [{altKey: true}, {ctrlKey: true}, {metaKey: true}].flatMap(o => ['Enter', ' '].map(k => pressKey(k, o, target)));
     {   // 第 2 条：现在的题库一道都不滤掉；写坏的几种都滤掉，出处不是字符串时题号那一格不写 undefined
       const ids = new Set(content.points.map(p => p.id)), base = content.items.find(i => i.skill === 'listening' && i.type === 'choice') || content.items[0];
       const bad = {skill: {...base, skill: 'xx'}, mode: {...base, mode: 'xx'}, type: {...base, type: 'xx', options: base.options}, audio: {...base, skill: 'listening', audio: undefined}, script: {...base, skill: 'listening', script: 7}};
@@ -4175,6 +4182,14 @@ async function selfTest() {
     // 主界面
     await tick(50);
     ck('home', shown === 'home' && !VIEWS.home.hidden && back.hidden && !foot.hidden && goTxt.textContent === '开始' && !go.disabled, `${shown} ${goTxt.textContent}`);
+    {   // 补修二第 1 条：主界面上（焦点不在按钮上）带修饰键的回车、空格不开始今天的课表，也不拦
+      f2.home = true;
+      if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+      const n0 = log.length, evs = modKeys();
+      await tick(60);
+      ck2('home-mod-keys', !launching && view === 'home' && shown === 'home' && log.length === n0 && evs.every(ev => !ev.defaultPrevented),
+        `launching=${launching} view=${view} 拦了 ${evs.filter(ev => ev.defaultPrevented).length}/${evs.length}`);
+    }
     {
       const q = queueOf(daySess), fresh = daySess.phases.filter(p => p.key !== 'review' && p.key !== 'rescue').reduce((k, p) => k + p.queue.length, 0);
       ck('home-nums', tNums().join() === [fresh, q.length - fresh, Core.minutesFor(q)].join(), tNums().join());
@@ -5004,6 +5019,14 @@ async function selfTest() {
       const ks = scopeKeys();
       ck('step1', shown === 'steps' && sNo._v === '1' && sName._v === '选范围' && !back.hidden && $$('.pick', picks).length === ks.length && picks.classList.contains('two') === (ks.length === 2), `${shown} ${sNo._v} ${$$('.pick', picks).length}`);
       goBoxes.s1 = box(go); backBoxes.s1 = box(back);
+      {   // 补修二第 1 条：自选第 1 步上带修饰键的回车、空格不往下走，也不拦
+        f2.steps = true;
+        if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+        const s0 = JSON.stringify(sel), evs = modKeys();
+        await tick(OUT_MS + 60);
+        ck2('steps-mod-keys', view === 'steps' && shown === 'steps' && sNo._v === '1' && JSON.stringify(sel) === s0 && !launching && evs.every(ev => !ev.defaultPrevented),
+          `第 ${sNo._v} 步 ${view} 拦了 ${evs.filter(ev => ev.defaultPrevented).length}/${evs.length}`);
+      }
       { const pk = $$('.pick', picks)[0]; pk.focus(); click(pk); await tick(20); ck('blur-after-click', document.activeElement !== pk); }   // 鼠标点过的卡片不留焦点，回车才落到确认键上
       press(String(ks.indexOf('all') + 1)); ck('pick-key', sel.scope === 'all' && $$('.pick', picks)[ks.indexOf('all')].classList.contains('on'), sel.scope);
       await tick(120); ck('sum-roll', $$('.n', sum3)[0].textContent === '全部', $$('.n', sum3)[0].textContent);
@@ -5144,6 +5167,19 @@ async function selfTest() {
     out.mapShown = shown === 'map' && view === 'map' && !VIEWS.map.hidden && !back.hidden && foot.hidden;
     out.mapCards = mapGroups.querySelectorAll('.card').length;
     backBoxes.map = box(back);
+    {   // 补修二第 1 条：焦点在地图的卡片上，带修饰键的回车、空格不进学习页，也不拦；不带的回车照常进
+      f2.card = true;
+      const c = mapGroups.querySelector('.card.tap[data-id="v-te"]');
+      c.focus();
+      const evs = modKeys(c);
+      await tick(OUT_MS + 60);
+      const stay = view === 'map' && shown === 'map' && evs.every(ev => !ev.defaultPrevented);
+      const evBare = pressKey('Enter', {}, c);
+      await tick(OUT_MS + 60);
+      const went = view === 'learn' && evBare.defaultPrevented;
+      if (view === 'learn') { press('Escape'); await tick(OUT_MS + 60); }
+      ck2('card-mod-keys', stay && went && view === 'map', `带修饰键后 ${stay}，不带的回车进了学习页 ${went}，回到 ${view}`);
+    }
     const planShown = !planBox.hidden;
     {
       out.learn = {};
@@ -6264,6 +6300,7 @@ async function selfTest() {
     // 这几项没跑到算不过（阶段条的两项、答错重问那一项是自检自己造出来的时刻，2026-12-06 补修改回必过）；
     // 单词页、加练那两项要看课表凑不凑得出那种时刻，没碰到只记下来（fix1a.notRun），不算不过
     ck1b('fix1b-ran', Object.values(f1b).every(Boolean), JSON.stringify(f1b));   // 要在做题途中才查得到的几项，都真的跑到了
+    ck2('fix2-ran', Object.values(f2).every(Boolean), JSON.stringify(f2));
     ck1a('fix1a-ran',f1a.hold && f1a.backGap && f1a.maskPrev && f1a.mod && f1a.inRepeat && f1a.maskSame && f1a.phase && f1a.phaseEnd && f1a.maskWrong &&
       f1a.space && f1a.modEnter && f1a.stepsGap && (RM || f1a.homeGap), JSON.stringify(f1a));   // 减少动画时当场换屏，没有那 160 毫秒，主界面那一项不测
     fix1a.notRun = ['maskWord', 'maskDrill'].filter(k => !f1a[k]);
