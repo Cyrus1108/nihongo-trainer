@@ -3065,13 +3065,15 @@ inBox.addEventListener('compositionend', () => { composing = false; });
 inBox.addEventListener('input', () => { if (dkArmed) disarmDk(); });
 // 单按什么都不做的键：修饰键、几个锁定键
 const LONE_KEYS = new Set(['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'CapsLock', 'NumLock', 'ScrollLock']);
+// 输入框算不算空着：规范化（判对错用的那一套）以后是空串就算，只打了「、」「。」这类标点和空格的也一样，不交，走「再按一次回车算不知道」
+const blankIn = v => Core.norm(v) === '';
 inBox.addEventListener('keydown', e => {
   if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || composing) return;
   // 按住回车时自动重复的那几下：不让浏览器拿它去提交表单（不然答完的反馈一闪，就被下一下当成「下一题」跳过去）
   if (e.repeat) { e.preventDefault(); return; }
   // 带 Alt、Ctrl、Meta 的回车也不交给浏览器提交表单：交答案、答完进下一题都只认不带修饰键的回车（和数字键一样）
   if (e.altKey || e.ctrlKey || e.metaKey) { e.preventDefault(); return; }
-  if (view !== 'play' || !cur || locked || inBox.value.trim()) return;
+  if (view !== 'play' || !cur || locked || !blankIn(inBox.value)) return;
   // 只有键盘回车才走「再按一次回车算不知道」；空着点「确定」不触发（浏览器隐式提交时 submitter 也会是「确定」，不能靠 submitter 区分）
   e.preventDefault();
   if (dkArmed) { disarmDk(); answer('不知道', true); }
@@ -3082,7 +3084,7 @@ inForm.addEventListener('submit', e => {
   if (view !== 'play' || !cur) return;
   if (locked) return advance();
   if (composing) return;
-  const v = inBox.value.trim(); if (!v) return;
+  const v = inBox.value.trim(); if (blankIn(v)) return;
   disarmDk();
   answer(v);
 });
@@ -3493,6 +3495,17 @@ async function selfTest() {
         }
       } else {
         if (digitIgnored === null) { press('1', inBox); digitIgnored = log.length === before && !locked; }
+        if (!f1b.punct && mode === 'day' && !locked) {   // 1b 第 11 条：只打了标点就回车，当作空着：不交、亮「再按一次回车算不知道」；点「确定」也不交
+          f1b.punct = true;
+          const c0 = sess.combo;
+          inBox.value = '、。 ';
+          const ev = pressKey('Enter', {}, inBox);
+          const armed = dkArmed && !dkHint.hidden;
+          inForm.requestSubmit();
+          const kept = log.length === before && !locked && sess.combo === c0;
+          disarmDk(); inBox.value = '';
+          ck1b('punct-blank', ev.defaultPrevented && armed && kept, `拦下=${ev.defaultPrevented} 亮提示=${armed} 没交=${kept}（记录多了 ${log.length - before} 条）`);
+        }
         if (!wrongTyped) {
           wrongTyped = true; inBox.value = 'まちがい'; inForm.requestSubmit();
           if (qWhy.hidden || !inBox.classList.contains('no')) throw new Error('输入题答错后的显示不对');
@@ -3616,7 +3629,7 @@ async function selfTest() {
     // 2026-12-06 代码审查 1b 的几项：结果另外记在 out.fix1b（每一项也照常进 fails）
     const fix1b = out.fix1b = {};
     const ck1b = (name, ok, got) => { fix1b[name] = {ok: !!ok, got: String(got === undefined ? '' : got).slice(0, 300)}; ck(name, ok, got); };
-    const f1b = {render: false, flag: false, halfText: false};
+    const f1b = {render: false, flag: false, halfText: false, punct: false};
     {   // 第 2 条：现在的题库一道都不滤掉；写坏的几种都滤掉，出处不是字符串时题号那一格不写 undefined
       const ids = new Set(content.points.map(p => p.id)), base = content.items.find(i => i.skill === 'listening' && i.type === 'choice') || content.items[0];
       const bad = {skill: {...base, skill: 'xx'}, mode: {...base, mode: 'xx'}, type: {...base, type: 'xx', options: base.options}, audio: {...base, skill: 'listening', audio: undefined}, script: {...base, skill: 'listening', script: 7}};
