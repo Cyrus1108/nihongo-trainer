@@ -1622,6 +1622,113 @@ def publish_tests(check):
         tmp_root.cleanup()
 
 
+def raw_get(port, path):
+    """原样发出请求行里的路径（urllib 会替你改写 //、%00 这类），回 (状态码, Content-Type, 正文)。"""
+    import http.client
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=15)
+    try:
+        c.putrequest("GET", path, skip_host=True, skip_accept_encoding=True)
+        c.putheader("Host", f"127.0.0.1:{port}")
+        c.endheaders()
+        r = c.getresponse()
+        return r.status, r.getheader("Content-Type"), r.read()
+    finally:
+        c.close()
+
+
+def static_tests(check):
+    """静态文件（代码审查 B-server-6）：新素材的扩展名、百分号解码、解码以后碰文件系统之前就拒掉的路径；make_web.mjs 拷 app/assets/。
+    新素材放在临时造的假主文件夹里（server.py、make_web.mjs 和页面拷一份过去），不碰仓库里的 app/。"""
+    import os
+    import shutil
+    # ---- 纯函数：只看字符串就拒，不碰文件系统 ----
+    evil = ["/%2e%2e/server.py", "/..%2fserver.py", "/%2E%2E%5Cserver.py", "/a/%2e%2e/%2e%2e/server.py", "/..%5cserver.py",
+            "/%5C%5Chost%5Cshare%5Ccore.js", "/%5c%5c127.0.0.1%5cc$%5ccore.js", "/%2F%2Fhost/core.js", "//host/core.js", "///core.js",
+            "/C:/Windows/win.ini", "/C%3A%5CWindows%5Cwin.ini", "/c%3a/core.js", "/core.js%00.png", "/core.js%00", "/core.js::$DATA",
+            "/sample/%2e%2e/config.json", "/sample/%2F%2Fhost/home.html", "/app/%2F%2Fhost/core.js", "/x/.../core.js", "/x/..%20/core.js", "/%ff.js"]
+    touched = []
+    keep = (server.Path.resolve, server.Path.is_file, server.os.stat)
+    try:
+        server.Path.resolve = lambda self, *a, **k: touched.append(("resolve", str(self))) or keep[0](self, *a, **k)
+        server.Path.is_file = lambda self, *a, **k: touched.append(("is_file", str(self))) or keep[1](self, *a, **k)
+        server.os.stat = lambda *a, **k: touched.append(("stat", a)) or keep[2](*a, **k)
+        got = {p: server.static_rel(p) for p in evil}
+    finally:
+        server.Path.resolve, server.Path.is_file, server.os.stat = keep
+    check(f"静态文件：编码过的 ..、反斜杠、//主机、盘符、NUL、备用数据流、坏的 UTF-8 这 {len(evil)} 种路径，解码以后只看字符串就拒掉，一次都没碰文件系统",
+          all(v is None for v in got.values()) and touched == [])
+    good = {"/": ("app", "index.html"), "/?selftest": ("app", "index.html"), "/core.js": ("app", "core.js"),
+            "/assets/img/%E6%B5%B7%201.webp": ("app", "assets/img/海 1.webp"), "/sample/home.html": ("sample", "home.html"),
+            "/app/audio/perfect.mp3": ("app", "audio/perfect.mp3"), "/assets/fonts/X.WOFF2#a": ("app", "assets/fonts/X.WOFF2"),
+            "http://127.0.0.1:8765/core.js": ("app", "core.js")}
+    check("静态文件：正常的路径照旧（默认页、带查询、样张、../app/ 引的配音），带空格和中文的解码成文件名",
+          all(server.static_rel(p) == v for p, v in good.items()))
+
+    tmp = tempfile.TemporaryDirectory()
+    base = Path(tmp.name)
+    p = None
+    try:
+        fr = base / "假主文件夹"   # 没有 .git，main_checkout 就是它自己
+        (fr / "android" / "web").mkdir(parents=True)
+        shutil.copy2(ROOT / "server.py", fr / "server.py")
+        shutil.copy2(ROOT / "config.json", fr / "config.json")
+        shutil.copy2(ROOT / "android" / "make_web.mjs", fr / "android" / "make_web.mjs")
+        shutil.copy2(ROOT / "android" / "web" / "android.js", fr / "android" / "web" / "android.js")
+        shutil.copytree(ROOT / "content", fr / "content")
+        for f in ("index.html", "app.js", "core.js", "style.css"):
+            (fr / "app").mkdir(exist_ok=True)
+            shutil.copy2(ROOT / "app" / f, fr / "app" / f)
+        for d in ("sfx", "lines", "read", "items"):
+            (fr / "app" / "audio" / d).mkdir(parents=True)
+        (fr / "app" / "audio" / "items" / "index.json").write_text("{}", encoding="utf-8")
+        shutil.copy2(ROOT / "app" / "audio" / "perfect.mp3", fr / "app" / "audio" / "perfect.mp3")
+        (fr / "style-sample").mkdir()
+        (fr / "style-sample" / "home.html").write_text("<title>样张</title>", encoding="utf-8")
+        assets = {"assets/fonts/x.woff2": b"wOF2 fake font", "assets/img/Y.WEBP": b"RIFF fake webp", "assets/img/海 1.webp": b"RIFF sea",
+                  "assets/img/a b.png": b"\x89PNG fake", "assets/img/sub/z.jpg": b"\xff\xd8 fake jpg", "assets/img/notes.txt": b"not an asset"}
+        for rel, b in assets.items():
+            (fr / "app" / rel).parent.mkdir(parents=True, exist_ok=True)
+            (fr / "app" / rel).write_bytes(b)
+        data = base / "data"
+        data.mkdir()
+        port = free_port()
+        p = subprocess.Popen([sys.executable, str(fr / "server.py"), "--port", str(port), "--data", str(data), "--no-open"],
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+        for _ in range(100):
+            try:
+                if raw_get(port, "/api/whoami")[0] == 200:
+                    break
+            except OSError:
+                time.sleep(0.1)
+        r = {u: raw_get(port, u) for u in ("/assets/fonts/x.woff2", "/assets/img/Y.WEBP", "/assets/img/%E6%B5%B7%201.webp",
+                                            "/assets/img/a%20b.png", "/assets/img/sub/z.jpg", "/assets/img/notes.txt")}
+        check("静态文件：.woff2、大写的 .WEBP、.jpg 回对的类型；带空格、中文名的文件取得到，内容一样；.txt 照旧 404",
+              r["/assets/fonts/x.woff2"] == (200, "font/woff2", b"wOF2 fake font") and r["/assets/img/Y.WEBP"] == (200, "image/webp", b"RIFF fake webp")
+              and r["/assets/img/%E6%B5%B7%201.webp"] == (200, "image/webp", b"RIFF sea") and r["/assets/img/a%20b.png"] == (200, "image/png", b"\x89PNG fake")
+              and r["/assets/img/sub/z.jpg"] == (200, "image/jpeg", b"\xff\xd8 fake jpg") and r["/assets/img/notes.txt"][0] == 404)
+        # 请求行里原样以 // 开头的，Python 自己的 http.server 先把开头的几个斜杠并成一个（gh-87389），到不了 static_rel：
+        # //host/core.js 成了 /host/core.js（没有这个文件），///core.js 成了 /core.js（还在 app 里）。所以走服务只测别的
+        codes = {u: raw_get(port, u)[0] for u in evil if not u.startswith("//")}
+        check(f"静态文件：同样那些路径（请求行开头不是 // 的 {len(codes)} 种）走服务都回 404（server.py、core.js、config.json 在假主文件夹里都真的有）；//host/core.js 也是 404",
+              all(c == 404 for c in codes.values()) and raw_get(port, "//host/core.js")[0] == 404 and raw_get(port, "/core.js")[0] == 200 and raw_get(port, "/sample/home.html")[0] == 200
+              and raw_get(port, "/app/audio/perfect.mp3")[:2] == (200, "audio/mpeg") and raw_get(port, "/")[0] == 200)
+        www = base / "www"
+        mk = subprocess.run(["node", str(fr / "android" / "make_web.mjs"), "--out", str(www)], capture_output=True)
+        copied = sorted(q.relative_to(www).as_posix() for q in (www / "assets").rglob("*") if q.is_file()) if (www / "assets").is_dir() else []
+        check("make_web.mjs：整个 app/assets/ 连子文件夹照原样拷，内容一样；不是字体、图、录音的（.txt）不拷",
+              mk.returncode == 0 and copied == sorted(k for k in assets if not k.endswith(".txt"))
+              and all((www / k).read_bytes() == v for k, v in assets.items() if not k.endswith(".txt")))
+        shutil.rmtree(fr / "app" / "assets")
+        shutil.rmtree(www)
+        mk = subprocess.run(["node", str(fr / "android" / "make_web.mjs"), "--out", str(www)], capture_output=True)
+        check("make_web.mjs：没有 app/assets/ 时照常做出来，也没有 assets 文件夹", mk.returncode == 0 and (www / "index.html").is_file() and not (www / "assets").exists())
+    finally:
+        if p:
+            p.kill()
+            p.wait()
+        tmp.cleanup()
+
+
 def plan_of(root, state, use_full=False):
     """用页面同一套核心函数算今天的课表：Core.tidyLog 整理记录，按「给今天挑题的那一份」（或全部）排 buildPlan。"""
     sf = root / f"state-{time.time_ns()}.json"
@@ -1972,6 +2079,7 @@ def main():
               and server.private_dir_for(None, None, {"privateAudio": str(root)}) == (root, None) and server.private_dir_for(None, None, {}) == (None, None)
               and server.private_dir_for(None, None, {"privateAudio": str(base / "nope")})[0] is None and "找不到" in server.private_dir_for(None, None, {"privateAudio": str(base / "nope")})[1])
 
+    static_tests(check)
     hardening(check)
     phone_merge(check)
     sync_tests(check)

@@ -29,7 +29,7 @@ from datetime import date, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "app"
@@ -48,7 +48,11 @@ BROWSERS = {"chrome": ("Chrome", CHROME_PATHS), "edge": ("Edge", EDGE_PATHS)}
 MIME = {
     ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
     ".json": "application/json; charset=utf-8", ".mp3": "audio/mpeg", ".svg": "image/svg+xml", ".png": "image/png",
-}
+    # 全面升级的字体和图（字体放 app/assets/fonts/，图放 app/assets/img/）；.wav、.ogg 是录音登记表认的（CLIP_TYPES）
+    ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf", ".otf": "font/otf",
+    ".webp": "image/webp", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".avif": "image/avif", ".ico": "image/x-icon",
+    ".wav": "audio/wav", ".ogg": "audio/ogg",
+}   # 查的时候扩展名一律先转小写
 DAY = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}\Z")   # 不用 \d 和 $：\d 会收全角数字，$ 会放过末尾的换行
 LOCK = threading.Lock()
 LOG_NAME = "reviews.jsonl"
@@ -109,6 +113,35 @@ def main_checkout(root: Path) -> Path:
             if "/.git/worktrees/" in p:
                 return Path(p.split("/.git/worktrees/")[0])
     return root
+
+
+def static_rel(raw: str):
+    """静态文件的请求路径（原样的 self.path）→ ("app" 或 "sample", 文件夹里的相对路径)；不该去找的回 None。
+    只看字符串，不碰文件系统：先百分号解码一次（文件名带空格、中文时浏览器发的是 %E6%B5%B7.webp），
+    再拒掉带反斜杠、冒号（盘符、备用数据流）、NUL 的，以 // 开头的，有 .. 段的。指向别的电脑的路径（\\\\host\\share）
+    在 Windows 上一碰文件系统就会去连那台主机，所以这些都要在碰文件系统之前拒掉；「必须在文件夹里」的检查在这之后另做。"""
+    if not raw.startswith("/"):              # 带主机名的写法（GET http://127.0.0.1:端口/x）照旧只取路径
+        u = urlparse(raw)
+        raw = u.path if u.scheme in ("http", "https") and u.netloc else ""
+    raw = raw.split("#", 1)[0].split("?", 1)[0]
+    if not raw.startswith("/") or raw.startswith("//"):
+        return None
+    try:
+        path = unquote(raw, errors="strict")
+    except UnicodeDecodeError:
+        return None
+    if any(c in path for c in ("\\", ":", "\x00")) or path.startswith("//"):
+        return None
+    if any(seg and not seg.strip(". ") for seg in path.split("/")):   # ..（还有 Windows 会当成同一个的「... 」这类只有点和空格的段）
+        return None
+    where = "app"
+    if path.startswith("/sample/"):          # 样张，比如 /sample/home.html
+        where, path = "sample", path[len("/sample"):]
+    elif path.startswith("/app/"):           # 样张里用 ../app/ 引用配音
+        path = path[len("/app"):]
+    if path.startswith("//"):
+        return None
+    return where, ("index.html" if path in ("", "/") else path.lstrip("/"))
 
 
 def browser_command(prefer, exists=os.path.isfile):
@@ -1813,16 +1846,15 @@ def make_handler(progress: Path, test_mode: bool = False, backup=None, private=N
                     return self.send(200, clip.read_bytes(), MIME[clip.suffix.lower()])
                 except OSError:
                     return self.send_json(404, {"error": "没有这个录音"})
-            base = APP
-            if path.startswith("/sample/"):      # 样张，比如 /sample/home.html
-                base, path = SAMPLE, path[len("/sample"):]
-            elif path.startswith("/app/"):       # 样张里用 ../app/ 引用配音
-                path = path[len("/app"):]
-            rel = "index.html" if path in ("", "/") else path.lstrip("/")
-            target = (base / rel).resolve()
-            if base.resolve() not in target.parents or not target.is_file() or target.suffix not in MIME:
+            hit = static_rel(self.path)          # 只有静态文件这一支解码；上面的 /api/、/paudio/ 照旧按原始路径认
+            if hit is None:
                 return self.send_json(404, {"error": "没有这个文件"})
-            self.send(200, target.read_bytes(), MIME[target.suffix])
+            base = SAMPLE if hit[0] == "sample" else APP
+            target = (base / hit[1]).resolve()
+            ext = target.suffix.lower()
+            if base.resolve() not in target.parents or not target.is_file() or ext not in MIME:
+                return self.send_json(404, {"error": "没有这个文件"})
+            self.send(200, target.read_bytes(), MIME[ext])
 
         def post(self):
             what = {"/api/review": "review", "/api/flag": "flag", "/api/merge": "merge",

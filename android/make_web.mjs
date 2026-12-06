@@ -124,6 +124,21 @@ copy('audio/sfx', f => f.endsWith('.mp3'));
 copy('audio/lines', f => f.endsWith('.mp3') || f === 'index.json');
 copy('audio/items', f => f.endsWith('.mp3') && Object.values(clips).some(c => c.file === 'audio/items/' + f));
 copy('audio/read', f => f.endsWith('.mp3') || f === 'index.json');   // 不带 _ab/（对照用的）
+// 全面升级的字体和图：字体放 app/assets/fonts/，图放 app/assets/img/。整个 app/assets/ 连子文件夹照原样拷，
+// 只拷这些扩展名（大小写不分，和 server.py 的 MIME 对得上）；没有 app/assets/ 时什么都不做
+const ASSET_EXT = new Set(['.woff2', '.woff', '.ttf', '.otf', '.webp', '.jpg', '.jpeg', '.gif', '.avif', '.ico', '.wav', '.ogg', '.svg', '.png']);
+const copyTree = rel => {
+  const src = path.join(root, 'app', rel);
+  if (!existsSync(src)) return;
+  for (const f of readdirSync(src).sort()) {
+    const from = path.join(src, f);
+    if (statSync(from).isDirectory()) { copyTree(path.join(rel, f)); continue; }
+    if (!ASSET_EXT.has(path.extname(f).toLowerCase())) continue;
+    mkdirSync(path.join(out, rel), {recursive: true});
+    copyFileSync(from, path.join(out, rel, f)); n++;
+  }
+};
+copyTree('assets');
 
 const kb = f => Math.round(readFileSync(path.join(out, f)).length / 1024);
 console.log(`页面 ${kb('index.html')} KB，题库和配置 ${kb('state.json')} KB（${packs.length} 个题库，${packs.reduce((s, p) => s + (p.items || []).length, 0)} 道题），带进去的电脑记录 ${seed.length} 条${bad ? `（另有 ${bad} 行读不了，没带）` : ''}，录音 ${n} 个${opt.test ? '，测试版' : ''}。配置没带的：${cfgLeft.join('、') || '无'}。输出在 ${out}`);
