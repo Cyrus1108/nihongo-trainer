@@ -2147,6 +2147,39 @@ def frame_tests(check):
         tmp.cleanup()
 
 
+def future_read_tests(check):
+    """第 4 批第 3 条（B-server-4）：给页面读记录只查形状，不拿「现在加一天」筛；新收进来的照旧查上限。
+    模拟「系统时钟往回调了」：文件里已经有 t 比现在晚三天的作答和标记。"""
+    tmp = tempfile.TemporaryDirectory()
+    a = None
+    try:
+        data = Path(tmp.name)
+        later_t = now_ms() + 3 * server.DAY_MS
+        later_d = time.strftime("%Y-%m-%d", time.localtime(later_t / 1000))
+        rec = {"t": later_t, "d": later_d, "item": "fut-01", "ok": True, "ans": "x"}
+        flag = {"t": later_t, "d": later_d, "item": "fut-01", "kind": "unclear"}
+        (data / "reviews.jsonl").write_bytes(server.encode_line({"t": now_ms() - 1000, "d": time.strftime("%Y-%m-%d"), "item": "now-01", "ok": True})
+                                             + server.encode_line(rec) + b'{"t": ' + b"9" * 400 + b', "d": "2026-11-12", "item": "huge", "ok": true}\n')
+        (data / "flags.jsonl").write_bytes(server.encode_line(flag))
+        a = Svc(data)
+        st = a.state()
+        errs = " ".join(st["errors"])
+        check("文件里 t 比现在晚三天的作答、标记（钟往回调过）：照样交给页面，不算读不了；t 是 400 位整数的照旧算坏行",
+              [r["item"] for r in st["log"]] == ["now-01", "fut-01"] and st["flags"] == [flag] and "1 行读不了" in errs and "「这题有问题」" not in errs)
+        before = a.lines()
+        code_r = a.req("POST", "/api/review", {**rec, "item": "fut-02"})[0]
+        code_f = a.req("POST", "/api/flag", {**flag, "item": "fut-02"})[0]
+        code_m, res_m = a.req("POST", "/api/merge", {"recs": [{**rec, "item": "fut-03"}]})
+        check("新收进来的照旧查上限：存作答、存标记回 400，合并接口算拒收的，文件没变",
+              code_r == 400 and code_f == 400 and code_m == 200 and res_m["bad"] == 1 and res_m["added"] == 0 and a.lines() == before)
+        check("推出去那一路照旧查上限：clean_review 收不下比现在晚两天的（推送走的是它）",
+              _raises(lambda: server.clean_review(rec)) and _raises(lambda: server.clean_flag(flag)))
+    finally:
+        if a:
+            a.stop()
+        tmp.cleanup()
+
+
 def plan_of(root, state, use_full=False):
     """用页面同一套核心函数算今天的课表：Core.tidyLog 整理记录，按「给今天挑题的那一份」（或全部）排 buildPlan。"""
     sf = root / f"state-{time.time_ns()}.json"
@@ -2509,6 +2542,7 @@ def main():
     build_tests(check)
     publish_tests(check)
     frame_tests(check)
+    future_read_tests(check)
 
     bad = [n for n, ok in checks if not ok]
     print(f"\n{len(checks) - len(bad)}/{len(checks)} 通过")

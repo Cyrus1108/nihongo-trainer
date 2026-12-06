@@ -64,6 +64,7 @@ FLAG_KINDS = ("answer", "audio", "unclear")   # 答案不对、念错了、题�
 BACKUP_NAME = re.compile(r"^reviews-([0-9]{4}-[0-9]{2}-[0-9]{2})\.jsonl\Z")   # \Z 不放过末尾的换行，日期还要是真的、不晚于今天（is_backup_name）
 DAY_MS = 86400000
 T_MIN = 1577836800000        # 2020-01-01（UTC）的毫秒数；记录的 t 不能比它早
+T_SHAPE_MAX = 253402300799999   # 9999-12-31 末（UTC）的毫秒数：读文件里的记录时 t 只查形状，上限是它（几百位的整数照旧算坏行）
 MAX_DEPTH = 32               # 收到的 JSON 最多嵌套几层；真的记录只有两层
 REVIEW_MAX = 8192            # 一条作答、一条标记的正文上限
 MERGE_MAX = 2 * 1024 * 1024  # /api/merge 的正文上限
@@ -345,8 +346,14 @@ def is_num(x) -> bool:
 
 
 def good_t(t) -> bool:
-    """时间戳：有限的数，毫秒，在 2020-01-01 到现在加一天之间。"""
+    """时间戳：有限的数，毫秒，在 2020-01-01 到现在加一天之间。新收进来的（存作答、合并、同步拉下来的）和推出去的用它。"""
     return is_num(t) and T_MIN <= t <= time.time() * 1000 + DAY_MS
+
+
+def stored_t(t) -> bool:
+    """文件里已经存着的记录的时间戳：只查形状（有限的数，毫秒，2020-01-01 到 9999 年底），不拿「现在」比。
+    系统时钟往回调了以后，最近的记录不该从页面上消失；比今天晚的由页面的 tidyLog 先不算。"""
+    return is_num(t) and T_MIN <= t <= T_SHAPE_MAX
 
 
 def encode_line(rec: dict) -> bytes:
@@ -565,10 +572,10 @@ def load_state(progress: Path, test_mode: bool = False, backup=None, private=Non
         for it in pack.get("items") if isinstance(pack.get("items"), list) else []:
             if isinstance(it, dict) and it.get("id") in private_clips and isinstance(it.get("audio"), str):
                 clips[it["id"]] = {"file": "paudio/" + it["id"], "text": it["audio"]}
-    log, bad = read_records(progress / LOG_NAME, clean_review)   # 读不了抛 Unreadable，由接口回 503
+    log, bad = read_records(progress / LOG_NAME, read_review)   # 给页面读：t 只查形状（钟往回调过也读得出）。读不了抛 Unreadable，由接口回 503
     if bad:
         errors.append(f"进度记录里有 {bad} 行读不了，已跳过")
-    flags, fbad = read_records(progress / FLAG_NAME, clean_flag)
+    flags, fbad = read_records(progress / FLAG_NAME, read_flag)
     if fbad:
         errors.append(f"「这题有问题」的记录里有 {fbad} 行读不了，已跳过")
     # testMode：进度文件夹是手动指定的（测试用），页面的自动自检只在这种时候才允许运行
@@ -587,8 +594,8 @@ def clean_ans(ans: str) -> str:
     return _LONE_SURROGATE.sub("�", ans[:200])
 
 
-def clean_review(body) -> dict:
-    """只收认识的字段，类型不对就拒绝。"""
+def clean_review(body, stored=False) -> dict:
+    """只收认识的字段，类型不对就拒绝。stored：读文件里已经存着的（给页面），t 只查形状、不拿现在比；别的（新收进来的、推出去的）照旧查上限。"""
     if not isinstance(body, dict):
         raise ValueError("不是对象")
     item, day, ok, t = body.get("item"), body.get("d"), body.get("ok"), body.get("t")
@@ -598,7 +605,7 @@ def clean_review(body) -> dict:
         raise ValueError("d 不对")
     if not isinstance(ok, bool):
         raise ValueError("ok 不对")
-    if not good_t(t):
+    if not (stored_t(t) if stored else good_t(t)):
         raise ValueError("t 不对")
     rec = {"t": int(t), "d": day, "item": item, "ok": ok}
     ans, ms = body.get("ans"), body.get("ms")
@@ -614,8 +621,8 @@ def clean_review(body) -> dict:
     return rec
 
 
-def clean_flag(body) -> dict:
-    """「这题有问题」的一条记录：哪道题、哪一类问题、当时答了什么。"""
+def clean_flag(body, stored=False) -> dict:
+    """「这题有问题」的一条记录：哪道题、哪一类问题、当时答了什么。stored 同 clean_review。"""
     if not isinstance(body, dict):
         raise ValueError("不是对象")
     item, day, t, kind = body.get("item"), body.get("d"), body.get("t"), body.get("kind")
@@ -623,7 +630,7 @@ def clean_flag(body) -> dict:
         raise ValueError("item 不对")
     if not is_day(day):
         raise ValueError("d 不对")
-    if not good_t(t):
+    if not (stored_t(t) if stored else good_t(t)):
         raise ValueError("t 不对")
     if not isinstance(kind, str) or kind not in FLAG_KINDS:
         raise ValueError("kind 不对")
@@ -632,6 +639,16 @@ def clean_flag(body) -> dict:
         rec["ans"] = clean_ans(body["ans"])
     encode_line(rec)
     return rec
+
+
+def read_review(body) -> dict:
+    """给页面读 reviews.jsonl 时用：只查形状，不查 t 晚不晚于现在（见 stored_t）。"""
+    return clean_review(body, stored=True)
+
+
+def read_flag(body) -> dict:
+    """给页面读 flags.jsonl 时用：同 read_review。"""
+    return clean_flag(body, stored=True)
 
 
 def append_flag(progress: Path, rec: dict) -> None:
@@ -711,7 +728,7 @@ def read_private(root, folder=None, errors=None):
 
 
 def read_flags(progress: Path) -> list:
-    return read_records(progress / FLAG_NAME, clean_flag)[0]
+    return read_records(progress / FLAG_NAME, read_flag)[0]
 
 
 def append_review(progress: Path, rec: dict, backup=None) -> None:
