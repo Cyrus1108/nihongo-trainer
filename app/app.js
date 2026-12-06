@@ -3026,11 +3026,14 @@ let composing = false;
 inBox.addEventListener('compositionstart', () => { composing = true; disarmDk(); });
 inBox.addEventListener('compositionend', () => { composing = false; });
 inBox.addEventListener('input', () => { if (dkArmed) disarmDk(); });
+// 单按什么都不做的键：修饰键、几个锁定键
+const LONE_KEYS = new Set(['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'CapsLock', 'NumLock', 'ScrollLock']);
 inBox.addEventListener('keydown', e => {
   if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || composing) return;
   // 按住回车时自动重复的那几下：不让浏览器拿它去提交表单（不然答完的反馈一闪，就被下一下当成「下一题」跳过去）
   if (e.repeat) { e.preventDefault(); return; }
-  if (e.altKey || e.ctrlKey || e.metaKey) return;
+  // 带 Alt、Ctrl、Meta 的回车也不交给浏览器提交表单：交答案、答完进下一题都只认不带修饰键的回车（和数字键一样）
+  if (e.altKey || e.ctrlKey || e.metaKey) { e.preventDefault(); return; }
   if (view !== 'play' || !cur || locked || inBox.value.trim()) return;
   // 只有键盘回车才走「再按一次回车算不知道」；空着点「确定」不触发（浏览器隐式提交时 submitter 也会是「确定」，不能靠 submitter 区分）
   e.preventDefault();
@@ -3075,7 +3078,7 @@ addEventListener('click', e => {
   if (b) setTimeout(() => { if (document.activeElement === b) b.blur(); }, 0);
 }, true);
 addEventListener('keydown', e => {
-  if (e.key === 'Shift' || e.key === 'Control' || e.key === 'Alt' || e.key === 'Meta' || e.key === 'CapsLock') return;   // 单按这几个键：什么都不做（不收横幅、不切音效）
+  if (LONE_KEYS.has(e.key)) return;   // 单按这几个键：什么都不做（不收横幅、不切音效）
   gesture = true;
   if (launching) { e.preventDefault(); e.stopPropagation(); swallowUntil = performance.now() + 400; endLaunch(true); return; }
   skipBanner(); sfx.cut();
@@ -3091,12 +3094,13 @@ addEventListener('keydown', e => {
     const roIn = t === inBox && inBox.readOnly;
     const roKey = roIn && (e.key === 'r' || e.key === 'R' || e.key === 'p' || e.key === 'P');
     if (typing && !roKey) return;                               // 打字时不抢按键
+    if (e.key === ' ' && !onBtn) e.preventDefault();            // 做题页上的空格一律不滚动页面（输入框里、按钮上除外）
     // 数字键只认新按下、不带 Alt/Ctrl/Meta 的那一下（bare）：按住不放时自动重复的那几下，会在自动跳到的下一题上照答。
     // 做题页要真的露出来（shown）才认：从学习页回来的退场动画那 160 毫秒里，题目还藏着
     if (/^[1-4]$/.test(e.key) && bare && shown === 'play' && cur && cur.item.type === 'choice' && !locked) {
       const b = $$('.opt')[+e.key - 1]; if (b) answer(b.dataset.v);
     } else if ((e.key === 'Enter' || e.key === ' ') && !onBtn && (!nextBtn.hidden || !toHomeBtn.hidden)) {
-      e.preventDefault(); if (e.repeat || shown !== 'play') return;   // 自动重复的也吞掉（空格不滚动页面），只是不前进
+      e.preventDefault(); if (!bare || shown !== 'play') return;   // 自动重复的、带 Alt/Ctrl/Meta 的也吞掉（空格不滚动页面），只是不前进
       if (!nextBtn.hidden) advance(); else goHome();   // 结算时确认就是回主界面
     } else if (bare && (e.key === 'r' || e.key === 'R') && shown === 'play' && !vPrev.hidden && prevRec) {
       e.preventDefault(); openPrev();                           // 回看上一题（和点上一题那一条走同一个函数）
@@ -3109,6 +3113,8 @@ addEventListener('keydown', e => {
     }
   } else if (view === 'home' || view === 'steps') {
     if (typing) return;                                         // 在同步的登录框里打字：回车、空格不开始今天的课表
+    // 换屏那 160 毫秒（这一屏还没真的露出来）：回车、数字键都不认，回车、空格的默认动作照样拦下
+    if (shown !== view) { if (e.key === 'Enter' || e.key === ' ') e.preventDefault(); return; }
     if (view === 'steps' && !(step === 1 && isFocusSel()) && /^[1-4]$/.test(e.key)) { if (bare) pick(+e.key - 1); return; }   // 同上：只认新按下的那一下
     if ((e.key === 'Enter' || e.key === ' ') && !onBtn) { e.preventDefault(); if (!e.repeat) primary(); }
   }
@@ -3438,6 +3444,9 @@ async function selfTest() {
           f1a.inRepeat = true;
           const ev = pressKey('Enter', {repeat: true}, inBox);
           ck1a('input-enter-repeat', ev.defaultPrevented && locked && !!cur && cur.item.id === it.id, `dp=${ev.defaultPrevented} cur=${cur && cur.item.id}/${it.id}`);
+          // 带 Alt、Ctrl、Meta 的回车：不交给浏览器提交表单（合成的按键不会真的触发提交，所以看它的默认动作拦没拦）
+          const mods = [{altKey: true}, {ctrlKey: true}, {metaKey: true}].map(o => pressKey('Enter', o, inBox));
+          ck1a('input-mod-enter', mods.every(e => e.defaultPrevented) && locked && !!cur && cur.item.id === it.id, `dp=${mods.map(e => +e.defaultPrevented).join('')}`);
         }
       }
       if (log.length !== before + 1) throw new Error(`第 ${n + 1} 步没有记下作答`);
@@ -3470,7 +3479,13 @@ async function selfTest() {
         }
         n++; return;
       }
-      if (f1a.wrongId === it.id && !f1a.maskWrong && locked && cur && cur.item.id === it.id) await checkMaskWrong(it);   // 刚答错的这一题：去学习页看它照常带答案
+      if (f1a.wrongId === it.id && !f1a.maskWrong && locked && cur && cur.item.id === it.id) {
+        await checkMaskWrong(it);   // 刚答错的这一题：去学习页看它照常带答案
+        // 答完停在这一题上（答错不自动跳）：带 Alt、Ctrl、Meta 的回车不前进
+        const n0 = log.length, evs = [{altKey: true}, {ctrlKey: true}, {metaKey: true}].map(o => pressKey('Enter', o));
+        ck1a('mod-enter', locked && !!cur && cur.item.id === it.id && !nextBtn.hidden && log.length === n0 && evs.every(e => e.defaultPrevented), `cur=${cur && cur.item.id}/${it.id} locked=${locked} dp=${evs.map(e => +e.defaultPrevented).join('')}`);
+        f1a.modEnter = true;
+      }
       if (prevChecked && !prevKeyDone.pend && mode === 'day' && autoAdv && prevRec && !vPrev.hidden && cur && cur.item.skill !== 'listening') {
         prevKeyDone.pend = true;
         const wantId = prevRec.id, fromId = cur.item.id, n0 = log.length, p0 = pickRecs.length, q0 = pending.length;
@@ -3954,7 +3969,15 @@ async function selfTest() {
       out.skip.push(under && !launching && launchEl.hidden && log.length === n0 ? true : `${under}|${launching}|${view}|${lTitle.textContent}|${log.length - n0}`);
       await tick(60);
     };
-    const toHome = async btn => { click(btn); await tick(OUT_MS + 60); ck(`home-after-${mode}`, shown === 'home' && view === 'home' && mode === 'day', shown); };
+    const toHome = async btn => {
+      click(btn);
+      if (!f1a.homeGap && !RM && view === 'home' && shown !== 'home') {   // 换屏那 160 毫秒（主界面还没露出来）：回车不开始下一组
+        f1a.homeGap = true;
+        const gapFrom = shown, ev = pressKey('Enter');
+        await tick(OUT_MS + 60);
+        ck1a('home-gap-keys', ev.defaultPrevented && !launching && view === 'home' && shown === 'home', `从 ${gapFrom} 回来 dp=${ev.defaultPrevented} launching=${launching} view=${view} shown=${shown}`);
+      }
+      await tick(OUT_MS + 60); ck(`home-after-${mode}`, shown === 'home' && view === 'home' && mode === 'day', shown); };
     // 回主界面时连续天数先显示旧的，再当面加一（只在第一次回来时会变）
     let streakChecked = false;
     const checkStreak = async () => {
@@ -4525,7 +4548,7 @@ async function selfTest() {
     const checkModKeys = () => {
       f1a.mod = true;
       fire({t: '测试', ja: '', acc: 'hot', short: true, silent: true});
-      const t0 = bTimers.length, evs = ['Shift', 'Control', 'Alt', 'Meta', 'CapsLock'].map(k => pressKey(k));
+      const t0 = bTimers.length, evs = ['Shift', 'Control', 'Alt', 'AltGraph', 'Meta', 'CapsLock', 'NumLock', 'ScrollLock'].map(k => pressKey(k));
       const kept = t0 > 0 && bTimers.length === t0;
       pressKey('x');
       const gone = bTimers.length === 0;
@@ -4534,6 +4557,11 @@ async function selfTest() {
     const run2 = async () => {
       while (cur && n < 2000) {
         if (!f1a.mod && prevChecked && mode === 'day' && cur && !locked) checkModKeys();
+        if (!f1a.space && mode === 'day' && cur && !locked && shown === 'play' && cur.item.type === 'choice') {   // 没答时按空格：不滚动页面，也不答题
+          f1a.space = true;
+          const n0 = log.length, id = cur.item.id, ev = pressKey(' ');
+          ck1a('space-noscroll', ev.defaultPrevented && !locked && !!cur && cur.item.id === id && log.length === n0, `dp=${ev.defaultPrevented} cur=${cur && cur.item.id}/${id}`);
+        }
         // 挑上一题那一页上正好有还没答的题的时候
         if (!f1a.maskPrev && prevChecked && mode === 'day' && cur && !locked && prevRec && !vPrev.hidden && cur.item.skill !== 'listening' && itemById.has(prevRec.id) &&
           listIds(pageOf(itemById.get(prevRec.id))).some(id => maskWant(prevRec.id).has(id))) await checkMaskPrev();
@@ -4740,7 +4768,13 @@ async function selfTest() {
     {
       const day0 = dayNow();
       ck('custom-open', !eCustom.disabled, $('eCustomA').textContent);
-      click(eCustom); await tick(OUT_MS + 60);
+      click(eCustom);
+      if (!RM) {   // 换屏那 160 毫秒（选范围那一屏还没露出来）：数字键不选、回车不往下走
+        f1a.stepsGap = true;
+        const s0 = JSON.stringify(sel), gap = shown !== 'steps', evs = ['1', '2', 'Enter'].map(k => pressKey(k));
+        await tick(OUT_MS + 60);
+        ck1a('steps-gap-keys', gap && JSON.stringify(sel) === s0 && view === 'steps' && shown === 'steps' && sNo._v === '1' && evs[2].defaultPrevented, `gap=${gap} ${s0} → ${JSON.stringify(sel)} 第 ${sNo._v} 步`);
+      } else { f1a.stepsGap = true; fix1a['steps-gap-keys'] = {ok: true, got: '减少动画时当场换屏，不测'}; await tick(OUT_MS + 60); }
       const ks = scopeKeys();
       ck('step1', shown === 'steps' && sNo._v === '1' && sName._v === '选范围' && !back.hidden && $$('.pick', picks).length === ks.length && picks.classList.contains('two') === (ks.length === 2), `${shown} ${sNo._v} ${$$('.pick', picks).length}`);
       goBoxes.s1 = box(go); backBoxes.s1 = box(back);
@@ -6001,7 +6035,8 @@ async function selfTest() {
     }
     // 这几项没跑到算不过（阶段条的两项、答错重问那一项是自检自己造出来的时刻，2026-12-06 补修改回必过）；
     // 单词页、加练那两项要看课表凑不凑得出那种时刻，没碰到只记下来（fix1a.notRun），不算不过
-    ck1a('fix1a-ran', f1a.hold && f1a.backGap && f1a.maskPrev && f1a.mod && f1a.inRepeat && f1a.maskSame && f1a.phase && f1a.phaseEnd && f1a.maskWrong, JSON.stringify(f1a));
+    ck1a('fix1a-ran', f1a.hold && f1a.backGap && f1a.maskPrev && f1a.mod && f1a.inRepeat && f1a.maskSame && f1a.phase && f1a.phaseEnd && f1a.maskWrong &&
+      f1a.space && f1a.modEnter && f1a.stepsGap && (RM || f1a.homeGap), JSON.stringify(f1a));   // 减少动画时当场换屏，没有那 160 毫秒，主界面那一项不测
     fix1a.notRun = ['maskWord', 'maskDrill'].filter(k => !f1a[k]);
     ck('prev-key-ran', prevKeyDone.none && prevKeyDone.main && prevKeyDone.input && prevKeyDone.readonly && prevKeyDone.readonlyEdit && prevKeyDone.readonlyListen && prevKeyDone.pend && prevKeyDone.listen && prevKeyDone.mapLearn, JSON.stringify(prevKeyDone));
     // 知识点卡在 runGroup 那几组里也查过（加练、自选、专注排在上面 layout 那一项之后，要在这里再看一次）
