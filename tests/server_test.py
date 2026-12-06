@@ -2065,13 +2065,16 @@ def static_tests(check):
         www = base / "www"
         mk = subprocess.run(["node", str(fr / "android" / "make_web.mjs"), "--out", str(www)], capture_output=True)
         copied = sorted(q.relative_to(www).as_posix() for q in (www / "assets").rglob("*") if q.is_file()) if (www / "assets").is_dir() else []
-        check("make_web.mjs：整个 app/assets/ 连子文件夹照原样拷，内容一样；不是字体、图、录音的（.txt）不拷",
-              mk.returncode == 0 and copied == sorted(k for k in assets if not k.endswith(".txt"))
+        said = mk.stdout.decode("utf-8", "replace")
+        check(f"make_web.mjs：整个 app/assets/ 连子文件夹照原样拷，内容一样；不是字体、图、录音的（.txt）不拷；结尾那句录音和素材分开数（{said.strip()[-80:]}）",
+              mk.returncode == 0 and copied == sorted(k for k in assets if not k.endswith(".txt")) and "录音 1 个，素材 5 个。" in said
               and all((www / k).read_bytes() == v for k, v in assets.items() if not k.endswith(".txt")))
         shutil.rmtree(fr / "app" / "assets")
         shutil.rmtree(www)
         mk = subprocess.run(["node", str(fr / "android" / "make_web.mjs"), "--out", str(www)], capture_output=True)
-        check("make_web.mjs：没有 app/assets/ 时照常做出来，也没有 assets 文件夹", mk.returncode == 0 and (www / "index.html").is_file() and not (www / "assets").exists())
+        said = mk.stdout.decode("utf-8", "replace")
+        check("make_web.mjs：没有 app/assets/ 时照常做出来，也没有 assets 文件夹；结尾那句照旧只写录音",
+              mk.returncode == 0 and (www / "index.html").is_file() and not (www / "assets").exists() and "录音 1 个。" in said and "素材" not in said)
     finally:
         if p:
             p.kill()
