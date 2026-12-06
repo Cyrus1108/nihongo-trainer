@@ -4,6 +4,7 @@
 import hashlib
 import json
 import msvcrt
+import re
 import socket
 import subprocess
 import sys
@@ -263,21 +264,56 @@ def hardening(check):
         old = server.CONTENT, server.CONFIG
         server.CONTENT, server.CONFIG = cdir, cfg
         try:
+            def state_err():
+                try:
+                    server.load_state(prog)
+                    return None
+                except server.Unreadable as e:
+                    return str(e)
+            # 第 4 批第 6 条（B-server-8）：这个进程里从没读成功过 config.json：不拿默认设置排课表，交给接口回 503
+            e1 = state_err()
+            check(f"config.json 读不了、这个进程里从没读成功过：load_state 抛「读不了」（接口回 503），说哪一行、改好再刷新（{e1}）",
+                  e1 is not None and "config.json 读不了" in e1 and "第 1 行" in e1 and "改好它再刷新页面" in e1)
+            cfg.write_text("[]", encoding="utf-8")
+            e2 = state_err()
+            check("config.json 不是一组设置：同样说出来", e2 is not None and "不是一组设置" in e2)
+            cfg.write_bytes(b'{"newPerDay": 61, "engine": {"weak": true}}')
             st = server.load_state(prog)
             errs = " ".join(st["errors"])
             check("题库是数组不是对象：记进 errors，别的题库照读", len(st["packs"]) == 1 and st["packs"][0]["pack"] == "b" and "a.json" in errs)
-            check("config.json 读不了：errors 里有一句大白话（哪一行、现在用默认的、摸底关着），设置退回默认",
-                  "config.json 读不了" in errs and "第 1 行" in errs and "摸底" in errs and st["config"]["newPerDay"] == server.DEFAULT_CONFIG["newPerDay"])
-            cfg.write_text("[]", encoding="utf-8")
-            check("config.json 不是一组设置：同样说出来", "不是一组设置" in " ".join(server.load_state(prog)["errors"]))
-            cfg.write_bytes(b'{"newPerDay": 60}')
-            check("config.json 好了：不再提示", "config.json" not in " ".join(server.load_state(prog)["errors"]) and server.load_state(prog)["config"]["newPerDay"] == 60)
+            check("config.json 好了：不再提示，用的是文件里的设置", "config.json" not in errs and st["config"]["newPerDay"] == 61)
+            st["config"]["engine"]["weak"] = False   # 交出去的那一份被改了，不该改到记下的那一份
+            cfg.write_text('{"newPerDay": 5,,}', encoding="utf-8")
+            st2 = server.load_state(prog)
+            msg = [e for e in st2["errors"] if "config.json" in e]
+            check(f"config.json 读成功过、现在又坏了：接着用上次读到的那一份（不是默认的），errors 里说「现在读不了（原因），先用 时分 读到的那一份」（{msg}）",
+                  st2["config"]["newPerDay"] == 61 and st2["config"]["engine"] == {"weak": True} and len(msg) == 1
+                  and re.search(r"config\.json 现在读不了（第 1 行.*），先用 \d\d:\d\d 读到的那一份", msg[0]) is not None)
+            cfg.write_bytes(b'{"newPerDay": 62}')
+            check("config.json 又改好了：不再提示，用新的", "config.json" not in " ".join(server.load_state(prog)["errors"]) and server.load_state(prog)["config"]["newPerDay"] == 62)
         finally:
             server.CONTENT, server.CONFIG = old
         cfg.write_text("{坏的", encoding="utf-8")
-        s = run_server(str(prog), free_port(), env={"NIHONGO_CONFIG": str(cfg)})
+        port = free_port()
+        s = run_server(str(prog), port, env={"NIHONGO_CONFIG": str(cfg)})
+
+        def state_at():
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/state", timeout=15) as r:
+                    return r.status, json.loads(r.read())
+            except urllib.error.HTTPError as e:
+                return e.code, json.loads(e.read())
         try:
             check("config.json 读不了：启动时打印一句", "设置有问题" in s["out"] and "config.json 读不了" in s["out"])
+            c1, j1 = state_at()
+            cfg.write_bytes(b'{"newPerDay": 33}')
+            c2, j2 = state_at()
+            cfg.write_text("{又坏了", encoding="utf-8")
+            c3, j3 = state_at()
+            check(f"走服务：起的时候 config.json 就坏了，/api/state 回 503 和改好再刷新的话；改好以后 200；再坏了 200、接着用 33 那一份并提示（{j1.get('error')}）",
+                  c1 == 503 and "config.json 读不了" in j1["error"] and "改好它再刷新页面" in j1["error"]
+                  and c2 == 200 and j2["config"]["newPerDay"] == 33 and c3 == 200 and j3["config"]["newPerDay"] == 33
+                  and any("先用" in e and "读到的那一份" in e for e in j3["errors"]))
         finally:
             s["p"].kill(); s["p"].wait()
 

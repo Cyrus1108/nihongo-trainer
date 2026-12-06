@@ -7,6 +7,7 @@
 每天第一次用到时把进度记录复制一份到备份文件夹（默认在「文档」下，项目文件夹之外）。
 """
 import argparse
+import copy
 import hashlib
 import http.client
 import json
@@ -276,21 +277,36 @@ def read_problem(e) -> str:
 
 
 def config_problem(e) -> str:
-    """config.json 读不了时给他看的一句话。"""
+    """启动时 config.json 读不了（这个进程里还没读成功过），印在黑窗口里的一句话。页面那边由 /api/state 回 503。"""
     why = read_problem(e)
-    return (f"设置文件 config.json 读不了（{why}），这次全部用默认设置：每天新题 {DEFAULT_CONFIG['newPerDay']} 道，"
-            f"摸底和学习引擎都是关着的。改好 config.json 后刷新页面就会用上；备份放哪、私人录音这几项要重启服务才生效。")
+    return (f"设置文件 config.json 读不了（{why}）。改好之前页面不出课表（不拿默认设置排）；改好后刷新页面就会用上。"
+            f"备份放哪、私人录音这几项这次先用默认的，改好后要重启服务才生效。")
 
 
-def read_config(errors=None) -> dict:
+_CONFIG_GOOD = {}   # 这个进程里每个 config.json 上一次读成功的那一份：{路径: (设置, "时:分")}
+
+
+def read_config(errors=None, need=False) -> dict:
+    """读 config.json，和默认设置合起来。没有这个文件就全用默认的（照旧）。
+    读不了时：这个进程里读成功过，就接着用上次那一份，errors 里说一句；从没读成功过，need 为真（给页面出课表）就抛 ConfigUnreadable
+    （接口回 503，不拿默认设置排课表），need 为假（启动时取备份位置这些）照旧用默认的、errors 里说一句。"""
     config = dict(DEFAULT_CONFIG)
+    key = str(CONFIG)
     if CONFIG.exists():
         try:
             got = read_json(CONFIG)
             if not isinstance(got, dict):
                 raise ValueError("里面不是一组设置")
             config.update(got)
+            _CONFIG_GOOD[key] = (copy.deepcopy(config), time.strftime("%H:%M"))
         except (OSError, ValueError) as e:
+            last = _CONFIG_GOOD.get(key)
+            if last:
+                if errors is not None:
+                    errors.append(f"config.json 现在读不了（{read_problem(e)}），先用 {last[1]} 读到的那一份")
+                return copy.deepcopy(last[0])   # 交出去的是副本：调用的人改了也不动记下的那一份
+            if need:
+                raise ConfigUnreadable(f"config.json 读不了（{read_problem(e)}）。改好它再刷新页面")
             if errors is not None:
                 errors.append(config_problem(e))
     return config
@@ -387,6 +403,10 @@ def append_bytes(path: Path, data: bytes) -> None:
 
 class Unreadable(Exception):
     """记录文件在，但读不了（多半是被别的程序锁住了）。"""
+
+
+class ConfigUnreadable(Unreadable):
+    """config.json 读不了，而且这个进程里从没读成功过：/api/state 同样回 503。"""
 
 
 def read_records(path: Path, clean):
@@ -588,7 +608,7 @@ class Backup:
 
 def load_state(progress: Path, test_mode: bool = False, backup=None, private=None, private_note=None, sync=None) -> dict:
     errors = []
-    config = read_config(errors)
+    config = read_config(errors, need=True)   # 从没读成功过就抛 ConfigUnreadable，接口回 503
     packs = []
     for f in sorted(CONTENT.glob("*.json")):
         try:
