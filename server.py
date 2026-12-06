@@ -2039,7 +2039,7 @@ class Sync:
                 return None
             ec = body_code(raw)
             if ec in ("invalid_credentials", "invalid_grant"):
-                return "邮箱或口令不对"
+                return "邮箱或密码不对"
             if ec == "email_not_confirmed":
                 return "这个邮箱还没确认"
             return self.scrub(f"登录不上：后端回了 {code}" + (f"（{body_msg(raw)}）" if body_msg(raw) else ""))
@@ -2441,7 +2441,7 @@ def make_handler(progress: Path, test_mode: bool = False, backup=None, private=N
                         if not (isinstance(email, str) and 3 <= len(email.strip()) <= 254 and "@" in email and not any(ord(c) < 32 for c in email)):
                             raise ValueError("邮箱不对")
                         if not (isinstance(password, str) and 0 < len(password) <= 1024):
-                            raise ValueError("口令不对")
+                            raise ValueError("密码不对")
                 else:
                     rec = clean_review(body) if what == "review" else clean_flag(body)
             except (ValueError, RecursionError) as e:

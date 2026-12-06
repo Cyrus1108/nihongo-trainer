@@ -563,8 +563,10 @@ def sync_tests(check):
         check("同步：有 sync.json、没登录：on 是真、login 是假，一个请求都不发", st["on"] and not st["login"] and not st["needLogin"] and fake.count() == 0)
         bad = keep(a.login(EMAIL, "wrong-fake-pass"))
         cfg = json.loads((a.data / "sync.json").read_text(encoding="utf-8"))
-        check("同步：口令错：说「邮箱或口令不对」，sync.json 里没有令牌，状态还是没登录",
-              bad["ok"] is False and bad["error"] == "邮箱或口令不对" and "refresh" not in cfg and not bad["sync"]["login"])
+        empty = a.req("POST", "/api/sync/login", {"email": EMAIL, "password": ""})   # 页面的输入框写「密码」：服务回的话也写「密码」
+        check(f"同步：密码错：说「邮箱或密码不对」，sync.json 里没有令牌，状态还是没登录；密码是空的回 400「密码不对」（{empty}）",
+              bad["ok"] is False and bad["error"] == "邮箱或密码不对" and "refresh" not in cfg and not bad["sync"]["login"]
+              and empty == (400, {"error": "记录格式不对：密码不对"}))
         good = keep(a.login(EMAIL, PASSWORD))
         cfg = json.loads((a.data / "sync.json").read_text(encoding="utf-8"))
         check("同步：登录成功：sync.json 存着续期令牌、user、邮箱，不存口令和访问令牌；状态说已登录",
