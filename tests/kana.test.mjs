@@ -146,15 +146,19 @@ test('输入法常用的七种打法照收，平片假名同格且不改动 roma
   assert.equal(Core.checkKana(atHira('ん'), 'ｎ＇'), true);
   assert.equal(Core.checkKana(atHira('ちゃ'), 'ＣＹＡ'), true);
 
-  // 每一格的 romaji 和 main 上的一模一样（内容和先后不变）
-  const mainSrc = execFileSync('git', ['show', 'main:app/core.js'], {cwd: ROOT, encoding: 'utf8'});
-  const m = {exports: {}};
-  new Function('module', 'exports', mainSrc)(m, m.exports);
-  const MainCore = m.exports;
+  // 每一格的 romaji 和改之前（5ed691c）一模一样（内容和先后不变）
+  const BEFORE_ALSO = '5ed691c51b83cc2477fbcc4d108c21e031d3d0f9';
+  const coreAt = rev => {
+    const src = execFileSync('git', ['show', `${rev}:app/core.js`], {cwd: ROOT, encoding: 'utf8'});
+    const m = {exports: {}};
+    new Function('module', 'exports', src)(m, m.exports);
+    return m.exports;
+  };
+  const OldCore = coreAt(BEFORE_ALSO);
   assert.equal(KANA_CELLS.length, 104);
-  assert.equal(KANA_CELLS.length, MainCore.KANA_CELLS.length);
+  assert.equal(KANA_CELLS.length, OldCore.KANA_CELLS.length);
   for (let i = 0; i < KANA_CELLS.length; i++) {
-    assert.equal(KANA_CELLS[i].id, MainCore.KANA_CELLS[i].id, `格序号 ${i}`);
-    assert.deepEqual(KANA_CELLS[i].romaji, MainCore.KANA_CELLS[i].romaji, `格 ${KANA_CELLS[i].hira} 的 romaji`);
+    assert.equal(KANA_CELLS[i].id, OldCore.KANA_CELLS[i].id, `格序号 ${i}`);
+    assert.deepEqual(KANA_CELLS[i].romaji, OldCore.KANA_CELLS[i].romaji, `格 ${KANA_CELLS[i].hira} 的 romaji`);
   }
 });
