@@ -2554,7 +2554,7 @@ def publish_b4_tests(check):
         big.mkdir()
         (big / "index.html").write_text("<!doctype html><title>x</title>", encoding="utf-8")
         (big / "seed-log.json").write_text("[]", encoding="utf-8")
-        for i in range(900):
+        for i in range(1100):
             (big / f"{'长' * 60}-{i:04d}.txt").write_text(str(i), encoding="utf-8")
         n = server.manifest_bytes(server.content_manifest(big)[0])
         reqs = fake.count()
@@ -2608,14 +2608,15 @@ def publish_b4_tests(check):
         slow_for["s"] = 9
         j6 = sy.publish(site, 1)
         check(f"传很小的文件、后端 9 秒还没回：不等了，出错写明哪一步、等了多久（{j6['error']}）",
-              not j6["ok"] and "传文件" in j6["error"] and "e.txt" in j6["error"] and "最多等 6 秒" in j6["error"])
+              not j6["ok"] and "传文件 e.txt" in j6["error"] and "这一步最多等 7 秒" in j6["error"] and re.search(r"等了 [67]\.\d 秒", j6["error"]) is not None)
         wait_until(lambda: sy.inflight is None or not sy.inflight["t"].is_alive(), 15)
         sy.open_url = real_open
         fake.mode, fake.slow = "slow", 7.5
         j7 = sy.publish(site, 1)
         fake.mode = "ok"
         check(f"读发布记录那一步后端一直不回：出错写明是读发布记录、等了多久（{j7['error']}）",
-              not j7["ok"] and "读发布记录" in j7["error"] and "6 秒" in j7["error"])
+              not j7["ok"] and j7["error"].startswith("读发布记录没做成（这一步最多等 6 秒，等了 ")
+              and ("等了 5 秒没有回应" in j7["error"] or "等了 6 秒还没有回应" in j7["error"]))
         wait_until(lambda: sy.inflight is None or not sy.inflight["t"].is_alive(), 15)
     finally:
         if sy is not None and sy.lockfh is not None:
@@ -3003,6 +3004,7 @@ def main():
     folder_lock_tests(check)
     review_dedupe_tests(check)
     slow_mirror_tests(check)
+    publish_b4_tests(check)
 
     bad = [n for n, ok in checks if not ok]
     print(f"\n{len(checks) - len(bad)}/{len(checks)} 通过")

@@ -100,6 +100,11 @@ SYNC_TABLES = (("reviews", "sync_reviews", LOG_NAME), ("flags", "sync_flags", FL
 CONTENT_BUCKET = "content"
 CONTENT_TABLE = "content_releases"
 CONTENT_FILE_MAX = 10 * 1024 * 1024   # 一个文件最多这么大（和建桶时的 file_size_limit 一样）
+# 一行发布记录的清单最多这么多字节：和后端的约束一样，tools/sync/content.sql 的
+# content_releases_manifest_size：octet_length(manifest::text) <= 262144。两边要一起改
+CONTENT_MANIFEST_MAX = 262144
+UPLOAD_WAIT_BASE = 6          # 传一个文件最多等的秒数：6 秒起，每 256KB 多等 1 秒（10MB 的文件 46 秒）
+UPLOAD_WAIT_CHUNK = 256 * 1024
 # 发布的清单里绝不许有的：只限私人使用的素材、作答记录、同步设置和令牌。查到就整次不发
 CONTENT_FORBID = re.compile(r"(^|/)(content-private|paudio|_ab)(/|$)|いろどり|irodori|(^|/)(sync\.json|sync\.json\.tmp|sync\.lock|sync-config\.json|reviews[^/]*\.jsonl|flags[^/]*\.jsonl)$", re.I)
 # 真的发布之前查的四样（代码审查 C1-sync-2）：前三样查仓库（publish_repo_problem，做网页之前），第四样查做出来的页面（page_script_problem，上传之前）
@@ -1016,12 +1021,18 @@ def sync_url_ok(url) -> bool:
     return u.scheme == "https" or (u.scheme == "http" and _local_host(u.hostname))
 
 
-def net_reason(e) -> str:
-    """连不上时系统给的原因，原样说。"""
+def net_reason(e, wait=SYNC_WAIT, took=None) -> str:
+    """连不上时系统给的原因，原样说；took 给了就带上实际等了多久。"""
     r = getattr(e, "reason", None) or e
     if isinstance(r, (socket.timeout, TimeoutError)):
-        return f"等了 {SYNC_WAIT} 秒没有回应"
-    return f"{type(r).__name__}：{r}" if str(r) else type(r).__name__
+        return f"等了 {secs(wait)} 秒没有回应"
+    why = f"{type(r).__name__}：{r}" if str(r) else type(r).__name__
+    return why if took is None else f"{why}，等了 {took:.1f} 秒"
+
+
+def secs(x) -> str:
+    """几秒，给人看的：最多一位小数，整数不带小数点。"""
+    return f"{round(x, 1):g}"
 
 
 def body_msg(raw: bytes) -> str:
@@ -1589,9 +1600,13 @@ class Sync:
         return cur
 
     # ---- 联网 ----
-    def http(self, method, url, headers, body=None, late_cfg=None):
-        """发一个请求，最多等 SYNC_WAIT 秒。返回 (状态码, 正文, 回应头)。连不上、超时抛 SyncError('net')。
-        late_cfg：这是续期请求；不等了而它还在路上时记下来，迟到但成功了的新令牌下一轮照样存下（adopt_late）。"""
+    def http(self, method, url, headers, body=None, late_cfg=None, wait=None):
+        """发一个请求，最多等 wait 秒（不给就是 SYNC_WAIT；连同域名解析再多给 1 秒）。返回 (状态码, 正文, 回应头)。连不上、超时抛 SyncError('net')。
+        late_cfg：这是续期请求；不等了而它还在路上时记下来，迟到但成功了的新令牌下一轮照样存下（adopt_late）。
+        wait：发布内容时传文件按文件大小给（upload_wait），大文件在慢的网上也传得完。"""
+        wait = wait or SYNC_WAIT
+        hard = wait + (SYNC_HARD - SYNC_WAIT)
+        started = time.monotonic()
         u = urlparse(url)
         handlers = [_NoRedirect()]
         if _local_host(u.hostname):
@@ -1622,7 +1637,7 @@ class Sync:
                 if gone.is_set():
                     return
                 try:
-                    with self.open_url(opener, req) as r:
+                    with self.open_url(opener, req, wait) as r:
                         box["r"] = (r.status, r.read(SYNC_READ_MAX), r.headers)
                 except urllib.error.HTTPError as e:
                     try:
@@ -1642,23 +1657,23 @@ class Sync:
             t = threading.Thread(target=go, name="sync-net", daemon=True)
             self.inflight = {"t": t, "since": int(time.time() * 1000), "what": f"{method} {u.path}"}
             t.start()
-        t.join(SYNC_HARD)
+        t.join(hard)
         if t.is_alive():
             gone.set()
             if late_cfg is not None:
                 self.late = {"t": t, "box": box, "url": late_cfg["url"], "old": late_cfg.get("refresh")}
-            raise SyncError("net", f"连不上 {u.netloc}（等了 {SYNC_HARD:g} 秒还没有回应，可能卡在域名解析上；这个请求不等了）")
+            raise SyncError("net", f"连不上 {u.netloc}（等了 {secs(hard)} 秒还没有回应，可能卡在域名解析上；这个请求不等了）")
         e = box.get("e")
         if isinstance(e, (OSError, http.client.HTTPException)):
-            raise SyncError("net", f"连不上 {u.netloc}（{net_reason(e)}）") from None
+            raise SyncError("net", f"连不上 {u.netloc}（{net_reason(e, wait, time.monotonic() - started)}）") from None
         if e is not None:
             raise e
         return box["r"]
 
     @staticmethod
-    def open_url(opener, req):
+    def open_url(opener, req, wait=SYNC_WAIT):
         """真的发请求（测试换成卡住的假函数）。"""
-        return opener.open(req, timeout=SYNC_WAIT)
+        return opener.open(req, timeout=wait)
 
     def auth(self, cfg, grant, body):
         return self.http("POST", f"{cfg['url']}/auth/v1/token?grant_type={grant}",
@@ -1736,15 +1751,15 @@ class Sync:
             raise SyncError("login", f"要重新登录（{why}）")
         raise SyncError("net", f"续期没成功：后端回了 {code}（{why}）")
 
-    def rest(self, cfg, method, path, body=None, prefer=None, ctype=None):
-        """数据接口（发布内容时也用它传文件，ctype 给文件的类型）。回 401 就续期一次再试一次。"""
+    def rest(self, cfg, method, path, body=None, prefer=None, ctype=None, wait=None):
+        """数据接口（发布内容时也用它传文件，ctype 给文件的类型，wait 是最多等几秒）。回 401 就续期一次再试一次。"""
         for attempt in (0, 1):
             headers = {"apikey": cfg["key"], "Authorization": f"Bearer {self.token(cfg, force=attempt == 1)}", "Accept": "application/json"}
             if body is not None:
                 headers["Content-Type"] = ctype or "application/json"
             if prefer:
                 headers["Prefer"] = prefer
-            code, raw, hdrs = self.http(method, cfg["url"] + path, headers, body)
+            code, raw, hdrs = self.http(method, cfg["url"] + path, headers, body, wait=wait)
             if code == 401 and attempt == 0:
                 continue
             return code, raw, hdrs
@@ -1928,6 +1943,18 @@ class Sync:
             out["error"] = f"不发：{e}"
             return out
         out["files"], out["bytes"] = len(manifest), sum(v["size"] for v in manifest.values())
+        size = manifest_bytes(manifest)
+        if size > CONTENT_MANIFEST_MAX:   # 后端会拒收这一行发布记录：在传任何文件之前就停下，不白传
+            out["error"] = f"不发：清单 {size} 字节，超过后端的上限 {CONTENT_MANIFEST_MAX}"
+            return out
+
+        def step(name, limit, fn):
+            """发布的一步：出错时写明是哪一步、最多等几秒、实际等了多久。"""
+            t0 = time.monotonic()
+            try:
+                return fn()
+            except SyncError as e:
+                raise SyncError(e.kind, f"{name}没做成（这一步最多等 {secs(limit)} 秒，等了 {time.monotonic() - t0:.1f} 秒）：{e.msg}") from None
         if not self.grab("发布内容", 3 * SYNC_WAIT):
             out["error"] = "正在同步，等一下再发布"
             return out
@@ -1943,42 +1970,51 @@ class Sync:
             if not cfg.get("refresh"):
                 out["error"] = "没登录：先在页面最底下登录同步"
                 return out
-            # 已经发布过的：所有发布记录里出现过的文件都在桶里了（发布记录是文件都传完才插的）
-            known, latest, after = set(), None, 0
-            for _ in range(SYNC_PAGES_MAX):
-                code, raw, _ = self.rest(cfg, "GET", f"/rest/v1/{CONTENT_TABLE}?select=seq,manifest,min_shell&seq=gt.{after}&order=seq.asc&limit={SYNC_PAGE}")
+            # 只读最新那一行发布记录（原来每次把全部发布记录连清单读回来，越发越多）。它清单里的文件都在桶里了（发布记录是文件都传完才插的）；
+            # 更早的版本传过、最新一版没有的，照传，桶里已经有就回 409 Duplicate，认作已经有了
+            def read_latest():
+                code, raw, _ = self.rest(cfg, "GET", f"/rest/v1/{CONTENT_TABLE}?select=seq,manifest,min_shell&order=seq.desc&limit=1")
                 if not 200 <= code < 300:
-                    raise self.failed(code, raw, "读不到发布记录")
+                    raise self.failed(code, raw, "后端没给")
                 try:
                     page = json.loads(raw.decode("utf-8"))
                     if not isinstance(page, list):
                         raise ValueError
                 except ValueError:
-                    raise SyncError("reject", "读不到发布记录：后端回的不是一列记录") from None
-                if not page:
-                    break
-                for r in page:
-                    files = ((r.get("manifest") or {}).get("files") or {}) if isinstance(r, dict) else {}
-                    known.update(v.get("sha256") for v in files.values() if isinstance(v, dict))
-                    after, latest = r["seq"], r
-            if latest and (latest.get("manifest") or {}).get("files") == manifest and latest.get("min_shell") == min_shell:
+                    raise SyncError("reject", "后端回的不是一列记录") from None
+                return page[0] if page and isinstance(page[0], dict) else None
+            latest = step("读发布记录", SYNC_HARD, read_latest)
+            files = ((latest.get("manifest") or {}).get("files") or {}) if latest else {}
+            known = {v.get("sha256") for v in files.values() if isinstance(v, dict)} if isinstance(files, dict) else set()
+            if latest and files == manifest and latest.get("min_shell") == min_shell:
                 out.update(ok=True, unchanged=True, release={"seq": latest["seq"]})
                 return out
+            name_of = {}
+            for rel, v in sorted(manifest.items()):
+                name_of.setdefault(v["sha256"], rel)
             for sha in sorted(set(v["sha256"] for v in manifest.values())):
                 if sha in known:
                     out["had"] += 1
                     continue
-                code, raw, _ = self.rest(cfg, "POST", f"/storage/v1/object/{CONTENT_BUCKET}/blobs/{sha}", blobs[sha], ctype="application/octet-stream")
-                if 200 <= code < 300:
-                    out["uploaded"] += 1
-                elif code in (400, 409) and re.search(r"Duplicate|already exists", body_msg(raw) + raw[:300].decode("utf-8", "replace"), re.I):
-                    out["had"] += 1   # 上一次发布传了一半：桶里已经有了，按内容存的，一样
-                else:
-                    raise self.failed(code, raw, f"传不上去（{sha[:12]}）")
-            code, raw, _ = self.rest(cfg, "POST", f"/rest/v1/{CONTENT_TABLE}", {"manifest": {"files": manifest}, "min_shell": min_shell},
-                                     prefer="return=representation")
-            if not 200 <= code < 300:
-                raise self.failed(code, raw, "发布记录插不进去")
+                wait = upload_wait(len(blobs[sha]))
+
+                def upload():
+                    code, raw, _ = self.rest(cfg, "POST", f"/storage/v1/object/{CONTENT_BUCKET}/blobs/{sha}", blobs[sha], ctype="application/octet-stream", wait=wait)
+                    if 200 <= code < 300:
+                        out["uploaded"] += 1
+                    elif code in (400, 409) and re.search(r"Duplicate|already exists", body_msg(raw) + raw[:300].decode("utf-8", "replace"), re.I):
+                        out["had"] += 1   # 更早的版本或者上一次发布传了一半：桶里已经有了，按内容存的，一样
+                    else:
+                        raise self.failed(code, raw, f"传不上去（{sha[:12]}）")
+                step(f"传文件 {name_of[sha]}（{len(blobs[sha])} 字节）", wait + (SYNC_HARD - SYNC_WAIT), upload)
+
+            def insert():
+                code, raw, _ = self.rest(cfg, "POST", f"/rest/v1/{CONTENT_TABLE}", {"manifest": {"files": manifest}, "min_shell": min_shell},
+                                         prefer="return=representation")
+                if not 200 <= code < 300:
+                    raise self.failed(code, raw, "后端没收")
+                return raw
+            raw = step("插发布记录", SYNC_HARD, insert)
             try:
                 row = json.loads(raw.decode("utf-8"))[0]
                 out["release"] = {"seq": row["seq"], "published": row.get("published"), "minShell": row.get("min_shell")}
@@ -1992,6 +2028,17 @@ class Sync:
             return out
         finally:
             self.drop()
+
+
+def manifest_bytes(files: dict) -> int:
+    """清单存进后端以后有多少字节，照后端量的办法：manifest 列是 {"files": 清单}，jsonb 转成文字（逗号、冒号后面各一个空格，
+    中日文按 UTF-8 原样、不转义），再数 UTF-8 字节。键的先后 jsonb 会重排，字节数不变。"""
+    return len(json.dumps({"files": files}, ensure_ascii=False, separators=(", ", ": ")).encode("utf-8"))
+
+
+def upload_wait(size: int) -> float:
+    """传一个 size 字节的文件最多等几秒（不算多给的 1 秒）。"""
+    return UPLOAD_WAIT_BASE + size / UPLOAD_WAIT_CHUNK
 
 
 def content_manifest(folder: Path, secrets=()):
