@@ -1945,7 +1945,7 @@ function renderMap() {
       <div class="grid">${pts.map(p => cardHTML(p, stats.get(p.id), true)).join('')}</div></section>`;
   }).join('');
 }
-/* ---------- 学习页：一个知识点是什么、怎么变、容易混，加上题库里它的题 ----------
+/* ---------- 学习页：一个知识点的文法重点、变化规则、容易搞混，加上它的练习题 ----------
    讲解存在题库的 points[].learn（篇幅由内容检查管）；没有 learn 的知识点只有标题和题。
    从地图、结算的卡片，做题时字幕条上的「上一题」，结算右边答错的题进来；返回回到来的地方，做题的进度不丢。 */
 const ansLang = it => (it.oz ? 'zh-Hans' : 'ja');
@@ -2245,7 +2245,7 @@ function renderLearn() {
     out.push(itemsSec(f.list, hide));
   } else {
     const p = pointById.get(t.id), s = stats.get(t.id) || {level: 1};
-    // 讲解写坏了（内容检查会报，但页面不该因此点不动）：当作没有讲解，只出题库里的题
+    // 讲解写坏了（内容检查会报，但页面不该因此点不动）：当作没有讲解，只出练习题
     // 表格的每一格要是非空的字或一组（ruleCell 拿 [...c] 数字，数字会抛错）；see 要是一组 id（不然 filter 抛错）
     const str = x => typeof x === 'string' && x !== '';
     const cell = c => str(c) || (Array.isArray(c) && c.length > 0 && c.every(u => typeof u === 'string' || (Array.isArray(u) && u.length > 0 && u.every(x => typeof x === 'string'))));
@@ -5233,7 +5233,7 @@ async function selfTest() {
     {
       const day0 = dayNow();
       ck('custom-open', !eCustom.disabled, $('eCustomA').textContent);
-      {   // 1b 第 8 条乙：服务认得 drill、不认得 place，专注和摸底都开着：按钮亮着（今天的份做完了，加练进得去）时不写「要先重启服务」
+      {   // 1b 第 8 条乙：服务认得 drill、不认得 place，专注和摸底都开着：按钮亮着（今天的课表做完了，加练进得去）时不写「要先重启服务」
         const hadPlace = accepts.has('place');
         if (focusOn() && Core.placeOn(cfg.engine)) {
           accepts.delete('place'); renderHome();
@@ -5361,9 +5361,9 @@ async function selfTest() {
       await settle();
     }
     // 今天能做多少分钟（2026-11-24）：干净的测试进度上没有复习，15 分钟放得下今天全部 60 道新题，选了也不变小。
-    // 所以在今天的份做完以后按一次「再来一组」（新题目标多 60 道），回主界面选 15 分钟：课表变小、答过的都还在；
+    // 所以在今天的课表做完以后按一次「再来一组」（新题目标多 60 道），回主界面选 15 分钟：课表变小、答过的都还在；
     // 接着把这一份做完，结算是「今天的课表做完了」，主界面写「做完了」、不写「做到一半」、确认键「今天完成」；改回「全部」又是原来那一份。
-    // 放在加练、自选、练这 N 题都测完以后（它们要今天的份是做完的），读文件之前（作答要先存完）
+    // 放在加练、自选、练这 N 题都测完以后（它们要今天的课表是做完的），读文件之前（作答要先存完）
     {
       const btnOf = m => $$('[data-m]', hTimeList).find(b => b.dataset.m === m);
       const planKey = () => dayPlan.phases.map(p => `${p.key}:${p.items.map(i => i.id).join()}`).join('|');
@@ -5393,7 +5393,7 @@ async function selfTest() {
       click(btnOf('0')); await tick(60);
       ck('time-all', dayMin === 0 && planKey() === full && dayPlan.total === fullTotal && dayState() === 'half' && goTxt.textContent === '继续' && !summaryFired &&
         btnOf('0').getAttribute('aria-pressed') === 'true' && tCard.textContent.includes('做到一半'), `${dayMin} ${dayPlan.total}/${fullTotal} ${dayState()}`);
-      // 再选回 15 分钟：又是做完的（后面学习页的「练这 N 题」要今天的份做完才给）
+      // 再选回 15 分钟：又是做完的（后面学习页的「练这 N 题」要今天的课表做完才给）
       click(btnOf('15')); await tick(60);
       ck('time-back', dayMin === 15 && dayState() === 'done' && dayPlan.total === out.time.m15, `${dayMin} ${dayState()}`);
       await settle();
@@ -5439,7 +5439,7 @@ async function selfTest() {
         const want = content.items.filter(i => i.points.includes(pid)).length;
         out.learn[pid] = secs.join();
         ck(`learn-${pid}`, view === 'learn' && filled && learnEl.querySelectorAll('.ex').length === want, `${secs.join()} ${learnEl.querySelectorAll('.ex').length}/${want}`);
-        if (innerWidth >= 1000 && innerHeight >= 800) {   // 电脑上（1280×860）第一屏：标题、是什么、对照表的开头
+        if (innerWidth >= 1000 && innerHeight >= 800) {   // 电脑上（1280×860）第一屏：标题、文法重点、对照表的开头
           const tr = learnEl.querySelector('.rule tbody tr');
           ck(`learn-first-screen-${pid}`, tr && tr.getBoundingClientRect().bottom < innerHeight - 20, tr && Math.round(tr.getBoundingClientRect().bottom));
         }
