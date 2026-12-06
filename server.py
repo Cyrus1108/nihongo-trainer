@@ -70,6 +70,7 @@ MAX_DEPTH = 32               # 收到的 JSON 最多嵌套几层；真的记录�
 REVIEW_MAX = 8192            # 一条作答、一条标记的正文上限
 MERGE_MAX = 2 * 1024 * 1024  # /api/merge 的正文上限
 MERGE_RECS = 20000           # /api/merge 一次最多几条
+MERGE_WHY = 50               # /api/merge 的回应里最多列几条没收的（第几条、为什么）
 BACKUP_FOLDER = "日语训练台备份"
 KEEP_BACKUPS = 14
 MIRROR_RETRY = 60            # 网盘那份没放成时，至少隔这么多秒再试
@@ -83,6 +84,7 @@ SYNC_WAIT = 5            # 页面最多等几秒；每个请求也最多等这�
 SYNC_EVERY = float(os.environ.get("NIHONGO_SYNC_EVERY") or 60)   # 页面来要状态时，离上一轮开始超过这么多秒才先同步（环境变量只给测试用）
 SYNC_SETTLE = 300        # 拉取的游标只挪到「到达时间比服务器现在早这么多秒」的行（登录的人语句超时几秒、管理员两分钟，见约定第 6 节）
 SYNC_PAGE = 1000         # 拉取一页要多少行（Supabase 默认最多给 1000）
+SECRETS_KEEP = 6         # 现在用着的密钥、令牌之外，再记最近见过的几个（印出来的话里遮掉它们）
 SYNC_BATCH = 500         # 推的时候一批最多几行
 SYNC_PAGES_MAX = 2000    # 一轮最多翻几页，防止后端出毛病时一直翻下去
 SYNC_EARLY = 60          # 访问令牌离过期不到这么多秒就先续期
@@ -923,13 +925,16 @@ def merge_reviews(progress: Path, recs, backup=None) -> dict:
 
 def merge_records(progress: Path, name: str, clean, recs, backup=None):
     """merge_reviews 的做法，作答和标记都用（同步拉下来的也走这里）：过 clean、按「时间|题目」去重、按（日期，时间）稳定排好、在锁里一次追加。
-    返回 ({added, dup, bad}, 追加前文件多长, 追加后多长)。后两个给同步用：推的游标原来在末尾，就跟着挪到新的末尾。"""
-    good, bad = [], 0
-    for raw in recs:
+    返回 ({added, dup, bad, rejected}, 追加前文件多长, 追加后多长)。后两个给同步用：推的游标原来在末尾，就跟着挪到新的末尾。
+    rejected：没收的是这一批里的第几条（从 0 数）、为什么，最多 MERGE_WHY 条（bad 照旧是全部的条数）。"""
+    good, bad, rejected = [], 0, []
+    for i, raw in enumerate(recs):
         try:
             good.append(clean(raw))
-        except ValueError:
+        except ValueError as e:
             bad += 1
+            if len(rejected) < MERGE_WHY:
+                rejected.append({"i": i, "why": str(e)})
     progress.mkdir(parents=True, exist_ok=True)
     path = progress / name
     with LOCK:
@@ -949,7 +954,7 @@ def merge_records(progress: Path, name: str, clean, recs, backup=None):
         if add:
             append_bytes(path, b"".join(encode_line(r) for r in add))
         after = path.stat().st_size if path.exists() else 0
-    return {"added": len(add), "dup": dup, "bad": bad}, before, after
+    return {"added": len(add), "dup": dup, "bad": bad, "rejected": rejected}, before, after
 
 
 # ---------- 同步（docs/同步的约定.md） ----------
@@ -1095,7 +1100,11 @@ class Sync:
         self.access, self.access_until = None, 0.0   # 访问令牌只放内存，过期时间按单调时钟算
         self.last_full = None                 # 上一轮推和拉开始的时间（单调时钟）
         self.full_done = None                 # 排着或正在做的那一轮推和拉做完时设上的 Event（启动时那一轮还没做完，页面要状态就等它）
-        self.secrets = set()                  # 出错的原话放进状态之前要遮掉的：口令、令牌、公开密钥
+        # 出错的原话放进状态之前要遮掉的（secrets）：现在的公开密钥、续期令牌、访问令牌、登录时的口令，加上最近见过的 SECRETS_KEEP 个。
+        # 原来只增不减：服务开十来天，每换一次令牌多两个，每印一句话、发布时查密钥都要逐个搜一遍
+        self.pinned = {}                      # 现在用着的：{"key", "refresh", "password"}
+        self.recent = []                      # 最近见过的，老的在前
+        self.lock_err = None                  # 拿不到 sync.lock 的原因：None 是被别的服务拿着，不然是打不开的原话
         self.live = None                      # 续期换来的新令牌没能存进 sync.json 时先留在内存：{"url", "file": 文件里那个旧的, "new"}
         self.file_rt = None                   # 这一轮读进来时文件里的续期令牌
         self.save_err = None                  # 最近一次写 sync.json 失败的原因
@@ -1146,10 +1155,24 @@ class Sync:
         if cfg.get("refresh") is not None and not isinstance(cfg.get("refresh"), str):
             cfg.pop("refresh")
         cfg["url"] = cfg["url"].rstrip("/")
-        self.secrets.add(key)
-        if cfg.get("refresh"):
-            self.secrets.add(cfg["refresh"])
+        self.pinned["key"], self.pinned["refresh"] = key, cfg.get("refresh")
+        self.remember(key, cfg.get("refresh"))
         return cfg, None
+
+    @property
+    def secrets(self) -> frozenset:
+        """要遮掉的：现在用着的几个（不会被挤掉），加最近见过的。只读：要加用 remember()。"""
+        now = [v for v in self.pinned.values() if v] + ([self.access] if self.access else [])
+        return frozenset(now + self.recent)
+
+    def remember(self, *vals):
+        """记下见过的密钥、令牌：最近的排最后，只留 SECRETS_KEEP 个。"""
+        for v in vals:
+            if isinstance(v, str) and v:
+                if v in self.recent:
+                    self.recent.remove(v)
+                self.recent.append(v)
+        del self.recent[:-SECRETS_KEEP]
 
     def save(self, cfg) -> bool:
         """先写临时文件再改名，写到一半断电也不会留下半个文件。Windows 上目标正被别人读时改名会失败，稍等再试几次。
@@ -1366,9 +1389,11 @@ class Sync:
         """同一个进度文件夹上只许一个服务同步：拿进度文件夹里 sync.lock 的独占锁，拿到就一直拿着，进程没了系统自己放掉。"""
         if self.lockfh:
             return True
+        self.lock_err = None
         try:
             fd = os.open(self.progress / "sync.lock", os.O_RDWR | os.O_CREAT, 0o600)
-        except OSError:
+        except OSError as e:   # 打不开（被杀毒软件、网盘占着，或者进度文件夹是只读的）：不是多开了服务，原因分开说
+            self.lock_err = e.strerror or type(e).__name__
             return False
         try:
             if os.name == "nt":
@@ -1388,6 +1413,13 @@ class Sync:
         except OSError:
             pass
         return True
+
+    def not_own(self, what) -> str:
+        """拿不到 sync.lock 时给他看的话：被别的服务拿着，和打不开这个文件，是两回事。"""
+        if self.lock_err:
+            return (f"打不开进度文件夹里的 sync.lock（{self.lock_err}），{what}。可能是杀毒软件或网盘正占着它，或者进度文件夹是只读的；"
+                    "没有多开服务，不用关窗口")
+        return f"另一个服务正在同步这个文件夹（同一份进度上开了两个服务），{what}。关掉多开的那个窗口"
 
     def status(self) -> dict:
         """给页面的样子。没有口令、令牌、公开密钥。"""
@@ -1523,7 +1555,7 @@ class Sync:
         if why:
             return "test", why
         if not self.own():
-            return "other", "另一个服务正在同步这个文件夹（同一份进度上开了两个服务），这个服务不同步。关掉多开的那个窗口"
+            return "other", self.not_own("这个服务不同步")
         self.file_rt = cfg.get("refresh")
         self.adopt_late(cfg)
         live = self.live
@@ -1711,7 +1743,8 @@ class Sync:
             exp = float(exp) if is_num(exp) and 0 < exp < 10 ** 7 else 3600.0
         except Exception:
             raise SyncError("net", "登录接口回的内容读不懂") from None
-        self.secrets.update((at, rt))
+        self.pinned["refresh"] = rt
+        self.remember(at, rt)
         user = (j.get("user") or {}).get("id") if isinstance(j.get("user"), dict) else None
         if isinstance(user, str) and user:
             cfg["user"] = user
@@ -1932,7 +1965,7 @@ class Sync:
         """他在页面上输一次。成功返回 None，不然返回给他看的一句话。口令只在这个函数里用一下，不存、不写日志。"""
         if not self.grab("登录", 3 * SYNC_WAIT):
             return "正在同步，等一下再登录"
-        self.secrets.add(password)
+        self.pinned["password"] = password
         try:
             cfg, err = self.read()   # 拿到锁以后再读：正在做的那一轮可能刚改写过游标
             if err or cfg is None:
@@ -1941,7 +1974,7 @@ class Sync:
             if why:
                 return why
             if not self.own():
-                return "另一个服务正在同步这个文件夹（同一份进度上开了两个服务），在这里登录不了。关掉多开的那个窗口"
+                return self.not_own("在这里登录不了")
             self.file_rt = cfg.get("refresh")
             try:
                 code, raw, _ = self.auth(cfg, "password", {"email": email, "password": password})
@@ -1963,7 +1996,7 @@ class Sync:
                 return "这个邮箱还没确认"
             return self.scrub(f"登录不上：后端回了 {code}" + (f"（{body_msg(raw)}）" if body_msg(raw) else ""))
         finally:
-            self.secrets.discard(password)
+            self.pinned.pop("password", None)
             password = None
             self.drop()
 
@@ -2279,6 +2312,11 @@ def make_handler(progress: Path, test_mode: bool = False, backup=None, private=N
 
         def get(self):
             path = urlparse(self.path).path
+            # 别的网站放一张 <img src="http://127.0.0.1:端口/api/state">，浏览器会带上 Sec-Fetch-Site: cross-site（另一个端口的本机网页是 same-site）。
+            # 读不到回应，但会替他触发一轮同步、一次备份检查、整份题库重读：不答。没有这个头的（Node 的 fetch、phone_merge.mjs）和自己的页面（same-origin）、
+            # 地址栏直接打开（none）照旧
+            if path.startswith("/api/") and (self.headers.get("Sec-Fetch-Site") or "").strip().lower() in ("cross-site", "same-site"):
+                return self.send_json(403, {"error": "来源不对"})
             if path == "/api/state":
                 if backup:
                     with LOCK:
@@ -2416,6 +2454,12 @@ class Server(ThreadingHTTPServer):
     allow_reuse_address = False
     daemon_threads = True
     request_queue_size = 64   # 默认只排 5 个，电脑忙时一起来的请求会被直接拒绝连接
+
+    def handle_error(self, request, client_address):
+        """浏览器中途断开（换题时录音被换掉、刷新页面）不印整段调用栈：同步卡住的说明也印在这个窗口里，会被埋掉。别的错照旧印。"""
+        if isinstance(sys.exc_info()[1], (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)):
+            return
+        super().handle_error(request, client_address)
 
     def server_bind(self):
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):

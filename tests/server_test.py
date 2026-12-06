@@ -5,6 +5,7 @@ import hashlib
 import json
 import msvcrt
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -81,6 +82,11 @@ def free_port():
 
 def now_ms():
     return int(time.time() * 1000)
+
+
+def counts(res):
+    """并记录的回应里那三个数（rejected 另外查）。"""
+    return {k: res.get(k) for k in ("added", "dup", "bad")}
 
 
 def hardening(check):
@@ -210,10 +216,15 @@ def hardening(check):
             after = log.read_bytes()
             added = [json.loads(x) for x in after[len(before):].split(b"\n") if x]
             check("合并接口：按 int(t)|item 和文件里的、这一批前面的去重，不合格的不收，比最后一条早的照写（这一批按日期、时间排好再写）",
-                  code == 200 and res == {"added": 3, "dup": 2, "bad": 1} and after.startswith(before) and [r["item"] for r in added] == ["early", "m-1", "m-2"]
+                  code == 200 and counts(res) == {"added": 3, "dup": 2, "bad": 1} and after.startswith(before) and [r["item"] for r in added] == ["early", "m-1", "m-2"]
                   and added[2]["t"] == 1794480000000)
+            check(f"合并接口：回应里写明没收的是第几条、为什么（{res.get('rejected')}）",
+                  [x["i"] for x in res.get("rejected", [])] == [3] and "d" in res["rejected"][0]["why"])
             again = json.loads(post("/api/merge", {"recs": recs})[1])
-            check("同一批再并一次：一条都不加", again == {"added": 0, "dup": 5, "bad": 1} and log.read_bytes() == after)
+            check("同一批再并一次：一条都不加", counts(again) == {"added": 0, "dup": 5, "bad": 1} and log.read_bytes() == after)
+            many = json.loads(post("/api/merge", {"recs": [{**good, "d": "x", "item": f"bad-{i}"} for i in range(60)] + [{**good, "item": "m-after-bad"}]})[1])
+            check(f"合并接口：没收的有 60 条：bad 是 60，回应里只列前 {server.MERGE_WHY} 条的下标和原因，好的那条照收",
+                  many["bad"] == 60 and many["added"] == 1 and [x["i"] for x in many["rejected"]] == list(range(server.MERGE_WHY)))
             check("合并接口：正文不对回 400", post("/api/merge", {"recs": "x"})[0] == 400 and post("/api/merge", [good])[0] == 400
                   and post("/api/merge", None, raw=b"[" * 5000 + b"]" * 5000)[0] == 400 and post("/api/merge", {"recs": [good] * (server.MERGE_RECS + 1)})[0] == 400)
             # 一批里今天的排在昨天前面：按（日期，时间）稳定排好再追加，文件里原有的一字不动
@@ -225,7 +236,7 @@ def hardening(check):
             after2 = log.read_bytes()
             got = [json.loads(x) for x in after2[len(before2):].split(b"\n") if x]
             check("合并接口：一批按（日期，时间）稳定排序后追加（今天的不会排在昨天前面），同一刻的保持原来的先后，去重照旧，文件里原有的不动",
-                  res2 == {"added": 5, "dup": 1, "bad": 0} and after2.startswith(before2)
+                  counts(res2) == {"added": 5, "dup": 1, "bad": 0} and after2.startswith(before2)
                   and [r["item"] for r in got] == ["s-yest-1", "s-yest-1b", "s-yest-2", "s-today-0", "s-today-1"])
             # 排好的这一批在页面的整理里不会有「晚到的」：昨天的在今天的前面
             seq = [(r["d"], r["t"]) for r in got]
@@ -328,6 +339,7 @@ def hardening(check):
             (dest / name).write_bytes(b'{"x":0}\n{"x":0}\n')
         bk = server.Backup(prog, dest, mirror)
         bk.ensure("2026-11-14")
+        bk.wait_mirror()   # 等它在后台把网盘那份放完：下面另起一个 Backup，两个线程同时往同一个 .tmp 写会互相打架（服务里只有一个 Backup，不会这样）
         check("备份文件夹里名字不对、日期是假的、日期在今天以后的文件：不当成备份，不比、不删", bk.status["error"] is None
               and (dest / "reviews-2026-11-14.jsonl").read_bytes() == b'{"a":1}\n' and all((dest / n).exists() for n in odd)
               and [f.name for f in bk.snapshots()] == ["reviews-2026-11-14.jsonl"])
@@ -337,7 +349,7 @@ def hardening(check):
         again = server.Backup(prog, dest, mirror)
         again.ensure("2026-11-14")
         again.wait_mirror()   # 第 4 批第 8 条起网盘那份在后台线程里放
-        check("网盘里同名的那份一样长、内容不同：换成本机的", (mirror / "reviews-2026-11-14.jsonl").read_bytes() == b'{"a":1}\n' and again.status["mirrorError"] is None)
+        check(f"网盘里同名的那份一样长、内容不同：换成本机的（{again.status['mirrorError']}）", (mirror / "reviews-2026-11-14.jsonl").read_bytes() == b'{"a":1}\n' and again.status["mirrorError"] is None)
 
 
 def _raises(fn):
@@ -982,7 +994,7 @@ def sync_tests(check):
             (tp / "sync.json").write_text(json.dumps({"url": fake.url, "key": fake.key}), encoding="utf-8")
             sy = server.Sync(tp)
             sy.say = lambda msg: None
-            sy.secrets.add("rt-secret-in-error-123")
+            sy.remember("rt-secret-in-error-123")
             ran = []
 
             def boom(full):
@@ -2753,6 +2765,144 @@ def deep_pull_tests(check):
         tmp.cleanup()
 
 
+def nits_b4_tests(check):
+    """第 4 批第 14 条的几个小毛病：B-server-12（GET /api/* 不答 cross-site）、B-server-13（浏览器中途断开不印调用栈）、
+    C1-sync-9（要遮的密钥只留现在的和最近几个）、C1-sync-11（sync.lock 打不开和别的服务拿着分开说）。B-server-15 在 hardening 里。"""
+    import contextlib
+    import io
+    import os
+    import socket as _socket
+    import struct
+    from http.server import BaseHTTPRequestHandler
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from fake_supabase import FakeSupabase
+
+    # ---- B-server-12 ----
+    with tempfile.TemporaryDirectory() as td:
+        s = Svc(td)
+        try:
+            def get(path, site):
+                h = {} if site is None else {"Sec-Fetch-Site": site}
+                try:
+                    with urllib.request.urlopen(urllib.request.Request(s.base + path, headers=h), timeout=20) as r:
+                        return r.status
+                except urllib.error.HTTPError as e:
+                    return e.code
+            got = {site: get("/api/state", site) for site in (None, "same-origin", "none", "same-site", "cross-site", "Cross-Site")}
+            got_static = get("/", "cross-site")
+            got_sync = get("/api/sync", "cross-site")
+            check(f"GET /api/* 带 Sec-Fetch-Site: cross-site（还有另一个端口的本机网页 same-site）回 403；没有这个头、same-origin、none 照旧 200；"
+                  f"不是 /api/ 的照旧（{got}，/ 是 {got_static}，/api/sync 是 {got_sync}）",
+                  got == {None: 200, "same-origin": 200, "none": 200, "same-site": 403, "cross-site": 403, "Cross-Site": 403}
+                  and got_static == 200 and got_sync == 403)
+            post_ok = s.req("POST", "/api/review", {"t": now_ms(), "d": time.strftime("%Y-%m-%d"), "item": "after-403", "ok": True})[0]
+            check("GET 回 403 以后，页面自己存作答照常", post_ok == 200)
+
+            # ---- B-server-13：真的中途断开（发完请求马上掐断连接，不读回应） ----
+            for _ in range(40):
+                c = _socket.create_connection(("127.0.0.1", s.port), timeout=5)
+                c.setsockopt(_socket.SOL_SOCKET, _socket.SO_LINGER, struct.pack("ii", 1, 0))   # 关的时候发 RST，不是正常的 FIN
+                c.sendall(f"GET /app.js HTTP/1.1\r\nHost: 127.0.0.1:{s.port}\r\n\r\n".encode())
+                c.close()
+            time.sleep(1.0)
+            alive = get("/api/sync", None)
+        finally:
+            out = s.stop()
+    check(f"浏览器中途断开 40 次：黑窗口里没有「Exception occurred」和调用栈，服务照常答（{alive}）",
+          "Traceback" not in out and "Exception occurred" not in out and alive == 200)
+
+    srv = server.Server(("127.0.0.1", 0), BaseHTTPRequestHandler, bind_and_activate=False)
+    printed = {}
+    try:
+        for exc in (ConnectionAbortedError, ConnectionResetError, BrokenPipeError, ValueError, OSError):
+            buf = io.StringIO()
+            try:
+                raise exc("测试")
+            except Exception:
+                with contextlib.redirect_stderr(buf):
+                    srv.handle_error(None, ("127.0.0.1", 1))
+            printed[exc.__name__] = "Traceback" in buf.getvalue()
+    finally:
+        srv.server_close()
+    check(f"连接被掐断的三种错不印，别的错照旧印整段调用栈（{printed}）",
+          printed == {"ConnectionAbortedError": False, "ConnectionResetError": False, "BrokenPipeError": False, "ValueError": True, "OSError": True})
+
+    # ---- C1-sync-9 ----
+    EMAIL, PASSWORD = "secrets.keep@example.com", "fake-PASS-secrets-1"
+    fake = FakeSupabase()
+    uid = fake.add_user(EMAIL, PASSWORD)
+    tmp = tempfile.TemporaryDirectory()
+    sy = None
+    try:
+        prog = Path(tmp.name)
+        (prog / "sync.json").write_text(json.dumps({"url": fake.url, "key": fake.key}), encoding="utf-8")
+        sy = server.Sync(prog)
+        sy.say = lambda msg: None
+        err = sy.login(EMAIL, PASSWORD)
+        first_rt = sy.pinned.get("refresh")
+        sizes = []
+        for i in range(12):
+            fake.expire_access()
+            with sy.lock:
+                sy.run(True)
+            sizes.append(len(sy.secrets))
+        cfg_now = json.loads((prog / "sync.json").read_text(encoding="utf-8"))
+        cur = {fake.key, cfg_now.get("refresh"), sy.access}
+        check(f"续期十二次以后，要遮的只有现在的公开密钥、续期令牌、访问令牌和最近 {server.SECRETS_KEEP} 个（每轮的个数：{sizes}），"
+              f"口令登录完就不在里面了，最早的续期令牌已经不在",
+              err is None and max(sizes) <= 3 + server.SECRETS_KEEP and cur <= sy.secrets and PASSWORD not in sy.secrets
+              and first_rt not in sy.secrets and sy.status()["error"] is None)
+        sy.pinned["refresh"] = "rt-pinned-current-0001"
+        sy.remember(*[f"old-token-{i:04d}" for i in range(20)])
+        msg = sy.scrub("rt-pinned-current-0001 old-token-0019 old-token-0000")
+        check(f"现在用着的续期令牌不会被最近见过的挤掉；最近的照样遮（{msg}）",
+              "rt-pinned-current-0001" in sy.secrets and msg.startswith("… … ") and "old-token-0000" in msg)
+
+        # ---- C1-sync-11：sync.lock 是个文件夹（打不开），不是被别的服务拿着 ----
+        with tempfile.TemporaryDirectory() as t2:
+            p2 = Path(t2)
+            (p2 / "sync.json").write_text(json.dumps({"url": fake.url, "key": fake.key}), encoding="utf-8")
+            (p2 / "sync.lock").mkdir()
+            sy2 = server.Sync(p2)
+            sy2.say = lambda msg: None
+            why_open = sy2.login(EMAIL, PASSWORD)
+            check(f"打不开 sync.lock（这里它是个文件夹）：说「打不开 sync.lock」，不说「另一个服务正在同步」（{why_open}）",
+                  why_open is not None and "打不开进度文件夹里的 sync.lock" in why_open and "另一个服务" not in why_open)
+        with tempfile.TemporaryDirectory() as t3:
+            p3 = Path(t3)
+            (p3 / "sync.json").write_text(json.dumps({"url": fake.url, "key": fake.key}), encoding="utf-8")
+            holder = server.Sync(p3)
+            took = holder.own()
+            sy3 = server.Sync(p3)
+            sy3.say = lambda msg: None
+            why_busy = sy3.login(EMAIL, PASSWORD)
+            if holder.lockfh is not None:
+                os.close(holder.lockfh)
+            check(f"别的服务拿着 sync.lock：照旧说「另一个服务正在同步这个文件夹」（{why_busy}）",
+                  took and why_busy is not None and "另一个服务正在同步这个文件夹" in why_busy)
+    finally:
+        if sy is not None and sy.lockfh is not None:
+            os.close(sy.lockfh)
+        fake.stop()
+        tmp.cleanup()
+
+
+def make_web_private_tests(check):
+    """第 4 批第 14 条 C1-sync-10：content/ 里文件名带 private 的题库，make_web 停下报错，不并进去。
+    在临时文件夹里搭一份最小的项目（make_web.mjs 照项目根目录找文件），不往工作树的 content/ 里放东西。"""
+    with tempfile.TemporaryDirectory() as td:
+        r = Path(td) / "proj"
+        for rel in ("android/make_web.mjs", "android/web/android.js", "app/index.html", "app/app.js", "app/style.css", "app/core.js", "config.json",
+                    "content/class-grammar.json"):
+            (r / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / rel, r / rel)
+        shutil.copyfile(ROOT / "content/class-grammar.json", r / "content/private-test.json")
+        p = subprocess.run(["node", str(r / "android/make_web.mjs"), "--out", str(Path(td) / "out")], capture_output=True, timeout=120)
+        err = p.stderr.decode("utf-8", "replace")
+        check(f"make_web：content/ 里有 private-test.json：停下报错，退出码不是 0，什么都没写（{err.strip()[:120]}，退出码 {p.returncode}）",
+              p.returncode != 0 and "只限私人使用" in err and "private-test.json" in err and "at " not in err and not (Path(td) / "out").exists())
+
+
 def plan_of(root, state, use_full=False):
     """用页面同一套核心函数算今天的课表：Core.tidyLog 整理记录，按「给今天挑题的那一份」（或全部）排 buildPlan。"""
     sf = root / f"state-{time.time_ns()}.json"
@@ -3135,6 +3285,8 @@ def main():
     publish_b4_tests(check)
     file_rt_tests(check)
     deep_pull_tests(check)
+    nits_b4_tests(check)
+    make_web_private_tests(check)
 
     bad = [n for n, ok in checks if not ok]
     print(f"\n{len(checks) - len(bad)}/{len(checks)} 通过")

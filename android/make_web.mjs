@@ -74,6 +74,10 @@ ${inline(app)}
 `;
 
 /* ---------- 题库、配置、录音登记 ---------- */
+// 只限私人使用的题库放 content-private/。放回了 content/（11-14 以前叫 content/private-*.json）就会被并进 state.json，
+// 发布时按路径查的那道闸看不出来：文件名带 private 的一律停下
+const privatePacks = readdirSync(path.join(root, 'content')).filter(f => f.endsWith('.json') && /private/i.test(f));
+if (privatePacks.length) fail(`content/ 里有只限私人使用的题库，不做：${privatePacks.join('、')}。挪回 content-private/ 再做`);
 const packs = readdirSync(path.join(root, 'content')).filter(f => f.endsWith('.json')).sort().map(f => {
   const p = JSON.parse(read('content/' + f)); if (!p.pack) p.pack = f.replace(/\.json$/, ''); return p;
 });
