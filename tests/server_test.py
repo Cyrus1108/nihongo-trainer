@@ -2438,6 +2438,78 @@ def backup_b4_tests(check):
         tmp.cleanup()
 
 
+def mirror_fsync_tests(check):
+    """第 4 批补修第一条：网盘那份（Google Drive 桌面版挂出来的盘可能不支持 fsync）的 fsync 抛 OSError 时照样改名、不算失败；
+    本机那份 fsync 抛错照旧算失败。一律用临时文件夹，fsync 在测试进程里换成会抛错的假函数，不碰真的 G 盘。"""
+    import os
+    tmp = tempfile.TemporaryDirectory()
+    base = Path(tmp.name)
+    real_fsync = os.fsync
+    calls = []
+
+    def mirror_fails(fd):   # 网盘那份在名叫「网盘备份」的后台线程里复制：只在那条线程里抛
+        if threading.current_thread().name == "网盘备份":
+            calls.append("mirror")
+            raise OSError(22, "Invalid argument")
+        calls.append("local")
+        return real_fsync(fd)
+
+    def always_fails(fd):
+        calls.append("fail")
+        raise OSError(22, "Invalid argument")
+    try:
+        prog, dest, drive = base / "p1", base / "b1", base / "drive1"
+        prog.mkdir(); drive.mkdir()
+        mirror = drive / "m"
+        log = prog / "reviews.jsonl"
+        log.write_bytes(b'{"a":1}\n{"a":2}\n')
+        os.fsync = mirror_fails
+        try:
+            bk = server.Backup(prog, dest, mirror)
+            bk.ensure("2026-11-14")
+            done = bk.wait_mirror()   # 线程做完再把 fsync 换回来
+        finally:
+            os.fsync = real_fsync
+        target = mirror / "reviews-2026-11-14.jsonl"
+        check(f"网盘那份的 fsync 抛 OSError：照样改名成正式的那份，内容和本机备份一样，不算失败（mirrorError 是 {bk.status['mirrorError']!r}，fsync 调用 {calls}）",
+              done and calls.count("mirror") == 1 and "local" in calls and target.is_file() and target.read_bytes() == log.read_bytes()
+              and (dest / "reviews-2026-11-14.jsonl").read_bytes() == log.read_bytes() and bk.status["mirrorError"] is None
+              and bk.status["mirrorLast"] == "2026-11-14" and bk.status["error"] is None and not list(mirror.glob("*.tmp")))
+        calls.clear()
+        os.fsync = always_fails
+        try:
+            try:
+                server.mirror_copy(log, base / "direct.tmp")
+                direct = None
+            except OSError as e:
+                direct = e
+        finally:
+            os.fsync = real_fsync
+        check(f"mirror_copy 本身：fsync 抛错时不抛出，文件照样写全（{direct!r}）",
+              direct is None and calls == ["fail"] and (base / "direct.tmp").read_bytes() == log.read_bytes())
+
+        # 本机那份的 fsync 抛错：照旧算失败（不改名、当天隔一段再试），网盘那份也不放
+        prog, dest, drive = base / "p2", base / "b2", base / "drive2"
+        prog.mkdir(); drive.mkdir()
+        mirror = drive / "m"
+        (prog / "reviews.jsonl").write_bytes(b'{"a":1}\n')
+        calls.clear()
+        os.fsync = always_fails
+        try:
+            bk = server.Backup(prog, dest, mirror)
+            bk.ensure("2026-11-14")
+            bk.wait_mirror()
+        finally:
+            os.fsync = real_fsync
+        err = bk.status["error"] or ""
+        check(f"本机那份的 fsync 抛 OSError：照旧算失败，没有今天的备份，当天隔一段再试，网盘那份不放（{err}）",
+              err.startswith("进度备份失败") and calls == ["fail"] and not (dest / "reviews-2026-11-14.jsonl").exists()
+              and bk.day is None and bk.retry_at > 0 and not mirror.exists())
+    finally:
+        os.fsync = real_fsync
+        tmp.cleanup()
+
+
 def clip_index_tests(check):
     """第 4 批第 5 条（B-server-7）：听力录音的登记表读不了、解析不了时，errors 里说一句（哪个文件、什么错），录音照旧当没有。"""
     real_dir = server.CLIP_DIR
@@ -3387,6 +3459,7 @@ def main():
     frame_tests(check)
     future_read_tests(check)
     backup_b4_tests(check)
+    mirror_fsync_tests(check)
     clip_index_tests(check)
     folder_lock_tests(check)
     review_dedupe_tests(check)

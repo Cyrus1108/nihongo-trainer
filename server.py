@@ -515,17 +515,24 @@ def file_hash(path: Path) -> str:
     return h.hexdigest()
 
 
-def copy_synced(src: Path, dst: Path) -> None:
-    """复制一份并刷到盘上（flush 加 fsync）。改名之前要这样：没刷盘就改名，断电后可能留下长度对、内容是零的文件。"""
+def copy_synced(src: Path, dst: Path, must_sync: bool = True) -> None:
+    """复制一份并刷到盘上（flush 加 fsync）。改名之前要这样：没刷盘就改名，断电后可能留下长度对、内容是零的文件。
+    must_sync 为假（网盘那份）：只有 fsync 抛的 OSError 不算失败，写入和 flush 出错照旧抛。"""
     with src.open("rb") as a, dst.open("wb") as b:
         shutil.copyfileobj(a, b, 1 << 20)
         b.flush()
-        os.fsync(b.fileno())
+        try:
+            os.fsync(b.fileno())
+        except OSError:
+            if must_sync:
+                raise
 
 
 def mirror_copy(src: Path, dst: Path) -> None:
-    """往网盘文件夹放一份（后台线程里跑；网盘卡住时会很久）。单独一个函数，测试拿慢的换掉它。"""
-    copy_synced(src, dst)
+    """往网盘文件夹放一份（后台线程里跑；网盘卡住时会很久）。单独一个函数，测试拿慢的换掉它。
+    网盘的盘（Google Drive 桌面版挂出来的 G 盘）可能不支持 fsync：抛错时照样改名，不然网盘那份从此更新不了。
+    它只是第二份，本机那份照旧刷不到盘就算失败"""
+    copy_synced(src, dst, must_sync=False)
 
 
 def continues(src: Path, old: Path) -> bool:
