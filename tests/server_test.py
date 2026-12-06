@@ -845,12 +845,15 @@ def sync_tests(check):
         keep(t1.login(EMAIL, PASSWORD))
         t1.answer("two-from-1")
         st1 = keep(t1.now())
-        r_two = subprocess.run([sys.executable, str(ROOT / "server.py"), "--port", str(free_port()), "--data", str(t1.data), "--no-open"],
-                               capture_output=True, timeout=60, env={**__import__("os").environ, "PYTHONIOENCODING": "utf-8"})
+        far = free_port()
+        while far <= t1.port <= far + 9:   # 补修第五条起，开着的那个在它问的十个端口里就会被找到、退出码 0：这里要的是找不到的那一种
+            far = free_port()
+        r_two = subprocess.run([sys.executable, str(ROOT / "server.py"), "--port", str(far), "--data", str(t1.data), "--no-open"],
+                               capture_output=True, timeout=120, env={**__import__("os").environ, "PYTHONIOENCODING": "utf-8"})
         out_two = r_two.stdout.decode("utf-8", "replace")
         shown.append(out_two)
         check(f"同步（复核 3，第 4 批第 7 条改）：同一个 --data、别的端口上起第二个服务：它不启动（退出码 {r_two.returncode}），说这个文件夹已经有一个服务开着；第一个照常同步",
-              r_two.returncode not in (0, None) and "这个进度文件夹已经有一个服务开着（可能在别的端口），先关掉它" in out_two and "训练台地址" not in out_two
+              r_two.returncode == 3 and "这个进度文件夹已经有一个服务开着，但没找到它在哪个端口" in out_two and "训练台地址" not in out_two
               and st1["error"] is None and any(r["rec"]["item"] == "two-from-1" for r in fake.visible("sync_reviews", uid)))
         shown.append(t1.stop())   # 先起的被杀（进程没了，锁跟着没了）
         t2 = Svc(t1.data)          # 马上在同一个文件夹上再起：起得来
@@ -2591,12 +2594,15 @@ def folder_lock_tests(check):
         data.mkdir()
         a = Svc(data)
         bk = base / "b-backup"
-        r = subprocess.run([sys.executable, str(ROOT / "server.py"), "--port", str(free_port()), "--data", str(data), "--no-open", "--backup", str(bk)],
-                           capture_output=True, timeout=60, env=env)
+        far = free_port()
+        while far <= a.port <= far + 9:   # 开着的那个不在新起的这个会去问的十个端口里（在的话会找到它、退出码 0，见 folder_lock_scan_tests）
+            far = free_port()
+        r = subprocess.run([sys.executable, str(ROOT / "server.py"), "--port", str(far), "--data", str(data), "--no-open", "--backup", str(bk)],
+                           capture_output=True, timeout=120, env=env)
         out = r.stdout.decode("utf-8", "replace")
-        check(f"同一个进度文件夹、别的端口上再起一个：不启动，退出码不是 0（{r.returncode}），说「这个进度文件夹已经有一个服务开着（可能在别的端口），先关掉它」；"
-              f"它在拿锁之前什么都没做（没建备份文件夹、没开始服务）",
-              r.returncode != 0 and "这个进度文件夹已经有一个服务开着（可能在别的端口），先关掉它" in out and "训练台地址" not in out
+        check(f"同一个进度文件夹、别的端口上再起一个（开着的那个不在它问的端口里）：不启动，退出码 3（{r.returncode}），"
+              f"说「已经有一个服务开着，但没找到它在哪个端口」；它在拿锁之前什么都没做（没建备份文件夹、没开始服务）",
+              r.returncode == 3 and "这个进度文件夹已经有一个服务开着，但没找到它在哪个端口" in out and "训练台地址" not in out
               and not bk.exists() and a.req("GET", "/api/whoami")[0] == 200)
         a.answer("lock-1")
         a.stop()
@@ -2615,6 +2621,76 @@ def folder_lock_tests(check):
     finally:
         if a:
             a.stop()
+        tmp.cleanup()
+
+
+def free_pair():
+    """两个挨着、现在都没人听的端口里的头一个 P（P 和 P+1 都空着），P 到 P+9 里没有 8765、8791 和主测试服务的端口。"""
+    while True:
+        p = free_port()
+        if p + 9 > 65535 or any(p <= x <= p + 9 for x in (8765, 8791, PORT)):
+            continue
+        s = socket.socket()
+        try:
+            s.bind(("127.0.0.1", p + 1))
+        except OSError:
+            continue
+        finally:
+            s.close()
+        return p
+
+
+def folder_lock_scan_tests(check):
+    """第 4 批补修第五条：同一个进度文件夹已经有服务开着、但不在这次起的端口上（比如 8765 当时被别的程序占着，它落在 8766），
+    新起的这个拿不到 server.lock：挨个问 --port 起的十个端口的 /api/whoami，找到同一个进度文件夹的就说出来、打开那一页、退出码 0；
+    找不到照旧退出码 3，说「已经有一个服务开着，但没找到它在哪个端口」。一律 --no-open，不起浏览器。"""
+    import os
+    tmp = tempfile.TemporaryDirectory()
+    base = Path(tmp.name)
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    running, lock_fd = [], None
+
+    def run_at(port, data, bk):
+        t0 = time.time()
+        r = subprocess.run([sys.executable, str(ROOT / "server.py"), "--port", str(port), "--data", str(data), "--no-open", "--backup", str(bk)],
+                           capture_output=True, timeout=120, env=env)
+        return r.returncode, r.stdout.decode("utf-8", "replace"), time.time() - t0
+    try:
+        data = base / "data"
+        data.mkdir()
+        p = free_pair()
+        a = run_server(str(data), p + 1)   # 开着的那个在 P+1
+        running.append(a)
+        bk = base / "bk1"
+        code, out, took = run_at(p, data, bk)
+        check(f"同一个进度文件夹的服务开在 {p + 1}，新起的从 {p} 起：拿不到锁以后问到它，说「训练台已经开着」和它的地址，退出码 0（{code}，用了 {took:.1f} 秒）；"
+              f"自己没开始服务、没建备份文件夹",
+              f"127.0.0.1:{p + 1}/" in a["out"] and code == 0 and f"训练台已经开着  http://127.0.0.1:{p + 1}/" in out
+              and "训练台地址" not in out and "不启动" not in out and "注意" not in out and not bk.exists())
+        a["p"].kill(); a["p"].wait()
+        running.remove(a)
+
+        # server.lock 由测试进程自己拿着（不是服务，哪个端口上都问不到它）；旁边 P+1 上开着的是别的进度文件夹的服务，不能认它
+        lock_fd = os.open(data / "server.lock", os.O_RDWR | os.O_CREAT)
+        os.lseek(lock_fd, 0, os.SEEK_SET)
+        msvcrt.locking(lock_fd, msvcrt.LK_NBLCK, 1)
+        other = base / "other"
+        other.mkdir()
+        b = run_server(str(other), p + 1)
+        running.append(b)
+        bk2 = base / "bk2"
+        code, out, took = run_at(p, data, bk2)
+        check(f"拿不到锁、{p} 到 {p + 9} 上没有同一个进度文件夹的服务（{p + 1} 上是别的文件夹的）：不打开别人的那一页，退出码 3（{code}，用了 {took:.1f} 秒），"
+              f"说「已经有一个服务开着，但没找到它在哪个端口」和问过哪些端口",
+              f"127.0.0.1:{p + 1}/" in b["out"] and code == 3 and "这个进度文件夹已经有一个服务开着，但没找到它在哪个端口" in out
+              and f"{p} 到 {p + 9}" in out and "训练台已经开着" not in out and "训练台地址" not in out and not bk2.exists())
+    finally:
+        if lock_fd is not None:
+            os.lseek(lock_fd, 0, os.SEEK_SET)
+            msvcrt.locking(lock_fd, msvcrt.LK_UNLCK, 1)
+            os.close(lock_fd)
+        for s in running:
+            s["p"].kill(); s["p"].wait()
         tmp.cleanup()
 
 
@@ -3498,6 +3574,7 @@ def main():
     config_gone_tests(check)
     clip_index_tests(check)
     folder_lock_tests(check)
+    folder_lock_scan_tests(check)
     review_dedupe_tests(check)
     slow_mirror_tests(check)
     publish_b4_tests(check)
