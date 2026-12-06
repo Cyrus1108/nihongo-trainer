@@ -3222,6 +3222,20 @@ async function selfTest() {
   };
   const prevKeyDone = {none: false, main: false, input: false, readonly: false, readonlyEdit: false, readonlyListen: false, pend: false, listen: false, mapLearn: false};
   const settle = async () => { for (let i = 0; i < 100 && (pending.length || flushing); i++) await tick(50); };
+  // 收尾查「都存上了没有」之前：等存作答的队列真的排空。页面里的时钟是快进的虚拟时间，不能拿它数「等了多久」，
+  // 所以真实时间取服务回应的 Date 头（只到秒）。等的是存作答的请求本身（flushP），定时器只是每隔一会儿再看一眼；
+  // 最多等 10 秒真实时间。队列停了却还有没存上的（服务拒收、断开、超时），不等，照实报出来
+  const realNow = async () => { try { const r = await fetch('/api/sync', {cache: 'no-store'}); return Date.parse(r.headers.get('Date')) || 0; } catch (e) { return 0; } };
+  const drainSaves = async () => {
+    const t0 = await realNow(), v0 = performance.now();
+    let t = t0, rounds = 0;
+    while (pending.length && flushP && (!t0 || t - t0 <= 10000) && rounds < 400) {
+      await Promise.race([flushP, tick(250)]); rounds++;
+      if (pending.length && flushP) t = await realNow();
+    }
+    t = await realNow();
+    return {left: pending.length, flushing: !!flushP, failed: saveFailMsg, waitedRealS: t0 && t ? Math.round((t - t0) / 1000) : -1, waitedVirtMs: Math.round(performance.now() - v0), rounds};
+  };
   // 2026-12-06 代码审查第 1 批的几项：按住数字键、从学习页回来补跳后的阶段条、做到一半偷看学习页。结果另外记在 out.fix1a
   const fix1a = out.fix1a = {};
   try {
@@ -4900,6 +4914,8 @@ async function selfTest() {
       ck('time-back', dayMin === 15 && dayState() === 'done' && dayPlan.total === out.time.m15, `${dayMin} ${dayState()}`);
       await settle();
     }
+    out.saveWait = await drainSaves();   // 读文件之前：存作答的队列真的排空（或者照实写出还剩几条、等了多久）
+    ck('save-drain', !out.saveWait.left, `还剩 ${out.saveWait.left} 条没存上，等了 ${out.saveWait.waitedRealS} 秒（真实时间）${out.saveWait.flushing ? '，请求还没回来' : ''}${out.saveWait.failed ? `，${out.saveWait.failed}` : ''}`);
     const disk = await (await fetch('/api/state')).json();
     // 存进文件的记录：摸底的带 place、加练和自选练习的带 drill（服务端会丢掉不认识的字段，所以要看文件里的）
     out.diskFields = disk.log.filter(r => r.place === 1).length === (out.place === 'off' ? 0 : out.place.total) &&
