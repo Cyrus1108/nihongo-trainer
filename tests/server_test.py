@@ -1662,14 +1662,18 @@ def publish_tests(check):
         (d / "sync.json").write_text(json.dumps({"url": fake.url, "key": fake.key}), encoding="utf-8")
         s = Svc(d, {"NIHONGO_PUBLISH_DIR": str(src)})
         svcs.append(s)
-        pub = lambda body=None: s.req("POST", "/api/publish", body or {}, timeout=120)[1]
+        # 客户端最多等 300 秒（原来 120）：第一次要传 1400 多个文件、一个文件一个请求，机器忙时 120 秒不够。
+        # 2026-12-06 晚在同一台忙的机器上量过：main 的 server.py 141.6 秒、第 4 批的 146.9 秒，都超过 120。300 还在整套的 590 秒之内
+        pub = lambda body=None: s.req("POST", "/api/publish", body or {}, timeout=300)[1]
         j0 = pub()
         check("发布：没登录时不发，说「没登录」，后端一个请求都没收到", not j0["ok"] and "没登录" in j0["error"] and fake.count() == 0)
         s.login(EMAIL, PASSWORD)
         files = [p for p in src.rglob("*") if p.is_file() and p.name != ".android-web"]
         uniq = len({hashlib.sha256(p.read_bytes()).hexdigest() for p in files})
+        t_pub = time.time()
         j1 = pub()
-        check(f"发布：第一次把全部 {uniq} 个不同的文件传上去（{j1['files']} 个路径），插一行发布记录，清单里的每个文件桶里都有、内容一样（出错时：{j1.get('error')}；传了 {j1.get('uploaded')} 个）",
+        t_pub = time.time() - t_pub
+        check(f"发布：第一次把全部 {uniq} 个不同的文件传上去（{j1['files']} 个路径），插一行发布记录，清单里的每个文件桶里都有、内容一样（出错时：{j1.get('error')}；传了 {j1.get('uploaded')} 个；用了 {t_pub:.0f} 秒）",
               j1["ok"] and j1["uploaded"] == uniq and len(fake.uploads) == uniq and len(fake.releases) == 1 and j1["release"]["seq"] == 1
               and all(fake.objects.get("blobs/" + v["sha256"]) == (src / k).read_bytes() for k, v in fake.releases[0]["manifest"]["files"].items()))
         check("发布：清单里没有不该发的（content-private、paudio、いろどり、_ab、作答记录、sync.json），带 seed-log.json 但它是空的",
