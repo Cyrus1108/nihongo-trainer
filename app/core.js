@@ -25,10 +25,13 @@
 
   const last = s => s.slice(-1), init = s => s.slice(0, -1);
 
+  // 判分时一并去掉的空白和标点：动词变化表（normalizeConjAnswer）和做题页（norm）共用这一份
+  const STRIP_PUNCT_RE = /[\s。．.、,，！!？?「」]/g;
+
   // 一个词的某一种形。word 是写法（書く），read 是读音（かく），cls 是 u / ru / suru / kuru。
-  // 返回 {w: [写法…], r: [读音…]}，两个数组一一对应；有两种说法的形（使役被动）数组里有两项。没有这种形返回 null。
-  function conj(verb, key) {
-    const {w, r, cls} = verb;
+  // 返回 {w: [写法…], r: [读音…]}，两个数组一一对应；有两种说法的形（使役被动）数组里有两项。
+  // 如果 verb.k 里带了另外照收的汉字写法，会用同一个变形规则把它们也变出来放到 k 数组里（只供判分，不改 w 和 r）。
+  function conjOne(w, r, cls, key) {
     if (!FORM_KEYS.includes(key)) throw new Error(`没有这种形：${key}`);
     if (key === 'dict') return {w: [w], r: [r]};
     const out = f => { const a = [], b = []; for (const s of (Array.isArray(f) ? f : [f])) { a.push(s(w, 'w')); b.push(s(r, 'r')); } return {w: a, r: b}; };
@@ -68,6 +71,14 @@
     }
     throw new Error(`没有这个类别：${cls}`);
   }
+  function conj(verb, key) {
+    const {w, r, cls, k} = verb;
+    const res = conjOne(w, r, cls, key);
+    if (!k || !k.length) return res;
+    const extra = [];
+    for (const kw of k) for (const s of conjOne(kw, r, cls, key).w) if (!extra.includes(s)) extra.push(s);
+    return {...res, k: extra};
+  }
 
   // 这个词的哪些形不出（意思上没有或另有说法）：笔记「本身就是可能动词的，不能再变可能形：間に合う、見える、聞こえる」。
   // 状态类的词（分かる、要る）连被动、使役都不用；每一项在 tools/data/verbs-table.json 的 skip 里写明理由。
@@ -95,7 +106,7 @@
     const rows = picked.map(verb => {
       const cells = forms.map(form => {
         const skip = !appliesTo(verb, form), result = skip ? {w: [], r: []} : conj(verb, form);
-        return {form, w: result.w, r: result.r, skip, blank: false};
+        return {form, w: result.w, r: result.r, ...(result.k ? {k: result.k} : {}), skip, blank: false};
       });
       const playable = cells.filter(c => !c.skip);
       // 能挖的格子只有 0 或 1 个时照实挖（只选一种形、或另一种形被 skip）；两格以上才留一格不挖当提示
@@ -114,35 +125,37 @@
   }
   function normalizeConjAnswer(value) {
     return String(value == null ? '' : value).trim().normalize('NFKC')
-      .replace(/[\s\u3000]+/g, '')
+      .replace(STRIP_PUNCT_RE, '')
       .replace(/[\u30a1-\u30f6]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60));
   }
   function checkConj(cell, value) {
     const answer = normalizeConjAnswer(value);
     if (!answer || cell.skip) return false;
-    return [...(cell.w || []), ...(cell.r || [])].some(s => normalizeConjAnswer(s) === answer);
+    return [...(cell.w || []), ...(cell.r || []), ...(cell.k || [])].some(s => normalizeConjAnswer(s) === answer);
   }
 
-  // 一格假名：片假名是平假名的码位加 0x60；romaji 第一个是平文式，alt 是另外照收的写法（训令式等）
-  const kanaCell = (id, hira, romaji, alt = []) => ({
+  // 一格假名：片假名是平假名的码位加 0x60；romaji 第一个是平文式，alt 是另外照收的写法（训令式等）；
+  // also 是输入法常用、判分照收但不在页面亮答案里列出的写法
+  const kanaCell = (id, hira, romaji, alt = [], also = []) => ({
     id,
     hira,
     kata: [...hira].map(ch => String.fromCharCode(ch.charCodeAt(0) + 0x60)).join(''),
     romaji: [romaji, ...alt],
+    ...(also.length ? {also} : {}),
   });
   // 清音、浊音的一行：hira 里的空格是空位（や行、わ行、ん），roman 和它一格一格对齐
-  function kanaRow(name, hira, roman) {
+  function kanaRow(name, hira, roman, also = []) {
     const cells = [...hira].map((h, i) => {
       const id = `${name}-${i}`;
       if (h === ' ' || !h) return {id, empty: true};
-      return kanaCell(id, h, roman[i][0], roman[i].slice(1));
+      return kanaCell(id, h, roman[i][0], roman[i].slice(1), also[i] || []);
     });
     return {name, cells};
   }
-  // 拗音的一行：每格的 id 就是那两个假名；alt 有的话一格多收一种写法（しゃ 收 sya）
-  const yoonRow = ({name, chars, roman, alt = []}) => ({
+  // 拗音的一行：每格的 id 就是那两个假名；alt 有的话一格多收一种写法（しゃ 收 sya）；also 判分照收但不亮在答案里
+  const yoonRow = ({name, chars, roman, alt = [], also = []}) => ({
     name,
-    cells: chars.map((h, j) => kanaCell(h, h, roman[j], alt.length ? [alt[j]] : [])),
+    cells: chars.map((h, j) => kanaCell(h, h, roman[j], alt.length ? [alt[j]] : [], also.length ? [also[j]] : [])),
   });
   const KANA = {
     seion: [
@@ -156,7 +169,7 @@
       kanaRow('や行', 'や ゆ よ', [['ya'], [], ['yu'], [], ['yo']]),
       kanaRow('ら行', 'らりるれろ', [['ra'], ['ri'], ['ru'], ['re'], ['ro']]),
       kanaRow('わ行', 'わ   を', [['wa'], [], [], [], ['wo', 'o']]),
-      kanaRow('ん', 'ん    ', [['n', 'nn'], [], [], [], []]),
+      kanaRow('ん', 'ん    ', [['n', 'nn'], [], [], [], []], [["n'"]]),
     ],
     dakuon: [
       kanaRow('が行', 'がぎぐげご', [['ga'], ['gi'], ['gu'], ['ge'], ['go']]),
@@ -168,13 +181,13 @@
     yoon: [
       {name: 'か行', chars: ['きゃ', 'きゅ', 'きょ'], roman: ['kya', 'kyu', 'kyo']},
       {name: 'さ行', chars: ['しゃ', 'しゅ', 'しょ'], roman: ['sha', 'shu', 'sho'], alt: ['sya', 'syu', 'syo']},
-      {name: 'た行', chars: ['ちゃ', 'ちゅ', 'ちょ'], roman: ['cha', 'chu', 'cho'], alt: ['tya', 'tyu', 'tyo']},
+      {name: 'た行', chars: ['ちゃ', 'ちゅ', 'ちょ'], roman: ['cha', 'chu', 'cho'], alt: ['tya', 'tyu', 'tyo'], also: ['cya', 'cyu', 'cyo']},
       {name: 'な行', chars: ['にゃ', 'にゅ', 'にょ'], roman: ['nya', 'nyu', 'nyo']},
       {name: 'は行', chars: ['ひゃ', 'ひゅ', 'ひょ'], roman: ['hya', 'hyu', 'hyo']},
       {name: 'ま行', chars: ['みゃ', 'みゅ', 'みょ'], roman: ['mya', 'myu', 'myo']},
       {name: 'ら行', chars: ['りゃ', 'りゅ', 'りょ'], roman: ['rya', 'ryu', 'ryo']},
       {name: 'が行', chars: ['ぎゃ', 'ぎゅ', 'ぎょ'], roman: ['gya', 'gyu', 'gyo']},
-      {name: 'ざ行', chars: ['じゃ', 'じゅ', 'じょ'], roman: ['ja', 'ju', 'jo'], alt: ['zya', 'zyu', 'zyo']},
+      {name: 'ざ行', chars: ['じゃ', 'じゅ', 'じょ'], roman: ['ja', 'ju', 'jo'], alt: ['zya', 'zyu', 'zyo'], also: ['jya', 'jyu', 'jyo']},
       {name: 'ば行', chars: ['びゃ', 'びゅ', 'びょ'], roman: ['bya', 'byu', 'byo']},
       {name: 'ぱ行', chars: ['ぴゃ', 'ぴゅ', 'ぴょ'], roman: ['pya', 'pyu', 'pyo']},
     ].map(yoonRow),
@@ -198,7 +211,7 @@
   function checkKana(cell, value) {
     const a = String(value == null ? '' : value).normalize('NFKC').trim().toLowerCase();
     if (!a || !cell) return false;
-    return (cell.romaji || []).some(r => r.toLowerCase() === a);
+    return [...(cell.romaji || []), ...(cell.also || [])].some(r => r.toLowerCase() === a);
   }
 
   const INTERVALS = [1, 3, 7, 16, 35, 80, 180];   // 答对后下一次复习隔几天
@@ -925,7 +938,7 @@
 
   /* ---------- 判分 ---------- */
   // 判分前先统一写法：全角半角、片假名折成平假名、去掉空格和标点。
-  const norm = s => String(s).normalize('NFKC').replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60)).replace(/[\s。．.、,，！!？?「」]/g, '');
+  const norm = s => String(s).normalize('NFKC').replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60)).replace(STRIP_PUNCT_RE, '');
   function checkAnswer(item, given) {
     if (item.type === 'choice') return given === item.answer;
     const g = norm(given);
