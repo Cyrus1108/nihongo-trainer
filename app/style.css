@@ -62,7 +62,7 @@
   --spk-a-ink:var(--dim);
   --spk-b-ink:var(--hot2);
   /* 主题用的另 26 个变量（2026-12-07）：值是现在的样子。不设主题时只有 app.js 里的阶段色、粒子色读它们，算出来和原来一样；
-     要改规则写法的（.later、阶段条细进度线、横幅小标签、没选的选项变暗）只写在 :root[data-theme] 或 [data-dim] 底下 */
+     要改规则写法的（.later、阶段条细进度线、横幅小标签、没选的选项灰字）只写在 :root[data-theme] 底下 */
   --line-strong:#b6abd9;
   --later-ink:color-mix(in srgb,var(--ink) 60%,transparent);
   --solid-soft:#ede9f9;
@@ -989,10 +989,9 @@ button.kt-cell:active{transform:scale(.96)}
 :root[data-theme] .pk-lv:not(.lv2):not(.lv3):not(.lv4){box-shadow:inset 0 0 0 1px var(--line-strong)}   /* L1 徽章和底色太近，描一圈（用内阴影，不改大小） */
 :root[data-theme] .b-tag{color:var(--tag-c,var(--banner-tag-hot))}
 :root[data-theme] .ex.missed,:root[data-theme] .wrow.wd.missed{background:var(--miss-bg)}
-:root[data-theme] .opt.dim{opacity:var(--opt-dim-opacity)}
-/* 没选的选项「灰字」（样张里的小开关，<html data-dim="b">）：不调透明度，字和底换成两个变量。要排在上一条后面 */
-:root[data-dim="b"] .opt.dim{opacity:1;color:var(--opt-dim-ink);background:var(--opt-dim-bg)}
-:root[data-dim="b"] .opt.dim .read{color:inherit}
+/* 没选的选项在主题里固定是「灰字」（CYR-77）：不调透明度，字和底换成两个变量。不设主题时照旧是上面 .opt.dim 那一条的变淡 */
+:root[data-theme] .opt.dim{opacity:1;color:var(--opt-dim-ink);background:var(--opt-dim-bg)}
+:root[data-theme] .opt.dim .read{color:inherit}
 
 /* 海风唱片：tokens.json 的 kaifu 一列，94 个 */
 :root[data-theme="kaifu"]{
@@ -1008,7 +1007,7 @@ button.kt-cell:active{transform:scale(.96)}
   --fx-light:#FFFFFF; --dot-on-fill:rgba(14,43,68,.22); --track-on-fill:rgba(14,43,68,.18); --burst-1:#0B4FC2; --burst-2:#1ECAD3; --burst-3:#A31659; --burst-4:#FFD23F;
   --bg-glow-1:rgba(11,79,194,.10); --bg-glow-2:rgba(30,202,211,.10); --bg-glow-3:rgba(255,210,63,.10); --bg-grid:rgba(11,79,194,.05); --bg-sweep:rgba(255,255,255,.55);
   --spk-a-bg:#FFFFFF; --spk-a-ink:#335873; --spk-b-bg:rgba(92,53,214,.12); --spk-b-line:rgba(92,53,214,.35); --spk-b-ink:#5C35D6; --seg-m-bg:color-mix(in srgb,var(--lv3) 35%,var(--panel));
-  --seg-n:color-mix(in srgb,var(--hot2) 75%,var(--ink)); --seg-v:color-mix(in srgb,var(--hot) 70%,var(--ink)); --opt-dim-opacity:0.46; --opt-dim-ink:#335873;
+  --seg-n:color-mix(in srgb,var(--hot2) 75%,var(--ink)); --seg-v:color-mix(in srgb,var(--hot) 70%,var(--ink)); --opt-dim-ink:#335873;
   --opt-dim-bg:#EFF8FD;
 }
 /* 乡村电车：tokens.json 的 densha 一列，94 个 */
@@ -1025,7 +1024,7 @@ button.kt-cell:active{transform:scale(.96)}
   --track-on-fill:rgba(26,51,36,.18); --burst-1:#236B43; --burst-2:#5ECDE2; --burst-3:#F2C230; --burst-4:#962758; --bg-glow-1:rgba(35,107,67,.08); --bg-glow-2:rgba(94,205,226,.08);
   --bg-glow-3:rgba(242,194,48,.08); --bg-grid:rgba(35,107,67,.05); --bg-sweep:rgba(252,253,250,.45); --spk-a-bg:#FCFDFA; --spk-a-ink:#395342; --spk-b-bg:rgba(87,66,173,.12);
   --spk-b-line:rgba(87,66,173,.35); --spk-b-ink:#5742AD; --seg-m-bg:color-mix(in srgb,var(--lv3) 35%,var(--panel)); --seg-n:color-mix(in srgb,var(--hot2) 75%,var(--ink));
-  --seg-v:color-mix(in srgb,var(--hot) 70%,var(--ink)); --opt-dim-opacity:0.46; --opt-dim-ink:#395342; --opt-dim-bg:#F2F7EF;
+  --seg-v:color-mix(in srgb,var(--hot) 70%,var(--ink)); --opt-dim-ink:#395342; --opt-dim-bg:#F2F7EF;
 }
 /* 四季画窗（冬）：tokens.json 的 shiki 一列，94 个 */
 :root[data-theme="shiki"]{
@@ -1041,7 +1040,7 @@ button.kt-cell:active{transform:scale(.96)}
   --track-on-fill:rgba(35,33,30,.18); --burst-1:#2B4560; --burst-2:#6AC4B6; --burst-3:#E0AE3A; --burst-4:#C2421F; --bg-glow-1:rgba(43,69,96,.06); --bg-glow-2:rgba(106,196,182,.06);
   --bg-glow-3:rgba(224,174,58,.06); --bg-grid:rgba(43,69,96,.04); --bg-sweep:rgba(251,249,244,.35); --spk-a-bg:#FBF9F4; --spk-a-ink:#524E46; --spk-b-bg:rgba(99,75,142,.12);
   --spk-b-line:rgba(99,75,142,.35); --spk-b-ink:#634B8E; --seg-m-bg:color-mix(in srgb,var(--lv3) 35%,var(--panel)); --seg-n:color-mix(in srgb,var(--hot2) 75%,var(--ink));
-  --seg-v:color-mix(in srgb,var(--hot) 70%,var(--ink)); --opt-dim-opacity:0.46; --opt-dim-ink:#524E46; --opt-dim-bg:#F4F0E8;
+  --seg-v:color-mix(in srgb,var(--hot) 70%,var(--ink)); --opt-dim-ink:#524E46; --opt-dim-bg:#F4F0E8;
 }
 /* 晨光河岸：toshi2/一/tokens.json，94 个 */
 :root[data-theme="toshi"]{
@@ -1057,7 +1056,7 @@ button.kt-cell:active{transform:scale(.96)}
   --fx-light:#FFFFFF; --dot-on-fill:rgba(10,37,59,.14); --track-on-fill:rgba(10,37,59,.18); --burst-1:#006BC2; --burst-2:#42DFB8; --burst-3:#FFDA47; --burst-4:#C2256E;
   --bg-glow-1:rgba(50,149,235,.10); --bg-glow-2:rgba(66,223,184,.09); --bg-glow-3:rgba(255,218,71,.09); --bg-grid:rgba(0,107,194,.045); --bg-sweep:rgba(255,255,255,.55);
   --spk-a-bg:#FFFFFF; --spk-a-ink:#2F5570; --spk-b-bg:rgba(78,62,209,.12); --spk-b-line:rgba(78,62,209,.35); --spk-b-ink:#4E3ED1; --seg-m-bg:color-mix(in srgb,var(--lv3) 35%,var(--panel));
-  --seg-n:color-mix(in srgb,var(--hot2) 75%,var(--ink)); --seg-v:color-mix(in srgb,var(--hot) 70%,var(--ink)); --opt-dim-opacity:0.46; --opt-dim-ink:#2F5570; --opt-dim-bg:#F1F9FE;
+  --seg-n:color-mix(in srgb,var(--hot2) 75%,var(--ink)); --seg-v:color-mix(in srgb,var(--hot) 70%,var(--ink)); --opt-dim-ink:#2F5570; --opt-dim-bg:#F1F9FE;
 }
 
 /* 每套主题另有的形状量：圆角、顶部色带、字体、「今天的课表」左栏宽。只用系统字体，不带字体文件 */
@@ -1218,7 +1217,7 @@ button.kt-cell:active{transform:scale(.96)}
   :root[data-theme] .rule.keyed td.big{max-width:140px;overflow-wrap:anywhere}
 }
 
-/* ---------- 样张里的主题切换钮、变暗小开关、「样张」说明（仅在地址带 ?themes 时由页面插入） ---------- */
+/* ---------- 主题切换钮（一直在主界面标题旁）、「样张」说明（只在测试进度且地址带 ?themes 时由页面插入） ---------- */
 .th-note{position:sticky;top:0;z-index:10;padding:calc(var(--th-band-h,0px) + 2px) 16px 2px;background:var(--ink);color:var(--panel);font:700 var(--fs-read)/1.6 var(--zh);text-align:center}
 .th-bar{display:inline-flex;flex-wrap:wrap;align-items:center;gap:10px 12px;margin-left:-24px;align-self:center}
 .hd-div{width:1px;height:30px;background:var(--line)}

@@ -3181,6 +3181,8 @@ addEventListener('click', e => {
   const b = e.detail > 0 && e.target.closest && e.target.closest('button');
   if (b) setTimeout(() => { if (document.activeElement === b) b.blur(); }, 0);
 }, true);
+// 主界面「主题」菜单开着时的按键（文件末尾主题那一段设成一个函数）：返回真就是这一下按键归菜单，下面的主按键处理不再往下走（CYR-77）
+let themeKeys = null;
 addEventListener('keydown', e => {
   if (LONE_KEYS.has(e.key)) return;   // 单按这几个键：什么都不做（不收横幅、不切音效）
   // 做题页上按住 Esc 不放：自动重复的那几下一律不做任何事（不然第一下出框，后面几下把页面返回掉）。只有新按下的那一下算（2026-12-07）
@@ -3189,6 +3191,8 @@ addEventListener('keydown', e => {
   if (launching) { e.preventDefault(); e.stopPropagation(); swallowUntil = performance.now() + 400; endLaunch(true); return; }
   const bannerUp = bannerOn();   // 收横幅之前先记下它还在不在台上：0 在横幅还在时只收横幅（CYR-73）
   skipBanner(); sfx.cut();
+  // 主题菜单开着时：回车、空格只选中焦点所在的那一项或只关菜单，Esc 只关菜单，上下键在几项之间移动，都不走到 primary()、backAct()（CYR-77）
+  if (themeKeys && themeKeys(e)) return;
   if (e.isComposing || e.keyCode === 229 || !ready) return;
   const t = e.target, tag = t && t.tagName, typing = tag === 'INPUT' || tag === 'TEXTAREA' || !!(t && t.isContentEditable), onBtn = !!(t && t.closest && t.closest('button'));
   const bare = !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && !composing;
@@ -3539,6 +3543,21 @@ async function selfTest() {
       }
       if (!l1.syn) l1Syn();
     };
+    // 答完一道选择题以后没选的选项（CYR-77）：设了主题时是灰字（不透明、字色是 --opt-dim-ink、底是 --opt-dim-bg）；
+    // 「原来的」照旧变淡（透明度 .4、边是 --line，字色和底不换成灰字那两个变量）。查到第一道带没选选项的就记下；一道都没查到另有一项不过
+    let optDimOut = null;
+    const checkOptDim = it => {
+      const d = $$('.opt.dim', opts);
+      if (!d.length || opts.hidden) return;
+      const probe = v => { const e = document.createElement('i'); e.style.color = `var(${v})`; document.body.append(e); const c = getComputedStyle(e).color; e.remove(); return c; };
+      const cs = getComputedStyle(d[0]), themed = document.documentElement.hasAttribute('data-theme');
+      const ink = probe('--opt-dim-ink'), bg = probe('--opt-dim-bg'), line = probe('--line');
+      const ok = themed ? cs.opacity === '1' && cs.color === ink && cs.backgroundColor === bg
+        : cs.opacity === '0.4' && cs.borderTopColor === line && cs.color !== ink && cs.backgroundColor !== bg;
+      optDimOut = {item: it.id, themed, n: d.length, opacity: cs.opacity, color: cs.color, bg: cs.backgroundColor, border: cs.borderTopColor, dimInk: ink, dimBg: bg, ok};
+      (out.theme = out.theme || {}).optDim = optDimOut;
+      ck('theme-opt-dim', ok, JSON.stringify(optDimOut));
+    };
     const step = async () => {
       const it = cur.item, before = log.length;
       layPre(it);
@@ -3648,6 +3667,7 @@ async function selfTest() {
         }
       }
       if (log.length !== before + 1) throw new Error(`第 ${n + 1} 步没有记下作答`);
+      if (it.type === 'choice' && !optDimOut && mode === 'day') checkOptDim(it);
       checkRead(it);
       layPost(it);
       if (it.skill === 'listening' && qScript.hidden) throw new Error('听力题答完没有显示原文');
@@ -3749,30 +3769,116 @@ async function selfTest() {
     const f2 = {home: false, steps: false, card: false, mask: false, maskGrammar: false, syncLeave: false, syncFail: false, syncBack: false};
     // 带 Alt、Ctrl、Win 的回车和空格各按一下：都不该拦（defaultPrevented 是假）
     const modKeys = target => [{altKey: true}, {ctrlKey: true}, {metaKey: true}].flatMap(o => ['Enter', ' '].map(k => pressKey(k, o, target)));
-    {   // 主题自检（CYR-41）：data-theme 与「今天的课表」风景图规则；不带 ?themes 不插样张控件；<head> 名单与 app.js 名单一致
+    {   // 主题自检（CYR-41、CYR-77）：data-theme 与「今天的课表」风景图；默认海风唱片；「原来的」存 'none'；主题钮常驻、没有变暗开关；
+      // 用菜单换一次再换回；首次绘制前那段脚本和 app.js 两处的名单、默认、规则一样；菜单开着时的按键。结果另外记在 out.theme（每一项也照常进 fails）
       const spT = new URLSearchParams(location.search), root = document.documentElement;
-      const gotAttr = root.getAttribute('data-theme');
-      const afterBg = getComputedStyle(tCard, '::after').backgroundImage || 'none';
-      const hasImg = /url\(/.test(afterBg) && afterBg !== 'none';
+      const T = out.theme = {};
+      const ckT = (name, ok, got) => { T[name] = {ok: !!ok, got: String(got === undefined ? '' : got).slice(0, 300)}; ck(name, ok, got); };
+      const IMG = {kaifu: 'sea-breeze', densha: 'rural-train', shiki: 'winter-window', toshi: 'morning-river'};
+      const bgOf = () => getComputedStyle(tCard, '::after').backgroundImage || 'none';
+      const gotAttr = root.getAttribute('data-theme'), afterBg = bgOf();
       const q = spT.get('theme');
-      let stored = '';
-      try { stored = localStorage.getItem('theme') || ''; } catch (e) {}
-      if (spT.has('theme') && THEME_OK.has(q)) {
-        ck('theme-attr', gotAttr === q, `attr=${gotAttr} want=${q}`);
-        ck('theme-bg', hasImg, `bg=${afterBg}`);
-      } else if (!spT.has('theme') && !stored) {
-        ck('theme-attr', gotAttr === null, `attr=${gotAttr}`);
-        ck('theme-bg', afterBg === 'none', `bg=${afterBg}`);
+      let stored = null;
+      try { stored = localStorage.getItem('theme'); } catch (e) {}
+      const webp = () => performance.getEntriesByType('resource').filter(e => /\.webp(\?|$)/.test(e.name)).map(e => e.name.replace(/^.*\//, ''));
+      T.case = THEME_OK.has(q) ? 'url' : q === 'none' ? 'none' : stored === null ? 'default' : 'stored';
+      if (T.case === 'url') {
+        ckT('theme-attr', gotAttr === q && stored === q, `attr=${gotAttr} want=${q} stored=${stored}`);
+        ckT('theme-bg', afterBg.includes(IMG[q]), `bg=${afterBg}`);
+      } else if (T.case === 'none') {   // ?theme=none：没有属性、不读图、存的是 'none'
+        const w = webp();
+        ckT('theme-attr', gotAttr === null && stored === 'none', `attr=${gotAttr} stored=${stored}`);
+        ckT('theme-bg', afterBg === 'none' && !w.length, `bg=${afterBg} webp=${w.join(',')}`);
+      } else if (T.case === 'default') {   // 地址没写、什么都没存：默认海风唱片，存储不动
+        ckT('theme-attr', gotAttr === THEME_DEFAULT && gotAttr === 'kaifu', `attr=${gotAttr} want=kaifu`);
+        ckT('theme-bg', afterBg.includes(IMG.kaifu), `bg=${afterBg}`);
+      } else ckT('theme-attr', false, `自检的浏览器里已经存着 theme=${stored}，查不了默认，换一份干净的浏览器配置再跑`);
+      ckT('theme-no-dim-attr', !root.hasAttribute('data-dim'), `data-dim=${root.getAttribute('data-dim')}`);
+      {   // 主界面上：主题钮有且只有一个、在标题那一行、看得见；菜单五项；没有变暗开关；「样张」说明只在测试进度且带 ?themes 时有
+        const btns = document.querySelectorAll('#themeBtn'), b = btns[0], hd = document.querySelector('.hd[data-v="home"]');
+        const opts5 = [...document.querySelectorAll('#themeMenu [role=option]')].map(x => x.dataset.t + ':' + x.textContent);
+        const want5 = THEMES.map(x => x[0] + ':' + x[1]);
+        const r = b ? b.getBoundingClientRect() : null, noteN = document.querySelectorAll('.th-note').length;
+        ckT('theme-ui', btns.length === 1 && !!hd && hd.contains(b) && view === 'home' && r.width > 0 && r.height > 0 &&
+          opts5.join('|') === want5.join('|') && !document.querySelector('#dimBtn,#dimNow') &&
+          noteN === (spT.has('themes') ? 1 : 0) && $('themeNow').textContent === (THEMES.find(x => x[0] === (gotAttr || '')) || [])[1],
+          `btn=${btns.length} inHd=${!!hd && !!b && hd.contains(b)} size=${r && Math.round(r.width)}x${r && Math.round(r.height)} opts=${opts5.join('|')} dim=${!!document.querySelector('#dimBtn')} note=${noteN} now=${$('themeNow') && $('themeNow').textContent}`);
       }
-      if (!spT.has('themes')) {
-        const extra = ['.th-note', '#themeBtn', '#dimBtn'].filter(s => document.querySelector(s));
-        ck('theme-no-ui', extra.length === 0, `found=${extra.join(',')}`);
+      {   // 首次绘制前那段脚本（index.html 的 body 最前面）和 app.js：名单一样、默认一样；同一组地址和存储进去，挂的属性和存下的值也一样（把那段原文放进假的 location、存储里跑）
+        const headList = Array.isArray(window.__themeHeadList) ? [...window.__themeHeadList].sort() : null;
+        const appList = THEMES.map(x => x[0]).filter(Boolean).sort();
+        ckT('theme-list', !!headList && headList.length > 0 && headList.join(',') === appList.join(','), `head=${headList ? headList.join(',') : 'none'} app=${appList.join(',')}`);
+        ckT('theme-default', window.__themeHeadDefault === THEME_DEFAULT, `head=${window.__themeHeadDefault} app=${THEME_DEFAULT}`);
+        // 那段脚本在 body 最前面（CYR-77 第二轮从 head 挪过来）：取文档里第一段带 __themeHeadList 的内联脚本（App 的页面里 app.js 也是内联的、排在后面）
+        const src = [...document.querySelectorAll('script:not([src])')].map(s => s.textContent).find(x => x.includes('__themeHeadList')) || '';
+        const fakeLs = (stored0, thr) => {
+          const m = new Map(stored0 === null ? [] : [['theme', stored0]]);
+          const no = () => { if (thr) throw new Error('存储用不了'); };
+          return {m, getItem: k => (no(), m.has(k) ? m.get(k) : null), setItem: (k, v) => { no(); m.set(k, String(v)); }, removeItem: k => { no(); m.delete(k); }};
+        };
+        const fakeRoot = () => { const a = {}; return {a, setAttribute: (k, v) => { a[k] = String(v); }, removeAttribute: k => { delete a[k]; }}; };
+        const res = (r, ls) => JSON.stringify([r.a['data-theme'] === undefined ? null : r.a['data-theme'], r.a['data-dim'] === undefined ? null : r.a['data-dim'], ls.m.has('theme') ? ls.m.get('theme') : null]);
+        const cases = [['', null], ['', 'none'], ['', 'densha'], ['', 'junk'], ['', 'b'], ['?theme=shiki', null], ['?theme=toshi', 'none'], ['?theme=none', null], ['?theme=none', 'kaifu'],
+          ['?theme=', 'densha'], ['?theme=nope', 'shiki'], ['?theme=nope', null], ['?selftest&theme=kaifu&x=1', 'toshi'], ['?theme=NONE', null], ['', null, true], ['?theme=densha', null, true], ['?theme=none', null, true]];
+        const diff = [];
+        let ran = 0;
+        if (src) for (const [search, st0, thr] of cases) {
+          const lsH = fakeLs(st0, thr), rH = fakeRoot(), lsA = fakeLs(st0, thr), rA = fakeRoot(), win = {};
+          let h, a;
+          try { new Function('location', 'localStorage', 'document', 'window', src)({search}, lsH, {documentElement: rH}, win); h = res(rH, lsH); } catch (e) { h = 'throw:' + e.message; }
+          try { themeApply(search, lsA, rA); a = res(rA, lsA); } catch (e) { a = 'throw:' + e.message; }
+          ran++;
+          if (h !== a) diff.push(`${search || '(空)'}|${st0}${thr ? '|存储用不了' : ''}: head=${h} app=${a}`);
+        }
+        ckT('theme-same-rules', !!src && ran === cases.length && !diff.length, src ? `比了 ${ran} 组，不一样 ${diff.length} 组 ${diff.slice(0, 4).join('; ')}` : '找不到 body 最前面主题那段脚本');
       }
-      const headList = Array.isArray(window.__themeHeadList) ? [...window.__themeHeadList].sort() : null;
-      const appList = THEMES.map(x => x[0]).filter(Boolean).sort();
-      ck('theme-list', !!headList && headList.length > 0 && headList.join(',') === appList.join(','),
-        `head=${headList ? headList.join(',') : 'none'} app=${appList.join(',')}`);
-      out.theme = {attr: gotAttr, hasImg, noUi: !document.querySelector('.th-note,#themeBtn,#dimBtn'), listMatch: !!headList && headList.join(',') === appList.join(',')};
+      {   // 用菜单换一次主题（马上生效、地址里的 theme 去掉、存下），再换成「原来的」（没有属性、不出图、存 'none'）；查完换回这一遍原来的主题、存储和地址
+        const href0 = location.href, b = $('themeBtn'), menu = $('themeMenu');
+        const pickT = t => { click(b); const o = menu.querySelector(`[role=option][data-t="${t}"]`); const opened = !menu.hidden; click(o); return opened && menu.hidden; };
+        const st = () => { try { return localStorage.getItem('theme'); } catch (e) { return 'throw'; } };
+        const other = gotAttr === 'densha' ? 'shiki' : 'densha';
+        const ok1 = pickT(other), a1 = root.getAttribute('data-theme'), s1 = st(), bg1 = bgOf(), u1 = new URLSearchParams(location.search).has('theme'), n1 = $('themeNow').textContent;
+        const ok2 = pickT(''), a2 = root.getAttribute('data-theme'), s2 = st(), bg2 = bgOf(), u2 = new URLSearchParams(location.search).has('theme'), n2 = $('themeNow').textContent;
+        ckT('theme-menu', ok1 && a1 === other && s1 === other && bg1.includes(IMG[other]) && !u1 && n1 === (THEMES.find(x => x[0] === other) || [])[1] &&
+          ok2 && a2 === null && s2 === 'none' && bg2 === 'none' && !u2 && n2 === '原来的' && !root.hasAttribute('data-dim'),
+          `换成 ${other}：开了菜单又关上=${ok1} attr=${a1} stored=${s1} 图=${bg1.includes(IMG[other])} 地址还有theme=${u1} 钮上写=${n1}；换成原来的：${ok2} attr=${a2} stored=${s2} bg=${bg2} 地址还有theme=${u2} 钮上写=${n2}`);
+        pickT(gotAttr || '');
+        try { if (stored === null) localStorage.removeItem('theme'); else localStorage.setItem('theme', stored); } catch (e) {}
+        history.replaceState(history.state, '', href0);
+        ckT('theme-restore', root.getAttribute('data-theme') === gotAttr && st() === stored && location.href === href0 && bgOf() === afterBg && view === 'home',
+          `attr=${root.getAttribute('data-theme')}/${gotAttr} stored=${st()}/${stored} href=${location.href === href0}`);
+      }
+      {   // 菜单开着时按键（CYR-77 第二轮）：发法照 key-* 那些项，走真的那个 keydown 处理。每一小项之前还原：菜单关上、焦点不在钮和菜单里。
+        // 焦点在当前那一项上按回车：选中它、菜单关、焦点回钮；焦点不在菜单里按回车：只关菜单；Esc：只关、焦点回钮；下键：焦点到下一项。都不开始课表
+        const b = $('themeBtn'), menu = $('themeMenu'), a0 = root.getAttribute('data-theme'), href1 = location.href;
+        // 第一小项会真的选中当前那一项：菜单的点击处理会存一次 theme、去掉地址里的 theme。查完照上面 theme-restore 的办法换回这一遍原来的存储和地址
+        const stNow = () => { try { return localStorage.getItem('theme'); } catch (e) { return 'throw'; } }, st1 = stNow();
+        const reset = () => { if (!menu.hidden) document.body.click(); if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); };
+        const key = k => pressKey(k, {}, document.activeElement || document.body);
+        const still = () => view === 'home' && !launching && launchEl.hidden;
+        const optOf = el => el && el.getAttribute && el.getAttribute('role') === 'option' ? (el.dataset.t || 'none') : null;
+        const opts5Index = el => [...menu.querySelectorAll('[role=option]')].indexOf(el);
+        const res = [];
+        reset(); b.click();   // 程序点的 detail 是 0，和键盘开的一样：焦点进菜单、落在当前那一项
+        const f0 = optOf(document.activeElement);
+        const e1 = key('Enter');
+        res.push(['选中当前项', f0 === (a0 || 'none') && e1.defaultPrevented && still() && menu.hidden && document.activeElement === b && root.getAttribute('data-theme') === a0, `焦点=${f0} 拦了=${e1.defaultPrevented} 菜单开=${!menu.hidden} 焦点在钮=${document.activeElement === b} view=${view} 启动=${launching}`]);
+        reset(); b.click(); document.activeElement.blur();
+        const e2 = key('Enter');
+        res.push(['焦点不在菜单里只关', e2.defaultPrevented && still() && menu.hidden, `拦了=${e2.defaultPrevented} 菜单开=${!menu.hidden} view=${view} 启动=${launching}`]);
+        reset(); b.click(); key('Escape');
+        res.push(['Esc 只关', still() && menu.hidden && document.activeElement === b, `菜单开=${!menu.hidden} 焦点在钮=${document.activeElement === b} view=${view}`]);
+        reset(); b.click();
+        const i0 = opts5Index(document.activeElement); key('ArrowDown'); const i1 = opts5Index(document.activeElement);
+        res.push(['下键移一项', still() && !menu.hidden && i1 === Math.min(i0 + 1, 4), `前=${i0} 后=${i1} 菜单开=${!menu.hidden}`]);
+        key('Escape'); reset();
+        try { if (st1 === null) localStorage.removeItem('theme'); else if (st1 !== 'throw') localStorage.setItem('theme', st1); } catch (e) {}
+        history.replaceState(history.state, '', href1);
+        const bad = res.filter(x => !x[1]), back = stNow() === st1 && location.href === href1;
+        ckT('theme-menu-keys', !bad.length && back && still() && menu.hidden && root.getAttribute('data-theme') === a0 && document.activeElement !== b,
+          (bad.length ? bad.map(x => `${x[0]}：${x[2]}`).join('；') : `${res.length} 小项都过`) + (back ? '' : `；存储、地址没换回：stored=${stNow()}/${st1} href=${location.href === href1}`));
+      }
+      T.attr = gotAttr;
     }
     {   // 第 2 条：现在的题库一道都不滤掉；写坏的几种都滤掉，出处不是字符串时题号那一格不写 undefined
       const ids = new Set(content.points.map(p => p.id)), base = content.items.find(i => i.skill === 'listening' && i.type === 'choice') || content.items[0];
@@ -5143,6 +5249,7 @@ async function selfTest() {
     // 版面 7a、乙：位置量过一次、每道题答前不剧透答后有那一块
     out.layout = {pos: lay.pos, pre: lay.pre, post: lay.post, bad: lay.bad.slice(0, 8)};
     ck('layout', !!lay.pos && lay.pos.ok && lay.pre > 0 && lay.post > 0 && !lay.bad.length, JSON.stringify(out.layout).slice(0, 400));
+    if (!optDimOut) ck('theme-opt-dim', false, '今天的课表里没查到带没选选项的选择题');
     out.topOk = vDone.textContent === `${sess.cleared}/${sess.total}` && nCombo.textContent === String(sess.combo);
     out.sumOk = !sumEl.hidden && sumEl.firstChild.firstChild.textContent === String(sess.distinct) && !toHomeBtn.hidden && curText() === '结算';
     Object.assign(out, {done: sess.done, cleared: sess.cleared, planned: plan.total, answered: sess.answered, wrong: sess.wrongItems.length, summary: !sumEl.hidden});
@@ -5762,7 +5869,15 @@ async function selfTest() {
       try {
         log = []; pickRecs = []; extra = 0; dayMin = 0; summaryFired = false; answeredThisVisit = false; mode = 'day'; group = null;
         recompute(); renderHome();
-        await startVia(tCard, '今天的课表');
+        // 和 startVia 一样开始今天的课表、按 1 跳过启动画面，只是不等它最后那 60 毫秒：开局横幅一出来、同一段同步代码里就查下面 key-0-banner。
+        // 原因（CYR-77 第二轮，单独的小实验量到的）：自检是快进的时间，有请求没回时快进停住，横幅的动效却照真的时间往前走；
+        // 机器忙、请求（开局那句台词的录音）几秒才回时，60 毫秒的定时器还没到，2.1 秒的横幅已经播完，偶发 pre=false。中间不 await，横幅就一定还在台上
+        click(tCard); await tick(260);
+        {
+          const under = launching && !launchEl.hidden && view === 'play' && !VIEWS.play.hidden && lTitle.textContent === '今天的课表';
+          const n0 = log.length; press('1');
+          out.skip.push(under && !launching && launchEl.hidden && log.length === n0 ? true : `${under}|${launching}|${view}|${lTitle.textContent}|${log.length - n0}`);
+        }
         // 0. 开局横幅还盖着题目时按 0（CYR-73）：这一下只收横幅、不答题、不存；横幅收掉以后再按 0 才等于点「不知道」。
         // 键走真的按键处理、落在当时有焦点的元素上；输入题光标在框里时 0 是打字（另有一项查），这里先让光标离开框
         {
@@ -5777,6 +5892,7 @@ async function selfTest() {
           ckK('key-0-banner', pre && held && hit, `pre=${pre} held=${held} hit=${hit} type=${cur && cur.item.type} recs=${log.length - nb} rec=${JSON.stringify(rec)}`);
           if (locked) click(nextBtn);
         }
+        await tick(60);   // startVia 最后那 60 毫秒挪到这里：后面几项和原来一样，在这之后才接着做
         const findType = async want => {
           for (let g = 0; cur && cur.item.type !== want && g < 120; g++) {
             const it = cur.item;
@@ -5860,6 +5976,9 @@ async function selfTest() {
         if (hasChoice2) {
           const id = cur.item.id, n4 = log.length, a4 = document.activeElement, a4s = a4 && (a4.id || a4.tagName);
           await tick(60);   // 上一道输入题的框刚藏起来时焦点还挂在它上面，浏览器下一次排版才把焦点拿走（真的按键之前总有这一下）
+          // 快进时间、机器又忙时，60 毫秒里不一定排过一次版，焦点还挂在藏起来的框上（触摸模拟偶发 active=inBox->inBox）：
+          // 读一次框的位置逼浏览器排版，再等它把焦点拿走，最多再等 1 秒；等不到照样往下查，这一项照旧不过
+          for (let i = 0; i < 20 && document.activeElement === inBox && inBox.offsetParent === null; i++) await tick(50);
           const a4b = document.activeElement, a4bs = a4b && (a4b.id || a4b.tagName);
           const ig = [{ctrlKey: true}, {altKey: true}, {metaKey: true}, {repeat: true}, {isComposing: true}, {keyCode: 229}].map(o => atKey('0', o));
           const sNot = cur.item.skill === 'listening' ? null : atKey('s');   // 不是听力题：S 不做事也不拦
@@ -6805,29 +6924,33 @@ async function selfTest() {
   document.body.dataset.selftest = JSON.stringify(out);
 }
 
-// 主题初始化与切换样张（2026-12-07，CYR-41）：网页版由 index.html <head> 在首次绘制前挂上 data-theme / data-dim；
-// 这里用同一套规则补一遍兜底（安卓打包 make_web.mjs 只保留 <body>，靠这里同步挂上、读写存储且不增加内联脚本段数）。
-// 地址带 ?themes 时在主界面标题旁插入切换钮与「没选的选项」变暗开关（顶部「样张」说明条由 boot() 在 testMode 为真时插入）；不带时不插任何元素
+// 主题初始化与切换（2026-12-07，CYR-41、CYR-77）：index.html 的 body 最前面那段脚本在首次绘制前挂上 data-theme（网页版和安卓 App 都是，
+// make_web.mjs 原样抄 body）；这里用同一套规则补一遍兜底（那段脚本出错被吞掉时靠这里挂上）。
+// 规则：地址里 ?theme=<名单里的> 用它并存下；?theme=none 是「原来的」，存 'none'；地址没写（或写的不在名单里）就看存的：
+// 'none' 是「原来的」，名单里的用它，别的（没存、旧值、乱写的）用默认海风唱片。两处的名单、默认、规则不一样时页面自检查得出来。
+// 「主题」钮一直插在主界面标题旁；没选的选项在主题里固定是灰字（只靠样式，不再有开关）。顶部「样张」说明条由 boot() 在测试进度且带 ?themes 时插入
 const THEMES = [['', '原来的', '#8a4dff'], ['kaifu', '海风唱片', '#0B4FC2'], ['densha', '乡村电车', '#236B43'], ['shiki', '四季画窗', '#2B4560'], ['toshi', '晨光河岸', '#006BC2']];
 const THEME_OK = new Set(THEMES.map(x => x[0]).filter(Boolean));
-(() => {
-  const root = document.documentElement, sp = new URLSearchParams(location.search);
-  let t = '';
-  if (sp.has('theme')) {
-    const q = sp.get('theme');
-    if (q === 'none') { try { localStorage.removeItem('theme'); } catch (e) {} }
-    else if (THEME_OK.has(q)) { t = q; try { localStorage.setItem('theme', q); } catch (e) {} }
-  } else {
-    try { const s = localStorage.getItem('theme'); if (THEME_OK.has(s)) t = s; } catch (e) {}
-  }
+const THEME_DEFAULT = 'kaifu';
+// search 是地址的查询串，ls 是存储（可以是 null），root 是挂属性的元素；返回用了哪个主题（'' 是「原来的」）
+const themeApply = (search, ls, root) => {
+  const q = new URLSearchParams(search).get('theme');
+  let s = null, t, save = '';
+  try { s = ls.getItem('theme'); } catch (e) {}
+  if (q === 'none') { t = ''; save = 'none'; }
+  else if (THEME_OK.has(q)) { t = q; save = q; }
+  else t = s === 'none' ? '' : THEME_OK.has(s) ? s : THEME_DEFAULT;
+  if (save) { try { ls.setItem('theme', save); } catch (e) {} }
   if (t) root.setAttribute('data-theme', t); else root.removeAttribute('data-theme');
-  let d = '';
-  try { if (localStorage.getItem('optDim') === 'b') d = 'b'; } catch (e) {}
-  if (d) root.setAttribute('data-dim', d); else root.removeAttribute('data-dim');
-  if (!sp.has('themes')) return;
-  const DIMS = [['', '变淡'], ['b', '灰字']];
+  return t;
+};
+(() => {
+  const root = document.documentElement;
+  let ls = null;
+  try { ls = window.localStorage; } catch (e) {}
+  themeApply(location.search, ls, root);
   const DOTS = THEMES.slice(1, 5);
-  const keep = (k, v) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) {} };
+  const keep = (k, v) => { try { ls.setItem(k, v); } catch (e) {} };
   const bar = document.createElement('span');
   bar.className = 'th-bar';
   bar.innerHTML = '<i class="hd-div" aria-hidden="true"></i><span class="th-pick">' +
@@ -6835,24 +6958,61 @@ const THEME_OK = new Set(THEMES.map(x => x[0]).filter(Boolean));
     DOTS.map(t => `<i style="--sw:${t[2]}"></i>`).join('') + '</span><span class="t-k">主题</span><span class="t-v" id="themeNow"></span>' +
     '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5L6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
     '<span class="th-menu" id="themeMenu" role="listbox" aria-label="主题" hidden>' +
-    THEMES.map(t => `<button type="button" role="option" data-t="${t[0]}" style="--sw:${t[2]}">${t[1]}</button>`).join('') + '</span></span>' +
-    '<button class="theme-btn" id="dimBtn" type="button"><span class="t-k">没选的选项</span><span class="t-v" id="dimNow"></span></button>';
+    THEMES.map(t => `<button type="button" role="option" data-t="${t[0]}" style="--sw:${t[2]}">${t[1]}</button>`).join('') + '</span></span>';
   document.querySelector('.hd[data-v="home"]').append(bar);
-  const btn = $('themeBtn'), menu = $('themeMenu'), dimBtn = $('dimBtn');
+  const btn = $('themeBtn'), menu = $('themeMenu');
   const show = () => {
-    const t = root.getAttribute('data-theme') || '', d = root.getAttribute('data-dim') || '';
+    const t = root.getAttribute('data-theme') || '';
     $('themeNow').textContent = (THEMES.find(x => x[0] === t) || THEMES[0])[1];
     $$('[role=option]', menu).forEach(b => b.setAttribute('aria-selected', String(b.dataset.t === t)));
-    $('dimNow').textContent = (DIMS.find(x => x[0] === d) || DIMS[0])[1];
   };
-  const open = on => { menu.hidden = !on; btn.setAttribute('aria-expanded', String(on)); };
-  btn.addEventListener('click', e => { e.stopPropagation(); open(menu.hidden); btn.blur(); });
+  // 键盘用法（CYR-77 第二轮）：用键盘开的（钮上按回车、空格，点击事件的 detail 是 0）焦点进菜单、落在当前那一项；上下键移动，到头停住不绕回；
+  // 回车、空格选中焦点所在的那一项，焦点不在菜单里时只关菜单；Esc 只关菜单。用键盘开的、或在菜单里用过上下键的，关上以后焦点回到钮上；
+  // 用鼠标、手指开、点选的照旧不留焦点。Tab 把焦点移出主题那一块、离开主界面，菜单都关上
+  const pick = bar.querySelector('.th-pick'), hd = document.querySelector('.hd[data-v="home"]');
+  const opts = () => $$('[role=option]', menu);
+  let byKey = false;   // 这一次菜单是不是用键盘开的（或在里面用过上下键）
+  const open = (on, kb = false) => { menu.hidden = !on; btn.setAttribute('aria-expanded', String(on)); if (on) byKey = kb; };
+  const shut = () => {   // 关菜单；焦点该回钮上时放回去（焦点要是留在菜单里，关上以后就落进藏起来的元素里了）
+    const back = byKey || menu.contains(document.activeElement);
+    open(false);
+    if (back) btn.focus({preventScroll: true});
+  };
+  btn.addEventListener('click', e => {
+    e.stopPropagation();
+    const kb = e.detail === 0;
+    open(menu.hidden, kb);
+    if (!kb) { btn.blur(); return; }
+    if (!menu.hidden) { const l = opts(); (l.find(o => o.getAttribute('aria-selected') === 'true') || l[0]).focus({preventScroll: true}); }
+  });
+  themeKeys = e => {
+    if (menu.hidden || view !== 'home') return false;
+    const k = e.key, t = e.target, onOpt = !!(t && t.closest && menu.contains(t) && t.matches('[role=option]'));
+    if (k === 'Escape') { e.preventDefault(); shut(); return true; }
+    if (k === 'Enter' || k === ' ') {
+      e.preventDefault();   // 浏览器不再拿这一下去点焦点所在的按钮（下面自己点），也不滚动页面
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return true;   // 按住不放、带修饰键的：吞掉，什么都不做
+      if (onOpt) { byKey = true; t.click(); } else open(false);
+      return true;
+    }
+    if (k === 'ArrowDown' || k === 'ArrowUp') {
+      e.preventDefault(); byKey = true;
+      const l = opts(), i = onOpt ? l.indexOf(t) : -1, sel = l.findIndex(o => o.getAttribute('aria-selected') === 'true');
+      const j = i < 0 ? Math.max(0, sel) : Math.max(0, Math.min(l.length - 1, i + (k === 'ArrowDown' ? 1 : -1)));
+      l[j].focus({preventScroll: true});
+      return true;
+    }
+    if (k === 'Tab') setTimeout(() => { if (!menu.hidden && !pick.contains(document.activeElement)) open(false); }, 0);   // Tab 照常移焦点，移出去了就关
+    return false;
+  };
+  // 离开主界面（标题那一行被藏起来）时菜单关上，回来不会还开着
+  new MutationObserver(() => { if (hd.hidden && !menu.hidden) open(false); }).observe(hd, {attributes: true, attributeFilter: ['hidden']});
   menu.addEventListener('click', e => {
     const b = e.target.closest('[role=option]'); if (!b) return;
     e.stopPropagation();
     const t = b.dataset.t;
     if (t) root.setAttribute('data-theme', t); else root.removeAttribute('data-theme');
-    keep('theme', t);
+    keep('theme', t || 'none');   // 「原来的」也存下（'none'），不然下次打开回到默认
     try {
       const u = new URL(location.href);
       if (u.searchParams.has('theme')) {
@@ -6861,15 +7021,11 @@ const THEME_OK = new Set(THEMES.map(x => x[0]).filter(Boolean));
         history.replaceState(null, '', u.pathname + (q ? '?' + q : '') + u.hash);
       }
     } catch (x) {}
+    const back = byKey;
     open(false); show(); b.blur();
+    if (back) btn.focus({preventScroll: true});   // 用键盘开的、用键盘选的：焦点回钮上；鼠标、手指点选的照旧不留焦点
   });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !menu.hidden) { e.stopPropagation(); open(false); } }, true);
   document.addEventListener('click', e => { if (!menu.hidden && !e.target.closest('.th-pick')) open(false); });
-  dimBtn.addEventListener('click', () => {
-    const d = root.getAttribute('data-dim') === 'b' ? '' : 'b';
-    if (d) root.setAttribute('data-dim', d); else root.removeAttribute('data-dim');
-    keep('optDim', d); show(); dimBtn.blur();
-  });
   show();
 })();
 
