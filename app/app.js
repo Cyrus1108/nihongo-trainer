@@ -3297,6 +3297,12 @@ async function boot() {
   try { const x = JSON.parse(localStorage.getItem('dayMin') || 'null'); if (x && x.d === today && TIME_OPTS.includes(x.m)) dayMin = x.m; } catch (e) {}
   try { const x = JSON.parse(sessionStorage.getItem('drill') || 'null'); if (x && x.d === today) drillRound = x.n | 0; } catch (e) {}
   const params = new URLSearchParams(location.search);
+  // 「样张 · 这里答的题不算数」只在测试进度（testMode）下出现，避免正式进度上误导
+  if (data.testMode && params.has('themes') && !document.querySelector('.th-note')) {
+    const note = document.createElement('div');
+    note.className = 'th-note'; note.textContent = '样张 · 这里答的题不算数';
+    document.body.prepend(note);
+  }
   // 自检时可以加 &placement 打开摸底、加 &newfirst 打开先出新题，不用改 config.json；只在测试进度文件夹上有效
   if (data.testMode && params.has('placement')) cfg.engine = Object.assign({}, cfg.engine, {placement: true});
   if (data.testMode && params.has('newfirst')) {
@@ -3739,6 +3745,31 @@ async function selfTest() {
     const f2 = {home: false, steps: false, card: false, mask: false, maskGrammar: false, syncLeave: false, syncFail: false, syncBack: false};
     // 带 Alt、Ctrl、Win 的回车和空格各按一下：都不该拦（defaultPrevented 是假）
     const modKeys = target => [{altKey: true}, {ctrlKey: true}, {metaKey: true}].flatMap(o => ['Enter', ' '].map(k => pressKey(k, o, target)));
+    {   // 主题自检（CYR-41）：data-theme 与「今天的课表」风景图规则；不带 ?themes 不插样张控件；<head> 名单与 app.js 名单一致
+      const spT = new URLSearchParams(location.search), root = document.documentElement;
+      const gotAttr = root.getAttribute('data-theme');
+      const afterBg = getComputedStyle(tCard, '::after').backgroundImage || 'none';
+      const hasImg = /url\(/.test(afterBg) && afterBg !== 'none';
+      const q = spT.get('theme');
+      let stored = '';
+      try { stored = localStorage.getItem('theme') || ''; } catch (e) {}
+      if (spT.has('theme') && THEME_OK.has(q)) {
+        ck('theme-attr', gotAttr === q, `attr=${gotAttr} want=${q}`);
+        ck('theme-bg', hasImg, `bg=${afterBg}`);
+      } else if (!spT.has('theme') && !stored) {
+        ck('theme-attr', gotAttr === null, `attr=${gotAttr}`);
+        ck('theme-bg', afterBg === 'none', `bg=${afterBg}`);
+      }
+      if (!spT.has('themes')) {
+        const extra = ['.th-note', '#themeBtn', '#dimBtn'].filter(s => document.querySelector(s));
+        ck('theme-no-ui', extra.length === 0, `found=${extra.join(',')}`);
+      }
+      const headList = Array.isArray(window.__themeHeadList) ? [...window.__themeHeadList].sort() : null;
+      const appList = THEMES.map(x => x[0]).filter(Boolean).sort();
+      ck('theme-list', !!headList && headList.length > 0 && headList.join(',') === appList.join(','),
+        `head=${headList ? headList.join(',') : 'none'} app=${appList.join(',')}`);
+      out.theme = {attr: gotAttr, hasImg, noUi: !document.querySelector('.th-note,#themeBtn,#dimBtn'), listMatch: !!headList && headList.join(',') === appList.join(',')};
+    }
     {   // 第 2 条：现在的题库一道都不滤掉；写坏的几种都滤掉，出处不是字符串时题号那一格不写 undefined
       const ids = new Set(content.points.map(p => p.id)), base = content.items.find(i => i.skill === 'listening' && i.type === 'choice') || content.items[0];
       const bad = {skill: {...base, skill: 'xx'}, mode: {...base, mode: 'xx'}, type: {...base, type: 'xx', options: base.options}, audio: {...base, skill: 'listening', audio: undefined}, script: {...base, skill: 'listening', script: 7}};
@@ -6757,27 +6788,28 @@ async function selfTest() {
 }
 
 // 主题初始化与切换样张（2026-12-07，CYR-41）：网页版由 index.html <head> 在首次绘制前挂上 data-theme / data-dim；
-// 这里补一遍兜底（安卓打包 make_web.mjs 只保留 <body>，靠这里同步挂上且不增加内联脚本段数）。
-// 地址带 ?themes 时在主界面标题旁插入切换钮与「没选的选项」变暗开关，并在顶部加一条「样张 · 这里答的题不算数」；不带时不插任何元素
+// 这里用同一套规则补一遍兜底（安卓打包 make_web.mjs 只保留 <body>，靠这里同步挂上、读写存储且不增加内联脚本段数）。
+// 地址带 ?themes 时在主界面标题旁插入切换钮与「没选的选项」变暗开关（顶部「样张」说明条由 boot() 在 testMode 为真时插入）；不带时不插任何元素
+const THEMES = [['', '原来的', '#8a4dff'], ['kaifu', '海风唱片', '#0B4FC2'], ['densha', '乡村电车', '#236B43'], ['shiki', '四季画窗', '#2B4560'], ['toshi', '晨光河岸', '#006BC2']];
+const THEME_OK = new Set(THEMES.map(x => x[0]).filter(Boolean));
 (() => {
-  const THEMES = [['', '原来的', '#8a4dff'], ['kaifu', '海风唱片', '#0B4FC2'], ['densha', '乡村电车', '#236B43'], ['shiki', '四季画窗', '#2B4560'], ['toshi', '晨光河岸', '#006BC2']];
-  const OK = new Set(THEMES.map(x => x[0]).filter(Boolean));
   const root = document.documentElement, sp = new URLSearchParams(location.search);
-  if (!root.hasAttribute('data-theme')) {
+  let t = '';
+  if (sp.has('theme')) {
     const q = sp.get('theme');
-    let t = '';
-    if (sp.has('theme')) { if (OK.has(q)) t = q; }
-    else { try { const s = localStorage.getItem('theme'); if (OK.has(s)) t = s; } catch (e) {} }
-    if (t) root.setAttribute('data-theme', t);
+    if (q === 'none') { try { localStorage.removeItem('theme'); } catch (e) {} }
+    else if (THEME_OK.has(q)) { t = q; try { localStorage.setItem('theme', q); } catch (e) {} }
+  } else {
+    try { const s = localStorage.getItem('theme'); if (THEME_OK.has(s)) t = s; } catch (e) {}
   }
-  if (!root.hasAttribute('data-dim')) { try { if (localStorage.getItem('optDim') === 'b') root.setAttribute('data-dim', 'b'); } catch (e) {} }
+  if (t) root.setAttribute('data-theme', t); else root.removeAttribute('data-theme');
+  let d = '';
+  try { if (localStorage.getItem('optDim') === 'b') d = 'b'; } catch (e) {}
+  if (d) root.setAttribute('data-dim', d); else root.removeAttribute('data-dim');
   if (!sp.has('themes')) return;
   const DIMS = [['', '变淡'], ['b', '灰字']];
   const DOTS = THEMES.slice(1, 5);
   const keep = (k, v) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) {} };
-  const note = document.createElement('div');
-  note.className = 'th-note'; note.textContent = '样张 · 这里答的题不算数';
-  document.body.prepend(note);
   const bar = document.createElement('span');
   bar.className = 'th-bar';
   bar.innerHTML = '<i class="hd-div" aria-hidden="true"></i><span class="th-pick">' +
@@ -6802,7 +6834,16 @@ async function selfTest() {
     e.stopPropagation();
     const t = b.dataset.t;
     if (t) root.setAttribute('data-theme', t); else root.removeAttribute('data-theme');
-    keep('theme', t); open(false); show(); b.blur();
+    keep('theme', t);
+    try {
+      const u = new URL(location.href);
+      if (u.searchParams.has('theme')) {
+        u.searchParams.delete('theme');
+        const q = [...u.searchParams].map(([k, v]) => v === '' ? encodeURIComponent(k) : `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
+        history.replaceState(null, '', u.pathname + (q ? '?' + q : '') + u.hash);
+      }
+    } catch (x) {}
+    open(false); show(); b.blur();
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !menu.hidden) { e.stopPropagation(); open(false); } }, true);
   document.addEventListener('click', e => { if (!menu.hidden && !e.target.closest('.th-pick')) open(false); });

@@ -6,7 +6,8 @@
 <title>日语训练台</title>
 <script>
 (() => {
-  const ok = new Set(['kaifu', 'densha', 'shiki', 'toshi']);
+  const list = ['kaifu', 'densha', 'shiki', 'toshi'], ok = new Set(list);
+  window.__themeHeadList = list;
   const p = new URLSearchParams(location.search), r = document.documentElement;
   let t = '';
   if (p.has('theme')) {
@@ -16,8 +17,10 @@
   } else {
     try { const s = localStorage.getItem('theme'); if (ok.has(s)) t = s; } catch (e) {}
   }
-  if (t) r.setAttribute('data-theme', t);
-  try { if (localStorage.getItem('optDim') === 'b') r.setAttribute('data-dim', 'b'); } catch (e) {}
+  if (t) r.setAttribute('data-theme', t); else r.removeAttribute('data-theme');
+  let d = '';
+  try { if (localStorage.getItem('optDim') === 'b') d = 'b'; } catch (e) {}
+  if (d) r.setAttribute('data-dim', d); else r.removeAttribute('data-dim');
 })();
 </script>
 <link rel="stylesheet" href="style.css">
