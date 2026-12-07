@@ -1007,7 +1007,7 @@ button.kt-cell:active{transform:scale(.96)}
   --fx-light:#FFFFFF; --dot-on-fill:rgba(14,43,68,.22); --track-on-fill:rgba(14,43,68,.18); --burst-1:#0B4FC2; --burst-2:#1ECAD3; --burst-3:#A31659; --burst-4:#FFD23F;
   --bg-glow-1:rgba(11,79,194,.10); --bg-glow-2:rgba(30,202,211,.10); --bg-glow-3:rgba(255,210,63,.10); --bg-grid:rgba(11,79,194,.05); --bg-sweep:rgba(255,255,255,.55);
   --spk-a-bg:#FFFFFF; --spk-a-ink:#335873; --spk-b-bg:rgba(92,53,214,.12); --spk-b-line:rgba(92,53,214,.35); --spk-b-ink:#5C35D6; --seg-m-bg:color-mix(in srgb,var(--lv3) 35%,var(--panel));
-  --seg-n:color-mix(in srgb,var(--hot2) 75%,var(--ink)); --seg-v:color-mix(in srgb,var(--hot) 70%,var(--ink)); --opt-dim-opacity:0.46; --opt-dim-ink:#335873;
+  --seg-n:color-mix(in srgb,var(--hot2) 75%,var(--ink)); --seg-v:color-mix(in srgb,var(--hot) 70%,var(--ink)); --opt-dim-ink:#335873;
   --opt-dim-bg:#EFF8FD;
 }
 /* 乡村电车：tokens.json 的 densha 一列，94 个 */
@@ -1024,7 +1024,7 @@ button.kt-cell:active{transform:scale(.96)}
   --track-on-fill:rgba(26,51,36,.18); --burst-1:#236B43; --burst-2:#5ECDE2; --burst-3:#F2C230; --burst-4:#962758; --bg-glow-1:rgba(35,107,67,.08); --bg-glow-2:rgba(94,205,226,.08);
   --bg-glow-3:rgba(242,194,48,.08); --bg-grid:rgba(35,107,67,.05); --bg-sweep:rgba(252,253,250,.45); --spk-a-bg:#FCFDFA; --spk-a-ink:#395342; --spk-b-bg:rgba(87,66,173,.12);
   --spk-b-line:rgba(87,66,173,.35); --spk-b-ink:#5742AD; --seg-m-bg:color-mix(in srgb,var(--lv3) 35%,var(--panel)); --seg-n:color-mix(in srgb,var(--hot2) 75%,var(--ink));
-  --seg-v:color-mix(in srgb,var(--hot) 70%,var(--ink)); --opt-dim-opacity:0.46; --opt-dim-ink:#395342; --opt-dim-bg:#F2F7EF;
+  --seg-v:color-mix(in srgb,var(--hot) 70%,var(--ink)); --opt-dim-ink:#395342; --opt-dim-bg:#F2F7EF;
 }
 /* 四季画窗（冬）：tokens.json 的 shiki 一列，94 个 */
 :root[data-theme="shiki"]{
@@ -1040,7 +1040,7 @@ button.kt-cell:active{transform:scale(.96)}
   --track-on-fill:rgba(35,33,30,.18); --burst-1:#2B4560; --burst-2:#6AC4B6; --burst-3:#E0AE3A; --burst-4:#C2421F; --bg-glow-1:rgba(43,69,96,.06); --bg-glow-2:rgba(106,196,182,.06);
   --bg-glow-3:rgba(224,174,58,.06); --bg-grid:rgba(43,69,96,.04); --bg-sweep:rgba(251,249,244,.35); --spk-a-bg:#FBF9F4; --spk-a-ink:#524E46; --spk-b-bg:rgba(99,75,142,.12);
   --spk-b-line:rgba(99,75,142,.35); --spk-b-ink:#634B8E; --seg-m-bg:color-mix(in srgb,var(--lv3) 35%,var(--panel)); --seg-n:color-mix(in srgb,var(--hot2) 75%,var(--ink));
-  --seg-v:color-mix(in srgb,var(--hot) 70%,var(--ink)); --opt-dim-opacity:0.46; --opt-dim-ink:#524E46; --opt-dim-bg:#F4F0E8;
+  --seg-v:color-mix(in srgb,var(--hot) 70%,var(--ink)); --opt-dim-ink:#524E46; --opt-dim-bg:#F4F0E8;
 }
 /* 晨光河岸：toshi2/一/tokens.json，94 个 */
 :root[data-theme="toshi"]{
@@ -1056,7 +1056,7 @@ button.kt-cell:active{transform:scale(.96)}
   --fx-light:#FFFFFF; --dot-on-fill:rgba(10,37,59,.14); --track-on-fill:rgba(10,37,59,.18); --burst-1:#006BC2; --burst-2:#42DFB8; --burst-3:#FFDA47; --burst-4:#C2256E;
   --bg-glow-1:rgba(50,149,235,.10); --bg-glow-2:rgba(66,223,184,.09); --bg-glow-3:rgba(255,218,71,.09); --bg-grid:rgba(0,107,194,.045); --bg-sweep:rgba(255,255,255,.55);
   --spk-a-bg:#FFFFFF; --spk-a-ink:#2F5570; --spk-b-bg:rgba(78,62,209,.12); --spk-b-line:rgba(78,62,209,.35); --spk-b-ink:#4E3ED1; --seg-m-bg:color-mix(in srgb,var(--lv3) 35%,var(--panel));
-  --seg-n:color-mix(in srgb,var(--hot2) 75%,var(--ink)); --seg-v:color-mix(in srgb,var(--hot) 70%,var(--ink)); --opt-dim-opacity:0.46; --opt-dim-ink:#2F5570; --opt-dim-bg:#F1F9FE;
+  --seg-n:color-mix(in srgb,var(--hot2) 75%,var(--ink)); --seg-v:color-mix(in srgb,var(--hot) 70%,var(--ink)); --opt-dim-ink:#2F5570; --opt-dim-bg:#F1F9FE;
 }
 
 /* 每套主题另有的形状量：圆角、顶部色带、字体、「今天的课表」左栏宽。只用系统字体，不带字体文件 */
