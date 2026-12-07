@@ -5865,7 +5865,15 @@ async function selfTest() {
       try {
         log = []; pickRecs = []; extra = 0; dayMin = 0; summaryFired = false; answeredThisVisit = false; mode = 'day'; group = null;
         recompute(); renderHome();
-        await startVia(tCard, '今天的课表');
+        // 和 startVia 一样开始今天的课表、按 1 跳过启动画面，只是不等它最后那 60 毫秒：开局横幅一出来、同一段同步代码里就查下面 key-0-banner。
+        // 原因（CYR-77 第二轮，单独的小实验量到的）：自检是快进的时间，有请求没回时快进停住，横幅的动效却照真的时间往前走；
+        // 机器忙、请求（开局那句台词的录音）几秒才回时，60 毫秒的定时器还没到，2.1 秒的横幅已经播完，偶发 pre=false。中间不 await，横幅就一定还在台上
+        click(tCard); await tick(260);
+        {
+          const under = launching && !launchEl.hidden && view === 'play' && !VIEWS.play.hidden && lTitle.textContent === '今天的课表';
+          const n0 = log.length; press('1');
+          out.skip.push(under && !launching && launchEl.hidden && log.length === n0 ? true : `${under}|${launching}|${view}|${lTitle.textContent}|${log.length - n0}`);
+        }
         // 0. 开局横幅还盖着题目时按 0（CYR-73）：这一下只收横幅、不答题、不存；横幅收掉以后再按 0 才等于点「不知道」。
         // 键走真的按键处理、落在当时有焦点的元素上；输入题光标在框里时 0 是打字（另有一项查），这里先让光标离开框
         {
@@ -5880,6 +5888,7 @@ async function selfTest() {
           ckK('key-0-banner', pre && held && hit, `pre=${pre} held=${held} hit=${hit} type=${cur && cur.item.type} recs=${log.length - nb} rec=${JSON.stringify(rec)}`);
           if (locked) click(nextBtn);
         }
+        await tick(60);   // startVia 最后那 60 毫秒挪到这里：后面几项和原来一样，在这之后才接着做
         const findType = async want => {
           for (let g = 0; cur && cur.item.type !== want && g < 120; g++) {
             const it = cur.item;
