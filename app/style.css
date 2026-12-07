@@ -980,7 +980,7 @@ button.kt-cell:active{transform:scale(.96)}
   #viewTrain .q.lsn-done .opt::after{font-size:var(--fs-body)}
 }
 
-/* ---------- 主题（2026-12-07，全面升级 3b；样张，他还没看过） ----------
+/* ---------- 主题（2026-12-07，全面升级 3b；他 2026-12-07 看过，已合并） ----------
    只在 <html> 上有 data-theme（kaifu 海风唱片、densha 乡村电车、shiki 四季画窗的冬、toshi 晨光河岸）时生效。没有这个属性时，下面一条都不起作用，页面和原来一模一样。
    原来用透明度、写死颜色的几处，主题里换成变量：规则写在这里，不动上面原来那一条 */
 :root[data-theme] .sum3 .later{opacity:1;color:var(--later-ink)}
@@ -1207,9 +1207,13 @@ button.kt-cell:active{transform:scale(.96)}
   :root[data-theme="toshi"] .today::before{top:var(--t-img);bottom:0;height:auto}
 }
 
-/* 窄屏学习页讲解表：主题换用更宽的日语字体，允许表头、短格、左大字格与表内直属 span.w 折行，防止 390px 下冲出白卡片 */
+/* 窄屏学习页讲解表：主题换用更宽的日语字体，允许表头、短格、左大字格折行，防止 390px 下冲出白卡片。
+   格里直属的日语短词（span.w）也放开；左大字格限宽 140，里面的短词不论套几层都放开，不然会压到右边那栏。
+   都按词组断（auto-phrase），不认它的浏览器退回逐字断，仍不出卡片、不压字 */
 @media (max-width:600px){
-  :root[data-theme] .rule :is(th,td.s,td.big,td>span.w){white-space:normal}
+  :root[data-theme] .rule :is(th,td.s,td.big){white-space:normal}
+  :root[data-theme] .rule td:not(.big)>span.w,
+  :root[data-theme] .rule.keyed td.big span.w{white-space:normal;word-break:auto-phrase}
   :root[data-theme] .rule:not(.keyed) :is(th,td):not(:last-child){padding-right:10px}
   :root[data-theme] .rule.keyed td.big{max-width:140px;overflow-wrap:anywhere}
 }
