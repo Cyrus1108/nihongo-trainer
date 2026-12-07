@@ -3181,6 +3181,8 @@ addEventListener('click', e => {
   const b = e.detail > 0 && e.target.closest && e.target.closest('button');
   if (b) setTimeout(() => { if (document.activeElement === b) b.blur(); }, 0);
 }, true);
+// 主界面「主题」菜单开着时的按键（文件末尾主题那一段设成一个函数）：返回真就是这一下按键归菜单，下面的主按键处理不再往下走（CYR-77）
+let themeKeys = null;
 addEventListener('keydown', e => {
   if (LONE_KEYS.has(e.key)) return;   // 单按这几个键：什么都不做（不收横幅、不切音效）
   // 做题页上按住 Esc 不放：自动重复的那几下一律不做任何事（不然第一下出框，后面几下把页面返回掉）。只有新按下的那一下算（2026-12-07）
@@ -3189,6 +3191,8 @@ addEventListener('keydown', e => {
   if (launching) { e.preventDefault(); e.stopPropagation(); swallowUntil = performance.now() + 400; endLaunch(true); return; }
   const bannerUp = bannerOn();   // 收横幅之前先记下它还在不在台上：0 在横幅还在时只收横幅（CYR-73）
   skipBanner(); sfx.cut();
+  // 主题菜单开着时：回车、空格只选中焦点所在的那一项或只关菜单，Esc 只关菜单，上下键在几项之间移动，都不走到 primary()、backAct()（CYR-77）
+  if (themeKeys && themeKeys(e)) return;
   if (e.isComposing || e.keyCode === 229 || !ready) return;
   const t = e.target, tag = t && t.tagName, typing = tag === 'INPUT' || tag === 'TEXTAREA' || !!(t && t.isContentEditable), onBtn = !!(t && t.closest && t.closest('button'));
   const bare = !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && !composing;
@@ -3766,7 +3770,7 @@ async function selfTest() {
     // 带 Alt、Ctrl、Win 的回车和空格各按一下：都不该拦（defaultPrevented 是假）
     const modKeys = target => [{altKey: true}, {ctrlKey: true}, {metaKey: true}].flatMap(o => ['Enter', ' '].map(k => pressKey(k, o, target)));
     {   // 主题自检（CYR-41、CYR-77）：data-theme 与「今天的课表」风景图；默认海风唱片；「原来的」存 'none'；主题钮常驻、没有变暗开关；
-      // 用菜单换一次再换回；<head> 和 app.js 两处的名单、默认、规则一样。结果另外记在 out.theme（每一项也照常进 fails）
+      // 用菜单换一次再换回；首次绘制前那段脚本和 app.js 两处的名单、默认、规则一样；菜单开着时的按键。结果另外记在 out.theme（每一项也照常进 fails）
       const spT = new URLSearchParams(location.search), root = document.documentElement;
       const T = out.theme = {};
       const ckT = (name, ok, got) => { T[name] = {ok: !!ok, got: String(got === undefined ? '' : got).slice(0, 300)}; ck(name, ok, got); };
@@ -3843,6 +3847,32 @@ async function selfTest() {
         history.replaceState(history.state, '', href0);
         ckT('theme-restore', root.getAttribute('data-theme') === gotAttr && st() === stored && location.href === href0 && bgOf() === afterBg && view === 'home',
           `attr=${root.getAttribute('data-theme')}/${gotAttr} stored=${st()}/${stored} href=${location.href === href0}`);
+      }
+      {   // 菜单开着时按键（CYR-77 第二轮）：发法照 key-* 那些项，走真的那个 keydown 处理。每一小项之前还原：菜单关上、焦点不在钮和菜单里。
+        // 焦点在当前那一项上按回车：选中它、菜单关、焦点回钮；焦点不在菜单里按回车：只关菜单；Esc：只关、焦点回钮；下键：焦点到下一项。都不开始课表
+        const b = $('themeBtn'), menu = $('themeMenu'), a0 = root.getAttribute('data-theme');
+        const reset = () => { if (!menu.hidden) document.body.click(); if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); };
+        const key = k => pressKey(k, {}, document.activeElement || document.body);
+        const still = () => view === 'home' && !launching && launchEl.hidden;
+        const optOf = el => el && el.getAttribute && el.getAttribute('role') === 'option' ? (el.dataset.t || 'none') : null;
+        const opts5Index = el => [...menu.querySelectorAll('[role=option]')].indexOf(el);
+        const res = [];
+        reset(); b.click();   // 程序点的 detail 是 0，和键盘开的一样：焦点进菜单、落在当前那一项
+        const f0 = optOf(document.activeElement);
+        const e1 = key('Enter');
+        res.push(['选中当前项', f0 === (a0 || 'none') && e1.defaultPrevented && still() && menu.hidden && document.activeElement === b && root.getAttribute('data-theme') === a0, `焦点=${f0} 拦了=${e1.defaultPrevented} 菜单开=${!menu.hidden} 焦点在钮=${document.activeElement === b} view=${view} 启动=${launching}`]);
+        reset(); b.click(); document.activeElement.blur();
+        const e2 = key('Enter');
+        res.push(['焦点不在菜单里只关', e2.defaultPrevented && still() && menu.hidden, `拦了=${e2.defaultPrevented} 菜单开=${!menu.hidden} view=${view} 启动=${launching}`]);
+        reset(); b.click(); key('Escape');
+        res.push(['Esc 只关', still() && menu.hidden && document.activeElement === b, `菜单开=${!menu.hidden} 焦点在钮=${document.activeElement === b} view=${view}`]);
+        reset(); b.click();
+        const i0 = opts5Index(document.activeElement); key('ArrowDown'); const i1 = opts5Index(document.activeElement);
+        res.push(['下键移一项', still() && !menu.hidden && i1 === Math.min(i0 + 1, 4), `前=${i0} 后=${i1} 菜单开=${!menu.hidden}`]);
+        key('Escape'); reset();
+        const bad = res.filter(x => !x[1]);
+        ckT('theme-menu-keys', !bad.length && still() && menu.hidden && root.getAttribute('data-theme') === a0 && document.activeElement !== b,
+          bad.length ? bad.map(x => `${x[0]}：${x[2]}`).join('；') : `${res.length} 小项都过`);
       }
       T.attr = gotAttr;
     }
@@ -6923,8 +6953,47 @@ const themeApply = (search, ls, root) => {
     $('themeNow').textContent = (THEMES.find(x => x[0] === t) || THEMES[0])[1];
     $$('[role=option]', menu).forEach(b => b.setAttribute('aria-selected', String(b.dataset.t === t)));
   };
-  const open = on => { menu.hidden = !on; btn.setAttribute('aria-expanded', String(on)); };
-  btn.addEventListener('click', e => { e.stopPropagation(); open(menu.hidden); btn.blur(); });
+  // 键盘用法（CYR-77 第二轮）：用键盘开的（钮上按回车、空格，点击事件的 detail 是 0）焦点进菜单、落在当前那一项；上下键移动，到头停住不绕回；
+  // 回车、空格选中焦点所在的那一项，焦点不在菜单里时只关菜单；Esc 只关菜单。用键盘开的、或在菜单里用过上下键的，关上以后焦点回到钮上；
+  // 用鼠标、手指开、点选的照旧不留焦点。Tab 把焦点移出主题那一块、离开主界面，菜单都关上
+  const pick = bar.querySelector('.th-pick'), hd = document.querySelector('.hd[data-v="home"]');
+  const opts = () => $$('[role=option]', menu);
+  let byKey = false;   // 这一次菜单是不是用键盘开的（或在里面用过上下键）
+  const open = (on, kb = false) => { menu.hidden = !on; btn.setAttribute('aria-expanded', String(on)); if (on) byKey = kb; };
+  const shut = () => {   // 关菜单；焦点该回钮上时放回去（焦点要是留在菜单里，关上以后就落进藏起来的元素里了）
+    const back = byKey || menu.contains(document.activeElement);
+    open(false);
+    if (back) btn.focus({preventScroll: true});
+  };
+  btn.addEventListener('click', e => {
+    e.stopPropagation();
+    const kb = e.detail === 0;
+    open(menu.hidden, kb);
+    if (!kb) { btn.blur(); return; }
+    if (!menu.hidden) { const l = opts(); (l.find(o => o.getAttribute('aria-selected') === 'true') || l[0]).focus({preventScroll: true}); }
+  });
+  themeKeys = e => {
+    if (menu.hidden || view !== 'home') return false;
+    const k = e.key, t = e.target, onOpt = !!(t && t.closest && menu.contains(t) && t.matches('[role=option]'));
+    if (k === 'Escape') { e.preventDefault(); shut(); return true; }
+    if (k === 'Enter' || k === ' ') {
+      e.preventDefault();   // 浏览器不再拿这一下去点焦点所在的按钮（下面自己点），也不滚动页面
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return true;   // 按住不放、带修饰键的：吞掉，什么都不做
+      if (onOpt) { byKey = true; t.click(); } else open(false);
+      return true;
+    }
+    if (k === 'ArrowDown' || k === 'ArrowUp') {
+      e.preventDefault(); byKey = true;
+      const l = opts(), i = onOpt ? l.indexOf(t) : -1, sel = l.findIndex(o => o.getAttribute('aria-selected') === 'true');
+      const j = i < 0 ? Math.max(0, sel) : Math.max(0, Math.min(l.length - 1, i + (k === 'ArrowDown' ? 1 : -1)));
+      l[j].focus({preventScroll: true});
+      return true;
+    }
+    if (k === 'Tab') setTimeout(() => { if (!menu.hidden && !pick.contains(document.activeElement)) open(false); }, 0);   // Tab 照常移焦点，移出去了就关
+    return false;
+  };
+  // 离开主界面（标题那一行被藏起来）时菜单关上，回来不会还开着
+  new MutationObserver(() => { if (hd.hidden && !menu.hidden) open(false); }).observe(hd, {attributes: true, attributeFilter: ['hidden']});
   menu.addEventListener('click', e => {
     const b = e.target.closest('[role=option]'); if (!b) return;
     e.stopPropagation();
@@ -6939,9 +7008,10 @@ const themeApply = (search, ls, root) => {
         history.replaceState(null, '', u.pathname + (q ? '?' + q : '') + u.hash);
       }
     } catch (x) {}
+    const back = byKey;
     open(false); show(); b.blur();
+    if (back) btn.focus({preventScroll: true});   // 用键盘开的、用键盘选的：焦点回钮上；鼠标、手指点选的照旧不留焦点
   });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !menu.hidden) { e.stopPropagation(); open(false); } }, true);
   document.addEventListener('click', e => { if (!menu.hidden && !e.target.closest('.th-pick')) open(false); });
   show();
 })();
