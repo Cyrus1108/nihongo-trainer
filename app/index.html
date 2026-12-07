@@ -6,21 +6,16 @@
 <title>日语训练台</title>
 <script>
 (() => {
-  const list = ['kaifu', 'densha', 'shiki', 'toshi'], ok = new Set(list);
-  window.__themeHeadList = list;
-  const p = new URLSearchParams(location.search), r = document.documentElement;
-  let t = '';
-  if (p.has('theme')) {
-    const q = p.get('theme');
-    if (q === 'none') { try { localStorage.removeItem('theme'); } catch (e) {} }
-    else if (ok.has(q)) { t = q; try { localStorage.setItem('theme', q); } catch (e) {} }
-  } else {
-    try { const s = localStorage.getItem('theme'); if (ok.has(s)) t = s; } catch (e) {}
-  }
+  const list = ['kaifu', 'densha', 'shiki', 'toshi'], ok = new Set(list), def = 'kaifu';
+  window.__themeHeadList = list; window.__themeHeadDefault = def;
+  const q = new URLSearchParams(location.search).get('theme'), r = document.documentElement;
+  let s = null, t, save = '';
+  try { s = localStorage.getItem('theme'); } catch (e) {}
+  if (q === 'none') { t = ''; save = 'none'; }
+  else if (ok.has(q)) { t = q; save = q; }
+  else t = s === 'none' ? '' : ok.has(s) ? s : def;
+  if (save) { try { localStorage.setItem('theme', save); } catch (e) {} }
   if (t) r.setAttribute('data-theme', t); else r.removeAttribute('data-theme');
-  let d = '';
-  try { if (localStorage.getItem('optDim') === 'b') d = 'b'; } catch (e) {}
-  if (d) r.setAttribute('data-dim', d); else r.removeAttribute('data-dim');
 })();
 </script>
 <link rel="stylesheet" href="style.css">

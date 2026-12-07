@@ -62,7 +62,7 @@
   --spk-a-ink:var(--dim);
   --spk-b-ink:var(--hot2);
   /* 主题用的另 26 个变量（2026-12-07）：值是现在的样子。不设主题时只有 app.js 里的阶段色、粒子色读它们，算出来和原来一样；
-     要改规则写法的（.later、阶段条细进度线、横幅小标签、没选的选项变暗）只写在 :root[data-theme] 或 [data-dim] 底下 */
+     要改规则写法的（.later、阶段条细进度线、横幅小标签、没选的选项灰字）只写在 :root[data-theme] 底下 */
   --line-strong:#b6abd9;
   --later-ink:color-mix(in srgb,var(--ink) 60%,transparent);
   --solid-soft:#ede9f9;
@@ -989,10 +989,9 @@ button.kt-cell:active{transform:scale(.96)}
 :root[data-theme] .pk-lv:not(.lv2):not(.lv3):not(.lv4){box-shadow:inset 0 0 0 1px var(--line-strong)}   /* L1 徽章和底色太近，描一圈（用内阴影，不改大小） */
 :root[data-theme] .b-tag{color:var(--tag-c,var(--banner-tag-hot))}
 :root[data-theme] .ex.missed,:root[data-theme] .wrow.wd.missed{background:var(--miss-bg)}
-:root[data-theme] .opt.dim{opacity:var(--opt-dim-opacity)}
-/* 没选的选项「灰字」（样张里的小开关，<html data-dim="b">）：不调透明度，字和底换成两个变量。要排在上一条后面 */
-:root[data-dim="b"] .opt.dim{opacity:1;color:var(--opt-dim-ink);background:var(--opt-dim-bg)}
-:root[data-dim="b"] .opt.dim .read{color:inherit}
+/* 没选的选项在主题里固定是「灰字」（CYR-77）：不调透明度，字和底换成两个变量。不设主题时照旧是上面 .opt.dim 那一条的变淡 */
+:root[data-theme] .opt.dim{opacity:1;color:var(--opt-dim-ink);background:var(--opt-dim-bg)}
+:root[data-theme] .opt.dim .read{color:inherit}
 
 /* 海风唱片：tokens.json 的 kaifu 一列，94 个 */
 :root[data-theme="kaifu"]{
@@ -1218,7 +1217,7 @@ button.kt-cell:active{transform:scale(.96)}
   :root[data-theme] .rule.keyed td.big{max-width:140px;overflow-wrap:anywhere}
 }
 
-/* ---------- 样张里的主题切换钮、变暗小开关、「样张」说明（仅在地址带 ?themes 时由页面插入） ---------- */
+/* ---------- 主题切换钮（一直在主界面标题旁）、「样张」说明（只在测试进度且地址带 ?themes 时由页面插入） ---------- */
 .th-note{position:sticky;top:0;z-index:10;padding:calc(var(--th-band-h,0px) + 2px) 16px 2px;background:var(--ink);color:var(--panel);font:700 var(--fs-read)/1.6 var(--zh);text-align:center}
 .th-bar{display:inline-flex;flex-wrap:wrap;align-items:center;gap:10px 12px;margin-left:-24px;align-self:center}
 .hd-div{width:1px;height:30px;background:var(--line)}

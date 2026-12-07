@@ -3539,6 +3539,21 @@ async function selfTest() {
       }
       if (!l1.syn) l1Syn();
     };
+    // 答完一道选择题以后没选的选项（CYR-77）：设了主题时是灰字（不透明、字色是 --opt-dim-ink、底是 --opt-dim-bg）；
+    // 「原来的」照旧变淡（透明度 .4、边是 --line，字色和底不换成灰字那两个变量）。查到第一道带没选选项的就记下；一道都没查到另有一项不过
+    let optDimOut = null;
+    const checkOptDim = it => {
+      const d = $$('.opt.dim', opts);
+      if (!d.length || opts.hidden) return;
+      const probe = v => { const e = document.createElement('i'); e.style.color = `var(${v})`; document.body.append(e); const c = getComputedStyle(e).color; e.remove(); return c; };
+      const cs = getComputedStyle(d[0]), themed = document.documentElement.hasAttribute('data-theme');
+      const ink = probe('--opt-dim-ink'), bg = probe('--opt-dim-bg'), line = probe('--line');
+      const ok = themed ? cs.opacity === '1' && cs.color === ink && cs.backgroundColor === bg
+        : cs.opacity === '0.4' && cs.borderTopColor === line && cs.color !== ink && cs.backgroundColor !== bg;
+      optDimOut = {item: it.id, themed, n: d.length, opacity: cs.opacity, color: cs.color, bg: cs.backgroundColor, border: cs.borderTopColor, dimInk: ink, dimBg: bg, ok};
+      (out.theme = out.theme || {}).optDim = optDimOut;
+      ck('theme-opt-dim', ok, JSON.stringify(optDimOut));
+    };
     const step = async () => {
       const it = cur.item, before = log.length;
       layPre(it);
@@ -3648,6 +3663,7 @@ async function selfTest() {
         }
       }
       if (log.length !== before + 1) throw new Error(`第 ${n + 1} 步没有记下作答`);
+      if (it.type === 'choice' && !optDimOut && mode === 'day') checkOptDim(it);
       checkRead(it);
       layPost(it);
       if (it.skill === 'listening' && qScript.hidden) throw new Error('听力题答完没有显示原文');
@@ -3749,30 +3765,85 @@ async function selfTest() {
     const f2 = {home: false, steps: false, card: false, mask: false, maskGrammar: false, syncLeave: false, syncFail: false, syncBack: false};
     // 带 Alt、Ctrl、Win 的回车和空格各按一下：都不该拦（defaultPrevented 是假）
     const modKeys = target => [{altKey: true}, {ctrlKey: true}, {metaKey: true}].flatMap(o => ['Enter', ' '].map(k => pressKey(k, o, target)));
-    {   // 主题自检（CYR-41）：data-theme 与「今天的课表」风景图规则；不带 ?themes 不插样张控件；<head> 名单与 app.js 名单一致
+    {   // 主题自检（CYR-41、CYR-77）：data-theme 与「今天的课表」风景图；默认海风唱片；「原来的」存 'none'；主题钮常驻、没有变暗开关；
+      // 用菜单换一次再换回；<head> 和 app.js 两处的名单、默认、规则一样。结果另外记在 out.theme（每一项也照常进 fails）
       const spT = new URLSearchParams(location.search), root = document.documentElement;
-      const gotAttr = root.getAttribute('data-theme');
-      const afterBg = getComputedStyle(tCard, '::after').backgroundImage || 'none';
-      const hasImg = /url\(/.test(afterBg) && afterBg !== 'none';
+      const T = out.theme = {};
+      const ckT = (name, ok, got) => { T[name] = {ok: !!ok, got: String(got === undefined ? '' : got).slice(0, 300)}; ck(name, ok, got); };
+      const IMG = {kaifu: 'sea-breeze', densha: 'rural-train', shiki: 'winter-window', toshi: 'morning-river'};
+      const bgOf = () => getComputedStyle(tCard, '::after').backgroundImage || 'none';
+      const gotAttr = root.getAttribute('data-theme'), afterBg = bgOf();
       const q = spT.get('theme');
-      let stored = '';
-      try { stored = localStorage.getItem('theme') || ''; } catch (e) {}
-      if (spT.has('theme') && THEME_OK.has(q)) {
-        ck('theme-attr', gotAttr === q, `attr=${gotAttr} want=${q}`);
-        ck('theme-bg', hasImg, `bg=${afterBg}`);
-      } else if (!spT.has('theme') && !stored) {
-        ck('theme-attr', gotAttr === null, `attr=${gotAttr}`);
-        ck('theme-bg', afterBg === 'none', `bg=${afterBg}`);
+      let stored = null;
+      try { stored = localStorage.getItem('theme'); } catch (e) {}
+      const webp = () => performance.getEntriesByType('resource').filter(e => /\.webp(\?|$)/.test(e.name)).map(e => e.name.replace(/^.*\//, ''));
+      T.case = THEME_OK.has(q) ? 'url' : q === 'none' ? 'none' : stored === null ? 'default' : 'stored';
+      if (T.case === 'url') {
+        ckT('theme-attr', gotAttr === q && stored === q, `attr=${gotAttr} want=${q} stored=${stored}`);
+        ckT('theme-bg', afterBg.includes(IMG[q]), `bg=${afterBg}`);
+      } else if (T.case === 'none') {   // ?theme=none：没有属性、不读图、存的是 'none'
+        const w = webp();
+        ckT('theme-attr', gotAttr === null && stored === 'none', `attr=${gotAttr} stored=${stored}`);
+        ckT('theme-bg', afterBg === 'none' && !w.length, `bg=${afterBg} webp=${w.join(',')}`);
+      } else if (T.case === 'default') {   // 地址没写、什么都没存：默认海风唱片，存储不动
+        ckT('theme-attr', gotAttr === THEME_DEFAULT && gotAttr === 'kaifu', `attr=${gotAttr} want=kaifu`);
+        ckT('theme-bg', afterBg.includes(IMG.kaifu), `bg=${afterBg}`);
+      } else ckT('theme-attr', false, `自检的浏览器里已经存着 theme=${stored}，查不了默认，换一份干净的浏览器配置再跑`);
+      ckT('theme-no-dim-attr', !root.hasAttribute('data-dim'), `data-dim=${root.getAttribute('data-dim')}`);
+      {   // 主界面上：主题钮有且只有一个、在标题那一行、看得见；菜单五项；没有变暗开关；「样张」说明只在测试进度且带 ?themes 时有
+        const btns = document.querySelectorAll('#themeBtn'), b = btns[0], hd = document.querySelector('.hd[data-v="home"]');
+        const opts5 = [...document.querySelectorAll('#themeMenu [role=option]')].map(x => x.dataset.t + ':' + x.textContent);
+        const want5 = THEMES.map(x => x[0] + ':' + x[1]);
+        const r = b ? b.getBoundingClientRect() : null, noteN = document.querySelectorAll('.th-note').length;
+        ckT('theme-ui', btns.length === 1 && !!hd && hd.contains(b) && view === 'home' && r.width > 0 && r.height > 0 &&
+          opts5.join('|') === want5.join('|') && !document.querySelector('#dimBtn,#dimNow') &&
+          noteN === (spT.has('themes') ? 1 : 0) && $('themeNow').textContent === (THEMES.find(x => x[0] === (gotAttr || '')) || [])[1],
+          `btn=${btns.length} inHd=${!!hd && !!b && hd.contains(b)} size=${r && Math.round(r.width)}x${r && Math.round(r.height)} opts=${opts5.join('|')} dim=${!!document.querySelector('#dimBtn')} note=${noteN} now=${$('themeNow') && $('themeNow').textContent}`);
       }
-      if (!spT.has('themes')) {
-        const extra = ['.th-note', '#themeBtn', '#dimBtn'].filter(s => document.querySelector(s));
-        ck('theme-no-ui', extra.length === 0, `found=${extra.join(',')}`);
+      {   // <head> 和 app.js：名单一样、默认一样；同一组地址和存储进去，挂的属性和存下的值也一样（把 <head> 那段原文放进假的 location、存储里跑）
+        const headList = Array.isArray(window.__themeHeadList) ? [...window.__themeHeadList].sort() : null;
+        const appList = THEMES.map(x => x[0]).filter(Boolean).sort();
+        ckT('theme-list', !!headList && headList.length > 0 && headList.join(',') === appList.join(','), `head=${headList ? headList.join(',') : 'none'} app=${appList.join(',')}`);
+        ckT('theme-default', window.__themeHeadDefault === THEME_DEFAULT, `head=${window.__themeHeadDefault} app=${THEME_DEFAULT}`);
+        const src = [...document.querySelectorAll('head script')].map(s => s.textContent).find(x => x.includes('__themeHeadList')) || '';
+        const fakeLs = (stored0, thr) => {
+          const m = new Map(stored0 === null ? [] : [['theme', stored0]]);
+          const no = () => { if (thr) throw new Error('存储用不了'); };
+          return {m, getItem: k => (no(), m.has(k) ? m.get(k) : null), setItem: (k, v) => { no(); m.set(k, String(v)); }, removeItem: k => { no(); m.delete(k); }};
+        };
+        const fakeRoot = () => { const a = {}; return {a, setAttribute: (k, v) => { a[k] = String(v); }, removeAttribute: k => { delete a[k]; }}; };
+        const res = (r, ls) => JSON.stringify([r.a['data-theme'] === undefined ? null : r.a['data-theme'], r.a['data-dim'] === undefined ? null : r.a['data-dim'], ls.m.has('theme') ? ls.m.get('theme') : null]);
+        const cases = [['', null], ['', 'none'], ['', 'densha'], ['', 'junk'], ['', 'b'], ['?theme=shiki', null], ['?theme=toshi', 'none'], ['?theme=none', null], ['?theme=none', 'kaifu'],
+          ['?theme=', 'densha'], ['?theme=nope', 'shiki'], ['?theme=nope', null], ['?selftest&theme=kaifu&x=1', 'toshi'], ['?theme=NONE', null], ['', null, true], ['?theme=densha', null, true], ['?theme=none', null, true]];
+        const diff = [];
+        let ran = 0;
+        if (src) for (const [search, st0, thr] of cases) {
+          const lsH = fakeLs(st0, thr), rH = fakeRoot(), lsA = fakeLs(st0, thr), rA = fakeRoot(), win = {};
+          let h, a;
+          try { new Function('location', 'localStorage', 'document', 'window', src)({search}, lsH, {documentElement: rH}, win); h = res(rH, lsH); } catch (e) { h = 'throw:' + e.message; }
+          try { themeApply(search, lsA, rA); a = res(rA, lsA); } catch (e) { a = 'throw:' + e.message; }
+          ran++;
+          if (h !== a) diff.push(`${search || '(空)'}|${st0}${thr ? '|存储用不了' : ''}: head=${h} app=${a}`);
+        }
+        ckT('theme-same-rules', !!src && ran === cases.length && !diff.length, src ? `比了 ${ran} 组，不一样 ${diff.length} 组 ${diff.slice(0, 4).join('; ')}` : '<head> 里找不到主题那段脚本');
       }
-      const headList = Array.isArray(window.__themeHeadList) ? [...window.__themeHeadList].sort() : null;
-      const appList = THEMES.map(x => x[0]).filter(Boolean).sort();
-      ck('theme-list', !!headList && headList.length > 0 && headList.join(',') === appList.join(','),
-        `head=${headList ? headList.join(',') : 'none'} app=${appList.join(',')}`);
-      out.theme = {attr: gotAttr, hasImg, noUi: !document.querySelector('.th-note,#themeBtn,#dimBtn'), listMatch: !!headList && headList.join(',') === appList.join(',')};
+      {   // 用菜单换一次主题（马上生效、地址里的 theme 去掉、存下），再换成「原来的」（没有属性、不出图、存 'none'）；查完换回这一遍原来的主题、存储和地址
+        const href0 = location.href, b = $('themeBtn'), menu = $('themeMenu');
+        const pickT = t => { click(b); const o = menu.querySelector(`[role=option][data-t="${t}"]`); const opened = !menu.hidden; click(o); return opened && menu.hidden; };
+        const st = () => { try { return localStorage.getItem('theme'); } catch (e) { return 'throw'; } };
+        const other = gotAttr === 'densha' ? 'shiki' : 'densha';
+        const ok1 = pickT(other), a1 = root.getAttribute('data-theme'), s1 = st(), bg1 = bgOf(), u1 = new URLSearchParams(location.search).has('theme'), n1 = $('themeNow').textContent;
+        const ok2 = pickT(''), a2 = root.getAttribute('data-theme'), s2 = st(), bg2 = bgOf(), u2 = new URLSearchParams(location.search).has('theme'), n2 = $('themeNow').textContent;
+        ckT('theme-menu', ok1 && a1 === other && s1 === other && bg1.includes(IMG[other]) && !u1 && n1 === (THEMES.find(x => x[0] === other) || [])[1] &&
+          ok2 && a2 === null && s2 === 'none' && bg2 === 'none' && !u2 && n2 === '原来的' && !root.hasAttribute('data-dim'),
+          `换成 ${other}：开了菜单又关上=${ok1} attr=${a1} stored=${s1} 图=${bg1.includes(IMG[other])} 地址还有theme=${u1} 钮上写=${n1}；换成原来的：${ok2} attr=${a2} stored=${s2} bg=${bg2} 地址还有theme=${u2} 钮上写=${n2}`);
+        pickT(gotAttr || '');
+        try { if (stored === null) localStorage.removeItem('theme'); else localStorage.setItem('theme', stored); } catch (e) {}
+        history.replaceState(history.state, '', href0);
+        ckT('theme-restore', root.getAttribute('data-theme') === gotAttr && st() === stored && location.href === href0 && bgOf() === afterBg && view === 'home',
+          `attr=${root.getAttribute('data-theme')}/${gotAttr} stored=${st()}/${stored} href=${location.href === href0}`);
+      }
+      T.attr = gotAttr;
     }
     {   // 第 2 条：现在的题库一道都不滤掉；写坏的几种都滤掉，出处不是字符串时题号那一格不写 undefined
       const ids = new Set(content.points.map(p => p.id)), base = content.items.find(i => i.skill === 'listening' && i.type === 'choice') || content.items[0];
@@ -5143,6 +5214,7 @@ async function selfTest() {
     // 版面 7a、乙：位置量过一次、每道题答前不剧透答后有那一块
     out.layout = {pos: lay.pos, pre: lay.pre, post: lay.post, bad: lay.bad.slice(0, 8)};
     ck('layout', !!lay.pos && lay.pos.ok && lay.pre > 0 && lay.post > 0 && !lay.bad.length, JSON.stringify(out.layout).slice(0, 400));
+    if (!optDimOut) ck('theme-opt-dim', false, '今天的课表里没查到带没选选项的选择题');
     out.topOk = vDone.textContent === `${sess.cleared}/${sess.total}` && nCombo.textContent === String(sess.combo);
     out.sumOk = !sumEl.hidden && sumEl.firstChild.firstChild.textContent === String(sess.distinct) && !toHomeBtn.hidden && curText() === '结算';
     Object.assign(out, {done: sess.done, cleared: sess.cleared, planned: plan.total, answered: sess.answered, wrong: sess.wrongItems.length, summary: !sumEl.hidden});
@@ -6805,29 +6877,33 @@ async function selfTest() {
   document.body.dataset.selftest = JSON.stringify(out);
 }
 
-// 主题初始化与切换样张（2026-12-07，CYR-41）：网页版由 index.html <head> 在首次绘制前挂上 data-theme / data-dim；
+// 主题初始化与切换（2026-12-07，CYR-41、CYR-77）：网页版由 index.html <head> 在首次绘制前挂上 data-theme；
 // 这里用同一套规则补一遍兜底（安卓打包 make_web.mjs 只保留 <body>，靠这里同步挂上、读写存储且不增加内联脚本段数）。
-// 地址带 ?themes 时在主界面标题旁插入切换钮与「没选的选项」变暗开关（顶部「样张」说明条由 boot() 在 testMode 为真时插入）；不带时不插任何元素
+// 规则：地址里 ?theme=<名单里的> 用它并存下；?theme=none 是「原来的」，存 'none'；地址没写（或写的不在名单里）就看存的：
+// 'none' 是「原来的」，名单里的用它，别的（没存、旧值、乱写的）用默认海风唱片。两处的名单、默认、规则不一样时页面自检查得出来。
+// 「主题」钮一直插在主界面标题旁；没选的选项在主题里固定是灰字（只靠样式，不再有开关）。顶部「样张」说明条由 boot() 在测试进度且带 ?themes 时插入
 const THEMES = [['', '原来的', '#8a4dff'], ['kaifu', '海风唱片', '#0B4FC2'], ['densha', '乡村电车', '#236B43'], ['shiki', '四季画窗', '#2B4560'], ['toshi', '晨光河岸', '#006BC2']];
 const THEME_OK = new Set(THEMES.map(x => x[0]).filter(Boolean));
-(() => {
-  const root = document.documentElement, sp = new URLSearchParams(location.search);
-  let t = '';
-  if (sp.has('theme')) {
-    const q = sp.get('theme');
-    if (q === 'none') { try { localStorage.removeItem('theme'); } catch (e) {} }
-    else if (THEME_OK.has(q)) { t = q; try { localStorage.setItem('theme', q); } catch (e) {} }
-  } else {
-    try { const s = localStorage.getItem('theme'); if (THEME_OK.has(s)) t = s; } catch (e) {}
-  }
+const THEME_DEFAULT = 'kaifu';
+// search 是地址的查询串，ls 是存储（可以是 null），root 是挂属性的元素；返回用了哪个主题（'' 是「原来的」）
+const themeApply = (search, ls, root) => {
+  const q = new URLSearchParams(search).get('theme');
+  let s = null, t, save = '';
+  try { s = ls.getItem('theme'); } catch (e) {}
+  if (q === 'none') { t = ''; save = 'none'; }
+  else if (THEME_OK.has(q)) { t = q; save = q; }
+  else t = s === 'none' ? '' : THEME_OK.has(s) ? s : THEME_DEFAULT;
+  if (save) { try { ls.setItem('theme', save); } catch (e) {} }
   if (t) root.setAttribute('data-theme', t); else root.removeAttribute('data-theme');
-  let d = '';
-  try { if (localStorage.getItem('optDim') === 'b') d = 'b'; } catch (e) {}
-  if (d) root.setAttribute('data-dim', d); else root.removeAttribute('data-dim');
-  if (!sp.has('themes')) return;
-  const DIMS = [['', '变淡'], ['b', '灰字']];
+  return t;
+};
+(() => {
+  const root = document.documentElement;
+  let ls = null;
+  try { ls = window.localStorage; } catch (e) {}
+  themeApply(location.search, ls, root);
   const DOTS = THEMES.slice(1, 5);
-  const keep = (k, v) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) {} };
+  const keep = (k, v) => { try { ls.setItem(k, v); } catch (e) {} };
   const bar = document.createElement('span');
   bar.className = 'th-bar';
   bar.innerHTML = '<i class="hd-div" aria-hidden="true"></i><span class="th-pick">' +
@@ -6835,15 +6911,13 @@ const THEME_OK = new Set(THEMES.map(x => x[0]).filter(Boolean));
     DOTS.map(t => `<i style="--sw:${t[2]}"></i>`).join('') + '</span><span class="t-k">主题</span><span class="t-v" id="themeNow"></span>' +
     '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5L6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
     '<span class="th-menu" id="themeMenu" role="listbox" aria-label="主题" hidden>' +
-    THEMES.map(t => `<button type="button" role="option" data-t="${t[0]}" style="--sw:${t[2]}">${t[1]}</button>`).join('') + '</span></span>' +
-    '<button class="theme-btn" id="dimBtn" type="button"><span class="t-k">没选的选项</span><span class="t-v" id="dimNow"></span></button>';
+    THEMES.map(t => `<button type="button" role="option" data-t="${t[0]}" style="--sw:${t[2]}">${t[1]}</button>`).join('') + '</span></span>';
   document.querySelector('.hd[data-v="home"]').append(bar);
-  const btn = $('themeBtn'), menu = $('themeMenu'), dimBtn = $('dimBtn');
+  const btn = $('themeBtn'), menu = $('themeMenu');
   const show = () => {
-    const t = root.getAttribute('data-theme') || '', d = root.getAttribute('data-dim') || '';
+    const t = root.getAttribute('data-theme') || '';
     $('themeNow').textContent = (THEMES.find(x => x[0] === t) || THEMES[0])[1];
     $$('[role=option]', menu).forEach(b => b.setAttribute('aria-selected', String(b.dataset.t === t)));
-    $('dimNow').textContent = (DIMS.find(x => x[0] === d) || DIMS[0])[1];
   };
   const open = on => { menu.hidden = !on; btn.setAttribute('aria-expanded', String(on)); };
   btn.addEventListener('click', e => { e.stopPropagation(); open(menu.hidden); btn.blur(); });
@@ -6852,7 +6926,7 @@ const THEME_OK = new Set(THEMES.map(x => x[0]).filter(Boolean));
     e.stopPropagation();
     const t = b.dataset.t;
     if (t) root.setAttribute('data-theme', t); else root.removeAttribute('data-theme');
-    keep('theme', t);
+    keep('theme', t || 'none');   // 「原来的」也存下（'none'），不然下次打开回到默认
     try {
       const u = new URL(location.href);
       if (u.searchParams.has('theme')) {
@@ -6865,11 +6939,6 @@ const THEME_OK = new Set(THEMES.map(x => x[0]).filter(Boolean));
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !menu.hidden) { e.stopPropagation(); open(false); } }, true);
   document.addEventListener('click', e => { if (!menu.hidden && !e.target.closest('.th-pick')) open(false); });
-  dimBtn.addEventListener('click', () => {
-    const d = root.getAttribute('data-dim') === 'b' ? '' : 'b';
-    if (d) root.setAttribute('data-dim', d); else root.removeAttribute('data-dim');
-    keep('optDim', d); show(); dimBtn.blur();
-  });
   show();
 })();
 
