@@ -981,7 +981,7 @@ button.kt-cell:active{transform:scale(.96)}
 }
 
 /* ---------- 主题（2026-12-07，全面升级 3b；样张，他还没看过） ----------
-   只在 <html> 上有 data-theme（kaifu 海风唱片、densha 乡村电车、shiki 四季画窗的冬）时生效。没有这个属性时，下面一条都不起作用，页面和原来一模一样。
+   只在 <html> 上有 data-theme（kaifu 海风唱片、densha 乡村电车、shiki 四季画窗的冬、toshi 晨光河岸）时生效。没有这个属性时，下面一条都不起作用，页面和原来一模一样。
    原来用透明度、写死颜色的几处，主题里换成变量：规则写在这里，不动上面原来那一条 */
 :root[data-theme] .sum3 .later{opacity:1;color:var(--later-ink)}
 :root[data-theme] .phases li.cur::after{opacity:var(--phase-prog-opacity)}
@@ -1173,7 +1173,7 @@ button.kt-cell:active{transform:scale(.96)}
 :root[data-theme="toshi"] .today:not(:disabled) .t-prog i::after{background:var(--solid)}
 :root[data-theme="toshi"] .today::before{content:"";inset:0 auto auto 0;width:7px;height:136px;
   background:linear-gradient(var(--solid) 0 25%,var(--ok) 25% 50%,var(--phase-warm) 50% 75%,var(--phase-vocab) 75%);-webkit-mask-image:none;mask-image:none}
-@media (min-width:761px){
+@media (min-width:760px){
   :root[data-theme] .today{grid-template-columns:calc(var(--t-left) - 46px) minmax(0,1fr);column-gap:20px;padding:22px 20px 20px 26px}
   :root[data-theme] .today>*{grid-column:1}
   :root[data-theme="kaifu"] .today:not(:disabled){background:linear-gradient(90deg,var(--solid) 0 var(--t-left),var(--panel) var(--t-left))}
@@ -1190,7 +1190,7 @@ button.kt-cell:active{transform:scale(.96)}
   :root[data-theme="toshi"] .today:not(:disabled){background:linear-gradient(90deg,var(--lv2) 0 var(--t-left),var(--panel) var(--t-left))}
   :root[data-theme="toshi"] .today::after{top:14px;bottom:14px;right:14px;left:calc(var(--t-left) + 14px);background-size:auto 160%;background-position:46% 88%}
 }
-@media (max-width:760px){
+@media (max-width:759px){
   :root[data-theme] .today{padding:calc(var(--t-img) + 16px) 16px 18px 22px;--t-img:140px}
   :root[data-theme] .today::after{top:0;left:0;right:0;height:var(--t-img)}
   :root[data-theme="kaifu"] .today{--t-img:150px}
@@ -1207,9 +1207,9 @@ button.kt-cell:active{transform:scale(.96)}
   :root[data-theme="toshi"] .today::before{top:var(--t-img);bottom:0;height:auto}
 }
 
-/* 窄屏学习页讲解表：主题换用更宽的日语字体，允许短格、表头和左侧大字格折行，防止 390px 下横向溢出 */
+/* 窄屏学习页讲解表：主题换用更宽的日语字体，允许表头、短格、左大字格与表内直属 span.w 折行，防止 390px 下冲出白卡片 */
 @media (max-width:600px){
-  :root[data-theme] .rule :is(th,td.s,td.big){white-space:normal}
+  :root[data-theme] .rule :is(th,td.s,td.big,td>span.w){white-space:normal}
   :root[data-theme] .rule:not(.keyed) :is(th,td):not(:last-child){padding-right:10px}
   :root[data-theme] .rule.keyed td.big{max-width:140px;overflow-wrap:anywhere}
 }
@@ -1234,4 +1234,4 @@ button.kt-cell:active{transform:scale(.96)}
 .th-menu button::before{content:"";flex:none;width:10px;height:10px;background:var(--sw)}
 .th-menu button:hover,.th-menu button[aria-selected=true]{background:var(--panel2)}
 .th-menu button[aria-selected=true]{font-weight:700}
-@media (max-width:760px){.th-bar{margin-left:0}.hd-div{display:none}}
+@media (max-width:520px){.th-bar{margin-left:0}.hd-div{display:none}}
