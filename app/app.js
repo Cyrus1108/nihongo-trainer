@@ -3800,12 +3800,13 @@ async function selfTest() {
           noteN === (spT.has('themes') ? 1 : 0) && $('themeNow').textContent === (THEMES.find(x => x[0] === (gotAttr || '')) || [])[1],
           `btn=${btns.length} inHd=${!!hd && !!b && hd.contains(b)} size=${r && Math.round(r.width)}x${r && Math.round(r.height)} opts=${opts5.join('|')} dim=${!!document.querySelector('#dimBtn')} note=${noteN} now=${$('themeNow') && $('themeNow').textContent}`);
       }
-      {   // <head> 和 app.js：名单一样、默认一样；同一组地址和存储进去，挂的属性和存下的值也一样（把 <head> 那段原文放进假的 location、存储里跑）
+      {   // 首次绘制前那段脚本（index.html 的 body 最前面）和 app.js：名单一样、默认一样；同一组地址和存储进去，挂的属性和存下的值也一样（把那段原文放进假的 location、存储里跑）
         const headList = Array.isArray(window.__themeHeadList) ? [...window.__themeHeadList].sort() : null;
         const appList = THEMES.map(x => x[0]).filter(Boolean).sort();
         ckT('theme-list', !!headList && headList.length > 0 && headList.join(',') === appList.join(','), `head=${headList ? headList.join(',') : 'none'} app=${appList.join(',')}`);
         ckT('theme-default', window.__themeHeadDefault === THEME_DEFAULT, `head=${window.__themeHeadDefault} app=${THEME_DEFAULT}`);
-        const src = [...document.querySelectorAll('head script')].map(s => s.textContent).find(x => x.includes('__themeHeadList')) || '';
+        // 那段脚本在 body 最前面（CYR-77 第二轮从 head 挪过来）：取文档里第一段带 __themeHeadList 的内联脚本（App 的页面里 app.js 也是内联的、排在后面）
+        const src = [...document.querySelectorAll('script:not([src])')].map(s => s.textContent).find(x => x.includes('__themeHeadList')) || '';
         const fakeLs = (stored0, thr) => {
           const m = new Map(stored0 === null ? [] : [['theme', stored0]]);
           const no = () => { if (thr) throw new Error('存储用不了'); };
@@ -3825,7 +3826,7 @@ async function selfTest() {
           ran++;
           if (h !== a) diff.push(`${search || '(空)'}|${st0}${thr ? '|存储用不了' : ''}: head=${h} app=${a}`);
         }
-        ckT('theme-same-rules', !!src && ran === cases.length && !diff.length, src ? `比了 ${ran} 组，不一样 ${diff.length} 组 ${diff.slice(0, 4).join('; ')}` : '<head> 里找不到主题那段脚本');
+        ckT('theme-same-rules', !!src && ran === cases.length && !diff.length, src ? `比了 ${ran} 组，不一样 ${diff.length} 组 ${diff.slice(0, 4).join('; ')}` : '找不到 body 最前面主题那段脚本');
       }
       {   // 用菜单换一次主题（马上生效、地址里的 theme 去掉、存下），再换成「原来的」（没有属性、不出图、存 'none'）；查完换回这一遍原来的主题、存储和地址
         const href0 = location.href, b = $('themeBtn'), menu = $('themeMenu');
@@ -6880,8 +6881,8 @@ async function selfTest() {
   document.body.dataset.selftest = JSON.stringify(out);
 }
 
-// 主题初始化与切换（2026-12-07，CYR-41、CYR-77）：网页版由 index.html <head> 在首次绘制前挂上 data-theme；
-// 这里用同一套规则补一遍兜底（安卓打包 make_web.mjs 只保留 <body>，靠这里同步挂上、读写存储且不增加内联脚本段数）。
+// 主题初始化与切换（2026-12-07，CYR-41、CYR-77）：index.html 的 body 最前面那段脚本在首次绘制前挂上 data-theme（网页版和安卓 App 都是，
+// make_web.mjs 原样抄 body）；这里用同一套规则补一遍兜底（那段脚本出错被吞掉时靠这里挂上）。
 // 规则：地址里 ?theme=<名单里的> 用它并存下；?theme=none 是「原来的」，存 'none'；地址没写（或写的不在名单里）就看存的：
 // 'none' 是「原来的」，名单里的用它，别的（没存、旧值、乱写的）用默认海风唱片。两处的名单、默认、规则不一样时页面自检查得出来。
 // 「主题」钮一直插在主界面标题旁；没选的选项在主题里固定是灰字（只靠样式，不再有开关）。顶部「样张」说明条由 boot() 在测试进度且带 ?themes 时插入

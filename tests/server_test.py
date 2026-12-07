@@ -1733,7 +1733,7 @@ def publish_tests(check):
         j8b = pub()
         idx.write_bytes(good_html)
         check(f"发布：做好的页面里最后一段脚本是半截函数：不发（{j8b['error']}），后端一个请求都没收到",
-              not j8b["ok"] and j8b["error"].startswith("不发：") and "第 3 段" in j8b["error"] and "语法错" in j8b["error"] and fake.count() == reqs)
+              not j8b["ok"] and j8b["error"].startswith("不发：") and "第 4 段" in j8b["error"] and "语法错" in j8b["error"] and fake.count() == reqs)
         out = s.stop()
         svcs.remove(s)
         check("发布：窗口里的输出没有令牌", not any(t in out for t in fake.issued))

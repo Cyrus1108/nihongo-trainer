@@ -4,23 +4,28 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>日语训练台</title>
-<script>
-(() => {
-  const list = ['kaifu', 'densha', 'shiki', 'toshi'], ok = new Set(list), def = 'kaifu';
-  window.__themeHeadList = list; window.__themeHeadDefault = def;
-  const q = new URLSearchParams(location.search).get('theme'), r = document.documentElement;
-  let s = null, t, save = '';
-  try { s = localStorage.getItem('theme'); } catch (e) {}
-  if (q === 'none') { t = ''; save = 'none'; }
-  else if (ok.has(q)) { t = q; save = q; }
-  else t = s === 'none' ? '' : ok.has(s) ? s : def;
-  if (save) { try { localStorage.setItem('theme', save); } catch (e) {} }
-  if (t) r.setAttribute('data-theme', t); else r.removeAttribute('data-theme');
-})();
-</script>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<script>
+// 首次绘制前把主题挂到 html 的 data-theme 上。放在 body 的最前面：安卓 App 的页面（android/make_web.mjs）只原样抄 body 里这一段，
+// 放在这里网页版和 App 都在首次绘制前挂上（CYR-77）。规则和 app.js 末尾的兜底 themeApply 一样，页面自检 theme-same-rules 会比。
+// 整段包在 try 里：这里出什么错都不抛到外面（App 里下载的页面抛错退不回自带的那一版），主题照样由末尾的兜底挂上
+try {
+  (() => {
+    const list = ['kaifu', 'densha', 'shiki', 'toshi'], ok = new Set(list), def = 'kaifu';
+    window.__themeHeadList = list; window.__themeHeadDefault = def;
+    const q = new URLSearchParams(location.search).get('theme'), r = document.documentElement;
+    let s = null, t, save = '';
+    try { s = localStorage.getItem('theme'); } catch (e) {}
+    if (q === 'none') { t = ''; save = 'none'; }
+    else if (ok.has(q)) { t = q; save = q; }
+    else t = s === 'none' ? '' : ok.has(s) ? s : def;
+    if (save) { try { localStorage.setItem('theme', save); } catch (e) {} }
+    if (t) r.setAttribute('data-theme', t); else r.removeAttribute('data-theme');
+  })();
+} catch (e) {}
+</script>
 <div class="bg" aria-hidden="true"></div>
 
 <div class="screen" id="screen">
