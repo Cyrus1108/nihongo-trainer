@@ -3850,7 +3850,9 @@ async function selfTest() {
       }
       {   // 菜单开着时按键（CYR-77 第二轮）：发法照 key-* 那些项，走真的那个 keydown 处理。每一小项之前还原：菜单关上、焦点不在钮和菜单里。
         // 焦点在当前那一项上按回车：选中它、菜单关、焦点回钮；焦点不在菜单里按回车：只关菜单；Esc：只关、焦点回钮；下键：焦点到下一项。都不开始课表
-        const b = $('themeBtn'), menu = $('themeMenu'), a0 = root.getAttribute('data-theme');
+        const b = $('themeBtn'), menu = $('themeMenu'), a0 = root.getAttribute('data-theme'), href1 = location.href;
+        // 第一小项会真的选中当前那一项：菜单的点击处理会存一次 theme、去掉地址里的 theme。查完照上面 theme-restore 的办法换回这一遍原来的存储和地址
+        const stNow = () => { try { return localStorage.getItem('theme'); } catch (e) { return 'throw'; } }, st1 = stNow();
         const reset = () => { if (!menu.hidden) document.body.click(); if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); };
         const key = k => pressKey(k, {}, document.activeElement || document.body);
         const still = () => view === 'home' && !launching && launchEl.hidden;
@@ -3870,9 +3872,11 @@ async function selfTest() {
         const i0 = opts5Index(document.activeElement); key('ArrowDown'); const i1 = opts5Index(document.activeElement);
         res.push(['下键移一项', still() && !menu.hidden && i1 === Math.min(i0 + 1, 4), `前=${i0} 后=${i1} 菜单开=${!menu.hidden}`]);
         key('Escape'); reset();
-        const bad = res.filter(x => !x[1]);
-        ckT('theme-menu-keys', !bad.length && still() && menu.hidden && root.getAttribute('data-theme') === a0 && document.activeElement !== b,
-          bad.length ? bad.map(x => `${x[0]}：${x[2]}`).join('；') : `${res.length} 小项都过`);
+        try { if (st1 === null) localStorage.removeItem('theme'); else if (st1 !== 'throw') localStorage.setItem('theme', st1); } catch (e) {}
+        history.replaceState(history.state, '', href1);
+        const bad = res.filter(x => !x[1]), back = stNow() === st1 && location.href === href1;
+        ckT('theme-menu-keys', !bad.length && back && still() && menu.hidden && root.getAttribute('data-theme') === a0 && document.activeElement !== b,
+          (bad.length ? bad.map(x => `${x[0]}：${x[2]}`).join('；') : `${res.length} 小项都过`) + (back ? '' : `；存储、地址没换回：stored=${stNow()}/${st1} href=${location.href === href1}`));
       }
       T.attr = gotAttr;
     }
