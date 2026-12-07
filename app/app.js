@@ -433,9 +433,11 @@ function fire(e) {
   skipBanner();
   const acc = e.acc || 'hot';
   const T = RM ? 1000 : (e.short ? 1500 : 2100);
-  banner.style.setProperty('--acc', `var(--${acc})`);
-  banner.style.setProperty('--acc2', `var(--${acc}2)`);
-  banner.style.setProperty('--on', `var(--on-${acc})`);
+  const bv = acc === 'hot' ? ['banner-hot', 'banner-hot2', 'on-banner-hot'] : [acc, `${acc}2`, `on-${acc}`];   // 奖励横幅用自己的一组变量（主题，2026-12-07）；不设主题时它们就是 --hot、--hot2、--on-hot
+  banner.style.setProperty('--acc', `var(--${bv[0]})`);
+  banner.style.setProperty('--acc2', `var(--${bv[1]})`);
+  banner.style.setProperty('--on', `var(--${bv[2]})`);
+  banner.style.setProperty('--tag-c', acc === 'hot' || acc === 'ok' ? `var(--banner-tag-${acc})` : `var(--${acc})`);   // 右上角小标签的字色：只有设了主题时样式表才读它
   if (e.tHtml) bTitle.innerHTML = e.tHtml; else bTitle.textContent = e.t || '';   // tHtml 只有诊所横幅用，是写死的字
   bJa.textContent = e.ja || ''; bJa.hidden = !e.ja;
   if (e.roll && String(e.roll[1]) !== String(e.roll[2])) {   // 读数先显示旧值，落定约 0.35 秒后当面变成新值
@@ -466,7 +468,7 @@ function fire(e) {
 }
 
 /* ---------- 小反馈 ---------- */
-const BURST = ['var(--hot)', 'var(--ok)', 'var(--cool)', 'var(--lv3)'];
+const BURST = ['var(--burst-1)', 'var(--burst-2)', 'var(--burst-3)', 'var(--burst-4)'];
 function burst(node, count = 14, colors = BURST) {   // 阶段伸缩时用 8 颗、阶段的颜色（照主界面样张）
   if (RM || !node) return;
   const r = node.getBoundingClientRect(), cx = r.left + r.width / 2 - 4, cy = r.top + r.height / 2 - 4;
@@ -1331,8 +1333,8 @@ pCardEl.addEventListener('click', e => {
    每个阶段一个颜色（热身黄、单词粉、文法紫、听力蓝、结算用底色的反色，绿色和橙红留给对错）。
    底色是当前那一格自己的，不再另外放一块色块去对齐：那样错位过两次，盖住了下一个阶段的名字，原因一直没找到。
    换阶段：下一格从右边滑到中间并展开、上一格缩回去滑到左边（450，靠 CSS 过渡），这时只有名字；再写「共 N 题」并弹一下（300 带回弹），停 900；换成进度。 */
-const HUE = {first: ['var(--lv3)', 'var(--on-fill)'], rescue: ['var(--lv3)', 'var(--on-fill)'], review: ['var(--lv3)', 'var(--on-fill)'], vocab: ['var(--hot)', 'var(--on-fill)'], grammar: ['var(--hot2)', 'var(--on-hot)'],
-             listening: ['var(--cool)', 'var(--on-fill)'], place: ['var(--hot)', 'var(--on-fill)'], end: ['var(--solid)', 'var(--on-solid)']};
+const HUE = {first: ['var(--phase-warm)', 'var(--on-phase-warm)'], rescue: ['var(--phase-warm)', 'var(--on-phase-warm)'], review: ['var(--phase-warm)', 'var(--on-phase-warm)'], vocab: ['var(--phase-vocab)', 'var(--on-phase-vocab)'], grammar: ['var(--phase-grammar)', 'var(--on-phase-grammar)'],
+             listening: ['var(--phase-listen)', 'var(--on-phase-listen)'], place: ['var(--phase-place)', 'var(--on-phase-place)'], end: ['var(--phase-end)', 'var(--on-phase-end)']};
 // 加练（几种题混在一起）没有自己的颜色，用原来的粉色
 let phaseKey = '', phaseIdx = -1, annT = [], announcing = false;
 const barNames = () => plan.phases.map(p => p.name).concat(plan.total ? ['结算'] : []);
@@ -2447,7 +2449,7 @@ function dayMinutes() {   // 今天的课表实际用了几分钟：今天计进
   let ms = 0; for (const r of log) if (r.d === today && !Core.isDrill(r) && (!(pon && Core.isPlace(r)) || (planProbes && planProbes.has(r.item))) && typeof r.ms === 'number' && r.ms >= 0) ms += Math.min(r.ms, cap);
   return Math.max(1, Math.round(ms / 60000));
 }
-const hueOf = k => (HUE[k] ? HUE[k][0] : 'var(--hot)');
+const hueOf = k => (k === 'first' || k === 'rescue' || k === 'review' ? 'var(--phase-warm-dot)' : HUE[k] ? HUE[k][0] : 'var(--hot)');   // 黄色的小菱形画在白底上：主题里用压深的那个黄（不设主题时就是 --lv3）
 const chipHTML = c => `<span class="chip" style="--dc:${c.key ? hueOf(c.key) : 'var(--line)'}">${esc(c.name)}${c.n != null ? `<span class="read">${esc(c.n)}</span>` : ''}</span>`;
 const numHTML = (n, k, sub) => `<span class="t-num"><b class="n">${esc(n)}</b><span class="k">${esc(k)}${sub ? `<span class="sub"> · ${esc(sub)}</span>` : ''}</span></span>`;
 let homeStreak = null;
@@ -3295,6 +3297,12 @@ async function boot() {
   try { const x = JSON.parse(localStorage.getItem('dayMin') || 'null'); if (x && x.d === today && TIME_OPTS.includes(x.m)) dayMin = x.m; } catch (e) {}
   try { const x = JSON.parse(sessionStorage.getItem('drill') || 'null'); if (x && x.d === today) drillRound = x.n | 0; } catch (e) {}
   const params = new URLSearchParams(location.search);
+  // 「样张 · 这里答的题不算数」只在测试进度（testMode）下出现，避免正式进度上误导
+  if (data.testMode && params.has('themes') && !document.querySelector('.th-note')) {
+    const note = document.createElement('div');
+    note.className = 'th-note'; note.textContent = '样张 · 这里答的题不算数';
+    document.body.prepend(note);
+  }
   // 自检时可以加 &placement 打开摸底、加 &newfirst 打开先出新题，不用改 config.json；只在测试进度文件夹上有效
   if (data.testMode && params.has('placement')) cfg.engine = Object.assign({}, cfg.engine, {placement: true});
   if (data.testMode && params.has('newfirst')) {
@@ -3737,6 +3745,31 @@ async function selfTest() {
     const f2 = {home: false, steps: false, card: false, mask: false, maskGrammar: false, syncLeave: false, syncFail: false, syncBack: false};
     // 带 Alt、Ctrl、Win 的回车和空格各按一下：都不该拦（defaultPrevented 是假）
     const modKeys = target => [{altKey: true}, {ctrlKey: true}, {metaKey: true}].flatMap(o => ['Enter', ' '].map(k => pressKey(k, o, target)));
+    {   // 主题自检（CYR-41）：data-theme 与「今天的课表」风景图规则；不带 ?themes 不插样张控件；<head> 名单与 app.js 名单一致
+      const spT = new URLSearchParams(location.search), root = document.documentElement;
+      const gotAttr = root.getAttribute('data-theme');
+      const afterBg = getComputedStyle(tCard, '::after').backgroundImage || 'none';
+      const hasImg = /url\(/.test(afterBg) && afterBg !== 'none';
+      const q = spT.get('theme');
+      let stored = '';
+      try { stored = localStorage.getItem('theme') || ''; } catch (e) {}
+      if (spT.has('theme') && THEME_OK.has(q)) {
+        ck('theme-attr', gotAttr === q, `attr=${gotAttr} want=${q}`);
+        ck('theme-bg', hasImg, `bg=${afterBg}`);
+      } else if (!spT.has('theme') && !stored) {
+        ck('theme-attr', gotAttr === null, `attr=${gotAttr}`);
+        ck('theme-bg', afterBg === 'none', `bg=${afterBg}`);
+      }
+      if (!spT.has('themes')) {
+        const extra = ['.th-note', '#themeBtn', '#dimBtn'].filter(s => document.querySelector(s));
+        ck('theme-no-ui', extra.length === 0, `found=${extra.join(',')}`);
+      }
+      const headList = Array.isArray(window.__themeHeadList) ? [...window.__themeHeadList].sort() : null;
+      const appList = THEMES.map(x => x[0]).filter(Boolean).sort();
+      ck('theme-list', !!headList && headList.length > 0 && headList.join(',') === appList.join(','),
+        `head=${headList ? headList.join(',') : 'none'} app=${appList.join(',')}`);
+      out.theme = {attr: gotAttr, hasImg, noUi: !document.querySelector('.th-note,#themeBtn,#dimBtn'), listMatch: !!headList && headList.join(',') === appList.join(',')};
+    }
     {   // 第 2 条：现在的题库一道都不滤掉；写坏的几种都滤掉，出处不是字符串时题号那一格不写 undefined
       const ids = new Set(content.points.map(p => p.id)), base = content.items.find(i => i.skill === 'listening' && i.type === 'choice') || content.items[0];
       const bad = {skill: {...base, skill: 'xx'}, mode: {...base, mode: 'xx'}, type: {...base, type: 'xx', options: base.options}, audio: {...base, skill: 'listening', audio: undefined}, script: {...base, skill: 'listening', script: 7}};
@@ -5902,7 +5935,7 @@ async function selfTest() {
     const wantClinic = new URLSearchParams(location.search).has('clinic');
     if (Core.newFirstOf(cfg.engine) > 0 && !Core.rescueFirstOf(cfg.engine) && !wantRescue) {
       const nf = Core.newFirstOf(cfg.engine);
-      const WANT_HUE = {first: 'var(--lv3)', review: 'var(--lv3)', vocab: 'var(--hot)', grammar: 'var(--hot2)', listening: 'var(--cool)'};
+      const WANT_HUE = {first: 'var(--phase-warm)', review: 'var(--phase-warm)', vocab: 'var(--phase-vocab)', grammar: 'var(--phase-grammar)', listening: 'var(--phase-listen)'};
       const keep = {log, pickRecs, extra, dayMin, summaryFired, answeredThisVisit, mode, group, fetch: window.fetch};
       const yDay = Core.addDays(today, -1);
       const revItems = pool().filter(i => i.skill === 'grammar').slice(0, 3);
@@ -5926,7 +5959,7 @@ async function selfTest() {
         ck('nf-home-chips', tCard.textContent.includes(`新的${dayPlan.phases[0].items.length}`) && tCard.textContent.includes(`热身${revItems.length}`), tCard.textContent.slice(0, 80));
         await startVia(tCard, '今天的课表');
         ck('nf-start', barList() === dayPlan.phases.map(p => p.name).concat('结算').join(',') && curText() === `新的0/${dayPlan.phases[0].items.length}` &&
-          VIEWS.play.style.getPropertyValue('--pc') === WANT_HUE.first && VIEWS.play.style.getPropertyValue('--pon') === 'var(--on-fill)' && bTitle.textContent === '开局',
+          VIEWS.play.style.getPropertyValue('--pc') === WANT_HUE.first && VIEWS.play.style.getPropertyValue('--pon') === 'var(--on-phase-warm)' && bTitle.textContent === '开局',
           `${barList()} | ${curText()} | ${VIEWS.play.style.getPropertyValue('--pc')} | ${bTitle.textContent}`);
         const visited = [], banners = [];
         let lastI = -1;
@@ -6753,6 +6786,74 @@ async function selfTest() {
   } catch (e) { out.ok = false; out.error = e.message; }
   document.body.dataset.selftest = JSON.stringify(out);
 }
+
+// 主题初始化与切换样张（2026-12-07，CYR-41）：网页版由 index.html <head> 在首次绘制前挂上 data-theme / data-dim；
+// 这里用同一套规则补一遍兜底（安卓打包 make_web.mjs 只保留 <body>，靠这里同步挂上、读写存储且不增加内联脚本段数）。
+// 地址带 ?themes 时在主界面标题旁插入切换钮与「没选的选项」变暗开关（顶部「样张」说明条由 boot() 在 testMode 为真时插入）；不带时不插任何元素
+const THEMES = [['', '原来的', '#8a4dff'], ['kaifu', '海风唱片', '#0B4FC2'], ['densha', '乡村电车', '#236B43'], ['shiki', '四季画窗', '#2B4560'], ['toshi', '晨光河岸', '#006BC2']];
+const THEME_OK = new Set(THEMES.map(x => x[0]).filter(Boolean));
+(() => {
+  const root = document.documentElement, sp = new URLSearchParams(location.search);
+  let t = '';
+  if (sp.has('theme')) {
+    const q = sp.get('theme');
+    if (q === 'none') { try { localStorage.removeItem('theme'); } catch (e) {} }
+    else if (THEME_OK.has(q)) { t = q; try { localStorage.setItem('theme', q); } catch (e) {} }
+  } else {
+    try { const s = localStorage.getItem('theme'); if (THEME_OK.has(s)) t = s; } catch (e) {}
+  }
+  if (t) root.setAttribute('data-theme', t); else root.removeAttribute('data-theme');
+  let d = '';
+  try { if (localStorage.getItem('optDim') === 'b') d = 'b'; } catch (e) {}
+  if (d) root.setAttribute('data-dim', d); else root.removeAttribute('data-dim');
+  if (!sp.has('themes')) return;
+  const DIMS = [['', '变淡'], ['b', '灰字']];
+  const DOTS = THEMES.slice(1, 5);
+  const keep = (k, v) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) {} };
+  const bar = document.createElement('span');
+  bar.className = 'th-bar';
+  bar.innerHTML = '<i class="hd-div" aria-hidden="true"></i><span class="th-pick">' +
+    '<button class="theme-btn" id="themeBtn" type="button" aria-haspopup="listbox" aria-expanded="false"><span class="theme-dots" aria-hidden="true">' +
+    DOTS.map(t => `<i style="--sw:${t[2]}"></i>`).join('') + '</span><span class="t-k">主题</span><span class="t-v" id="themeNow"></span>' +
+    '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5L6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
+    '<span class="th-menu" id="themeMenu" role="listbox" aria-label="主题" hidden>' +
+    THEMES.map(t => `<button type="button" role="option" data-t="${t[0]}" style="--sw:${t[2]}">${t[1]}</button>`).join('') + '</span></span>' +
+    '<button class="theme-btn" id="dimBtn" type="button"><span class="t-k">没选的选项</span><span class="t-v" id="dimNow"></span></button>';
+  document.querySelector('.hd[data-v="home"]').append(bar);
+  const btn = $('themeBtn'), menu = $('themeMenu'), dimBtn = $('dimBtn');
+  const show = () => {
+    const t = root.getAttribute('data-theme') || '', d = root.getAttribute('data-dim') || '';
+    $('themeNow').textContent = (THEMES.find(x => x[0] === t) || THEMES[0])[1];
+    $$('[role=option]', menu).forEach(b => b.setAttribute('aria-selected', String(b.dataset.t === t)));
+    $('dimNow').textContent = (DIMS.find(x => x[0] === d) || DIMS[0])[1];
+  };
+  const open = on => { menu.hidden = !on; btn.setAttribute('aria-expanded', String(on)); };
+  btn.addEventListener('click', e => { e.stopPropagation(); open(menu.hidden); btn.blur(); });
+  menu.addEventListener('click', e => {
+    const b = e.target.closest('[role=option]'); if (!b) return;
+    e.stopPropagation();
+    const t = b.dataset.t;
+    if (t) root.setAttribute('data-theme', t); else root.removeAttribute('data-theme');
+    keep('theme', t);
+    try {
+      const u = new URL(location.href);
+      if (u.searchParams.has('theme')) {
+        u.searchParams.delete('theme');
+        const q = [...u.searchParams].map(([k, v]) => v === '' ? encodeURIComponent(k) : `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
+        history.replaceState(null, '', u.pathname + (q ? '?' + q : '') + u.hash);
+      }
+    } catch (x) {}
+    open(false); show(); b.blur();
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !menu.hidden) { e.stopPropagation(); open(false); } }, true);
+  document.addEventListener('click', e => { if (!menu.hidden && !e.target.closest('.th-pick')) open(false); });
+  dimBtn.addEventListener('click', () => {
+    const d = root.getAttribute('data-dim') === 'b' ? '' : 'b';
+    if (d) root.setAttribute('data-dim', d); else root.removeAttribute('data-dim');
+    keep('optDim', d); show(); dimBtn.blur();
+  });
+  show();
+})();
 
 // 开机中途抛错：把原话写在主界面上，不停在「正在读取」
 boot().catch(e => {
