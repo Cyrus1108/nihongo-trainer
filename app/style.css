@@ -993,3 +993,176 @@ button.kt-cell:active{transform:scale(.96)}
 /* 没选的选项「灰字」（样张里的小开关，<html data-dim="b">）：不调透明度，字和底换成两个变量。要排在上一条后面 */
 :root[data-dim="b"] .opt.dim{opacity:1;color:var(--opt-dim-ink);background:var(--opt-dim-bg)}
 :root[data-dim="b"] .opt.dim .read{color:inherit}
+
+/* 海风唱片：tokens.json 的 kaifu 一列，94 个 */
+:root[data-theme="kaifu"]{
+  --bg:#E8F5FC; --panel:#FFFFFF; --panel2:#D7EEF8; --line:#A5D1E8; --line-strong:#6EA8CA; --cover-line:#4B7F9E; --ink:#0E2B44; --dim:#335873; --later-ink:#335873;
+  --focus:#0B4FC2; --shadow:0 8px 22px rgba(11,79,194,.09); --shadow-c:rgba(11,79,194,.09); --solid:#0B4FC2; --on-solid:#FFFFFF; --solid-soft:#DCE8FB; --hot:#A31659;
+  --hot2:#5C35D6; --cool:#1F5FD6; --on-fill:#0E2B44; --on-hot:#FFFFFF; --on-hot-fill:#FFFFFF; --replay-active:#0B4FC2; --ok:#42DBC5; --ok2:#1ECAD3; --on-ok:#0E2B44;
+  --ok-ink:#006B70; --no:#C83219; --on-no:#FFFFFF; --no-ink:#7F1D0E; --miss-bg:#FFF7F5; --phase-warm:#FFD23F; --on-phase-warm:#0E2B44; --phase-vocab:#A31659; --on-phase-vocab:#FFFFFF;
+  --phase-grammar:#5C35D6; --on-phase-grammar:#FFFFFF; --phase-listen:#1F5FD6; --on-phase-listen:#FFFFFF; --phase-place:#A31659; --on-phase-place:#FFFFFF; --phase-end:#0B4FC2;
+  --on-phase-end:#FFFFFF; --phase-done-dot:#006B70; --phase-warm-dot:#8C6200; --phase-prog-opacity:1; --lv1:#C2E2F2; --on-lv1:#0E2B44; --lv2:#73CCEE; --on-lv2:#0E2B44;
+  --lv3:#FFD23F; --on-lv3:#0E2B44; --lv4:#A31659; --on-lv4:#FFFFFF; --bar-track:#D7EEF8; --bar-fill:#006B70; --bar-fill2:#0B4FC2; --bar-head-track:rgba(0,0,0,.32);
+  --bar-head-fill:#FFD23F; --seal:#FFFFFF; --seal-accent:#0B4FC2; --banner-hot:#A31659; --banner-hot2:#5C35D6; --on-banner-hot:#FFFFFF; --banner-tag-hot:#FFD23F;
+  --banner-tag-ok:#42DBC5; --on-band:#FFFFFF; --launch-bg:#0B4FC2; --on-launch:#FFFFFF; --launch-stripe:#FFD23F; --fx-dark:rgba(14,43,68,.28); --fx-shine:rgba(255,255,255,.65);
+  --fx-light:#FFFFFF; --dot-on-fill:rgba(14,43,68,.22); --track-on-fill:rgba(14,43,68,.18); --burst-1:#0B4FC2; --burst-2:#1ECAD3; --burst-3:#A31659; --burst-4:#FFD23F;
+  --bg-glow-1:rgba(11,79,194,.10); --bg-glow-2:rgba(30,202,211,.10); --bg-glow-3:rgba(255,210,63,.10); --bg-grid:rgba(11,79,194,.05); --bg-sweep:rgba(255,255,255,.55);
+  --spk-a-bg:#FFFFFF; --spk-a-ink:#335873; --spk-b-bg:rgba(92,53,214,.12); --spk-b-line:rgba(92,53,214,.35); --spk-b-ink:#5C35D6; --seg-m-bg:color-mix(in srgb,var(--lv3) 35%,var(--panel));
+  --seg-n:color-mix(in srgb,var(--hot2) 75%,var(--ink)); --seg-v:color-mix(in srgb,var(--hot) 70%,var(--ink)); --opt-dim-opacity:0.46; --opt-dim-ink:#335873;
+  --opt-dim-bg:#EFF8FD;
+}
+/* 乡村电车：tokens.json 的 densha 一列，94 个 */
+:root[data-theme="densha"]{
+  --bg:#EBF2E6; --panel:#FCFDFA; --panel2:#DCEAD6; --line:#B5CBB0; --line-strong:#7E9E78; --cover-line:#52755A; --ink:#1A3324; --dim:#395342; --later-ink:#395342;
+  --focus:#236B43; --shadow:none; --shadow-c:transparent; --solid:#236B43; --on-solid:#FFFFFF; --solid-soft:#D5E8DA; --hot:#962758; --hot2:#5742AD; --cool:#2F4EB0;
+  --on-fill:#1A3324; --on-hot:#FFFFFF; --on-hot-fill:#FFFFFF; --replay-active:#236B43; --ok:#5ECDE2; --ok2:#3BAEC4; --on-ok:#1A3324; --ok-ink:#09687D; --no:#B8351F;
+  --on-no:#FFFFFF; --no-ink:#782012; --miss-bg:#FCF5F2; --phase-warm:#F2C230; --on-phase-warm:#1A3324; --phase-vocab:#962758; --on-phase-vocab:#FFFFFF; --phase-grammar:#5742AD;
+  --on-phase-grammar:#FFFFFF; --phase-listen:#2F4EB0; --on-phase-listen:#FFFFFF; --phase-place:#962758; --on-phase-place:#FFFFFF; --phase-end:#236B43; --on-phase-end:#FFFFFF;
+  --phase-done-dot:#09687D; --phase-warm-dot:#7F5B00; --phase-prog-opacity:1; --lv1:#C9DEC2; --on-lv1:#1A3324; --lv2:#96D9B2; --on-lv2:#1A3324; --lv3:#F2C230; --on-lv3:#1A3324;
+  --lv4:#962758; --on-lv4:#FFFFFF; --bar-track:#DCEAD6; --bar-fill:#09687D; --bar-fill2:#236B43; --bar-head-track:rgba(0,0,0,.32); --bar-head-fill:#F2C230; --seal:#FCFDFA;
+  --seal-accent:#236B43; --banner-hot:#236B43; --banner-hot2:#1A5435; --on-banner-hot:#FFFFFF; --banner-tag-hot:#F2C230; --banner-tag-ok:#5ECDE2; --on-band:#FFFFFF;
+  --launch-bg:#236B43; --on-launch:#FFFFFF; --launch-stripe:#F2C230; --fx-dark:rgba(26,51,36,.24); --fx-shine:rgba(252,253,250,.60); --fx-light:#FCFDFA; --dot-on-fill:rgba(26,51,36,.20);
+  --track-on-fill:rgba(26,51,36,.18); --burst-1:#236B43; --burst-2:#5ECDE2; --burst-3:#F2C230; --burst-4:#962758; --bg-glow-1:rgba(35,107,67,.08); --bg-glow-2:rgba(94,205,226,.08);
+  --bg-glow-3:rgba(242,194,48,.08); --bg-grid:rgba(35,107,67,.05); --bg-sweep:rgba(252,253,250,.45); --spk-a-bg:#FCFDFA; --spk-a-ink:#395342; --spk-b-bg:rgba(87,66,173,.12);
+  --spk-b-line:rgba(87,66,173,.35); --spk-b-ink:#5742AD; --seg-m-bg:color-mix(in srgb,var(--lv3) 35%,var(--panel)); --seg-n:color-mix(in srgb,var(--hot2) 75%,var(--ink));
+  --seg-v:color-mix(in srgb,var(--hot) 70%,var(--ink)); --opt-dim-opacity:0.46; --opt-dim-ink:#395342; --opt-dim-bg:#F2F7EF;
+}
+/* 四季画窗（冬）：tokens.json 的 shiki 一列，94 个 */
+:root[data-theme="shiki"]{
+  --bg:#EFEADF; --panel:#FBF9F4; --panel2:#E6DFD1; --line:#CBC2B0; --line-strong:#9A907D; --cover-line:#726B5C; --ink:#23211E; --dim:#524E46; --later-ink:#524E46;
+  --focus:#2B4560; --shadow:none; --shadow-c:transparent; --solid:#2B4560; --on-solid:#FFFFFF; --solid-soft:#DCE4EC; --hot:#8F2F5E; --hot2:#634B8E; --cool:#325296;
+  --on-fill:#23211E; --on-hot:#FFFFFF; --on-hot-fill:#FFFFFF; --replay-active:#2B4560; --ok:#6AC4B6; --ok2:#7AB596; --on-ok:#23211E; --ok-ink:#18665E; --no:#AE341D;
+  --on-no:#FFFFFF; --no-ink:#701E0F; --miss-bg:#FAF3EE; --phase-warm:#E0AE3A; --on-phase-warm:#23211E; --phase-vocab:#8F2F5E; --on-phase-vocab:#FFFFFF; --phase-grammar:#634B8E;
+  --on-phase-grammar:#FFFFFF; --phase-listen:#325296; --on-phase-listen:#FFFFFF; --phase-place:#8F2F5E; --on-phase-place:#FFFFFF; --phase-end:#2B4560; --on-phase-end:#FFFFFF;
+  --phase-done-dot:#18665E; --phase-warm-dot:#7C5700; --phase-prog-opacity:1; --lv1:#D9D0BE; --on-lv1:#23211E; --lv2:#89C1A3; --on-lv2:#23211E; --lv3:#E0AE3A; --on-lv3:#23211E;
+  --lv4:#8F2F5E; --on-lv4:#FFFFFF; --bar-track:#E6DFD1; --bar-fill:#18665E; --bar-fill2:#2B4560; --bar-head-track:rgba(0,0,0,.32); --bar-head-fill:#6AC4B6; --seal:#FBF9F4;
+  --seal-accent:#C2421F; --banner-hot:#2B4560; --banner-hot2:#634B8E; --on-banner-hot:#FFFFFF; --banner-tag-hot:#E0AE3A; --banner-tag-ok:#6AC4B6; --on-band:#FFFFFF;
+  --launch-bg:#2B4560; --on-launch:#FFFFFF; --launch-stripe:#E0AE3A; --fx-dark:rgba(35,33,30,.22); --fx-shine:rgba(251,249,244,.55); --fx-light:#FBF9F4; --dot-on-fill:rgba(35,33,30,.18);
+  --track-on-fill:rgba(35,33,30,.18); --burst-1:#2B4560; --burst-2:#6AC4B6; --burst-3:#E0AE3A; --burst-4:#C2421F; --bg-glow-1:rgba(43,69,96,.06); --bg-glow-2:rgba(106,196,182,.06);
+  --bg-glow-3:rgba(224,174,58,.06); --bg-grid:rgba(43,69,96,.04); --bg-sweep:rgba(251,249,244,.35); --spk-a-bg:#FBF9F4; --spk-a-ink:#524E46; --spk-b-bg:rgba(99,75,142,.12);
+  --spk-b-line:rgba(99,75,142,.35); --spk-b-ink:#634B8E; --seg-m-bg:color-mix(in srgb,var(--lv3) 35%,var(--panel)); --seg-n:color-mix(in srgb,var(--hot2) 75%,var(--ink));
+  --seg-v:color-mix(in srgb,var(--hot) 70%,var(--ink)); --opt-dim-opacity:0.46; --opt-dim-ink:#524E46; --opt-dim-bg:#F4F0E8;
+}
+
+/* 每套主题另有的形状量：圆角、顶部色带、字体、「今天的课表」左栏宽。只用系统字体，不带字体文件 */
+:root[data-theme="kaifu"]{--th-r:10px;--th-r2:8px;--th-pill:999px;--th-dot-r:4px;--th-band-h:4px;
+  --th-band:linear-gradient(90deg,var(--solid) 0 46%,var(--ok2) 46% 66%,var(--hot) 66% 84%,var(--lv3) 84%);
+  --ja:"Noto Sans JP","Yu Gothic UI","Yu Gothic","Meiryo","Hiragino Sans",sans-serif;--th-title:var(--zh);
+  --th-e1:var(--ok2);--th-e2:var(--solid);--th-e3:var(--lv3);--t-left:282px}
+:root[data-theme="densha"]{--th-r:4px;--th-r2:4px;--th-pill:4px;--th-dot-r:2px;--th-band-h:4px;--th-band:var(--solid);
+  --ja:"BIZ UDPGothic","BIZ UDGothic","Yu Gothic UI","Yu Gothic","Meiryo","Hiragino Sans","Noto Sans JP",sans-serif;--th-title:var(--zh);
+  --th-e1:var(--phase-warm);--th-e2:var(--solid);--th-e3:var(--phase-grammar);--t-left:300px}
+:root[data-theme="shiki"]{--th-r:2px;--th-r2:2px;--th-pill:2px;--th-dot-r:2px;--th-band-h:3px;--th-band:var(--solid);
+  --ja:"Noto Sans JP","Yu Gothic UI","Yu Gothic","Meiryo","Hiragino Sans",sans-serif;
+  --th-title:"Noto Serif SC","Noto Serif CJK SC","Source Han Serif SC","Songti SC","SimSun",serif;
+  --th-e1:var(--phase-warm);--th-e2:var(--solid);--th-e3:var(--phase-vocab);--t-left:292px}
+
+/* 页面最上面那条色带：跟着页面滚，不占位置 */
+:root[data-theme] body::before{content:"";position:absolute;left:0;right:0;top:0;z-index:11;height:var(--th-band-h);background:var(--th-band);pointer-events:none}
+
+/* 卡片和按钮：去掉切角，换成各主题圆角 */
+:root[data-theme] :is(.q,.entry,.cta,.card,.g-card,.pcard){clip-path:none}
+:root[data-theme] :is(.q,.pcard,.rd,.voice,.mapsum,.lsec,.pstrip,.note,.hw,.fp-grp,.pick,.card,.g-card,.sync-form,.opt,.inbox,.wrow,.sub-card,.f-step,.pin,.ex,.vt-scroll){border-radius:var(--th-r)}
+:root[data-theme] :is(.btn,.cta,.entry,.lockin,.fp-chip,.fp-pt,.sync-in,.vt-input){border-radius:var(--th-r2)}
+:root[data-theme] :is(.btn.ico){border-radius:50%}
+:root[data-theme] :is(.tag,.pk-lv,.card .lv,.g-card .lv,.t-state){border-radius:var(--th-pill)}
+:root[data-theme] .pstrip-dot{border-radius:var(--th-dot-r)}
+:root[data-theme] :is(.q-why,.q-script){border-radius:0 var(--th-r) var(--th-r) 0}
+:root[data-theme] .pstrip{border-left-color:var(--solid)}
+:root[data-theme="densha"] .pstrip{border-left-width:4px}
+:root[data-theme="shiki"] .pstrip{border-left-width:3px}
+:root[data-theme] .ht-list .btn:not([aria-pressed=true]){background:var(--panel)}
+:root[data-theme="kaifu"] .ht-list .btn{border-radius:var(--th-pill)}
+:root[data-theme] #next{background:var(--solid);border-color:var(--solid);color:var(--on-solid);font-weight:700}
+:root[data-theme="kaifu"] :is(.q,.pcard,.rd,.entry){box-shadow:var(--shadow)}
+:root[data-theme="kaifu"] .cta:not(:disabled),:root[data-theme="kaifu"] #next{box-shadow:3px 3px 0 var(--ink);font-weight:900}
+:root[data-theme="kaifu"] .e-name{font-weight:900}
+
+/* 题目卡：顶上色边用主色，各主题装饰画在底色/内影上，不加元素不改大小 */
+:root[data-theme] .q{border-top-color:var(--solid)}
+:root[data-theme="kaifu"] .q{background:linear-gradient(var(--solid) 0 25%,var(--ok2) 25% 50%,var(--hot) 50% 75%,var(--lv3) 75%) 0 0/8px 68px no-repeat,var(--panel)}
+:root[data-theme="densha"] .q{background:repeating-linear-gradient(90deg,var(--line-strong) 0 4px,transparent 4px 8px) 16px 6px/calc(100% - 32px) 1px no-repeat,var(--panel)}
+:root[data-theme="shiki"] .q{box-shadow:inset 0 0 0 4px var(--panel),inset 0 0 0 5px var(--line)}
+
+/* 选项：答对、答错的边用压深的色 */
+:root[data-theme] .opt.ok{border-color:var(--ok-ink)}
+:root[data-theme] .opt.no{border-color:var(--no-ink)}
+
+/* 阶段条：浅一档底面、主色下边；圆点或方块 */
+:root[data-theme] .phases{background:var(--panel2);border-bottom-color:var(--solid);border-radius:var(--th-r) var(--th-r) 0 0}
+:root[data-theme] .phases li.cur{border-radius:var(--th-r2) var(--th-r2) 0 0}
+:root[data-theme="kaifu"] .phases li::before,:root[data-theme="densha"] .phases li::before{border-radius:50%;transform:none}
+:root[data-theme="shiki"] .phases li::before{transform:none}
+
+/* 电脑宽度右栏读数：第一行「今日进度」做成主色顶带 */
+@media (min-width:761px){
+  :root[data-theme] .rd{overflow:hidden}
+  :root[data-theme] .rd .stat:first-child{margin:-12px -16px 0;padding:10px 16px 12px;border-bottom:0;background:var(--solid);color:var(--on-solid)}
+  :root[data-theme] .rd .stat:first-child :is(.k,.read,.v){color:inherit}
+  :root[data-theme] .rd .stat:first-child .v.lit{color:var(--bar-head-fill)}
+  :root[data-theme] .rd .stat:first-child .bar{background:var(--bar-head-track)}
+  :root[data-theme] .rd .stat:first-child .bar b{background:var(--bar-head-fill)}
+}
+
+/* 主界面入口顶色边与标题字体 */
+:root[data-theme] #eCustom:not(:disabled){border-top-color:var(--th-e1)}
+:root[data-theme] #eMap:not(:disabled){border-top-color:var(--th-e2)}
+:root[data-theme] :is(#ePlace,#eDrill,#eClinic):not(:disabled){border-top-color:var(--th-e3)}
+:root[data-theme] :is(.t-name,.e-name){font-family:var(--th-title)}
+
+/* ---------- 今天的课表：左字右风景图（手机宽度时图在上方） ----------
+   图只写在 :root[data-theme="…"] 下，不设主题时零额外请求；画在 ::after 上，不加元素 */
+:root[data-theme] .today{clip-path:none;border:1px solid var(--line);border-radius:var(--th-r2);background:var(--panel);color:var(--ink)}
+:root[data-theme] .today:disabled{background:var(--panel2);color:var(--ink)}
+:root[data-theme] .today::before{content:none}
+:root[data-theme] .today::after{content:"";position:absolute;pointer-events:none;background-color:var(--panel2);background-size:cover;background-repeat:no-repeat}
+:root[data-theme="kaifu"] .today::after{background-image:url(assets/img/sea-breeze.webp);background-position:50% 50%;border-radius:4px}
+:root[data-theme="densha"] .today::after{background-image:url(assets/img/rural-train.webp);background-position:78% 54%}
+:root[data-theme="shiki"] .today::after{background-image:url(assets/img/winter-window.webp);background-position:50% 50%;border:1px solid var(--solid);box-shadow:inset 0 0 0 4px var(--panel),inset 0 0 0 5px var(--line)}
+:root[data-theme] .t-head{flex-wrap:wrap}
+:root[data-theme] .t-nums{gap:8px 22px}
+:root[data-theme] .t-chips{display:grid;justify-items:start;align-content:end;gap:8px}
+:root[data-theme] .chip{border-radius:var(--th-pill)}
+:root[data-theme="kaifu"] .chip::before,:root[data-theme="densha"] .chip::before{border-radius:50%;transform:none}
+:root[data-theme="shiki"] .chip::before{transform:none}
+/* 乡村电车、四季画窗：白底课表 */
+:root[data-theme="densha"] .chip,:root[data-theme="shiki"] .chip{background:var(--panel2);border:1px solid var(--line)}
+:root[data-theme="densha"] .t-num .k,:root[data-theme="shiki"] .t-num .k{color:var(--dim);opacity:1}
+:root[data-theme="densha"] .t-prog i,:root[data-theme="shiki"] .t-prog i{background:var(--bar-track)}
+:root[data-theme="densha"] .t-prog i::after,:root[data-theme="shiki"] .t-prog i::after{background:var(--bar-fill)}
+:root[data-theme="densha"] .t-prog .k,:root[data-theme="shiki"] .t-prog .k{color:var(--dim)}
+:root[data-theme="densha"] .t-head{padding-bottom:10px;border-bottom:1px solid var(--line)}
+:root[data-theme="shiki"] .today{border-top:3px solid var(--solid)}
+/* 海风唱片：左侧主色唱片封套与左上四色侧封带 */
+:root[data-theme="kaifu"] .today:not(:disabled){color:var(--on-solid)}
+:root[data-theme="kaifu"] .today:not(:disabled) .t-num .k{opacity:1}
+:root[data-theme="kaifu"] .today:not(:disabled) .t-prog i{background:var(--bar-head-track)}
+:root[data-theme="kaifu"] .today:not(:disabled) .t-prog i::after{background:var(--bar-head-fill)}
+:root[data-theme="kaifu"] .today::before{content:"";inset:0 auto auto 0;width:9px;height:148px;border-right:2px solid var(--panel);border-bottom:2px solid var(--panel);
+  background:linear-gradient(var(--solid) 0 25%,var(--ok2) 25% 50%,var(--hot) 50% 75%,var(--lv3) 75%);-webkit-mask-image:none;mask-image:none}
+@media (min-width:760px){
+  :root[data-theme] .today{grid-template-columns:calc(var(--t-left) - 46px) minmax(0,1fr);column-gap:20px;padding:22px 20px 20px 26px}
+  :root[data-theme] .today>*{grid-column:1}
+  :root[data-theme="kaifu"] .today:not(:disabled){background:linear-gradient(90deg,var(--solid) 0 var(--t-left),var(--panel) var(--t-left))}
+  :root[data-theme="kaifu"] .today::after{top:15px;bottom:15px;right:16px;left:var(--t-left)}
+  :root[data-theme="densha"] .today{grid-template-columns:calc(var(--t-left) - 48px) minmax(0,1fr);column-gap:24px;padding:22px 24px 20px}
+  :root[data-theme="densha"] .today::after{top:0;bottom:0;right:0;left:calc(var(--t-left) + 1px)}
+  :root[data-theme="densha"] .today::before{content:"";z-index:1;-webkit-mask-image:none;mask-image:none;
+    background:radial-gradient(circle at var(--t-left) 0,var(--bg) 0 6.5px,var(--line) 6.5px 7.5px,transparent 8px),
+      radial-gradient(circle at var(--t-left) 100%,var(--bg) 0 6.5px,var(--line) 6.5px 7.5px,transparent 8px),
+      repeating-linear-gradient(var(--solid) 0 6px,transparent 6px 10px) calc(var(--t-left) - 1px) 0/1.5px 100% no-repeat}
+  :root[data-theme="shiki"] .today{grid-template-columns:calc(var(--t-left) - 44px) minmax(0,1fr);padding:22px 20px 20px 24px}
+  :root[data-theme="shiki"] .today::after{top:24px;bottom:24px;right:24px;left:calc(var(--t-left) + 24px)}
+}
+@media (max-width:759px){
+  :root[data-theme] .today{padding:calc(var(--t-img) + 16px) 16px 18px 22px;--t-img:140px}
+  :root[data-theme] .today::after{top:0;left:0;right:0;height:var(--t-img)}
+  :root[data-theme="kaifu"] .today{--t-img:150px}
+  :root[data-theme="kaifu"] .today:not(:disabled){background:var(--solid)}
+  :root[data-theme="kaifu"] .today::after{border-radius:0;background-position:50% 31%}
+  :root[data-theme="kaifu"] .today::before{top:var(--t-img);bottom:0;height:auto}
+  :root[data-theme="densha"] .today{padding-left:16px}
+  :root[data-theme="densha"] .today::after{background-position:60% 56%;border-bottom:1.5px dashed var(--solid)}
+  :root[data-theme="shiki"] .today{padding:calc(var(--t-img) + 28px) 16px 18px 16px}
+  :root[data-theme="shiki"] .today::after{top:12px;left:12px;right:12px}
+}
