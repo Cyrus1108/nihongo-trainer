@@ -428,6 +428,8 @@ function speakQ(rate) {
 /* ---------- 事件横幅：进场、停留、退场，任何输入都能跳过 ---------- */
 let bAnims = [], bTimers = [];
 function skipBanner() { bTimers.forEach(clearTimeout); bTimers = []; bAnims.forEach(a => a.cancel()); bAnims = []; }
+// 横幅还在台上：它的动效还有一段在播。播完的动效停在最后一帧（全都看不见了），被跳过的已经取消、清掉；不另记时长，跟着动效本身走
+function bannerOn() { return bAnims.some(a => a.playState === 'running'); }
 // e：{t 标题, tHtml 标题的写死的 HTML（只有诊所横幅用，有它就不用 t）, ja, zh, acc 'hot'|'ok', tag 读数, roll 会变的读数 [前缀, 旧值, 新值, 后缀], seal 四字印章, short 短横幅, clip 配音名, chime 响哪一段奖励音：'levelup' 升级、'combo' 连对}
 function fire(e) {
   skipBanner();
@@ -3185,6 +3187,7 @@ addEventListener('keydown', e => {
   if (e.key === 'Escape' && e.repeat && view === 'play') { e.preventDefault(); return; }
   gesture = true;
   if (launching) { e.preventDefault(); e.stopPropagation(); swallowUntil = performance.now() + 400; endLaunch(true); return; }
+  const bannerUp = bannerOn();   // 收横幅之前先记下它还在不在台上：0 在横幅还在时只收横幅（CYR-73）
   skipBanner(); sfx.cut();
   if (e.isComposing || e.keyCode === 229 || !ready) return;
   const t = e.target, tag = t && t.tagName, typing = tag === 'INPUT' || tag === 'TEXTAREA' || !!(t && t.isContentEditable), onBtn = !!(t && t.closest && t.closest('button'));
@@ -3221,8 +3224,9 @@ addEventListener('keydown', e => {
       // S：等于点一下「慢速」，认的条件和上面的 P 一样；「慢速」不显示或停用时不做也不拦（2026-12-07 CYR-62）
       e.preventDefault(); speakQ(0.7);
     } else if (bare && e.key === '0' && shown === 'play' && cur && !locked && btnShown(dkBtn)) {
-      // 0（主键盘和开着 NumLock 的小键盘都是这个键）：题还没答、「不知道」看得见时，等于点它一下（2026-12-07 CYR-62）
-      e.preventDefault(); answer('不知道', true);
+      // 0（主键盘和开着 NumLock 的小键盘都是这个键）：题还没答、「不知道」看得见时，等于点它一下（2026-12-07 CYR-62）。
+      // 横幅还盖着题目时，这一下只收横幅、不答题：0 是确定的答错，看不见题就记下一条删不掉的错（CYR-73）。数字键 1 到 4 照旧收了接着答
+      e.preventDefault(); if (!bannerUp) answer('不知道', true);
     }
   } else if (view === 'learn') {
     if (!typing && bare && (e.key === 'r' || e.key === 'R') && shown === 'learn' && learnFrom === 'play' && !inClinicStep()) {
@@ -4755,7 +4759,7 @@ async function selfTest() {
     const atKey = (k, o) => pressKey(k, o, document.activeElement || document.body);
     let kbdInput = false, kbdListen = false;
     // S 慢速、0 不知道（2026-12-07 CYR-62）那几项真的跑到了没有：最后由 keys-s0-checked 查
-    const slowDone = {choice: false, listenIn: false, readonly: false}, zeroDone = {choice: false, input: false, typing: false};
+    const slowDone = {choice: false, listenIn: false, readonly: false}, zeroDone = {banner: false, choice: false, input: false, typing: false};
     const escDone = {held: false};   // 按住 Esc 不放那一项（2026-12-07）
     const blurDone = {reset: false, realBlur: null};   // 光标离开输入框、空回车作废那一项（2026-12-07）；realBlur：blur 是浏览器发的（true）还是自检补发的（false）
     const checkKbdInput = async () => {
@@ -5759,6 +5763,20 @@ async function selfTest() {
         log = []; pickRecs = []; extra = 0; dayMin = 0; summaryFired = false; answeredThisVisit = false; mode = 'day'; group = null;
         recompute(); renderHome();
         await startVia(tCard, '今天的课表');
+        // 0. 开局横幅还盖着题目时按 0（CYR-73）：这一下只收横幅、不答题、不存；横幅收掉以后再按 0 才等于点「不知道」。
+        // 键走真的按键处理、落在当时有焦点的元素上；输入题光标在框里时 0 是打字（另有一项查），这里先让光标离开框
+        {
+          if (document.activeElement === inBox) inBox.blur();
+          const id = cur && cur.item.id, nb = log.length;
+          const pre = bannerOn() && bTimers.length > 0 && shown === 'play' && !!cur && !locked && btnShown(dkBtn);
+          const ev1 = atKey('0');
+          const held = ev1.defaultPrevented && !bannerOn() && bAnims.length === 0 && bTimers.length === 0 && !locked && log.length === nb && !!cur && cur.item.id === id;
+          const ev2 = atKey('0'), rec = log[nb];
+          const hit = ev2.defaultPrevented && locked && log.length === nb + 1 && !!rec && rec.item === id && rec.ok === false && rec.ans === '不知道' && rec.dk === 1;
+          zeroDone.banner = true;
+          ckK('key-0-banner', pre && held && hit, `pre=${pre} held=${held} hit=${hit} type=${cur && cur.item.type} recs=${log.length - nb} rec=${JSON.stringify(rec)}`);
+          if (locked) click(nextBtn);
+        }
         const findType = async want => {
           for (let g = 0; cur && cur.item.type !== want && g < 120; g++) {
             const it = cur.item;
