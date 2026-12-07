@@ -4,6 +4,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>日语训练台</title>
+<script>
+(() => {
+  const ok = new Set(['kaifu', 'densha', 'shiki']);
+  const p = new URLSearchParams(location.search), r = document.documentElement;
+  let t = '';
+  if (p.has('theme')) {
+    const q = p.get('theme');
+    if (q === 'none') { try { localStorage.removeItem('theme'); } catch (e) {} }
+    else if (ok.has(q)) { t = q; try { localStorage.setItem('theme', q); } catch (e) {} }
+  } else {
+    try { const s = localStorage.getItem('theme'); if (ok.has(s)) t = s; } catch (e) {}
+  }
+  if (t) r.setAttribute('data-theme', t);
+  try { if (localStorage.getItem('optDim') === 'b') r.setAttribute('data-dim', 'b'); } catch (e) {}
+})();
+</script>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>

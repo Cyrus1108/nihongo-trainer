@@ -6756,6 +6756,64 @@ async function selfTest() {
   document.body.dataset.selftest = JSON.stringify(out);
 }
 
+// 主题初始化与切换样张（2026-12-07，CYR-41）：网页版由 index.html <head> 在首次绘制前挂上 data-theme / data-dim；
+// 这里补一遍兜底（安卓打包 make_web.mjs 只保留 <body>，靠这里同步挂上且不增加内联脚本段数）。
+// 地址带 ?themes 时在主界面标题旁插入切换钮与「没选的选项」变暗开关，并在顶部加一条「样张 · 这里答的题不算数」；不带时不插任何元素
+(() => {
+  const THEMES = [['', '原来的', '#8a4dff'], ['kaifu', '海风唱片', '#0B4FC2'], ['densha', '乡村电车', '#236B43'], ['shiki', '四季画窗', '#2B4560']];
+  const OK = new Set(THEMES.map(x => x[0]).filter(Boolean));
+  const root = document.documentElement, sp = new URLSearchParams(location.search);
+  if (!root.hasAttribute('data-theme')) {
+    const q = sp.get('theme');
+    let t = '';
+    if (sp.has('theme')) { if (OK.has(q)) t = q; }
+    else { try { const s = localStorage.getItem('theme'); if (OK.has(s)) t = s; } catch (e) {} }
+    if (t) root.setAttribute('data-theme', t);
+  }
+  if (!root.hasAttribute('data-dim')) { try { if (localStorage.getItem('optDim') === 'b') root.setAttribute('data-dim', 'b'); } catch (e) {} }
+  if (!sp.has('themes')) return;
+  const DIMS = [['', '变淡'], ['b', '灰字']];
+  const DOTS = THEMES.slice(0, 4);
+  const keep = (k, v) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) {} };
+  const note = document.createElement('div');
+  note.className = 'th-note'; note.textContent = '样张 · 这里答的题不算数';
+  document.body.prepend(note);
+  const bar = document.createElement('span');
+  bar.className = 'th-bar';
+  bar.innerHTML = '<i class="hd-div" aria-hidden="true"></i><span class="th-pick">' +
+    '<button class="theme-btn" id="themeBtn" type="button" aria-haspopup="listbox" aria-expanded="false"><span class="theme-dots" aria-hidden="true">' +
+    DOTS.map(t => `<i style="--sw:${t[2]}"></i>`).join('') + '</span><span class="t-k">主题</span><span class="t-v" id="themeNow"></span>' +
+    '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5L6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
+    '<span class="th-menu" id="themeMenu" role="listbox" aria-label="主题" hidden>' +
+    THEMES.map(t => `<button type="button" role="option" data-t="${t[0]}" style="--sw:${t[2]}">${t[1]}</button>`).join('') + '</span></span>' +
+    '<button class="theme-btn" id="dimBtn" type="button"><span class="t-k">没选的选项</span><span class="t-v" id="dimNow"></span></button>';
+  document.querySelector('.hd[data-v="home"]').append(bar);
+  const btn = $('themeBtn'), menu = $('themeMenu'), dimBtn = $('dimBtn');
+  const show = () => {
+    const t = root.getAttribute('data-theme') || '', d = root.getAttribute('data-dim') || '';
+    $('themeNow').textContent = (THEMES.find(x => x[0] === t) || THEMES[0])[1];
+    $$('[role=option]', menu).forEach(b => b.setAttribute('aria-selected', String(b.dataset.t === t)));
+    $('dimNow').textContent = (DIMS.find(x => x[0] === d) || DIMS[0])[1];
+  };
+  const open = on => { menu.hidden = !on; btn.setAttribute('aria-expanded', String(on)); };
+  btn.addEventListener('click', e => { e.stopPropagation(); open(menu.hidden); btn.blur(); });
+  menu.addEventListener('click', e => {
+    const b = e.target.closest('[role=option]'); if (!b) return;
+    e.stopPropagation();
+    const t = b.dataset.t;
+    if (t) root.setAttribute('data-theme', t); else root.removeAttribute('data-theme');
+    keep('theme', t); open(false); show(); b.blur();
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !menu.hidden) { e.stopPropagation(); open(false); } }, true);
+  document.addEventListener('click', e => { if (!menu.hidden && !e.target.closest('.th-pick')) open(false); });
+  dimBtn.addEventListener('click', () => {
+    const d = root.getAttribute('data-dim') === 'b' ? '' : 'b';
+    if (d) root.setAttribute('data-dim', d); else root.removeAttribute('data-dim');
+    keep('optDim', d); show(); dimBtn.blur();
+  });
+  show();
+})();
+
 // 开机中途抛错：把原话写在主界面上，不停在「正在读取」
 boot().catch(e => {
   const msg = e && e.message ? e.message : String(e);

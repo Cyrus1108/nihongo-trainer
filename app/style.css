@@ -1166,3 +1166,24 @@ button.kt-cell:active{transform:scale(.96)}
   :root[data-theme="shiki"] .today{padding:calc(var(--t-img) + 28px) 16px 18px 16px}
   :root[data-theme="shiki"] .today::after{top:12px;left:12px;right:12px}
 }
+
+/* ---------- 样张里的主题切换钮、变暗小开关、「样张」说明（仅在地址带 ?themes 时由页面插入） ---------- */
+.th-note{position:sticky;top:0;z-index:10;padding:calc(var(--th-band-h,0px) + 2px) 16px 2px;background:var(--ink);color:var(--panel);font:700 var(--fs-read)/1.6 var(--zh);text-align:center}
+.th-bar{display:inline-flex;flex-wrap:wrap;align-items:center;gap:10px 12px;margin-left:-24px;align-self:center}
+.hd-div{width:1px;height:30px;background:var(--line)}
+.th-pick{position:relative}
+.theme-btn{height:36px;padding:0 12px;background:var(--panel);border:1px solid var(--line);border-radius:var(--th-r2,2px);display:inline-flex;align-items:center;gap:8px;
+  font:400 var(--fs-read)/1.4 var(--zh);color:var(--ink);cursor:pointer;white-space:nowrap}
+.theme-btn:hover{border-color:var(--ink)}
+:root[data-theme="kaifu"] .theme-btn{box-shadow:var(--shadow)}
+.theme-dots{display:grid;grid-template-columns:1fr 1fr;gap:2px;width:12px;height:12px;flex:none}
+.theme-dots i{display:block;width:5px;height:5px;background:var(--sw)}
+.theme-btn .t-k{color:var(--dim)}
+.theme-btn .t-v{font-weight:700;color:var(--ink)}
+.theme-btn svg{width:12px;height:12px;color:var(--dim);flex:none}
+.th-menu{position:absolute;left:0;top:calc(100% + 4px);z-index:12;display:grid;min-width:100%;padding:4px;background:var(--panel);border:1px solid var(--line);border-radius:var(--th-r2,2px);box-shadow:var(--shadow)}
+.th-menu button{display:flex;align-items:center;gap:8px;padding:6px 10px;border:0;background:none;text-align:left;font:400 var(--fs-body)/1.5 var(--zh);color:var(--ink);cursor:pointer;white-space:nowrap}
+.th-menu button::before{content:"";flex:none;width:10px;height:10px;background:var(--sw)}
+.th-menu button:hover,.th-menu button[aria-selected=true]{background:var(--panel2)}
+.th-menu button[aria-selected=true]{font-weight:700}
+@media (max-width:759px){.th-bar{margin-left:0}.hd-div{display:none}}
