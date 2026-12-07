@@ -5932,6 +5932,9 @@ async function selfTest() {
         if (hasChoice2) {
           const id = cur.item.id, n4 = log.length, a4 = document.activeElement, a4s = a4 && (a4.id || a4.tagName);
           await tick(60);   // 上一道输入题的框刚藏起来时焦点还挂在它上面，浏览器下一次排版才把焦点拿走（真的按键之前总有这一下）
+          // 快进时间、机器又忙时，60 毫秒里不一定排过一次版，焦点还挂在藏起来的框上（触摸模拟偶发 active=inBox->inBox）：
+          // 读一次框的位置逼浏览器排版，再等它把焦点拿走，最多再等 1 秒；等不到照样往下查，这一项照旧不过
+          for (let i = 0; i < 20 && document.activeElement === inBox && inBox.offsetParent === null; i++) await tick(50);
           const a4b = document.activeElement, a4bs = a4b && (a4b.id || a4b.tagName);
           const ig = [{ctrlKey: true}, {altKey: true}, {metaKey: true}, {repeat: true}, {isComposing: true}, {keyCode: 229}].map(o => atKey('0', o));
           const sNot = cur.item.skill === 'listening' ? null : atKey('s');   // 不是听力题：S 不做事也不拦
