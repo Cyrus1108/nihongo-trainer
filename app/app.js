@@ -6760,7 +6760,7 @@ async function selfTest() {
 // 这里补一遍兜底（安卓打包 make_web.mjs 只保留 <body>，靠这里同步挂上且不增加内联脚本段数）。
 // 地址带 ?themes 时在主界面标题旁插入切换钮与「没选的选项」变暗开关，并在顶部加一条「样张 · 这里答的题不算数」；不带时不插任何元素
 (() => {
-  const THEMES = [['', '原来的', '#8a4dff'], ['kaifu', '海风唱片', '#0B4FC2'], ['densha', '乡村电车', '#236B43'], ['shiki', '四季画窗', '#2B4560']];
+  const THEMES = [['', '原来的', '#8a4dff'], ['kaifu', '海风唱片', '#0B4FC2'], ['densha', '乡村电车', '#236B43'], ['shiki', '四季画窗', '#2B4560'], ['toshi', '晨光河岸', '#006BC2']];
   const OK = new Set(THEMES.map(x => x[0]).filter(Boolean));
   const root = document.documentElement, sp = new URLSearchParams(location.search);
   if (!root.hasAttribute('data-theme')) {
@@ -6773,7 +6773,7 @@ async function selfTest() {
   if (!root.hasAttribute('data-dim')) { try { if (localStorage.getItem('optDim') === 'b') root.setAttribute('data-dim', 'b'); } catch (e) {} }
   if (!sp.has('themes')) return;
   const DIMS = [['', '变淡'], ['b', '灰字']];
-  const DOTS = THEMES.slice(0, 4);
+  const DOTS = THEMES.slice(1, 5);
   const keep = (k, v) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) {} };
   const note = document.createElement('div');
   note.className = 'th-note'; note.textContent = '样张 · 这里答的题不算数';

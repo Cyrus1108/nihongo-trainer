@@ -1043,6 +1043,22 @@ button.kt-cell:active{transform:scale(.96)}
   --spk-b-line:rgba(99,75,142,.35); --spk-b-ink:#634B8E; --seg-m-bg:color-mix(in srgb,var(--lv3) 35%,var(--panel)); --seg-n:color-mix(in srgb,var(--hot2) 75%,var(--ink));
   --seg-v:color-mix(in srgb,var(--hot) 70%,var(--ink)); --opt-dim-opacity:0.46; --opt-dim-ink:#524E46; --opt-dim-bg:#F4F0E8;
 }
+/* 晨光河岸：toshi2/一/tokens.json，94 个 */
+:root[data-theme="toshi"]{
+  --bg:#EFF8FE; --panel:#FFFFFF; --panel2:#DCF1FC; --line:#A9D4EC; --line-strong:#64A6CE; --cover-line:#3C7DA3; --ink:#0A253B; --dim:#2F5570; --later-ink:#2F5570;
+  --focus:#006BC2; --shadow:0 8px 22px rgba(0,107,194,.09); --shadow-c:rgba(0,107,194,.09); --solid:#006BC2; --on-solid:#FFFFFF; --solid-soft:#D6EEFC; --hot:#0062B5;
+  --hot2:#4E3ED1; --cool:#0074A8; --on-fill:#0A253B; --on-hot:#FFFFFF; --on-hot-fill:#FFFFFF; --replay-active:#006BC2; --ok:#42DFB8; --ok2:#48D4EB; --on-ok:#0A253B;
+  --ok-ink:#006B5E; --no:#C42E22; --on-no:#FFFFFF; --no-ink:#821B12; --miss-bg:#FFF5F3; --phase-warm:#FFDA47; --on-phase-warm:#0A253B; --phase-vocab:#C2256E; --on-phase-vocab:#FFFFFF;
+  --phase-grammar:#8A86F7; --on-phase-grammar:#0A253B; --phase-listen:#1F93EB; --on-phase-listen:#0A253B; --phase-place:#C2256E; --on-phase-place:#FFFFFF; --phase-end:#006BC2;
+  --on-phase-end:#FFFFFF; --phase-done-dot:#006B5E; --phase-warm-dot:#825F00; --phase-prog-opacity:1; --lv1:#C8E6F7; --on-lv1:#0A253B; --lv2:#72D2FA; --on-lv2:#0A253B;
+  --lv3:#FFDA47; --on-lv3:#0A253B; --lv4:#A81C5D; --on-lv4:#FFFFFF; --bar-track:#DCF1FC; --bar-fill:#006B5E; --bar-fill2:#006BC2; --bar-head-track:rgba(10,37,59,.30);
+  --bar-head-fill:#FFDA47; --seal:#FFFFFF; --seal-accent:#006BC2; --banner-hot:#006BC2; --banner-hot2:#0082B8; --on-banner-hot:#FFFFFF; --banner-tag-hot:#FFDA47;
+  --banner-tag-ok:#42DFB8; --on-band:#FFFFFF; --launch-bg:#0062B5; --on-launch:#FFFFFF; --launch-stripe:#FFDA47; --fx-dark:rgba(10,37,59,.24); --fx-shine:rgba(255,255,255,.68);
+  --fx-light:#FFFFFF; --dot-on-fill:rgba(10,37,59,.14); --track-on-fill:rgba(10,37,59,.18); --burst-1:#006BC2; --burst-2:#42DFB8; --burst-3:#FFDA47; --burst-4:#C2256E;
+  --bg-glow-1:rgba(50,149,235,.10); --bg-glow-2:rgba(66,223,184,.09); --bg-glow-3:rgba(255,218,71,.09); --bg-grid:rgba(0,107,194,.045); --bg-sweep:rgba(255,255,255,.55);
+  --spk-a-bg:#FFFFFF; --spk-a-ink:#2F5570; --spk-b-bg:rgba(78,62,209,.12); --spk-b-line:rgba(78,62,209,.35); --spk-b-ink:#4E3ED1; --seg-m-bg:color-mix(in srgb,var(--lv3) 35%,var(--panel));
+  --seg-n:color-mix(in srgb,var(--hot2) 75%,var(--ink)); --seg-v:color-mix(in srgb,var(--hot) 70%,var(--ink)); --opt-dim-opacity:0.46; --opt-dim-ink:#2F5570; --opt-dim-bg:#F1F9FE;
+}
 
 /* 每套主题另有的形状量：圆角、顶部色带、字体、「今天的课表」左栏宽。只用系统字体，不带字体文件 */
 :root[data-theme="kaifu"]{--th-r:10px;--th-r2:8px;--th-pill:999px;--th-dot-r:4px;--th-band-h:4px;
@@ -1056,6 +1072,10 @@ button.kt-cell:active{transform:scale(.96)}
   --ja:"Noto Sans JP","Yu Gothic UI","Yu Gothic","Meiryo","Hiragino Sans",sans-serif;
   --th-title:"Noto Serif SC","Noto Serif CJK SC","Source Han Serif SC","Songti SC","SimSun",serif;
   --th-e1:var(--phase-warm);--th-e2:var(--solid);--th-e3:var(--phase-vocab);--t-left:292px}
+:root[data-theme="toshi"]{--th-r:10px;--th-r2:10px;--th-pill:999px;--th-dot-r:4px;--th-band-h:4px;
+  --th-band:linear-gradient(90deg,var(--solid) 0 42%,var(--lv2) 42% 66%,var(--ok) 66% 84%,var(--phase-warm) 84%);
+  --ja:"Noto Sans JP","Yu Gothic UI","Yu Gothic","Meiryo","Hiragino Sans",sans-serif;--th-title:var(--zh);
+  --th-e1:var(--lv2);--th-e2:var(--solid);--th-e3:var(--phase-warm);--t-left:284px}
 
 /* 页面最上面那条色带：跟着页面滚，不占位置 */
 :root[data-theme] body::before{content:"";position:absolute;left:0;right:0;top:0;z-index:11;height:var(--th-band-h);background:var(--th-band);pointer-events:none}
@@ -1063,6 +1083,8 @@ button.kt-cell:active{transform:scale(.96)}
 /* 卡片和按钮：去掉切角，换成各主题圆角 */
 :root[data-theme] :is(.q,.entry,.cta,.card,.g-card,.pcard){clip-path:none}
 :root[data-theme] :is(.q,.pcard,.rd,.voice,.mapsum,.lsec,.pstrip,.note,.hw,.fp-grp,.pick,.card,.g-card,.sync-form,.opt,.inbox,.wrow,.sub-card,.f-step,.pin,.ex,.vt-scroll){border-radius:var(--th-r)}
+:root[data-theme] .vprev{border-radius:calc(var(--th-r) - 1px)}
+:root[data-theme] :is(.bars,.vprev .mk){border-radius:calc(var(--th-r) - 1px) 0 0 calc(var(--th-r) - 1px)}
 :root[data-theme] :is(.btn,.cta,.entry,.lockin,.fp-chip,.fp-pt,.sync-in,.vt-input){border-radius:var(--th-r2)}
 :root[data-theme] :is(.btn.ico){border-radius:50%}
 :root[data-theme] :is(.tag,.pk-lv,.card .lv,.g-card .lv,.t-state){border-radius:var(--th-pill)}
@@ -1072,17 +1094,19 @@ button.kt-cell:active{transform:scale(.96)}
 :root[data-theme="densha"] .pstrip{border-left-width:4px}
 :root[data-theme="shiki"] .pstrip{border-left-width:3px}
 :root[data-theme] .ht-list .btn:not([aria-pressed=true]){background:var(--panel)}
-:root[data-theme="kaifu"] .ht-list .btn{border-radius:var(--th-pill)}
+:root[data-theme="kaifu"] .ht-list .btn,:root[data-theme="toshi"] .ht-list .btn{border-radius:var(--th-pill)}
 :root[data-theme] #next{background:var(--solid);border-color:var(--solid);color:var(--on-solid);font-weight:700}
-:root[data-theme="kaifu"] :is(.q,.pcard,.rd,.entry){box-shadow:var(--shadow)}
+:root[data-theme="kaifu"] :is(.q,.pcard,.rd,.entry),:root[data-theme="toshi"] :is(.q,.pcard,.rd,.entry,.cta:not(:disabled),#next){box-shadow:var(--shadow)}
 :root[data-theme="kaifu"] .cta:not(:disabled),:root[data-theme="kaifu"] #next{box-shadow:3px 3px 0 var(--ink);font-weight:900}
-:root[data-theme="kaifu"] .e-name{font-weight:900}
+:root[data-theme="toshi"] :is(.cta:not(:disabled),#next){font-weight:900}
+:root[data-theme="kaifu"] .e-name,:root[data-theme="toshi"] .e-name{font-weight:900}
 
 /* 题目卡：顶上色边用主色，各主题装饰画在底色/内影上，不加元素不改大小 */
 :root[data-theme] .q{border-top-color:var(--solid)}
 :root[data-theme="kaifu"] .q{background:linear-gradient(var(--solid) 0 25%,var(--ok2) 25% 50%,var(--hot) 50% 75%,var(--lv3) 75%) 0 0/8px 68px no-repeat,var(--panel)}
 :root[data-theme="densha"] .q{background:repeating-linear-gradient(90deg,var(--line-strong) 0 4px,transparent 4px 8px) 16px 6px/calc(100% - 32px) 1px no-repeat,var(--panel)}
 :root[data-theme="shiki"] .q{box-shadow:inset 0 0 0 4px var(--panel),inset 0 0 0 5px var(--line)}
+:root[data-theme="toshi"] .q{background:linear-gradient(var(--solid) 0 25%,var(--lv2) 25% 50%,var(--ok) 50% 75%,var(--phase-warm) 75%) 0 0/7px 68px no-repeat,var(--panel)}
 
 /* 选项：答对、答错的边用压深的色 */
 :root[data-theme] .opt.ok{border-color:var(--ok-ink)}
@@ -1091,7 +1115,7 @@ button.kt-cell:active{transform:scale(.96)}
 /* 阶段条：浅一档底面、主色下边；圆点或方块 */
 :root[data-theme] .phases{background:var(--panel2);border-bottom-color:var(--solid);border-radius:var(--th-r) var(--th-r) 0 0}
 :root[data-theme] .phases li.cur{border-radius:var(--th-r2) var(--th-r2) 0 0}
-:root[data-theme="kaifu"] .phases li::before,:root[data-theme="densha"] .phases li::before{border-radius:50%;transform:none}
+:root[data-theme="kaifu"] .phases li::before,:root[data-theme="densha"] .phases li::before,:root[data-theme="toshi"] .phases li::before{border-radius:50%;transform:none}
 :root[data-theme="shiki"] .phases li::before{transform:none}
 
 /* 电脑宽度右栏读数：第一行「今日进度」做成主色顶带 */
@@ -1119,11 +1143,12 @@ button.kt-cell:active{transform:scale(.96)}
 :root[data-theme="kaifu"] .today::after{background-image:url(assets/img/sea-breeze.webp);background-position:50% 50%;border-radius:4px}
 :root[data-theme="densha"] .today::after{background-image:url(assets/img/rural-train.webp);background-position:78% 54%}
 :root[data-theme="shiki"] .today::after{background-image:url(assets/img/winter-window.webp);background-position:50% 50%;border:1px solid var(--solid);box-shadow:inset 0 0 0 4px var(--panel),inset 0 0 0 5px var(--line)}
+:root[data-theme="toshi"] .today::after{background-image:url(assets/img/morning-river.webp);background-position:50% 42%;border-radius:6px;border:1px solid var(--line)}
 :root[data-theme] .t-head{flex-wrap:wrap}
 :root[data-theme] .t-nums{gap:8px 22px}
 :root[data-theme] .t-chips{display:grid;justify-items:start;align-content:end;gap:8px}
 :root[data-theme] .chip{border-radius:var(--th-pill)}
-:root[data-theme="kaifu"] .chip::before,:root[data-theme="densha"] .chip::before{border-radius:50%;transform:none}
+:root[data-theme="kaifu"] .chip::before,:root[data-theme="densha"] .chip::before,:root[data-theme="toshi"] .chip::before{border-radius:50%;transform:none}
 :root[data-theme="shiki"] .chip::before{transform:none}
 /* 乡村电车、四季画窗：白底课表 */
 :root[data-theme="densha"] .chip,:root[data-theme="shiki"] .chip{background:var(--panel2);border:1px solid var(--line)}
@@ -1140,6 +1165,14 @@ button.kt-cell:active{transform:scale(.96)}
 :root[data-theme="kaifu"] .today:not(:disabled) .t-prog i::after{background:var(--bar-head-fill)}
 :root[data-theme="kaifu"] .today::before{content:"";inset:0 auto auto 0;width:9px;height:148px;border-right:2px solid var(--panel);border-bottom:2px solid var(--panel);
   background:linear-gradient(var(--solid) 0 25%,var(--ok2) 25% 50%,var(--hot) 50% 75%,var(--lv3) 75%);-webkit-mask-image:none;mask-image:none}
+/* 晨光河岸：左侧明亮晴空蓝（--lv2）配深墨字（--on-lv2），左缘四色竖带，白底胶囊小牌 */
+:root[data-theme="toshi"] .today:not(:disabled){color:var(--on-lv2)}
+:root[data-theme="toshi"] .today:not(:disabled) .t-num .k{color:var(--on-lv2);font-weight:700;opacity:1}
+:root[data-theme="toshi"] .chip{background:var(--panel);border:1px solid var(--line)}
+:root[data-theme="toshi"] .today:not(:disabled) .t-prog i{background:var(--track-on-fill)}
+:root[data-theme="toshi"] .today:not(:disabled) .t-prog i::after{background:var(--solid)}
+:root[data-theme="toshi"] .today::before{content:"";inset:0 auto auto 0;width:7px;height:136px;
+  background:linear-gradient(var(--solid) 0 25%,var(--ok) 25% 50%,var(--phase-warm) 50% 75%,var(--phase-vocab) 75%);-webkit-mask-image:none;mask-image:none}
 @media (min-width:760px){
   :root[data-theme] .today{grid-template-columns:calc(var(--t-left) - 46px) minmax(0,1fr);column-gap:20px;padding:22px 20px 20px 26px}
   :root[data-theme] .today>*{grid-column:1}
@@ -1153,6 +1186,9 @@ button.kt-cell:active{transform:scale(.96)}
       repeating-linear-gradient(var(--solid) 0 6px,transparent 6px 10px) calc(var(--t-left) - 1px) 0/1.5px 100% no-repeat}
   :root[data-theme="shiki"] .today{grid-template-columns:calc(var(--t-left) - 44px) minmax(0,1fr);padding:22px 20px 20px 24px}
   :root[data-theme="shiki"] .today::after{top:24px;bottom:24px;right:24px;left:calc(var(--t-left) + 24px)}
+  :root[data-theme="toshi"] .today{grid-template-columns:calc(var(--t-left) - 44px) minmax(0,1fr);column-gap:20px;padding:22px 20px 20px 24px}
+  :root[data-theme="toshi"] .today:not(:disabled){background:linear-gradient(90deg,var(--lv2) 0 var(--t-left),var(--panel) var(--t-left))}
+  :root[data-theme="toshi"] .today::after{top:14px;bottom:14px;right:14px;left:calc(var(--t-left) + 14px)}
 }
 @media (max-width:759px){
   :root[data-theme] .today{padding:calc(var(--t-img) + 16px) 16px 18px 22px;--t-img:140px}
@@ -1165,6 +1201,10 @@ button.kt-cell:active{transform:scale(.96)}
   :root[data-theme="densha"] .today::after{background-position:60% 56%;border-bottom:1.5px dashed var(--solid)}
   :root[data-theme="shiki"] .today{padding:calc(var(--t-img) + 28px) 16px 18px 16px}
   :root[data-theme="shiki"] .today::after{top:12px;left:12px;right:12px}
+  :root[data-theme="toshi"] .today{--t-img:186px}
+  :root[data-theme="toshi"] .today:not(:disabled){background:var(--lv2)}
+  :root[data-theme="toshi"] .today::after{border-radius:0;border:0;background-position:50% 56%}
+  :root[data-theme="toshi"] .today::before{top:var(--t-img);bottom:0;height:auto}
 }
 
 /* ---------- 样张里的主题切换钮、变暗小开关、「样张」说明（仅在地址带 ?themes 时由页面插入） ---------- */
@@ -1175,7 +1215,8 @@ button.kt-cell:active{transform:scale(.96)}
 .theme-btn{height:36px;padding:0 12px;background:var(--panel);border:1px solid var(--line);border-radius:var(--th-r2,2px);display:inline-flex;align-items:center;gap:8px;
   font:400 var(--fs-read)/1.4 var(--zh);color:var(--ink);cursor:pointer;white-space:nowrap}
 .theme-btn:hover{border-color:var(--ink)}
-:root[data-theme="kaifu"] .theme-btn{box-shadow:var(--shadow)}
+:root[data-theme="kaifu"] .theme-btn,:root[data-theme="toshi"] .theme-btn{box-shadow:var(--shadow)}
+:root[data-theme="toshi"] .theme-btn{border-radius:var(--th-pill)}
 .theme-dots{display:grid;grid-template-columns:1fr 1fr;gap:2px;width:12px;height:12px;flex:none}
 .theme-dots i{display:block;width:5px;height:5px;background:var(--sw)}
 .theme-btn .t-k{color:var(--dim)}
