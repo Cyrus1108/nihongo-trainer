@@ -61,6 +61,34 @@
   --spk-a-bg:var(--panel);
   --spk-a-ink:var(--dim);
   --spk-b-ink:var(--hot2);
+  /* 主题用的另 26 个变量（2026-12-07）：值是现在的样子。不设主题时只有 app.js 里的阶段色、粒子色读它们，算出来和原来一样；
+     要改规则写法的（.later、阶段条细进度线、横幅小标签、没选的选项变暗）只写在 :root[data-theme] 或 [data-dim] 底下 */
+  --line-strong:#b6abd9;
+  --later-ink:color-mix(in srgb,var(--ink) 60%,transparent);
+  --solid-soft:#ede9f9;
+  --miss-bg:#fff4f1;
+  --phase-warm:var(--lv3);
+  --on-phase-warm:var(--on-fill);
+  --phase-vocab:var(--hot);
+  --on-phase-vocab:var(--on-fill);
+  --phase-listen:var(--cool);
+  --on-phase-listen:var(--on-fill);
+  --phase-place:var(--hot);
+  --on-phase-place:var(--on-fill);
+  --phase-end:var(--solid);
+  --on-phase-end:var(--on-solid);
+  --phase-prog-opacity:.5;
+  --bar-head-track:rgba(255,255,255,.28);
+  --bar-head-fill:#1ee6bd;
+  --banner-tag-hot:var(--hot);
+  --banner-tag-ok:var(--ok);
+  --burst-1:var(--hot);
+  --burst-2:var(--ok);
+  --burst-3:var(--cool);
+  --burst-4:var(--lv3);
+  --opt-dim-opacity:.4;
+  --opt-dim-ink:#6d6890;
+  --opt-dim-bg:#fbf7ff;
 }
 *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -951,3 +979,17 @@ button.kt-cell:active{transform:scale(.96)}
   #viewTrain .q.lsn-done .opt[lang^=zh]{font-family:var(--zh)}
   #viewTrain .q.lsn-done .opt::after{font-size:var(--fs-body)}
 }
+
+/* ---------- 主题（2026-12-07，全面升级 3b；样张，他还没看过） ----------
+   只在 <html> 上有 data-theme（kaifu 海风唱片、densha 乡村电车、shiki 四季画窗的冬）时生效。没有这个属性时，下面一条都不起作用，页面和原来一模一样。
+   原来用透明度、写死颜色的几处，主题里换成变量：规则写在这里，不动上面原来那一条 */
+:root[data-theme] .sum3 .later{opacity:1;color:var(--later-ink)}
+:root[data-theme] .phases li.cur::after{opacity:var(--phase-prog-opacity)}
+:root[data-theme] .phases li:not(.cur):not(.done)::before{background:var(--line-strong)}   /* 还没到的阶段：小菱形用深一档的线色，浅底上过 3.0 */
+:root[data-theme] .pk-lv:not(.lv2):not(.lv3):not(.lv4){box-shadow:inset 0 0 0 1px var(--line-strong)}   /* L1 徽章和底色太近，描一圈（用内阴影，不改大小） */
+:root[data-theme] .b-tag{color:var(--tag-c,var(--banner-tag-hot))}
+:root[data-theme] .ex.missed,:root[data-theme] .wrow.wd.missed{background:var(--miss-bg)}
+:root[data-theme] .opt.dim{opacity:var(--opt-dim-opacity)}
+/* 没选的选项「灰字」（样张里的小开关，<html data-dim="b">）：不调透明度，字和底换成两个变量。要排在上一条后面 */
+:root[data-dim="b"] .opt.dim{opacity:1;color:var(--opt-dim-ink);background:var(--opt-dim-bg)}
+:root[data-dim="b"] .opt.dim .read{color:inherit}

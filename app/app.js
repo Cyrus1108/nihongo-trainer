@@ -433,9 +433,11 @@ function fire(e) {
   skipBanner();
   const acc = e.acc || 'hot';
   const T = RM ? 1000 : (e.short ? 1500 : 2100);
-  banner.style.setProperty('--acc', `var(--${acc})`);
-  banner.style.setProperty('--acc2', `var(--${acc}2)`);
-  banner.style.setProperty('--on', `var(--on-${acc})`);
+  const bv = acc === 'hot' ? ['banner-hot', 'banner-hot2', 'on-banner-hot'] : [acc, `${acc}2`, `on-${acc}`];   // 奖励横幅用自己的一组变量（主题，2026-12-07）；不设主题时它们就是 --hot、--hot2、--on-hot
+  banner.style.setProperty('--acc', `var(--${bv[0]})`);
+  banner.style.setProperty('--acc2', `var(--${bv[1]})`);
+  banner.style.setProperty('--on', `var(--${bv[2]})`);
+  banner.style.setProperty('--tag-c', acc === 'hot' || acc === 'ok' ? `var(--banner-tag-${acc})` : `var(--${acc})`);   // 右上角小标签的字色：只有设了主题时样式表才读它
   if (e.tHtml) bTitle.innerHTML = e.tHtml; else bTitle.textContent = e.t || '';   // tHtml 只有诊所横幅用，是写死的字
   bJa.textContent = e.ja || ''; bJa.hidden = !e.ja;
   if (e.roll && String(e.roll[1]) !== String(e.roll[2])) {   // 读数先显示旧值，落定约 0.35 秒后当面变成新值
@@ -466,7 +468,7 @@ function fire(e) {
 }
 
 /* ---------- 小反馈 ---------- */
-const BURST = ['var(--hot)', 'var(--ok)', 'var(--cool)', 'var(--lv3)'];
+const BURST = ['var(--burst-1)', 'var(--burst-2)', 'var(--burst-3)', 'var(--burst-4)'];
 function burst(node, count = 14, colors = BURST) {   // 阶段伸缩时用 8 颗、阶段的颜色（照主界面样张）
   if (RM || !node) return;
   const r = node.getBoundingClientRect(), cx = r.left + r.width / 2 - 4, cy = r.top + r.height / 2 - 4;
@@ -1331,8 +1333,8 @@ pCardEl.addEventListener('click', e => {
    每个阶段一个颜色（热身黄、单词粉、文法紫、听力蓝、结算用底色的反色，绿色和橙红留给对错）。
    底色是当前那一格自己的，不再另外放一块色块去对齐：那样错位过两次，盖住了下一个阶段的名字，原因一直没找到。
    换阶段：下一格从右边滑到中间并展开、上一格缩回去滑到左边（450，靠 CSS 过渡），这时只有名字；再写「共 N 题」并弹一下（300 带回弹），停 900；换成进度。 */
-const HUE = {first: ['var(--lv3)', 'var(--on-fill)'], rescue: ['var(--lv3)', 'var(--on-fill)'], review: ['var(--lv3)', 'var(--on-fill)'], vocab: ['var(--hot)', 'var(--on-fill)'], grammar: ['var(--hot2)', 'var(--on-hot)'],
-             listening: ['var(--cool)', 'var(--on-fill)'], place: ['var(--hot)', 'var(--on-fill)'], end: ['var(--solid)', 'var(--on-solid)']};
+const HUE = {first: ['var(--phase-warm)', 'var(--on-phase-warm)'], rescue: ['var(--phase-warm)', 'var(--on-phase-warm)'], review: ['var(--phase-warm)', 'var(--on-phase-warm)'], vocab: ['var(--phase-vocab)', 'var(--on-phase-vocab)'], grammar: ['var(--phase-grammar)', 'var(--on-phase-grammar)'],
+             listening: ['var(--phase-listen)', 'var(--on-phase-listen)'], place: ['var(--phase-place)', 'var(--on-phase-place)'], end: ['var(--phase-end)', 'var(--on-phase-end)']};
 // 加练（几种题混在一起）没有自己的颜色，用原来的粉色
 let phaseKey = '', phaseIdx = -1, annT = [], announcing = false;
 const barNames = () => plan.phases.map(p => p.name).concat(plan.total ? ['结算'] : []);
@@ -2447,7 +2449,7 @@ function dayMinutes() {   // 今天的课表实际用了几分钟：今天计进
   let ms = 0; for (const r of log) if (r.d === today && !Core.isDrill(r) && (!(pon && Core.isPlace(r)) || (planProbes && planProbes.has(r.item))) && typeof r.ms === 'number' && r.ms >= 0) ms += Math.min(r.ms, cap);
   return Math.max(1, Math.round(ms / 60000));
 }
-const hueOf = k => (HUE[k] ? HUE[k][0] : 'var(--hot)');
+const hueOf = k => (k === 'first' || k === 'rescue' || k === 'review' ? 'var(--phase-warm-dot)' : HUE[k] ? HUE[k][0] : 'var(--hot)');   // 黄色的小菱形画在白底上：主题里用压深的那个黄（不设主题时就是 --lv3）
 const chipHTML = c => `<span class="chip" style="--dc:${c.key ? hueOf(c.key) : 'var(--line)'}">${esc(c.name)}${c.n != null ? `<span class="read">${esc(c.n)}</span>` : ''}</span>`;
 const numHTML = (n, k, sub) => `<span class="t-num"><b class="n">${esc(n)}</b><span class="k">${esc(k)}${sub ? `<span class="sub"> · ${esc(sub)}</span>` : ''}</span></span>`;
 let homeStreak = null;
@@ -5902,7 +5904,7 @@ async function selfTest() {
     const wantClinic = new URLSearchParams(location.search).has('clinic');
     if (Core.newFirstOf(cfg.engine) > 0 && !Core.rescueFirstOf(cfg.engine) && !wantRescue) {
       const nf = Core.newFirstOf(cfg.engine);
-      const WANT_HUE = {first: 'var(--lv3)', review: 'var(--lv3)', vocab: 'var(--hot)', grammar: 'var(--hot2)', listening: 'var(--cool)'};
+      const WANT_HUE = {first: 'var(--phase-warm)', review: 'var(--phase-warm)', vocab: 'var(--phase-vocab)', grammar: 'var(--phase-grammar)', listening: 'var(--phase-listen)'};
       const keep = {log, pickRecs, extra, dayMin, summaryFired, answeredThisVisit, mode, group, fetch: window.fetch};
       const yDay = Core.addDays(today, -1);
       const revItems = pool().filter(i => i.skill === 'grammar').slice(0, 3);
@@ -5926,7 +5928,7 @@ async function selfTest() {
         ck('nf-home-chips', tCard.textContent.includes(`新的${dayPlan.phases[0].items.length}`) && tCard.textContent.includes(`热身${revItems.length}`), tCard.textContent.slice(0, 80));
         await startVia(tCard, '今天的课表');
         ck('nf-start', barList() === dayPlan.phases.map(p => p.name).concat('结算').join(',') && curText() === `新的0/${dayPlan.phases[0].items.length}` &&
-          VIEWS.play.style.getPropertyValue('--pc') === WANT_HUE.first && VIEWS.play.style.getPropertyValue('--pon') === 'var(--on-fill)' && bTitle.textContent === '开局',
+          VIEWS.play.style.getPropertyValue('--pc') === WANT_HUE.first && VIEWS.play.style.getPropertyValue('--pon') === 'var(--on-phase-warm)' && bTitle.textContent === '开局',
           `${barList()} | ${curText()} | ${VIEWS.play.style.getPropertyValue('--pc')} | ${bTitle.textContent}`);
         const visited = [], banners = [];
         let lastI = -1;
