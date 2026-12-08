@@ -265,6 +265,16 @@
   const clinicOf = eng => (eng && Number.isInteger(eng.clinic) && eng.clinic >= 1 ? eng.clinic : 0);
   // 专注范围入口开关（cfg.engine.focusPick，2026-12-05 加的）：写 true 才算开。核心的新函数不看这个开关，只有页面的入口看。
   const focusPickOn = eng => !!(eng && eng.focusPick === true);
+  // 晚来还答对，多升几档（cfg.engine.lateCredit，2026-12-09 加的，CYR-79）：写 true 才算开。只改重放（stepOne 里答对那一支）：
+  // 不是第一次见、答之前间隔 i >= 1、不是等着的摸底题（due 是 null）、离上一次改排程的那天隔了 g 天且 g > i 时，
+  // 新间隔是 nextInterval(i + floor((g - i) / 2))；别的照旧 nextInterval(i)。加练在会升级的情况下（drill: "schedule"、到期了）同样照这条算。
+  const lateCreditOn = eng => !!(eng && eng.lateCredit === true);
+  // 晚来答对时，拿来升一级的那个间隔。i 是答之前的间隔，from 是上一次改排程的那天，d 是这一条的日子。
+  function lateBase(i, from, d) {
+    if (!(i >= 1) || !from) return i;
+    const g = dayDiff(from, d);
+    return g > i ? i + Math.floor((g - i) / 2) : i;
+  }
 
   /* ---------- 整理作答记录 ----------
      所有读记录的地方都先过它（页面开机、教练周报、模拟）。排程只看记录的先后，不读 t，所以先后要在这里定好。
@@ -368,12 +378,13 @@
   // pr 是摸底的重算状态（placeRun），只在 engine.placement 开着、又给了题库时才有；没有时和加摸底之前一模一样。
   // fg 是 firstGapOf(engine)：0 时和加这个开关之前一模一样。
   // pr.wait（engine.probeWait 开着才有）：这条记录排完以后，再按「摸底答错的等这个词学过再回来」改摸底题的到期日（见 waitNote）。
-  function step(st, r, sched, pr, fg) {
-    const ch = stepOne(st, r, sched, pr, fg);
+  // lc 是 lateCreditOn(engine)：false 时和加这个开关之前一模一样。
+  function step(st, r, sched, pr, fg, lc) {
+    const ch = stepOne(st, r, sched, pr, fg, lc);
     if (pr && pr.wait) waitNote(pr, st, r);
     return ch;
   }
-  function stepOne(st, r, sched, pr, fg) {
+  function stepOne(st, r, sched, pr, fg, lc) {
     let s = st.get(r.item);
     const isNew = !s && !isDrill(r);
     if (pr) placeNote(pr, r, isNew);
@@ -387,9 +398,11 @@
       s.tries++;
       if (s.lastDay === r.d) return false;
     }
+    // lateCredit：第一次见的（isNew）、等着的摸底题（due 是 null）不算；上一次改排程的那天要在这里先记下来，下一行就盖掉了
+    const lateFrom = lc && !isNew && s.due !== null ? s.lastDay : null;
     s.lastDay = r.d;
     const gap = (pr && isNew && r.ok ? placeSkip(pr, r) : 0) || (fg && isNew && r.ok ? fg : 0);
-    if (r.ok) { s.interval = gap || nextInterval(s.interval); s.reps++; }
+    if (r.ok) { s.interval = gap || nextInterval(lateFrom ? lateBase(s.interval, lateFrom, r.d) : s.interval); s.reps++; }
     else { s.interval = 0; s.lapses++; }
     s.due = addDays(r.d, Math.max(1, s.interval));
     return true;
@@ -400,10 +413,10 @@
   // eng 是 cfg.engine，决定加练记录怎么算；items 是题库，只有 eng.placement 开着时才用到（摸底的规则要知道哪些题是同一个词）。
   // 摸底开着时，返回的 Map 上另挂一个 place（见 placeFinish），其余和以前一样。
   function replay(log, beforeDay, eng, items) {
-    const st = new Map(), sched = drillMode(eng) === 'schedule', pr = placeRun(items, eng), fg = firstGapOf(eng);
+    const st = new Map(), sched = drillMode(eng) === 'schedule', pr = placeRun(items, eng), fg = firstGapOf(eng), lc = lateCreditOn(eng);
     for (const r of log) {
       if (beforeDay && r.d >= beforeDay) continue;
-      step(st, r, sched, pr, fg);
+      step(st, r, sched, pr, fg, lc);
     }
     if (pr) st.place = placeFinish(pr, st);
     return st;
@@ -416,13 +429,14 @@
      比一遍是几千、几万次引用比较，比重算便宜得多。只记最近的一份。
      记住的结果只读：拿到的人只查不改（step 会原地改状态，所以「现在的状态」照旧每次整份重放，不从这里接着放）。 */
   // 摸底答错的等这个词学过再回来（probeWait，只在摸底开着时算数，规整成 true/false）、先出几道新题（newFirst）、课表每天补几道摸底（placePerDay）、一天三段（rescueFirst）、文法同点限量（pointCap）也在键里。
-  function memoKey(items, recs, today, eng) { return {items: items.slice(), recs, today, sched: drillMode(eng), pon: placeOn(eng), fg: firstGapOf(eng), ow: oneWordOn(eng), pw: probeWaitOn(eng), nf: newFirstOf(eng), ppd: placePerDayOf(eng), rf: rescueFirstOf(eng), pc: pointCapOf(eng)}; }
+  // 晚来答对多升几档（lateCredit，改重算）也在键里。
+  function memoKey(items, recs, today, eng) { return {items: items.slice(), recs, today, sched: drillMode(eng), pon: placeOn(eng), fg: firstGapOf(eng), ow: oneWordOn(eng), pw: probeWaitOn(eng), nf: newFirstOf(eng), ppd: placePerDayOf(eng), rf: rescueFirstOf(eng), pc: pointCapOf(eng), lc: lateCreditOn(eng)}; }
   function sameArr(a, b) {
     if (a.length !== b.length) return false;
     for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
     return true;
   }
-  const sameKey = (a, b) => a.today === b.today && a.sched === b.sched && a.pon === b.pon && a.fg === b.fg && a.ow === b.ow && a.pw === b.pw && a.nf === b.nf && a.ppd === b.ppd && a.rf === b.rf && a.pc === b.pc && sameArr(a.items, b.items) && sameArr(a.recs, b.recs);
+  const sameKey = (a, b) => a.today === b.today && a.sched === b.sched && a.pon === b.pon && a.fg === b.fg && a.ow === b.ow && a.pw === b.pw && a.nf === b.nf && a.ppd === b.ppd && a.rf === b.rf && a.pc === b.pc && a.lc === b.lc && sameArr(a.items, b.items) && sameArr(a.recs, b.recs);
   // 今天开始时：今天以前的记录（按原来的先后）和重放出来的状态。buildPlan 和弱项分（weakBefore）用。
   // 弱项分用到时才算，记在同一份上（weak）。
   let startMemo = null;
@@ -1306,7 +1320,8 @@
        engine.placePerDay 1 以上的整数（摸底开着时）：新单词自身名额不够时用未摸词的摸底题补缺口，每天最多这么多道，排成 place「摸底」，见 placePerDayOf 和 buildPlan
        engine.rescueFirst 1 以上的整数：有复习题时按「拖了几天 ÷ 间隔」取前 K 道作 rescue「快忘的」，再出摸底和新题，其余复习作 review「拖久的」（盖过 newFirst），见 rescueFirstOf 和 buildPlan
        engine.pointCap   1 以上的整数：今天课表里的文法复习，同一个知识点最多出这么多道，见 pointCapOf 和 buildPlan
-       engine.clinic     1 以上的整数：当天正式作答答错满这么多条且有顽固题时开启错题诊所，见 clinicOf 和 clinicState */
+       engine.clinic     1 以上的整数：当天正式作答答错满这么多条且有顽固题时开启错题诊所，见 clinicOf 和 clinicState
+       engine.lateCredit true：隔得比间隔久还答对时，按多隔的天数的一半多升（改重放），见 lateCreditOn 和 stepOne */
   const HALF_LIFE = 14;               // 14 天前的作答，分量减半
   const FRESH_WEIGHT = 0.5;           // 第一次见就答错，多半是还没学，分量减半
   const LAPSE_COST = 1.3;             // 答对过又答错，比一般的错更说明没记牢
@@ -1324,14 +1339,14 @@
   // 当天的重做不算事件（刚看过答案）；加练也不算（是练习不是测验，不该把分数洗好）。
   // lastDay 给了的话，这一天之后的记录不看。
   // items 和 peng 给了、而且 peng.placement 开着时，按摸底的规则重算；摸底的记录不算事件，但记作这题见过（之后的复习不当第一次见）。
-  // 第一次答对隔几天（firstGap）跟着 peng 走：weakness、leeches、加练的底子给 eng 传的是 null（只为了加练记录不进排程），
+  // 第一次答对隔几天（firstGap）、晚来答对多升几档（lateCredit）跟着 peng 走：weakness、leeches、加练的底子给 eng 传的是 null（只为了加练记录不进排程），
   // peng 才是真的开关。这样 wasDue（留存用）和 replay 是同一个口径。
   function scan(log, eng, lastDay, items, peng) {
-    const sched = drillMode(eng) === 'schedule', st = new Map(), last = new Map(), events = [], pr = placeRun(items, peng), fg = firstGapOf(peng);
+    const sched = drillMode(eng) === 'schedule', st = new Map(), last = new Map(), events = [], pr = placeRun(items, peng), fg = firstGapOf(peng), lc = lateCreditOn(peng);
     for (const r of log) {
       if (lastDay && r.d > lastDay) continue;
       const s0 = st.get(r.item), wasDue = !!(s0 && s0.due && s0.due <= r.d);
-      step(st, r, sched, pr, fg);
+      step(st, r, sched, pr, fg, lc);
       if (isDrill(r)) continue;
       const h = last.get(r.item);
       if (h && h.d === r.d) continue;
@@ -2128,5 +2143,5 @@
           pointStats, focusOrder, buildPlan, sessionState, RETRY_MAX, streak, norm, checkAnswer, seededShuffle, mergePacks, validateContent, checkLearn, LEARN,
           FORMS, FORM_KEYS, conj, makeConjTable, checkConj, normalizeConjAnswer, KANA, KANA_CELLS, pickKana, checkKana, ENGINE, isDrill, drillMode, weakness, activeLessons, buildDrill, drillState, leeches, retention, forecast, dailyStats, progress,
           isPlace, placeOn, placePerDayOf, placeGap, buildPlacement, placeState, placementStats,
-          newFirstOf, rescueFirstOf, pointCapOf, clinicOf, clinicState, clinicBanner, focusPickOn, focusCatalog, buildFocus, focusState, SEC, minutesOf, itemsIn, minutesFor};
+          newFirstOf, rescueFirstOf, pointCapOf, lateCreditOn, clinicOf, clinicState, clinicBanner, focusPickOn, focusCatalog, buildFocus, focusState, SEC, minutesOf, itemsIn, minutesFor};
 });
