@@ -265,6 +265,39 @@
   const clinicOf = eng => (eng && Number.isInteger(eng.clinic) && eng.clinic >= 1 ? eng.clinic : 0);
   // 专注范围入口开关（cfg.engine.focusPick，2026-12-05 加的）：写 true 才算开。核心的新函数不看这个开关，只有页面的入口看。
   const focusPickOn = eng => !!(eng && eng.focusPick === true);
+  // 晚来还答对，多升几档（cfg.engine.lateCredit，2026-12-09 加的，CYR-79；同日第二轮改成只管单词、给足）：写 true 才算开。只改重放（stepOne 里答对那一支）：
+  // 只对单词题（skill === 'vocab'，重放时没给题库就当不是单词）。不是第一次见、答之前间隔 i >= 1、不是等着的摸底题（due 是 null）、
+  // 离上一次改排程的那天隔了 g 天且 g > i 时，新间隔是 nextInterval(g)；别的照旧 nextInterval(i)。加练在会升级的情况下（drill: "schedule"、到期了）同样照这条算。
+  const lateCreditOn = eng => !!(eng && eng.lateCredit === true);
+  // 同一个词隔几天（cfg.engine.wordGap，2026-12-09 加的，CYR-79）：1 以上的整数才算开，别的当没开，返回 0。只改 buildPlan 的取舍，不改重放：
+  // 今天到期、今天还没正式答过的单词复习题 X，今天开始时间隔 >= 3，而且同一个词（wordKey）的另一道单词题在今天之前的某一天 d
+  // 有一条「那道题那天的第一条正式记录（不是加练）、答对」，1 <= dayDiff(d, 今天) < min(N, X 的间隔) 时，今天不出 X（到期日、状态都不变）。
+  const wordGapOf = eng => (eng && Number.isInteger(eng.wordGap) && eng.wordGap >= 1 ? eng.wordGap : 0);
+  // 先答错过的、再新题、熟的最后（cfg.engine.knownLast，2026-12-09 加的，CYR-79；同日第二轮改成三段）：写 true 才算开。只改 buildPlan 的先后：
+  // 复习照不开 rescueFirst 时排好、取舍完以后做一次稳定的分组：不熟的（今天开始时 lapses >= 1 或间隔 < 7）在前、熟的（lapses 是 0 且间隔 >= 7）在后，
+  // 各自里面的先后不变；之后才按 reviewCap、按分钟截，所以留到明天的先是熟的。有复习题时课表分三段，借 rescueFirst 的阶段：
+  // rescue「快忘的」= 不熟的复习 → 摸底（有才出）→ 新题各阶段 → review「拖久的」= 熟的复习。开着时 rescueFirst、newFirst 都不起作用。
+  const knownLastOn = eng => !!(eng && eng.knownLast === true);
+  // 没答错过的单词，答对一次跳一档（cfg.engine.skipStep，2026-12-09 加的，CYR-79 第二轮）：写 true 才算开。只改重放（stepOne 里答对那一支），只对单词题：
+  // 一条记录要改排程、答对、不是第一次见、答之前这道题 lapses 是 0 且间隔 i >= 1 时，先照现在的办法（含 lateCredit）算出新间隔 n，
+  // 再往上跳一档 nextInterval(n)；跳完超过 SKIP_MAX（35）时不跳，保持 n。第一次见就答对的（firstGap、摸底跳级）不受影响。
+  const skipStepOn = eng => !!(eng && eng.skipStep === true);
+  const SKIP_MAX = 35;
+  // 晚来答对时，拿来升一级的那个间隔。i 是答之前的间隔，from 是上一次改排程的那天，d 是这一条的日子。g > i 时就是 g（给足）。
+  function lateBase(i, from, d) {
+    if (!(i >= 1) || !from) return i;
+    const g = dayDiff(from, d);
+    return g > i ? g : i;
+  }
+  // 只管单词的重放规则（lateCredit、skipStep）要知道哪些题是单词：两个开关都关着、或者没给题库时是 null（和加这些开关之前一模一样）。
+  // 不然是 {late, skip, vocab}：vocab 是题库里单词题的题号。replay 和 scan 用同一个建法。
+  function vocabRulesOf(eng, items) {
+    const late = lateCreditOn(eng), skip = skipStepOn(eng);
+    if (!(late || skip) || !Array.isArray(items)) return null;
+    const vocab = new Set();
+    for (const it of items) if (it && it.skill === 'vocab') vocab.add(it.id);
+    return {late, skip, vocab};
+  }
 
   /* ---------- 整理作答记录 ----------
      所有读记录的地方都先过它（页面开机、教练周报、模拟）。排程只看记录的先后，不读 t，所以先后要在这里定好。
@@ -368,12 +401,13 @@
   // pr 是摸底的重算状态（placeRun），只在 engine.placement 开着、又给了题库时才有；没有时和加摸底之前一模一样。
   // fg 是 firstGapOf(engine)：0 时和加这个开关之前一模一样。
   // pr.wait（engine.probeWait 开着才有）：这条记录排完以后，再按「摸底答错的等这个词学过再回来」改摸底题的到期日（见 waitNote）。
-  function step(st, r, sched, pr, fg) {
-    const ch = stepOne(st, r, sched, pr, fg);
+  // vr 是 vocabRulesOf(engine, 题库)：null 时和加 lateCredit、skipStep 之前一模一样。
+  function step(st, r, sched, pr, fg, vr) {
+    const ch = stepOne(st, r, sched, pr, fg, vr);
     if (pr && pr.wait) waitNote(pr, st, r);
     return ch;
   }
-  function stepOne(st, r, sched, pr, fg) {
+  function stepOne(st, r, sched, pr, fg, vr) {
     let s = st.get(r.item);
     const isNew = !s && !isDrill(r);
     if (pr) placeNote(pr, r, isNew);
@@ -387,9 +421,17 @@
       s.tries++;
       if (s.lastDay === r.d) return false;
     }
+    // lateCredit、skipStep：只管单词题；第一次见的（isNew）、等着的摸底题（due 是 null）不算；上一次改排程的那天要在这里先记下来，下一行就盖掉了
+    const vx = vr && !isNew && s.due !== null && vr.vocab.has(r.item) ? vr : null;
+    const lateFrom = vx && vx.late ? s.lastDay : null;
+    const skip = !!(vx && vx.skip && s.lapses === 0 && s.interval >= 1);   // 答之前读：lapses、间隔
     s.lastDay = r.d;
     const gap = (pr && isNew && r.ok ? placeSkip(pr, r) : 0) || (fg && isNew && r.ok ? fg : 0);
-    if (r.ok) { s.interval = gap || nextInterval(s.interval); s.reps++; }
+    if (r.ok) {
+      let n = gap || nextInterval(lateFrom ? lateBase(s.interval, lateFrom, r.d) : s.interval);
+      if (skip) { const n2 = nextInterval(n); if (n2 <= SKIP_MAX) n = n2; }
+      s.interval = n; s.reps++;
+    }
     else { s.interval = 0; s.lapses++; }
     s.due = addDays(r.d, Math.max(1, s.interval));
     return true;
@@ -400,10 +442,10 @@
   // eng 是 cfg.engine，决定加练记录怎么算；items 是题库，只有 eng.placement 开着时才用到（摸底的规则要知道哪些题是同一个词）。
   // 摸底开着时，返回的 Map 上另挂一个 place（见 placeFinish），其余和以前一样。
   function replay(log, beforeDay, eng, items) {
-    const st = new Map(), sched = drillMode(eng) === 'schedule', pr = placeRun(items, eng), fg = firstGapOf(eng);
+    const st = new Map(), sched = drillMode(eng) === 'schedule', pr = placeRun(items, eng), fg = firstGapOf(eng), vr = vocabRulesOf(eng, items);
     for (const r of log) {
       if (beforeDay && r.d >= beforeDay) continue;
-      step(st, r, sched, pr, fg);
+      step(st, r, sched, pr, fg, vr);
     }
     if (pr) st.place = placeFinish(pr, st);
     return st;
@@ -416,13 +458,14 @@
      比一遍是几千、几万次引用比较，比重算便宜得多。只记最近的一份。
      记住的结果只读：拿到的人只查不改（step 会原地改状态，所以「现在的状态」照旧每次整份重放，不从这里接着放）。 */
   // 摸底答错的等这个词学过再回来（probeWait，只在摸底开着时算数，规整成 true/false）、先出几道新题（newFirst）、课表每天补几道摸底（placePerDay）、一天三段（rescueFirst）、文法同点限量（pointCap）也在键里。
-  function memoKey(items, recs, today, eng) { return {items: items.slice(), recs, today, sched: drillMode(eng), pon: placeOn(eng), fg: firstGapOf(eng), ow: oneWordOn(eng), pw: probeWaitOn(eng), nf: newFirstOf(eng), ppd: placePerDayOf(eng), rf: rescueFirstOf(eng), pc: pointCapOf(eng)}; }
+  // 晚来答对多升几档（lateCredit，改重算）、没答错过的跳一档（skipStep，改重算）、同一个词隔几天（wordGap）、熟的排最后（knownLast）也在键里（后两个不改重算，放进来只是为了换开关时一定重算）。
+  function memoKey(items, recs, today, eng) { return {items: items.slice(), recs, today, sched: drillMode(eng), pon: placeOn(eng), fg: firstGapOf(eng), ow: oneWordOn(eng), pw: probeWaitOn(eng), nf: newFirstOf(eng), ppd: placePerDayOf(eng), rf: rescueFirstOf(eng), pc: pointCapOf(eng), lc: lateCreditOn(eng), ss: skipStepOn(eng), wg: wordGapOf(eng), kl: knownLastOn(eng)}; }
   function sameArr(a, b) {
     if (a.length !== b.length) return false;
     for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
     return true;
   }
-  const sameKey = (a, b) => a.today === b.today && a.sched === b.sched && a.pon === b.pon && a.fg === b.fg && a.ow === b.ow && a.pw === b.pw && a.nf === b.nf && a.ppd === b.ppd && a.rf === b.rf && a.pc === b.pc && sameArr(a.items, b.items) && sameArr(a.recs, b.recs);
+  const sameKey = (a, b) => a.today === b.today && a.sched === b.sched && a.pon === b.pon && a.fg === b.fg && a.ow === b.ow && a.pw === b.pw && a.nf === b.nf && a.ppd === b.ppd && a.rf === b.rf && a.pc === b.pc && a.lc === b.lc && a.ss === b.ss && a.wg === b.wg && a.kl === b.kl && sameArr(a.items, b.items) && sameArr(a.recs, b.recs);
   // 今天开始时：今天以前的记录（按原来的先后）和重放出来的状态。buildPlan 和弱项分（weakBefore）用。
   // 弱项分用到时才算，记在同一份上（weak）。
   let startMemo = null;
@@ -430,9 +473,21 @@
     const prefix = log.filter(r => r.d < today);
     const key = memoKey(items, prefix, today, eng);
     if (startMemo && sameKey(startMemo.key, key)) return startMemo.val;
-    const val = {prefix, state: replay(prefix, undefined, eng, items), weak: null};
+    const val = {prefix, state: replay(prefix, undefined, eng, items), weak: null, okDay: null};
     startMemo = {key, val};
     return val;
+  }
+
+  // wordGap 用：每道题最近一次「那天的第一条正式记录（不是加练）答对」是哪天。只看今天之前的记录，记在「今天开始时」那一份底子上。
+  function okDaysOf(start) {
+    if (start.okDay) return start.okDay;
+    const firstDay = new Map(), ok = new Map();
+    for (const r of start.prefix) {
+      if (isDrill(r) || firstDay.get(r.item) === r.d) continue;
+      firstDay.set(r.item, r.d);
+      if (r.ok) ok.set(r.item, r.d);
+    }
+    return (start.okDay = ok);
   }
 
   /* ---------- 摸底 ----------
@@ -634,7 +689,7 @@
   //   没轮到的复习照样到期，明天再出。moreNew 是「再来一组」在同样的时间里还能加进几道（新题放不下了就是 0）。
   function buildPlan(items, log, today, cfg, extra, minutes) {
     const eng = cfg.engine || null, ppd = placePerDayOf(eng);
-    const before = startOf(items, log, today, eng).state, pl = before.place || null;   // 今天开始时的状态（记住的，只读不改）；pl：摸底开着时的摸底情况
+    const start = startOf(items, log, today, eng), before = start.state, pl = before.place || null;   // 今天开始时的状态（记住的，只读不改）；pl：摸底开着时的摸底情况
     const tried = new Set(), triedPlace = ppd ? new Set() : null;
     for (const r of log) {
       if (r.d !== today || isDrill(r)) continue;
@@ -644,6 +699,28 @@
     const pri = priorities(items, log, today, eng);   // 开关都关着、或者还没有能用的依据时是 null
 
     const due = items.filter(i => { const s = before.get(i.id); return s && s.due <= today; });
+    // 同一个词隔几天（engine.wordGap，见 wordGapOf）：符合条件的单词复习题今天不出，其余的先后和取舍照旧。
+    // 只从排先后、取舍的那份（dueP）里去掉；文法同点限量和课表内摸底看的 due 照旧是全部到期的。
+    const wg = wordGapOf(eng);
+    let dueP = due;
+    if (wg) {
+      const okDay = okDaysOf(start), groups = new Map();
+      for (const i of items) if (i.skill === 'vocab') { const w = wordKey(i); if (!groups.has(w)) groups.set(w, []); groups.get(w).push(i); }
+      dueP = due.filter(x => {
+        if (x.skill !== 'vocab' || tried.has(x.id)) return true;
+        const iv = before.get(x.id).interval;
+        if (!(iv >= 3)) return true;
+        const lim = Math.min(wg, iv);
+        for (const y of groups.get(wordKey(x))) {
+          if (y.id === x.id) continue;
+          const d = okDay.get(y.id);
+          if (d === undefined) continue;
+          const k = dayDiff(d, today);
+          if (k >= 1 && k < lim) return false;
+        }
+        return true;
+      });
+    }
     const sortNormal = list => {
       if (pri) {
         // 复习超过上限时先保哪些：弱项和本周课堂的题当作早几天到期，所以排得更前；
@@ -658,7 +735,7 @@
     // 文法同点限量（engine.pointCap，见 pointCapOf）：只管文法复习，今天答过的留着也算进它各个知识点的数，任一知识点满 N 就跳过。
     const ow = oneWordOn(eng), isV = i => i.skill === 'vocab';
     const pc = pointCapOf(eng), isG = i => i.skill === 'grammar';
-    const rf = rescueFirstOf(eng);
+    const kl = knownLastOn(eng), rf = kl ? 0 : rescueFirstOf(eng);   // knownLast 开着时 rescueFirst 让位
     const triedWords = ow ? new Set(items.filter(i => isV(i) && tried.has(i.id)).map(wordKey)) : null;
     const triedPts = pc ? new Map() : null;
     if (pc) {
@@ -691,7 +768,7 @@
     if (rf) {
       // 比值 = 拖了几天 ÷ 间隔（间隔 0 当 1），从大到小；并列时到期日早的在前，再并列按题号。弱项提前不进比值，只管其余的先后。
       const todayNo = dayNo(today);
-      const byRatio = due.slice().sort((a, b) => {
+      const byRatio = dueP.slice().sort((a, b) => {
         const sa = before.get(a.id), sb = before.get(b.id);
         const oa = todayNo - dayNo(sa.due), ob = todayNo - dayNo(sb.due);
         const ga = Math.max(1, sa.interval), gb = Math.max(1, sb.interval);
@@ -707,17 +784,25 @@
         headSet.add(i.id);
       }
       const tail = [];
-      for (const i of sortNormal(due.filter(i => !headSet.has(i.id)))) {
+      for (const i of sortNormal(dueP.filter(i => !headSet.has(i.id)))) {
         if (!keepDue(i, takenW, takenP)) continue;
         tail.push(i);
       }
       dueList = head.concat(tail);
     } else {
-      sortNormal(due);
+      sortNormal(dueP);
       if (ow || pc) {
         const takenW = ow ? new Set(triedWords) : null, takenP = pc ? new Map(triedPts) : null;
-        dueList = due.filter(i => keepDue(i, takenW, takenP));   // 跳过的仍然到期，之后的日子再出
-      } else dueList = due;
+        dueList = dueP.filter(i => keepDue(i, takenW, takenP));   // 跳过的仍然到期，之后的日子再出
+      } else dueList = dueP;
+    }
+    // knownLast（见 knownLastOn）：不熟的在前、熟的在后，只看今天开始时的状态，一天里不变。今天答过的题和别的题一样按今天开始时的状态分。
+    // 不熟的那些记作 headSet，下面分阶段时和 rescueFirst 的第一段一样处理。
+    if (kl) {
+      const known = i => { const s = before.get(i.id); return s.lapses === 0 && s.interval >= 7; };
+      const head = dueList.filter(i => !known(i));
+      headSet = new Set(head.map(i => i.id));
+      dueList = head.concat(dueList.filter(known));
     }
     // 复习取前 n 道；今天已经答过的、排在 n 之后的照样留着
     const cutReview = n => { const r = dueList.slice(0, n); for (const i of dueList.slice(n)) if (tried.has(i.id)) r.push(i); return r; };
@@ -808,11 +893,12 @@
     }
 
     // 开着 rescueFirst 且有复习题时分成三段：rescue「快忘的」→ 摸底（有才出）→ 新题各阶段 → review「拖久的」（此时 newFirst 不起作用）。
+    // 开着 knownLast 时同样分三段，第一段是不熟的复习、最后一段是熟的复习（headSet 在上面换成了不熟的那些）。
     // 没有复习题时不拆（和关着时一样）；未开 rescueFirst 且有复习题、开着 newFirst 时把先出的新题合成 first「新的」，再复习，再出剩下的各技能新题。
     // 课表内补的摸底题单独作 place「摸底」阶段，排在 first 后面、review 前面；没有 first 时排在最前。
-    const nf = !rf && review.length ? newFirstOf(eng) : 0;
+    const nf = !rf && !kl && review.length ? newFirstOf(eng) : 0;
     let phases;
-    if (rf && review.length) {
+    if ((rf || kl) && review.length) {
       const rescue = review.filter(i => headSet.has(i.id));
       const later = review.filter(i => !headSet.has(i.id));
       phases = [
@@ -1306,7 +1392,11 @@
        engine.placePerDay 1 以上的整数（摸底开着时）：新单词自身名额不够时用未摸词的摸底题补缺口，每天最多这么多道，排成 place「摸底」，见 placePerDayOf 和 buildPlan
        engine.rescueFirst 1 以上的整数：有复习题时按「拖了几天 ÷ 间隔」取前 K 道作 rescue「快忘的」，再出摸底和新题，其余复习作 review「拖久的」（盖过 newFirst），见 rescueFirstOf 和 buildPlan
        engine.pointCap   1 以上的整数：今天课表里的文法复习，同一个知识点最多出这么多道，见 pointCapOf 和 buildPlan
-       engine.clinic     1 以上的整数：当天正式作答答错满这么多条且有顽固题时开启错题诊所，见 clinicOf 和 clinicState */
+       engine.clinic     1 以上的整数：当天正式作答答错满这么多条且有顽固题时开启错题诊所，见 clinicOf 和 clinicState
+       engine.wordGap    1 以上的整数：同一个词的别的单词题前几天第一次就答对了，间隔 3 以上的单词复习今天先不出（隔不到这么多天、也隔不到它自己的间隔），见 wordGapOf 和 buildPlan
+       engine.knownLast  true：有复习题时课表分三段：不熟的复习（rescue「快忘的」）→ 摸底和新题 → 熟的复习（lapses 0、间隔 >= 7，review「拖久的」），先分再按上限截；盖过 rescueFirst、newFirst，见 knownLastOn 和 buildPlan
+       engine.lateCredit true：单词题隔得比间隔久（g 天）还答对时，按 g 升一档（nextInterval(g)，改重放），见 lateCreditOn 和 stepOne
+       engine.skipStep   true：没答错过（lapses 0）的单词题答对时，在算好的新间隔上再跳一档，跳完超过 35 天就不跳（改重放），见 skipStepOn 和 stepOne */
   const HALF_LIFE = 14;               // 14 天前的作答，分量减半
   const FRESH_WEIGHT = 0.5;           // 第一次见就答错，多半是还没学，分量减半
   const LAPSE_COST = 1.3;             // 答对过又答错，比一般的错更说明没记牢
@@ -1324,14 +1414,14 @@
   // 当天的重做不算事件（刚看过答案）；加练也不算（是练习不是测验，不该把分数洗好）。
   // lastDay 给了的话，这一天之后的记录不看。
   // items 和 peng 给了、而且 peng.placement 开着时，按摸底的规则重算；摸底的记录不算事件，但记作这题见过（之后的复习不当第一次见）。
-  // 第一次答对隔几天（firstGap）跟着 peng 走：weakness、leeches、加练的底子给 eng 传的是 null（只为了加练记录不进排程），
+  // 第一次答对隔几天（firstGap）、晚来答对多升几档（lateCredit）跟着 peng 走：weakness、leeches、加练的底子给 eng 传的是 null（只为了加练记录不进排程），
   // peng 才是真的开关。这样 wasDue（留存用）和 replay 是同一个口径。
   function scan(log, eng, lastDay, items, peng) {
-    const sched = drillMode(eng) === 'schedule', st = new Map(), last = new Map(), events = [], pr = placeRun(items, peng), fg = firstGapOf(peng);
+    const sched = drillMode(eng) === 'schedule', st = new Map(), last = new Map(), events = [], pr = placeRun(items, peng), fg = firstGapOf(peng), vr = vocabRulesOf(peng, items);
     for (const r of log) {
       if (lastDay && r.d > lastDay) continue;
       const s0 = st.get(r.item), wasDue = !!(s0 && s0.due && s0.due <= r.d);
-      step(st, r, sched, pr, fg);
+      step(st, r, sched, pr, fg, vr);
       if (isDrill(r)) continue;
       const h = last.get(r.item);
       if (h && h.d === r.d) continue;
@@ -2128,5 +2218,5 @@
           pointStats, focusOrder, buildPlan, sessionState, RETRY_MAX, streak, norm, checkAnswer, seededShuffle, mergePacks, validateContent, checkLearn, LEARN,
           FORMS, FORM_KEYS, conj, makeConjTable, checkConj, normalizeConjAnswer, KANA, KANA_CELLS, pickKana, checkKana, ENGINE, isDrill, drillMode, weakness, activeLessons, buildDrill, drillState, leeches, retention, forecast, dailyStats, progress,
           isPlace, placeOn, placePerDayOf, placeGap, buildPlacement, placeState, placementStats,
-          newFirstOf, rescueFirstOf, pointCapOf, clinicOf, clinicState, clinicBanner, focusPickOn, focusCatalog, buildFocus, focusState, SEC, minutesOf, itemsIn, minutesFor};
+          newFirstOf, rescueFirstOf, pointCapOf, lateCreditOn, skipStepOn, wordGapOf, knownLastOn, clinicOf, clinicState, clinicBanner, focusPickOn, focusCatalog, buildFocus, focusState, SEC, minutesOf, itemsIn, minutesFor};
 });

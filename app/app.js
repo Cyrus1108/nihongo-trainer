@@ -6214,7 +6214,7 @@ async function selfTest() {
     // 走完一整份「新的 → 热身 → 剩下的新题」课表，核对阶段先后、每阶段题数、颜色、复习换阶段台词不带「先」、每次换阶段横幅序号从旧到新滚。
     const wantRescue = new URLSearchParams(location.search).has('rescue');
     const wantClinic = new URLSearchParams(location.search).has('clinic');
-    if (Core.newFirstOf(cfg.engine) > 0 && !Core.rescueFirstOf(cfg.engine) && !wantRescue) {
+    if (Core.newFirstOf(cfg.engine) > 0 && !Core.rescueFirstOf(cfg.engine) && !Core.knownLastOn(cfg.engine) && !wantRescue) {   // knownLast 开着时 newFirst 也让位（CYR-79）
       const nf = Core.newFirstOf(cfg.engine);
       const WANT_HUE = {first: 'var(--phase-warm)', review: 'var(--phase-warm)', vocab: 'var(--phase-vocab)', grammar: 'var(--phase-grammar)', listening: 'var(--phase-listen)'};
       const keep = {log, pickRecs, extra, dayMin, summaryFired, answeredThisVisit, mode, group, fetch: window.fetch};
@@ -6283,7 +6283,8 @@ async function selfTest() {
     }
     // 一天三段 + 文法同点限量（&rescue）：在测试进度上种 26 条往日答错记录（同一个文法点 5 道、不同词的非摸底单词 15 道、其余不同知识点 6 道，全保证今天到期），
     // pointCap: 3 让出同点多出的 2 道，余 24 道拆成「快忘的 20 → 新题各阶段 → 拖久的 4 → 结算」，核对阶段条、颜色、第一段全到期、主界面复习数、整组做完结算、记录无新字段。
-    if (wantRescue || Core.rescueFirstOf(cfg.engine) > 0) {
+    // knownLast 开着时 rescueFirst 让位（CYR-79），这一项不跑，三段由下面 kl-* 那一项查
+    if ((wantRescue || Core.rescueFirstOf(cfg.engine) > 0) && !Core.knownLastOn(cfg.engine)) {
       const rf = Core.rescueFirstOf(cfg.engine), pc = Core.pointCapOf(cfg.engine);
       const rfOn = rf > 0, pcOn = pc > 0, needPc = wantRescue || pcOn;
       const rcFails0 = fails.length;
@@ -6459,6 +6460,70 @@ async function selfTest() {
         }
       }
     }
+    // 先答错过的、再新题、熟的最后（knownLast 开着时，CYR-79 第二轮）：种 3 道昨天答错的文法题（不熟的）和 3 道一路答对、间隔 >= 7、今天到期的文法题（熟的），
+    // 核对课表是「快忘的（不熟的）→ 新题各阶段 → 拖久的（熟的）」、没有 first、主界面的数和阶段名、阶段条、颜色，整份做完结算。
+    if (Core.knownLastOn(cfg.engine)) {
+      const keep = {log, pickRecs, extra, dayMin, summaryFired, answeredThisVisit, mode, group, fetch: window.fetch};
+      const allPool = pool(), gram = allPool.filter(i => i.skill === 'grammar');
+      const weakItems = gram.slice(0, 3), knownItems = gram.slice(3, 6);
+      const klFails0 = fails.length;
+      let t0 = Date.now() - 60 * 864e5;
+      const seedLog = [];
+      for (const k of [60, 50, 40]) for (const it of knownItems) seedLog.push({t: t0++, d: Core.addDays(today, -k), item: it.id, ok: true, ans: it.answer, ms: 3000});
+      t0 = Date.now() - 864e5;
+      for (const it of weakItems) seedLog.push({t: t0++, d: Core.addDays(today, -1), item: it.id, ok: false, ans: 'x', ms: 3000});
+      window.fetch = (u, o) => (o && o.method === 'POST' && String(u).includes('/api/review')
+        ? Promise.resolve(new Response('{"ok":true}', {status: 200, headers: {'Content-Type': 'application/json'}}))
+        : keep.fetch(u, o));
+      try {
+        log = seedLog.slice(); pickRecs = log; extra = 0; dayMin = 0; summaryFired = false; answeredThisVisit = false; mode = 'day'; group = null;
+        recompute(); renderHome();
+        const st0 = Core.replay(seedLog, today, cfg.engine, allPool);
+        const isKnown = it => { const s = st0.get(it.id); return !!s && s.lapses === 0 && s.interval >= 7 && s.due <= today; };
+        const keys = dayPlan.phases.map(p => p.key), names = dayPlan.phases.map(p => p.name);
+        const head = dayPlan.phases.find(p => p.key === 'rescue'), tail = dayPlan.phases.find(p => p.key === 'review');
+        const sameSet = (a, b) => a.length === b.length && a.every(x => b.includes(x));
+        const phaseSummary = JSON.stringify(dayPlan.phases.map(p => [p.key, p.name, p.items.length]));
+        ck('kl-seed-known', knownItems.every(isKnown), JSON.stringify(knownItems.map(it => st0.get(it.id))));
+        ck('kl-head', keys[0] === 'rescue' && names[0] === '快忘的' && !!head && sameSet(head.items.map(i => i.id), weakItems.map(i => i.id)), phaseSummary);
+        ck('kl-tail', keys[keys.length - 1] === 'review' && names[names.length - 1] === '拖久的' && !!tail && sameSet(tail.items.map(i => i.id), knownItems.map(i => i.id)), phaseSummary);
+        ck('kl-mid', !keys.includes('first') && keys.length >= 3 && keys.slice(1, -1).every(k => k === 'place' || k === 'vocab' || k === 'grammar' || k === 'listening'), keys.join());
+        {
+          const q = queueOf(daySess), rvN = weakItems.length + knownItems.length;
+          ck('kl-home-nums', tNums().slice(0, 2).join() === [q.length - rvN, rvN].join(), tNums().join());
+          ck('kl-home-chips', tCard.textContent.includes(`快忘的${weakItems.length}`) && tCard.textContent.includes(`拖久的${knownItems.length}`), tCard.textContent.slice(0, 120));
+        }
+        await startVia(tCard, '今天的课表');
+        ck('kl-start', barList() === names.concat('结算').join(',') && curText() === `快忘的0/${weakItems.length}` && VIEWS.play.style.getPropertyValue('--pc') === HUE.review[0],
+          `${barList()} | ${curText()} | ${VIEWS.play.style.getPropertyValue('--pc')}`);
+        const visited = [];
+        let lastI = -1, tailTitle = '', tailHue = '';
+        for (let g = 0; cur && g < 400; g++) {
+          if (sess.cur !== lastI) {
+            const ph = sess.phases[sess.cur];
+            visited.push([ph.key, ph.total]);
+            if (lastI >= 0 && ph.key === 'review') { tailTitle = bTitle.textContent; await tick(1100); tailHue = VIEWS.play.style.getPropertyValue('--pc'); }
+            lastI = sess.cur;
+          }
+          const it = cur.item;
+          if (it.type === 'choice') click($$('.opt').find(b => b.dataset.v === it.answer));
+          else { inBox.value = it.accept[0]; inForm.requestSubmit(); }
+          click(nextBtn);
+        }
+        await tick(900);
+        ck('kl-tail-banner', tailTitle === '拖久的' && tailHue === HUE.review[0], `${tailTitle} ${tailHue}`);
+        ck('kl-done', sess.done && sess.cleared === plan.total && !sumEl.hidden && qText.textContent === '今天的课表做完了' &&
+          JSON.stringify(visited) === JSON.stringify(plan.phases.map(p => [p.key, p.items.length])), JSON.stringify({visited, cleared: sess.cleared, total: plan.total}));
+        out.knownLast = {phases: dayPlan.phases.map(p => [p.key, p.name, p.items.length]), visited, done: sess.done, cleared: sess.cleared, ok: fails.length === klFails0};
+        await toHome(toHomeBtn);
+        await settle();
+      } finally {
+        window.fetch = keep.fetch;
+        log = keep.log; pickRecs = keep.pickRecs; extra = keep.extra; dayMin = keep.dayMin;
+        summaryFired = keep.summaryFired; answeredThisVisit = keep.answeredThisVisit; mode = keep.mode; group = keep.group;
+        recompute(); renderHome();
+      }
+    }
     // 摸底并进每天的课表（&placeday）：种昨天的记录让非摸底新单词只剩 5 个词（不够新单词名额），并种 3 道昨天答错的文法题触发「新的 + 摸底 + 热身 + 其余」；
     // 验阶段先后、单独摸底入口隐藏、accepts 缺 place 时不出摸底阶段、课表摸底答错/不知道/答对各只存 1 条带 place:1 且不重问、结算出现认得/不认得行、回主界面和再来一组不再冒摸底题。
     if (Core.placePerDayOf(cfg.engine) > 0) {
@@ -6483,7 +6548,11 @@ async function selfTest() {
         const keys = dayPlan.phases.map(p => p.key);
         const probeIds = Array.isArray(dayPlan.probes) ? dayPlan.probes.slice() : [];
         const wantFresh = dayPlan.phases.filter(p => p.key !== 'review' && p.key !== 'rescue' && p.key !== 'place').reduce((s, p) => s + p.items.length, 0);
-        ck('pd-order', keys[0] === 'first' && keys[1] === 'place' && keys[2] === 'review' && keys.length >= 4 && probeIds.length === ppd, `${keys.join()} probes=${probeIds.length}`);
+        // 开着 knownLast 或 rescueFirst 时，种的 3 道答错的文法题是第一段「快忘的」，摸底排在它后面，没有 first（CYR-79）
+        const pdSeg = Core.knownLastOn(cfg.engine) || Core.rescueFirstOf(cfg.engine) > 0;
+        const pdHeadOk = pdSeg ? keys[0] === 'rescue' && keys[1] === 'place' && !keys.includes('first') && keys.length >= 3
+          : keys[0] === 'first' && keys[1] === 'place' && keys[2] === 'review' && keys.length >= 4;
+        ck('pd-order', pdHeadOk && probeIds.length === ppd, `${keys.join()} probes=${probeIds.length}`);
         ck('pd-home', ePlace.hidden && placeLeft() === 0 && tCard.textContent.includes(`摸底${ppd}`) &&
           tNums().slice(0, 3).join() === [wantFresh, revItems.length, ppd].join(), `${ePlace.hidden} ${tNums().join()}`);
         // accepts 不认得 place 时，课表里不出摸底阶段
@@ -7061,7 +7130,8 @@ async function selfTest() {
       wrongChoice && wrongTyped && digitIgnored === true && saveFail === true && out.onDisk && out.pending === 0 && out.wrong === 2 && out.mapShown &&
       out.mapCards === content.points.length && out.summary && out.clips && !out.alert && out.readOk && out.clipPick && out.linesOk &&
       (out.place === 'off' || out.place.ok) && out.drill.ok && out.custom.ok && out.focus.ok &&
-      (wantRescue ? (Core.rescueFirstOf(cfg.engine) > 0 && Core.pointCapOf(cfg.engine) > 0 && !!out.rescue && out.rescue.ok) : (!out.rescue || out.rescue.ok)) &&
+      (wantRescue && !Core.knownLastOn(cfg.engine) ? (Core.rescueFirstOf(cfg.engine) > 0 && Core.pointCapOf(cfg.engine) > 0 && !!out.rescue && out.rescue.ok) : (!out.rescue || out.rescue.ok)) &&
+      (Core.knownLastOn(cfg.engine) ? !!out.knownLast && out.knownLast.ok : true) &&
       (wantClinic ? (Core.clinicOf(cfg.engine) > 0 && !!out.clinic && out.clinic.ok) : (!out.clinic || out.clinic.ok)) &&
       out.diskFields && out.skipOk && out.phaseOk && midDone && !fails.length;
   } catch (e) { out.ok = false; out.error = e.message; }
