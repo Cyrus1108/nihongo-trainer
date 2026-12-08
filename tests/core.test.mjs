@@ -1313,8 +1313,8 @@ const SYN_CFGS = [
 const realCfg = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'config.json'), 'utf8'));
 // 和旧版核心比的测试用：仓库里的配置去掉旧版不认的开关（2026-11-17 起 config.json 打开了 firstGap、oneWord，旧版当没开，比出来就不一样了）
 // 和 CYR-79 之前的旧版核心比的测试用：只去掉这次加的三个开关（主导打开它们那天，旧版当没开，比出来就不一样了），别的开关照仓库里的配置
-const realCfgPre79 = () => { const c = realCfg(); if (c.engine) { c.engine = Object.assign({}, c.engine); for (const k of ['lateCredit', 'wordGap', 'knownLast']) delete c.engine[k]; } return c; };
-const realCfgOld = () => { const c = realCfg(); if (c.engine) { c.engine = Object.assign({}, c.engine); for (const k of ['firstGap', 'oneWord', 'cover', 'probeWait', 'newFirst', 'placePerDay', 'focusPick', 'rescueFirst', 'pointCap', 'clinic', 'lateCredit', 'wordGap', 'knownLast']) delete c.engine[k]; } return c; };
+const realCfgPre79 = () => { const c = realCfg(); if (c.engine) { c.engine = Object.assign({}, c.engine); for (const k of ['lateCredit', 'wordGap', 'knownLast', 'skipStep']) delete c.engine[k]; } return c; };
+const realCfgOld = () => { const c = realCfg(); if (c.engine) { c.engine = Object.assign({}, c.engine); for (const k of ['firstGap', 'oneWord', 'cover', 'probeWait', 'newFirst', 'placePerDay', 'focusPick', 'rescueFirst', 'pointCap', 'clinic', 'lateCredit', 'wordGap', 'knownLast', 'skipStep']) delete c.engine[k]; } return c; };
 
 test('晚到：认出来的就是「今天第一条后面、日期更早的」；不分正式、加练、摸底；坏的、重复的、日期比今天晚的不算', () => {
   const T = D3, Y = D2;
@@ -3983,6 +3983,131 @@ test('记住的跟着 lateCredit 走：打开课表和加练跟着变，关掉�
   assert.deepEqual(c, a, '关掉以后变回来');
   for (const [x, cc] of [[a, cf], [b, withLc(true)]]) assert.deepEqual(x, out(blankCore(), cc));
   assert.deepEqual(out(Core, withLc('true')), a, '写错的值和不写是同一份');
+});
+
+/* ---------- skipStep（第二轮）---------- */
+// 按到期日答：days 是每条记录离 D1 的天数，oks 是对错（不给就全对）
+const seq = (id, days, oks) => days.map((k, j) => rec(AD(k), id, oks ? oks[j] : true));
+const ivAt = (log, eng, items = VP, id = 'v1') => Core.replay(log, undefined, eng, items).get(id);
+
+test('skipStepOn 规整：只有 true 算开', () => {
+  for (const v of [undefined, null, false, 0, 1, 'true', {}, []]) assert.equal(Core.skipStepOn({skipStep: v}), false, JSON.stringify(v));
+  assert.equal(Core.skipStepOn(undefined), false);
+  assert.equal(Core.skipStepOn(null), false);
+  assert.equal(Core.skipStepOn({skipStep: true}), true);
+});
+
+test('skipStep：说明里的四个例子（1→7、3→16、7→35、16→35 不跳）；35 以上照旧；第一次见不受影响', () => {
+  const on = {skipStep: true}, on3 = {skipStep: true, firstGap: 3};
+  // 第一次见就答对：照旧（1；firstGap 3 时 3）
+  assert.equal(ivAt(seq('v1', [0]), on).interval, 1);
+  assert.equal(ivAt(seq('v1', [0]), on3).interval, 3);
+  // i=1 → 3 → 跳到 7
+  assert.equal(ivAt(seq('v1', [0, 1]), on).interval, 7);
+  assert.equal(ivAt(seq('v1', [0, 1]), {}).interval, 3);
+  // i=3 → 7 → 跳到 16（firstGap 3 造出间隔 3）
+  assert.equal(ivAt(seq('v1', [0, 3]), on3).interval, 16);
+  assert.equal(ivAt(seq('v1', [0, 3]), {firstGap: 3}).interval, 7);
+  // i=7 → 16 → 跳到 35
+  const s7 = ivAt(seq('v1', [0, 1, 8]), on);
+  assert.equal(s7.interval, 35); assert.equal(s7.due, AD(8 + 35));
+  // i=16 → 35 → 下一档 80 超过 35，不跳
+  assert.equal(ivAt(seq('v1', [0, 3, 19]), on3).interval, 35);
+  // i=35 → 80（跳的话是 180，超过 35，不跳）；80 → 180
+  assert.equal(ivAt(seq('v1', [0, 3, 19, 54]), on3).interval, 80);
+  assert.equal(ivAt(seq('v1', [0, 3, 19, 54, 134]), on3).interval, 180);
+  // 一路按时答对：开着时 1 → 7 → 35 → 80，不开时 1 → 3 → 7 → 16
+  assert.deepEqual([1, 2, 3, 4].map(n => ivAt(seq('v1', [0, 1, 8, 43].slice(0, n)), on).interval), [1, 7, 35, 80]);
+});
+
+test('skipStep：答错过一次（lapses >= 1）的不跳；答错以后一直不跳；间隔 0 不跳；文法、听力、没给题库不受影响', () => {
+  const on = {skipStep: true};
+  // 第一次答错：lapses 1，之后一档一档来，和不开一样
+  const w = seq('v1', [0, 1, 2, 5, 12], [false, true, true, true, true]);
+  assert.deepEqual(ivAt(w, on), ivAt(w, {}));
+  assert.equal(ivAt(w, on).interval, 16);
+  assert.equal(ivAt(w, on).lapses, 1);
+  // 正例：同样的日子、第一次答对
+  assert.equal(ivAt(seq('v1', [1, 2]), on).interval, 7);
+  // 跳过几次以后答错：之后不再跳
+  const w2 = seq('v1', [0, 1, 8, 9, 10], [true, true, false, true, true]);
+  assert.equal(ivAt(w2.slice(0, 3), on).lapses, 1);
+  assert.equal(ivAt(w2, on).interval, 3);              // 0 → 1 → 3，不跳
+  // 文法、听力：开着也照旧
+  for (const id of ['g1', 'l1']) {
+    const l = seq(id, [0, 1, 4]);
+    assert.deepEqual(ivAt(l, on, VP, id), ivAt(l, {}, VP, id), id);
+    assert.equal(ivAt(l, on, VP, id).interval, 7, id);
+  }
+  // 没给题库：当作不是单词
+  assert.equal(Core.replay(seq('v1', [0, 1]), undefined, on).get('v1').interval, 3);
+});
+
+test('skipStep：和 lateCredit 一起开（先算 lateCredit 的 n 再跳）；加练只在会升级时跳；摸底给的天数不受影响', () => {
+  const both = {skipStep: true, lateCredit: true};
+  // i=1，隔 5 天答对：lateCredit 得 7，再跳到 16；只开 lateCredit 是 7；只开 skipStep 是 3 → 7
+  const l = seq('v1', [0, 5]);
+  assert.equal(ivAt(l, both).interval, 16);
+  assert.equal(ivAt(l, {lateCredit: true}).interval, 7);
+  assert.equal(ivAt(l, {skipStep: true}).interval, 7);
+  // firstGap 3，隔 12 天答对：lateCredit 16 → 跳到 35
+  assert.equal(ivAt(seq('v1', [0, 12]), Object.assign({firstGap: 3}, both)).interval, 35);
+  // i=7（1 → 7 跳过一次），隔 29 天答对：lateCredit 35 → 80 超过 35，不跳，35
+  assert.equal(ivAt(seq('v1', [0, 1, 30]), both).interval, 35);
+  // 加练：schedule、到期了才跳；stats 不动；没到期不动
+  const dr = (d, ok) => rx(AD(d), 'v1', ok, {drill: 1});
+  const base = seq('v1', [0]);
+  assert.equal(ivAt(base.concat([dr(1, true)]), {skipStep: true, drill: 'schedule'}).interval, 7);
+  assert.deepEqual(ivAt(base.concat([dr(1, true)]), {skipStep: true, drill: 'stats'}), ivAt(base.concat([dr(1, true)]), {drill: 'stats'}));
+  const early = seq('v1', [0, 1]).concat([dr(3, true)]);   // 间隔 7，第 3 天加练没到期
+  assert.equal(ivAt(early, {skipStep: true, drill: 'schedule'}).interval, 7);
+  // 摸底：摸底题答对给的天数、认得的词其余的题第一次答对，开不开一样
+  const pool = [...word3('猫', 'pW'), ...word3('犬', 'pW')];
+  const pl = [place(D1, '猫-p', true), place(D1, '犬-p', false), rec(AD(60), '猫-m', true), rec(AD(70), '犬-m', true)];
+  const a = Core.replay(pl, undefined, Object.assign({skipStep: true}, ON), pool), b = Core.replay(pl, undefined, ON, pool);
+  for (const id of ['猫-p', '猫-m', '犬-p', '犬-m']) assert.deepEqual(a.get(id), b.get(id), id);
+});
+
+test('skipStep：课表、未来到期跟着变；弱项、难题不变', () => {
+  const pool = [mk('v1', 'pV', 'vocab'), mk('g1', 'pA')];
+  const log = seq('v1', [0, 1]).concat(seq('g1', [0, 1]));
+  const on = {skipStep: true};
+  // 第 5 天：不开时 v1 到期（3 天），开着时不到期（7 天）；g1 两边都到期
+  const pOff = Core.buildPlan(pool, log, AD(5), {newPerDay: 0, reviewCap: 40}, 0), pOn = Core.buildPlan(pool, log, AD(5), {newPerDay: 0, reviewCap: 40, engine: on}, 0);
+  assert.deepEqual(ids(pOff.phases.flatMap(p => p.items)).sort(), ['g1', 'v1']);
+  assert.deepEqual(ids(pOn.phases.flatMap(p => p.items)), ['g1']);
+  assert.notDeepEqual(Core.forecast(pool, log, AD(2), 20, on), Core.forecast(pool, log, AD(2), 20, {}));
+  assert.deepEqual(Core.weakness(pool, log, AD(5), on), Core.weakness(pool, log, AD(5), {}));
+  assert.deepEqual(Core.leeches(pool, log, AD(5), {all: true}, on), Core.leeches(pool, log, AD(5), {all: true}, {}));
+});
+
+test('skipStep 关着（不写或写的不是 true）时，和开工时（99734eb）逐项一样', () => {
+  const Old = coreFrom(KW_SRC);
+  let n = 0, total = 0;
+  const bad = [undefined, false, 'true', 1, null];
+  for (let k = 0; k < 20; k++) {
+    const base = SYN_CFGS[k % 3], days = 4 + (k * 7) % 30, today = Core.addDays(D1, days - 1);
+    const v = bad[k % bad.length];
+    const cf = v === undefined ? base : Object.assign({}, base, {engine: Object.assign({}, base.engine || {}, {skipStep: v})});
+    const raw = genLog({items: SYN, cfg: base, seed: 8100 + k, days, start: D1, todayN: 2 + k % 7, places: k % 2 ? 3 : 0, drills: 0.15, pOk: 0.85});
+    const r = compareCores({Old, New: Core, items: SYN, points: SYN_PTS, cfg: cf, raw, today});
+    assert.deepEqual(r.diffs, [], `第 ${k} 份（skipStep ${JSON.stringify(v)}）`);
+    total += r.total; n++;
+  }
+  console.log(`skipStep 没开：和 99734eb 比了 ${n} 份记录、${total} 项`);
+});
+
+test('记住的跟着 skipStep 走：打开课表和未来到期跟着变，关掉变回来，都和什么都没记住时一样', () => {
+  const cf = SYN_CFGS[1];
+  const log = genLog({items: SYN, cfg: cf, seed: 81, days: 12, start: D1, todayN: Infinity, drills: 0.1, pOk: 0.95});
+  const today = AD(16);
+  const withSs = v => Object.assign({}, cf, {engine: Object.assign({}, cf.engine, {skipStep: v})});
+  const out = (C, c) => ({plan: C.buildPlan(SYN, log, today, c, 0), drill: C.buildDrill(SYN, log, today, c, {round: 0}), fc: C.forecast(SYN, log, today, 60, c.engine)});
+  const a = out(Core, cf), b = out(Core, withSs(true)), c = out(Core, cf);
+  assert.notDeepEqual(b.fc, a.fc, '打开以后到期日要变');
+  assert.deepEqual(c, a, '关掉以后变回来');
+  for (const [x, cc] of [[a, cf], [b, withSs(true)]]) assert.deepEqual(x, out(blankCore(), cc));
+  assert.deepEqual(out(Core, withSs('true')), a, '写错的值和不写是同一份');
 });
 
 /* ---------- wordGap ---------- */
