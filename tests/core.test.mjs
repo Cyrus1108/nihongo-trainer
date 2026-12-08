@@ -1312,7 +1312,7 @@ const SYN_CFGS = [
 ];
 const realCfg = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'config.json'), 'utf8'));
 // 和旧版核心比的测试用：仓库里的配置去掉旧版不认的开关（2026-11-17 起 config.json 打开了 firstGap、oneWord，旧版当没开，比出来就不一样了）
-const realCfgOld = () => { const c = realCfg(); if (c.engine) { c.engine = Object.assign({}, c.engine); for (const k of ['firstGap', 'oneWord', 'cover', 'probeWait', 'newFirst', 'placePerDay', 'focusPick', 'rescueFirst', 'pointCap', 'clinic']) delete c.engine[k]; } return c; };
+const realCfgOld = () => { const c = realCfg(); if (c.engine) { c.engine = Object.assign({}, c.engine); for (const k of ['firstGap', 'oneWord', 'cover', 'probeWait', 'newFirst', 'placePerDay', 'focusPick', 'rescueFirst', 'pointCap', 'clinic', 'lateCredit', 'wordGap', 'knownLast']) delete c.engine[k]; } return c; };
 
 test('晚到：认出来的就是「今天第一条后面、日期更早的」；不分正式、加练、摸底；坏的、重复的、日期比今天晚的不算', () => {
   const T = D3, Y = D2;
@@ -4176,4 +4176,95 @@ test('knownLast 关着（不写或写的不是 true）时，和开工时（99734
     total += r.total; n++;
   }
   console.log(`knownLast 没开：和 99734eb 比了 ${n} 份记录、${total} 项`);
+});
+
+/* ---------- 三个一起开 ---------- */
+const KW3 = {lateCredit: true, wordGap: 7, knownLast: true};
+// 隔三差五才练：每天照页面的做法一题一题答，每答一题重排，课表要和早上一样；早上的课表里核对 wordGap 和 knownLast 的规则（另照规则原文从记录算，不用核心的中间结果）
+function kwRun({items, cfg, days, seed, pOk = 0.85, pDay = 0.5, minutes}) {
+  const R = rng(seed), log = [], wg = cfg.engine.wordGap, kl = cfg.engine.knownLast === true;
+  const groups = Core.wordGroups(items), byId = new Map(items.map(i => [i.id, i]));
+  let t = 1e12, checked = 0, hidden = 0, moved = 0, practiced = 0;
+  for (let i = 0; i < days; i++) {
+    const d = Core.addDays(D1, i);
+    if (i > 2 && R() > pDay) continue;
+    practiced++;
+    const before = Core.replay(log, undefined, cfg.engine, items);
+    const morning = Core.buildPlan(items, log, d, cfg, 0, minutes);
+    // 规则原文：同一个词另一道题某天第一条正式记录答对，1 <= 隔的天数 < min(N, 间隔)
+    const okDays = new Map(), first = new Map();
+    for (const r of log) { if (r.drill || first.get(r.item) === r.d) continue; first.set(r.item, r.d); if (r.ok) { if (!okDays.has(r.item)) okDays.set(r.item, []); okDays.get(r.item).push(r.d); } }
+    const blocked = it => {
+      const s = before.get(it.id);
+      if (!wg || it.skill !== 'vocab' || !s || !(s.interval >= 3)) return false;
+      return groups.get(Core.wordKey(it)).some(y => y.id !== it.id && (okDays.get(y.id) || []).some(x => { const k = Core.dayDiff(x, d); return k >= 1 && k < Math.min(wg, s.interval); }));
+    };
+    const due = items.filter(it => { const s = before.get(it.id); return s && s.due <= d; });
+    const inPlan = new Set(morning.phases.flatMap(p => p.items.map(x => x.id)));
+    for (const it of due) if (blocked(it)) { assert.ok(!inPlan.has(it.id), `${d}：${it.id} 该隔开`); hidden++; }
+    if (kl) {
+      const rev = morning.phases.find(p => p.key === 'review');
+      if (rev) {
+        const known = x => { const s = before.get(x.id); return s.lapses === 0 && s.interval >= 7; };
+        const flags = rev.items.map(known), firstKnown = flags.indexOf(true);
+        if (firstKnown >= 0) { assert.ok(flags.slice(firstKnown).every(Boolean), `${d}：熟的后面又出现不熟的`); moved += flags.length - firstKnown; }
+      }
+    }
+    checked++;
+    for (let guard = 0; guard < 2000; guard++) {
+      const s = Core.sessionState(morning, log, d, cfg.engine);
+      if (s.cur < 0) break;
+      const it = s.phases[s.cur].queue[0];
+      log.push(rx(d, it.id, R() < pOk, {t: t += 1000}));
+      if (guard % 3 === 0 || s.phases[s.cur].queue.length < 3) assert.deepEqual(planIds(Core.buildPlan(items, log, d, cfg, 0, minutes)), planIds(morning), `${d}：答了 ${it.id} 以后课表变了`);
+    }
+    if (R() < 0.3) for (const it of morning.phases.flatMap(p => p.items).slice(0, 3)) log.push(rx(d, it.id, R() < 0.6, {t: t += 1000, drill: 1}));
+  }
+  return {log, checked, hidden, moved, practiced, byId};
+}
+
+test('三个一起开：隔三差五地练 60 天，每天课表照两条规则、一题一题答课表不变（几种配置、按分钟）', () => {
+  const cfgs = [
+    ['只开三个', {newPerDay: 8, reviewCap: 40, engine: Object.assign({}, KW3)}],
+    ['加 oneWord、firstGap', {newPerDay: 8, reviewCap: 25, engine: Object.assign({oneWord: true, firstGap: 3}, KW3)}],
+    ['加 rescueFirst、weak、drill schedule', {newPerDay: 8, reviewCap: 30, engine: Object.assign({rescueFirst: 5, weak: true, drill: 'schedule', oneWord: true}, KW3)}],
+    ['加 newFirst、pointCap', {newPerDay: 10, reviewCap: 20, engine: Object.assign({newFirst: 4, pointCap: 2, oneWord: true}, KW3)}],
+  ];
+  let hidden = 0, moved = 0;
+  for (const [name, cf] of cfgs) for (const minutes of [undefined, 12]) {
+    const r = kwRun({items: OW_POOL, cfg: cf, days: 60, seed: name.length * 7 + (minutes || 0), minutes});
+    assert.ok(r.checked >= 25, name);
+    hidden += r.hidden; moved += r.moved;
+  }
+  assert.ok(hidden > 20, `被 wordGap 隔开的情况要真的碰到（碰到 ${hidden} 次）`);
+  assert.ok(moved > 20, `被 knownLast 挪到后面的情况要真的碰到（碰到 ${moved} 次）`);
+  console.log(`三个一起开：wordGap 隔开 ${hidden} 次，knownLast 挪后 ${moved} 次`);
+});
+
+test('三个一起开：真实题库上一题一题答课表不变；三个都写错的值时和 99734eb 逐项一样（含按分钟、再来一组）', () => {
+  const itemsR = realItems(), cfgR = realCfgOld(), pts = [...new Set(itemsR.flatMap(i => i.points))].map(id => ({id, name: id, group: 'G'}));
+  const on = Object.assign({}, cfgR, {engine: Object.assign({}, cfgR.engine, KW3, {oneWord: true, firstGap: 3})});
+  const r = kwRun({items: itemsR, cfg: on, days: 12, seed: 5, pDay: 0.6});
+  assert.ok(r.checked >= 6);
+  const Old = coreFrom(KW_SRC);
+  const rawR = genLog({items: itemsR, cfg: cfgR, seed: 8299, days: 5, start: D1, todayN: 15, places: 20});
+  const td = Core.addDays(D1, 4);
+  const badEng = Object.assign({}, cfgR.engine, {lateCredit: 'true', wordGap: '7', knownLast: 1});
+  const cfBad = Object.assign({}, cfgR, {engine: badEng});
+  const cmp = compareCores({Old, New: Core, items: itemsR, points: pts, cfg: cfBad, raw: rawR, today: td});
+  assert.deepEqual(cmp.diffs, []);
+  for (const m of [0, 15, 30, 60]) for (const ex of [0, 30]) {
+    assert.deepEqual(Core.buildPlan(itemsR, rawR, td, cfBad, ex, m), Old.buildPlan(itemsR, rawR, td, cfgR, ex, m), `m=${m} ex=${ex}`);
+  }
+});
+
+test('三个一起开：记住的跟着每个开关走，换哪一个都重算', () => {
+  const cf = {newPerDay: 8, reviewCap: 20, engine: {oneWord: true}};
+  const r = kwRun({items: OW_POOL, cfg: {newPerDay: 8, reviewCap: 20, engine: Object.assign({oneWord: true}, KW3)}, days: 30, seed: 11});
+  const today = Core.addDays(D1, 30);
+  const variants = [{}, KW3, {lateCredit: true}, {wordGap: 7}, {wordGap: 3}, {knownLast: true}, KW3, {}];
+  const plans = variants.map(v => Core.buildPlan(OW_POOL, r.log, today, Object.assign({}, cf, {engine: Object.assign({}, cf.engine, v)}), 0));
+  variants.forEach((v, k) => assert.deepEqual(plans[k], blankCore().buildPlan(OW_POOL, r.log, today, Object.assign({}, cf, {engine: Object.assign({}, cf.engine, v)}), 0), JSON.stringify(v)));
+  assert.deepEqual(plans[0], plans[7]); assert.deepEqual(plans[1], plans[6]);
+  assert.notDeepEqual(plans[0], plans[1], '三个都开以后今天的课表要变');
 });
