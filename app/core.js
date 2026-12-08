@@ -273,6 +273,10 @@
   // 今天到期、今天还没正式答过的单词复习题 X，今天开始时间隔 >= 3，而且同一个词（wordKey）的另一道单词题在今天之前的某一天 d
   // 有一条「那道题那天的第一条正式记录（不是加练）、答对」，1 <= dayDiff(d, 今天) < min(N, X 的间隔) 时，今天不出 X（到期日、状态都不变）。
   const wordGapOf = eng => (eng && Number.isInteger(eng.wordGap) && eng.wordGap >= 1 ? eng.wordGap : 0);
+  // 熟的排在复习段最后（cfg.engine.knownLast，2026-12-09 加的，CYR-79）：写 true 才算开。只改 buildPlan 的先后：
+  // 复习段排好、取舍完以后做一次稳定的分组，不熟的在前、熟的（今天开始时 lapses 是 0 且间隔 >= 7）在后，各自里面的先后不变；
+  // rescueFirst 开着时只动后面「拖久的」那一段。之后才按 reviewCap、按分钟截，所以留到明天的先是熟的。
+  const knownLastOn = eng => !!(eng && eng.knownLast === true);
   // 晚来答对时，拿来升一级的那个间隔。i 是答之前的间隔，from 是上一次改排程的那天，d 是这一条的日子。
   function lateBase(i, from, d) {
     if (!(i >= 1) || !from) return i;
@@ -433,14 +437,14 @@
      比一遍是几千、几万次引用比较，比重算便宜得多。只记最近的一份。
      记住的结果只读：拿到的人只查不改（step 会原地改状态，所以「现在的状态」照旧每次整份重放，不从这里接着放）。 */
   // 摸底答错的等这个词学过再回来（probeWait，只在摸底开着时算数，规整成 true/false）、先出几道新题（newFirst）、课表每天补几道摸底（placePerDay）、一天三段（rescueFirst）、文法同点限量（pointCap）也在键里。
-  // 晚来答对多升几档（lateCredit，改重算）、同一个词隔几天（wordGap，不改重算）也在键里。
-  function memoKey(items, recs, today, eng) { return {items: items.slice(), recs, today, sched: drillMode(eng), pon: placeOn(eng), fg: firstGapOf(eng), ow: oneWordOn(eng), pw: probeWaitOn(eng), nf: newFirstOf(eng), ppd: placePerDayOf(eng), rf: rescueFirstOf(eng), pc: pointCapOf(eng), lc: lateCreditOn(eng), wg: wordGapOf(eng)}; }
+  // 晚来答对多升几档（lateCredit，改重算）、同一个词隔几天（wordGap）、熟的排最后（knownLast）也在键里（这两个不改重算，放进来只是为了换开关时一定重算）。
+  function memoKey(items, recs, today, eng) { return {items: items.slice(), recs, today, sched: drillMode(eng), pon: placeOn(eng), fg: firstGapOf(eng), ow: oneWordOn(eng), pw: probeWaitOn(eng), nf: newFirstOf(eng), ppd: placePerDayOf(eng), rf: rescueFirstOf(eng), pc: pointCapOf(eng), lc: lateCreditOn(eng), wg: wordGapOf(eng), kl: knownLastOn(eng)}; }
   function sameArr(a, b) {
     if (a.length !== b.length) return false;
     for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
     return true;
   }
-  const sameKey = (a, b) => a.today === b.today && a.sched === b.sched && a.pon === b.pon && a.fg === b.fg && a.ow === b.ow && a.pw === b.pw && a.nf === b.nf && a.ppd === b.ppd && a.rf === b.rf && a.pc === b.pc && a.lc === b.lc && a.wg === b.wg && sameArr(a.items, b.items) && sameArr(a.recs, b.recs);
+  const sameKey = (a, b) => a.today === b.today && a.sched === b.sched && a.pon === b.pon && a.fg === b.fg && a.ow === b.ow && a.pw === b.pw && a.nf === b.nf && a.ppd === b.ppd && a.rf === b.rf && a.pc === b.pc && a.lc === b.lc && a.wg === b.wg && a.kl === b.kl && sameArr(a.items, b.items) && sameArr(a.recs, b.recs);
   // 今天开始时：今天以前的记录（按原来的先后）和重放出来的状态。buildPlan 和弱项分（weakBefore）用。
   // 弱项分用到时才算，记在同一份上（weak）。
   let startMemo = null;
@@ -770,6 +774,12 @@
         const takenW = ow ? new Set(triedWords) : null, takenP = pc ? new Map(triedPts) : null;
         dueList = dueP.filter(i => keepDue(i, takenW, takenP));   // 跳过的仍然到期，之后的日子再出
       } else dueList = dueP;
+    }
+    // knownLast（见 knownLastOn）：熟的挪到后面，只看今天开始时的状态，一天里不变。今天答过的题和别的题一样参加分组。
+    if (knownLastOn(eng)) {
+      const known = i => { const s = before.get(i.id); return s.lapses === 0 && s.interval >= 7; };
+      const split = list => list.filter(i => !known(i)).concat(list.filter(known));
+      dueList = headSet ? dueList.filter(i => headSet.has(i.id)).concat(split(dueList.filter(i => !headSet.has(i.id)))) : split(dueList);
     }
     // 复习取前 n 道；今天已经答过的、排在 n 之后的照样留着
     const cutReview = n => { const r = dueList.slice(0, n); for (const i of dueList.slice(n)) if (tried.has(i.id)) r.push(i); return r; };
@@ -1360,6 +1370,7 @@
        engine.pointCap   1 以上的整数：今天课表里的文法复习，同一个知识点最多出这么多道，见 pointCapOf 和 buildPlan
        engine.clinic     1 以上的整数：当天正式作答答错满这么多条且有顽固题时开启错题诊所，见 clinicOf 和 clinicState
        engine.wordGap    1 以上的整数：同一个词的别的单词题前几天第一次就答对了，间隔 3 以上的单词复习今天先不出（隔不到这么多天、也隔不到它自己的间隔），见 wordGapOf 和 buildPlan
+       engine.knownLast  true：复习段排好、取舍完以后，熟的（lapses 0、间隔 >= 7）挪到最后（rescueFirst 时只动「拖久的」），再按上限截，见 knownLastOn 和 buildPlan
        engine.lateCredit true：隔得比间隔久还答对时，按多隔的天数的一半多升（改重放），见 lateCreditOn 和 stepOne */
   const HALF_LIFE = 14;               // 14 天前的作答，分量减半
   const FRESH_WEIGHT = 0.5;           // 第一次见就答错，多半是还没学，分量减半
@@ -2182,5 +2193,5 @@
           pointStats, focusOrder, buildPlan, sessionState, RETRY_MAX, streak, norm, checkAnswer, seededShuffle, mergePacks, validateContent, checkLearn, LEARN,
           FORMS, FORM_KEYS, conj, makeConjTable, checkConj, normalizeConjAnswer, KANA, KANA_CELLS, pickKana, checkKana, ENGINE, isDrill, drillMode, weakness, activeLessons, buildDrill, drillState, leeches, retention, forecast, dailyStats, progress,
           isPlace, placeOn, placePerDayOf, placeGap, buildPlacement, placeState, placementStats,
-          newFirstOf, rescueFirstOf, pointCapOf, lateCreditOn, wordGapOf, clinicOf, clinicState, clinicBanner, focusPickOn, focusCatalog, buildFocus, focusState, SEC, minutesOf, itemsIn, minutesFor};
+          newFirstOf, rescueFirstOf, pointCapOf, lateCreditOn, wordGapOf, knownLastOn, clinicOf, clinicState, clinicBanner, focusPickOn, focusCatalog, buildFocus, focusState, SEC, minutesOf, itemsIn, minutesFor};
 });
