@@ -13,3 +13,5 @@ app/audio/gogogo_*/
 # 签名文件
 *.keystore
 *.jks
+# 只属于这台机器的说明（路径、各家模型怎么调），不进公开仓库
+CLAUDE.local.md
