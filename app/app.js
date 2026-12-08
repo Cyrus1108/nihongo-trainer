@@ -5430,7 +5430,9 @@ async function selfTest() {
       while (view === 'learn') { press('Escape'); await tick(OUT_MS + 60); }
       ck('mark-return', view === 'play' && !sumEl.hidden, view);
     }
-    {   // 「文法重点」的句型和解释（2026-12-08，CYR-70）：写了 whatShow 的三页标出来、字一个不变；没写的页一个标记都没有；写坏了照原样画；颜色过 4.5
+    {   // 「文法重点」的句型和解释（2026-12-08，CYR-70；铺开到所有写了 whatShow 的页）：标出来的和 whatShow 写的一一对上、字一个不变；
+        // 一页里写了哪几种标记（从 whatShow 的字里数，不看页面画出了什么），每一种都要量到对比度、都过 4.5；一个标记都没写的页一个都不画；
+        // 临时拿掉 whatShow 的页照原样画；写坏了照原样画
       const cs = x => getComputedStyle(x);
       const nums = c => String(c).match(/[\d.]+/g).map(Number);
       const lin = x => { x /= 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; };
@@ -5438,42 +5440,61 @@ async function selfTest() {
       const over = (c, under) => { const [r, g, b, a = 1] = nums(c); return [r, g, b].map((v, i) => v * a + under[i] * (1 - a)); };   // 半透明的底叠在下面那层上
       const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return +((x + 0.05) / (y + 0.05)).toFixed(2); };
       const page = nums(cs(document.body).backgroundColor).length >= 3 && nums(cs(document.body).backgroundColor)[3] !== 0 ? nums(cs(document.body).backgroundColor).slice(0, 3) : [255, 255, 255];
-      const whatOf = id => { openPage({kind: 'p', id}); return learnEl.querySelector('.lsec[data-sec="what"]'); };
       const paras = sec => sec ? [...sec.querySelectorAll('p')].map(x => x.textContent) : null;
-      const MARKED = ['g33-taraii', 'g33-temo', 'v-te'].filter(id => pointById.has(id));
-      const bad = [], contrast = {};
-      for (const id of MARKED) {
-        const l = pointById.get(id).learn, sec = whatOf(id); await tick(OUT_MS + 60);
-        if (!sec) { bad.push(`${id} 没有文法重点`); continue; }
-        if (JSON.stringify(paras(sec)) !== JSON.stringify(l.what)) bad.push(`${id} 文法重点的字变了`);
-        const want = l.whatShow.map(s => Core.whatParts(s));
-        [...sec.querySelectorAll('p')].forEach((p, i) => {
-          for (const k of ['p', 'e']) {
-            const got = [...p.querySelectorAll(`.wt-${k}`)].map(x => x.textContent);
-            const exp = []; let on = null;
-            for (const x of want[i] || []) { if (x[0] === 'open') { on = x[1]; if (on === k) exp.push(''); } else if (x[0] === 'close') on = null; else if (on === k) exp[exp.length - 1] += x[1]; }
-            if (JSON.stringify(got) !== JSON.stringify(exp)) bad.push(`${id} 第 ${i + 1} 句的 ${k}：${got.join('/')} ≠ ${exp.join('/')}`);
-          }
-          if (!p.querySelector('.wt-p')) bad.push(`${id} 第 ${i + 1} 句没有句型`);
+      // 开一页、量完再按 Esc 回去，学习页的返回栈不越叠越深
+      const visit = async (id, fn) => { openPage({kind: 'p', id}); await tick(OUT_MS + 60); try { return fn(learnEl.querySelector('.lsec[data-sec="what"]')); } finally { while (view === 'learn') { press('Escape'); await tick(OUT_MS + 60); } } };
+      const kindsOf = l => ['p', 'e'].filter(k => l.whatShow.some(s => s.includes(`⟦${k}:`)));
+      const withWhat = content.points.filter(p => p.learn && Array.isArray(p.learn.what));
+      const SCAN = withWhat.filter(p => Array.isArray(p.learn.whatShow)).map(p => p.id);
+      const bad = [], contrast = {}, want = {};
+      for (const id of SCAN) {
+        const l = pointById.get(id).learn;
+        want[id] = kindsOf(l);
+        await visit(id, sec => {
+          if (!sec) { bad.push(`${id} 没有文法重点`); return; }
+          if (JSON.stringify(paras(sec)) !== JSON.stringify(l.what)) bad.push(`${id} 文法重点的字变了`);
+          const parts = l.whatShow.map(s => Core.whatParts(s));
+          const ps = [...sec.querySelectorAll('p')];
+          if (ps.length !== parts.length) bad.push(`${id} 句数 ${ps.length} ≠ ${parts.length}`);
+          ps.forEach((p, i) => {
+            for (const k of ['p', 'e']) {
+              const got = [...p.querySelectorAll(`.wt-${k}`)].map(x => x.textContent);
+              const exp = []; let on = null;
+              for (const x of parts[i] || []) { if (x[0] === 'open') { on = x[1]; if (on === k) exp.push(''); } else if (x[0] === 'close') on = null; else if (on === k) exp[exp.length - 1] += x[1]; }
+              if (JSON.stringify(got) !== JSON.stringify(exp)) bad.push(`${id} 第 ${i + 1} 句的 ${k}：${got.join('/')} ≠ ${exp.join('/')}`);
+            }
+          });
+          if (!want[id].length && sec.querySelector('.wt')) bad.push(`${id} 没写标记却画了`);
+          const card = over(cs(sec).backgroundColor, page);
+          for (const x of sec.querySelectorAll('.wt-p')) contrast[`${id}/p`] = Math.min(contrast[`${id}/p`] ?? 99, ratio(over(cs(x).color, over(cs(x).backgroundColor, card)), over(cs(x).backgroundColor, card)));
+          for (const x of sec.querySelectorAll('.wt-e')) contrast[`${id}/e`] = Math.min(contrast[`${id}/e`] ?? 99, ratio(over(cs(x).color, card), card));
+          // 句型、解释的字号和旁边的字一样（只换颜色、加底）
+          for (const x of sec.querySelectorAll('.wt-p, .wt-e')) if (cs(x).fontSize !== cs(x.parentElement).fontSize) bad.push(`${id} 标出来的字字号变了`);
         });
-        const card = over(cs(sec).backgroundColor, page);
-        for (const x of sec.querySelectorAll('.wt-p')) contrast[`${id}/p`] = Math.min(contrast[`${id}/p`] ?? 99, ratio(over(cs(x).color, over(cs(x).backgroundColor, card)), over(cs(x).backgroundColor, card)));
-        for (const x of sec.querySelectorAll('.wt-e')) contrast[`${id}/e`] = Math.min(contrast[`${id}/e`] ?? 99, ratio(over(cs(x).color, card), card));
-        // 句型、解释的字号和旁边的字一样（只换颜色、加底）
-        for (const x of sec.querySelectorAll('.wt-p, .wt-e')) if (cs(x).fontSize !== cs(x.parentElement).fontSize) bad.push(`${id} 标出来的字字号变了`);
       }
-      ck('what-marks', MARKED.length === 3 && !bad.length && Object.keys(contrast).length >= 5, bad.join('；') || Object.keys(contrast).join());
+      // 每一页写了的每一种标记都要有对比度的数（少一个就不过），而且三个最早标的页都在
+      const need = SCAN.flatMap(id => want[id].map(k => `${id}/${k}`));
+      const lack = need.filter(k => !(k in contrast));
+      const extra = Object.keys(contrast).filter(k => !need.includes(k));
+      const first3 = ['g33-taraii', 'g33-temo', 'v-te'].every(id => SCAN.includes(id));
+      ck('what-marks', SCAN.length > 0 && SCAN.length === withWhat.length && first3 && !bad.length && !lack.length && !extra.length,
+        `${SCAN.length}/${withWhat.length} 页 ${bad.slice(0, 6).join('；')} 少了：${lack.join()} 多了：${extra.join()}`);
       out.whatContrast = contrast;
-      ck('what-contrast', Object.keys(contrast).length >= 5 && Object.values(contrast).every(x => x >= 4.5), JSON.stringify(contrast));
-      // 没写 whatShow 的讲解页：一个标记都没有，字和原文一样
-      const plain = content.points.filter(p => p.learn && p.learn.whatShow === undefined && Array.isArray(p.learn.what) && !isWordPoint(p.id)).slice(0, 4);
-      const leak = [];
-      for (const p of plain) { const sec = whatOf(p.id); await tick(OUT_MS + 60); if (!sec || sec.querySelector('.wt-p, .wt-e') || JSON.stringify(paras(sec)) !== JSON.stringify(p.learn.what)) leak.push(p.id); }
-      ck('what-nomark', plain.length === 4 && !leak.length, `${plain.map(p => p.id).join()} 不对的：${leak.join()}`);
+      const low = Object.entries(contrast).filter(([, x]) => !(x >= 4.5));
+      ck('what-contrast', need.length > 0 && !lack.length && !low.length, `${need.length} 个 最低 ${Math.min(...Object.values(contrast))} 不够的：${low.map(([k, x]) => `${k}=${x}`).join()}`);
+      // 没写 whatShow 的页：临时拿掉两页的 whatShow（一页紧凑写法的文件、一页分行写法的文件），一个标记都不画，字和原文一样
+      const nomark = [], NOMARK = ['v-te', 'x4-ba'].filter(id => pointById.has(id));
+      for (const id of NOMARK) {
+        const l = pointById.get(id).learn, keep = l.whatShow;
+        try { delete l.whatShow;
+          await visit(id, sec => { if (!sec || sec.querySelector('.wt') || JSON.stringify(paras(sec)) !== JSON.stringify(l.what)) nomark.push(id); });
+        } finally { l.whatShow = keep; }
+      }
+      ck('what-nomark', NOMARK.length === 2 && !nomark.length && NOMARK.every(id => Array.isArray(pointById.get(id).learn.whatShow)), `不对的：${nomark.join()}`);
       // whatShow 写坏了（去掉标记和原句对不上）：照没有这个字段画，页面照样能开、能回去
       const vt = pointById.get('v-te'), keep = vt && vt.learn.whatShow;
       let brokeOk = false;
-      if (vt) try { vt.learn.whatShow = keep.map(s => s + '多'); const sec = whatOf('v-te'); await tick(OUT_MS + 60);
+      if (vt) try { vt.learn.whatShow = keep.map(s => s + '多'); openPage({kind: 'p', id: 'v-te'}); await tick(OUT_MS + 60); const sec = learnEl.querySelector('.lsec[data-sec="what"]');
         brokeOk = view === 'learn' && !!sec && !sec.querySelector('.wt-p, .wt-e') && JSON.stringify(paras(sec)) === JSON.stringify(vt.learn.what); } finally { vt.learn.whatShow = keep; }
       ck('what-broken', brokeOk, view);
       while (view === 'learn') { press('Escape'); await tick(OUT_MS + 60); }

@@ -1655,15 +1655,24 @@ test('whatShow：拆得开、去掉标记就是原句，内容检查拦得住写
   assert.match(Core.validateContent(pack({whatShow: ['用⟦p:て形⟧。']})).join(), /一字不差/);
 });
 
-test('whatShow：真实题库里只有三个知识点写了，每一句都过检查、都标了句型', () => {
+test('whatShow：真实题库里每个写了「文法重点」的知识点都写了，每一句都过检查，标了的种类只有句型和解释', () => {
   const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'content');
   const pts = fs.readdirSync(dir).filter(f => f.endsWith('.json')).flatMap(f => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')).points || []);
-  const has = pts.filter(p => p.learn && p.learn.whatShow !== undefined);
-  assert.deepEqual(has.map(p => p.id).sort(), ['g33-taraii', 'g33-temo', 'v-te']);
-  for (const p of has) {
+  const withWhat = pts.filter(p => p.learn && Array.isArray(p.learn.what));
+  assert.equal(withWhat.length, 80);   // 铺开时数的：class-grammar 28、gogogo-31 9、gogogo-32 7、gogogo-33 6、handout-04 2、handout-27 2、know 1、open-n4-grammar 15、try-n3-07 10
+  assert.deepEqual(withWhat.filter(p => !Array.isArray(p.learn.whatShow)).map(p => p.id), [], '有讲解的页都要写 whatShow');
+  assert.deepEqual(pts.filter(p => p.learn && p.learn.whatShow !== undefined && !Array.isArray(p.learn.what)).map(p => p.id), []);
+  let marked = 0;
+  for (const p of withWhat) {
     assert.deepEqual(Core.whatShowErrs(p.learn), [], p.id);
-    for (const s of p.learn.whatShow) assert.ok(Core.whatParts(s).some(x => x[0] === 'open' && x[1] === 'p'), `${p.id} 有一句没标句型`);
+    if (p.learn.whatShow.some(s => Core.whatParts(s).some(x => x[0] === 'open'))) marked++;
   }
+  assert.ok(marked >= 75, `标了的页 ${marked}`);
+  // 最早标的三页一个字不动
+  const byId = new Map(pts.map(p => [p.id, p]));
+  assert.ok(byId.get('v-te').learn.whatShow[0].startsWith('⟦e:动词后面还要接「ください」这类话时⟧，用⟦p:て形⟧'));
+  assert.equal(byId.get('g33-taraii').learn.whatShow[0], '疑问词（谁、哪里、怎么等）配⟦p:「〜たらいいでしょうか」⟧，⟦e:用来请别人给建议⟧。');
+  assert.equal(byId.get('g33-temo').learn.whatShow[0], '表示⟦e:“即使…也…”⟧，和表示⟦e:“如果…就…”⟧的⟦p:「〜たら」⟧相对。');
 });
 
 test('显示字段：真实题库里文法题印在学习页上的日语，有汉字的都写了读音（# 和中文的除外）', () => {
