@@ -980,6 +980,29 @@
   const LEARN = {whatMax: 2, whatLen: 40, warnMax: 3, warnLen: 55, tipLen: 40, cols: [2, 4]};
   // words（2026-11-15）：这一页讲到的、题库里已有的词（写法照 Core.wordKey 的口径），页面上一个词一行。
   // wordSet 是题库里所有单词题的词（validateContent 给）；不给时只查格式，不查找不找得到
+  /* whatShow（2026-12-08，CYR-70）：「重点」只管显示的那一份，一句对一句，⟦p:…⟧ 是句型、⟦e:…⟧ 是解释，不套着写。
+     去掉标记要和 what 那一句一字不差。有错就返回错误；页面拿它判断，写坏了照没有这个字段画 */
+  function whatShowErrs(l) {
+    const errs = [], v = l && l.whatShow, what = l && l.what;
+    if (v === undefined) return errs;
+    if (!Array.isArray(v) || !Array.isArray(what) || v.length !== what.length) return ['whatShow 要和「重点」一样长，一句对一句'];
+    v.forEach((s, i) => {
+      const n = `whatShow 第 ${i + 1} 句`;
+      if (typeof s !== 'string' || !s.trim()) { errs.push(`${n} 是空的`); return; }
+      if (/[⟦⟧]/.test(String(what[i]))) errs.push(`「重点」第 ${i + 1} 句里有 ⟦ ⟧，${n} 分不清哪些是标记`);
+      const parts = showParts(s, WHAT_RE);
+      if (showPlain(s, WHAT_RE) !== what[i]) errs.push(`${n} 去掉标记以后要和「重点」那一句一字不差`);
+      if (parts.some(p => p[0] === 'text' && /[⟦⟧]/.test(p[1]))) errs.push(`${n} 里有认不得的 ⟦ ⟧（只认 ⟦p: 句型和 ⟦e: 解释）`);
+      let open = false, filled = true;
+      for (const p of parts) {
+        if (p[0] === 'open') { if (open) errs.push(`${n} 里的标记套着写了`); open = true; filled = false; }
+        else if (p[0] === 'close') { if (!open) errs.push(`${n} 里 ⟧ 比 ⟦ 多`); else if (!filled) errs.push(`${n} 里有空的标记`); open = false; }
+        else if (p[1].trim()) filled = true;
+      }
+      if (open) errs.push(`${n} 里 ⟦ 比 ⟧ 多`);
+    });
+    return errs;
+  }
   function checkLearn(pt, pointIds, wordSet) {
     const errs = [], l = pt.learn, w = `知识点 ${pt.id} 的讲解`;
     const str = v => typeof v === 'string' && v.trim() !== '';
@@ -1001,6 +1024,7 @@
       return v;
     };
     const what = list(l.what, '「重点」', LEARN.whatMax, LEARN.whatLen, true);
+    for (const e of whatShowErrs(l)) errs.push(`${w}：${e}`);
     const warn = list(l.warn, '「容易搞混」', LEARN.warnMax, LEARN.warnLen, false);
     if (l.tip !== undefined) one(l.tip, '背法', LEARN.tipLen);
     const r = l.rule;
@@ -1092,14 +1116,17 @@
   /* 学习页上显示用的题干、答案、解释（2026-11-15）：qShow、aShow、whyShow，原来的 q、answer、why 一个字不动（出题、判分、配音读的是它们）。
      qShow、aShow 里可以写读音 {漢字|かな}（读音写 # 是故意不注）；qShow、whyShow 里可以写成分 ⟦m:…⟧ 修饰名词的那一串、⟦n:…⟧ 名词、⟦v:…⟧ 动词，可以套着写。
      题干里的空（　）照原样留着，学习页把答案填进去时，空被哪种成分包着，答案就算哪种成分。去掉读音和成分以后，要和原来的字段一字不差 */
-  const SHOW_RE = /\{([^{}|⟦⟧]+)\|([^{}|⟦⟧]+)\}|⟦([mnv]):|⟧|（　）/g;
+  const SHOW_RE = /\{(?<k>[^{}|⟦⟧]+)\|(?<r>[^{}|⟦⟧]+)\}|⟦(?<o>[mnv]):|⟧|（　）/g;
+  // 讲解「文法重点」的 whatShow（2026-12-08，CYR-70）：只认 ⟦p:…⟧ 句型、⟦e:…⟧ 解释。和 SHOW_RE 分开，题目的 qShow、whyShow 认的标记不变多
+  const WHAT_RE = /⟦(?<o>[pe]):|⟧/g;
   // 拆成一串：['text', 字]、['furi', 漢字, かな]、['open', m|n|v]、['close']、['blank']
-  function showParts(s) {
+  function showParts(s, re = SHOW_RE) {
     const str = String(s == null ? '' : s), out = []; let last = 0;
-    for (const m of str.matchAll(SHOW_RE)) {   // matchAll 自己抄一份正则，不碰共用的那个的位置
+    for (const m of str.matchAll(re)) {   // matchAll 自己抄一份正则，不碰共用的那个的位置
       if (m.index > last) out.push(['text', str.slice(last, m.index)]);
-      if (m[1] !== undefined) out.push(['furi', m[1], m[2]]);
-      else if (m[3]) out.push(['open', m[3]]);
+      const g = m.groups || {};
+      if (g.k !== undefined) out.push(['furi', g.k, g.r]);
+      else if (g.o) out.push(['open', g.o]);
       else if (m[0] === '⟧') out.push(['close']);
       else out.push(['blank']);
       last = m.index + m[0].length;
@@ -1107,7 +1134,7 @@
     if (last < str.length) out.push(['text', str.slice(last)]);
     return out;
   }
-  const showPlain = s => showParts(s).map(p => (p[0] === 'text' ? p[1] : p[0] === 'furi' ? p[1] : p[0] === 'blank' ? '（　）' : '')).join('');
+  const showPlain = (s, re) => showParts(s, re).map(p => (p[0] === 'text' ? p[1] : p[0] === 'furi' ? p[1] : p[0] === 'blank' ? '（　）' : '')).join('');
   const SHOW_FIELDS = [['qShow', 'q'], ['aShow', 'answer'], ['whyShow', 'why']];
   function checkShow(it) {
     const errs = [];
@@ -2096,7 +2123,7 @@
 
   const ENGINE = {HALF_LIFE, FRESH_WEIGHT, LAPSE_COST, SOFT_COST, PRIOR, MIN_ANSWERS, MIN_REPEAT, WEAK, WATCH, MS_AWAY, MS_CAP, MIN_SPEED};
 
-  return {LEARNED_AT, wordStats, wordKey, wordGroups, planValue, planDayFor, planStatus, planReport, rubyParts, rubySplit, furiPlain, showParts, showPlain,
+  return {LEARNED_AT, wordStats, wordKey, wordGroups, planValue, planDayFor, planStatus, planReport, rubyParts, rubySplit, furiPlain, showParts, showPlain, whatShowErrs, whatParts: s => showParts(s, WHAT_RE),
           tidyLog, pickLog, INTERVALS, MATURE, LEVELS, localDay, addDays, dayDiff, nextInterval, replay, itemMastery, levelOf, levelProgress,
           pointStats, focusOrder, buildPlan, sessionState, RETRY_MAX, streak, norm, checkAnswer, seededShuffle, mergePacks, validateContent, checkLearn, LEARN,
           FORMS, FORM_KEYS, conj, makeConjTable, checkConj, normalizeConjAnswer, KANA, KANA_CELLS, pickKana, checkKana, ENGINE, isDrill, drillMode, weakness, activeLessons, buildDrill, drillState, leeches, retention, forecast, dailyStats, progress,

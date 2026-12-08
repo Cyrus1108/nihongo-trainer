@@ -1627,6 +1627,45 @@ test('显示字段：内容检查拦得住写坏的', () => {
   assert.ok(errs({...zh, qShow: '「{乗|の}せる」是{什|#}么？'}).some(e => e.includes('「」里')));   // 中文的题干只在「」里标
 });
 
+/* ---------- 讲解「文法重点」只管显示的 whatShow（2026-12-08，CYR-70）：⟦p:…⟧ 句型、⟦e:…⟧ 解释 ---------- */
+test('whatShow：拆得开、去掉标记就是原句，内容检查拦得住写坏的', () => {
+  assert.deepEqual(Core.whatParts('表示⟦e:“即使…也…”⟧的⟦p:「〜たら」⟧相对。'),
+    [['text', '表示'], ['open', 'e'], ['text', '“即使…也…”'], ['close'], ['text', '的'], ['open', 'p'], ['text', '「〜たら」'], ['close'], ['text', '相对。']]);
+  // 只认 p 和 e；题目的 ⟦m: 和 {漢字|かな} 在这里不是标记，题目那边也不认 ⟦p:
+  assert.deepEqual(Core.whatParts('⟦m:甲⟧'), [['text', '⟦m:甲'], ['close']]);
+  assert.deepEqual(Core.whatParts('{書|か}く'), [['text', '{書|か}く']]);
+  assert.deepEqual(Core.showParts('⟦p:甲⟧'), [['text', '⟦p:甲'], ['close']]);
+  const ok = {what: ['用て形，比如「書いて」（写）。'], whatShow: ['用⟦p:て形⟧，比如⟦p:「書いて」⟧⟦e:（写）⟧。'], prov: {what: ['出处']}};
+  const errs = l => Core.checkLearn({id: 'pK', learn: {...ok, ...l}}, new Set()).join('|');
+  assert.equal(errs({}), '');
+  assert.equal(errs({whatShow: undefined}), '');   // 不写就是没有
+  assert.match(errs({whatShow: []}), /一样长/);
+  assert.match(errs({whatShow: '用⟦p:て形⟧，比如「書いて」（写）。'}), /一样长/);
+  assert.match(errs({whatShow: [3]}), /空的/);
+  assert.match(errs({whatShow: ['用⟦p:て形⟧，比如「書いた」（写）。']}), /一字不差/);
+  assert.match(errs({whatShow: ['用⟦p:て形，比如「書いて」（写）。']}), /⟦ 比 ⟧ 多/);
+  assert.match(errs({whatShow: ['用て形⟧，比如「書いて」（写）。']}), /⟧ 比 ⟦ 多/);
+  assert.match(errs({whatShow: ['用⟦p:て⟦e:形⟧⟧，比如「書いて」（写）。']}), /套着写/);
+  assert.match(errs({whatShow: ['用⟦m:て形⟧，比如「書いて」（写）。']}), /认不得/);
+  assert.match(errs({whatShow: ['用⟦p:⟧て形，比如「書いて」（写）。']}), /空的标记/);
+  assert.match(errs({what: ['用⟦て形，比如「書いて」（写）。'], whatShow: ['用⟦⟦p:て形⟧，比如「書いて」（写）。']}), /分不清/);
+  // 内容检查（validate.mjs 走的那条）也拦
+  const pack = l => [{pack: 'p', points: [{id: 'pK', name: 'K', group: 'G', learn: {...ok, ...l}}, {id: 'pW', name: 'W', group: 'G'}], items: [mk('x1', 'pW')]}];
+  assert.deepEqual(Core.validateContent(pack({})), []);
+  assert.match(Core.validateContent(pack({whatShow: ['用⟦p:て形⟧。']})).join(), /一字不差/);
+});
+
+test('whatShow：真实题库里只有三个知识点写了，每一句都过检查、都标了句型', () => {
+  const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'content');
+  const pts = fs.readdirSync(dir).filter(f => f.endsWith('.json')).flatMap(f => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')).points || []);
+  const has = pts.filter(p => p.learn && p.learn.whatShow !== undefined);
+  assert.deepEqual(has.map(p => p.id).sort(), ['g33-taraii', 'g33-temo', 'v-te']);
+  for (const p of has) {
+    assert.deepEqual(Core.whatShowErrs(p.learn), [], p.id);
+    for (const s of p.learn.whatShow) assert.ok(Core.whatParts(s).some(x => x[0] === 'open' && x[1] === 'p'), `${p.id} 有一句没标句型`);
+  }
+});
+
 test('显示字段：真实题库里文法题印在学习页上的日语，有汉字的都写了读音（# 和中文的除外）', () => {
   const g = realItems().filter(i => i.skill === 'grammar');
   assert.equal(g.length, 515);   // class-grammar 168 道，加 try-n3-07 的 47 道、handout-27 的 10 道、open-n4-grammar 的 90 道、gogogo-33 的 46 道、handout-04 的 31 道、gogogo-31 的 65 道、gogogo-32 的 58 道
