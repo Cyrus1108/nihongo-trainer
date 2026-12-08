@@ -2050,6 +2050,13 @@ const rbCls = h => (h.includes('<ruby') ? ' rb' : '');
 const showHTML = (s, blank) => Core.showParts(s).map(p => (p[0] === 'text' ? rubyHTML(p[1])
   : p[0] === 'furi' ? (p[2] === '#' ? esc(p[1]) : `<ruby>${esc(p[1])}<rt>${esc(p[2])}</rt></ruby>`)
   : p[0] === 'open' ? `<span class="seg seg-${p[1]}">` : p[0] === 'close' ? '</span>' : blank !== undefined ? blank : '（　）')).join('');
+/* 「文法重点」的 whatShow（2026-12-08，CYR-70）：⟦p:…⟧ 句型画成主题主色的字加浅底，⟦e:…⟧ 解释画成 --hot2 的字。
+   原文 what 一个字不动；whatShow 写坏了（Core.whatShowErrs 有错）照没有这个字段画。只管显示：不念、不进记录 */
+const whatLines = l => (l.whatShow !== undefined && !Core.whatShowErrs(l).length
+  ? l.whatShow.map(s => Core.whatParts(s).map((p, i, a) => (p[0] === 'text' ? jaMark(p[1])
+    // 句型八个字以内（不算「」）整块不折行，免得「て形」断成两行；更长的照常折，浅底每段带边（box-decoration-break）
+    : p[0] === 'open' ? `<span class="wt wt-${p[1]}${p[1] === 'p' && a[i + 1] && a[i + 1][0] === 'text' && [...a[i + 1][1].replace(/[「」]/g, '')].length <= 8 ? ' w' : ''}">` : '</span>')).join(''))
+  : l.what.map(jaMark));
 const whyShowHTML = it => (it.whyShow ? showHTML(it.whyShow) : rubyHTML(it.why || ''));
 
 let learnFrom = 'map', learnStack = [], pendAdv = false;   // pendAdv：进学习页时正等着自动跳到下一题，回来再跳
@@ -2264,7 +2271,7 @@ function renderLearn() {
       <p class="k">共 ${all.length} 道题 · 答错过 ${missN} 道</p></section>`);
     if (pin) out.push(pin);
     if (l) {
-      out.push(`<section class="lsec in" data-sec="what"><h2>${pageOnly(t.id) ? '重点' : '文法重点'}</h2>${l.what.map(x => `<p>${jaMark(x)}</p>`).join('')}</section>`);
+      out.push(`<section class="lsec in" data-sec="what"><h2>${pageOnly(t.id) ? '重点' : '文法重点'}</h2>${whatLines(l).map(x => `<p>${x}</p>`).join('')}</section>`);
       if (l.rule) out.push(`<section class="lsec in" data-sec="rule"><h2>${esc(l.rule.title || '变化规则')}</h2>
         <table class="rule${Number.isInteger(l.rule.big) ? ' keyed' : ''}"><thead><tr>${l.rule.head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${l.rule.rows.map(r => `<tr>${r.map((c, k) => ruleCell(c, k, Number.isInteger(l.rule.big) ? l.rule.big : undefined)).join('')}</tr>`).join('')}</tbody></table>
         ${l.tip ? `<p class="note tip">${jaMark(l.tip)}</p>` : ''}</section>`);
@@ -5422,6 +5429,55 @@ async function selfTest() {
         rows.every((r, i) => { const t = itemById.get(['wm-01', 'wm-02', 'wm-03'][i]); return noRt(r.querySelector('.line > span')) === t.q.replace('（　）', t.answer); }), rows.map(r => !!r).join());
       while (view === 'learn') { press('Escape'); await tick(OUT_MS + 60); }
       ck('mark-return', view === 'play' && !sumEl.hidden, view);
+    }
+    {   // 「文法重点」的句型和解释（2026-12-08，CYR-70）：写了 whatShow 的三页标出来、字一个不变；没写的页一个标记都没有；写坏了照原样画；颜色过 4.5
+      const cs = x => getComputedStyle(x);
+      const nums = c => String(c).match(/[\d.]+/g).map(Number);
+      const lin = x => { x /= 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; };
+      const lum = ([r, g, b]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+      const over = (c, under) => { const [r, g, b, a = 1] = nums(c); return [r, g, b].map((v, i) => v * a + under[i] * (1 - a)); };   // 半透明的底叠在下面那层上
+      const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return +((x + 0.05) / (y + 0.05)).toFixed(2); };
+      const page = nums(cs(document.body).backgroundColor).length >= 3 && nums(cs(document.body).backgroundColor)[3] !== 0 ? nums(cs(document.body).backgroundColor).slice(0, 3) : [255, 255, 255];
+      const whatOf = id => { openPage({kind: 'p', id}); return learnEl.querySelector('.lsec[data-sec="what"]'); };
+      const paras = sec => sec ? [...sec.querySelectorAll('p')].map(x => x.textContent) : null;
+      const MARKED = ['g33-taraii', 'g33-temo', 'v-te'].filter(id => pointById.has(id));
+      const bad = [], contrast = {};
+      for (const id of MARKED) {
+        const l = pointById.get(id).learn, sec = whatOf(id); await tick(OUT_MS + 60);
+        if (!sec) { bad.push(`${id} 没有文法重点`); continue; }
+        if (JSON.stringify(paras(sec)) !== JSON.stringify(l.what)) bad.push(`${id} 文法重点的字变了`);
+        const want = l.whatShow.map(s => Core.whatParts(s));
+        [...sec.querySelectorAll('p')].forEach((p, i) => {
+          for (const k of ['p', 'e']) {
+            const got = [...p.querySelectorAll(`.wt-${k}`)].map(x => x.textContent);
+            const exp = []; let on = null;
+            for (const x of want[i] || []) { if (x[0] === 'open') { on = x[1]; if (on === k) exp.push(''); } else if (x[0] === 'close') on = null; else if (on === k) exp[exp.length - 1] += x[1]; }
+            if (JSON.stringify(got) !== JSON.stringify(exp)) bad.push(`${id} 第 ${i + 1} 句的 ${k}：${got.join('/')} ≠ ${exp.join('/')}`);
+          }
+          if (!p.querySelector('.wt-p')) bad.push(`${id} 第 ${i + 1} 句没有句型`);
+        });
+        const card = over(cs(sec).backgroundColor, page);
+        for (const x of sec.querySelectorAll('.wt-p')) contrast[`${id}/p`] = Math.min(contrast[`${id}/p`] ?? 99, ratio(over(cs(x).color, over(cs(x).backgroundColor, card)), over(cs(x).backgroundColor, card)));
+        for (const x of sec.querySelectorAll('.wt-e')) contrast[`${id}/e`] = Math.min(contrast[`${id}/e`] ?? 99, ratio(over(cs(x).color, card), card));
+        // 句型、解释的字号和旁边的字一样（只换颜色、加底）
+        for (const x of sec.querySelectorAll('.wt-p, .wt-e')) if (cs(x).fontSize !== cs(x.parentElement).fontSize) bad.push(`${id} 标出来的字字号变了`);
+      }
+      ck('what-marks', MARKED.length === 3 && !bad.length && Object.keys(contrast).length >= 5, bad.join('；') || Object.keys(contrast).join());
+      out.whatContrast = contrast;
+      ck('what-contrast', Object.keys(contrast).length >= 5 && Object.values(contrast).every(x => x >= 4.5), JSON.stringify(contrast));
+      // 没写 whatShow 的讲解页：一个标记都没有，字和原文一样
+      const plain = content.points.filter(p => p.learn && p.learn.whatShow === undefined && Array.isArray(p.learn.what) && !isWordPoint(p.id)).slice(0, 4);
+      const leak = [];
+      for (const p of plain) { const sec = whatOf(p.id); await tick(OUT_MS + 60); if (!sec || sec.querySelector('.wt-p, .wt-e') || JSON.stringify(paras(sec)) !== JSON.stringify(p.learn.what)) leak.push(p.id); }
+      ck('what-nomark', plain.length === 4 && !leak.length, `${plain.map(p => p.id).join()} 不对的：${leak.join()}`);
+      // whatShow 写坏了（去掉标记和原句对不上）：照没有这个字段画，页面照样能开、能回去
+      const vt = pointById.get('v-te'), keep = vt && vt.learn.whatShow;
+      let brokeOk = false;
+      if (vt) try { vt.learn.whatShow = keep.map(s => s + '多'); const sec = whatOf('v-te'); await tick(OUT_MS + 60);
+        brokeOk = view === 'learn' && !!sec && !sec.querySelector('.wt-p, .wt-e') && JSON.stringify(paras(sec)) === JSON.stringify(vt.learn.what); } finally { vt.learn.whatShow = keep; }
+      ck('what-broken', brokeOk, view);
+      while (view === 'learn') { press('Escape'); await tick(OUT_MS + 60); }
+      ck('what-return', view === 'play' && !sumEl.hidden, view);
     }
     const doneDistinct = sess.distinct;
     press('Enter'); await tick(OUT_MS + 60);   // 结算时按确认就是回主界面

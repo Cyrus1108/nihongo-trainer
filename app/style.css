@@ -343,6 +343,11 @@ button{font:inherit;color:inherit}
 .lsec{background:var(--panel);border:1px solid var(--line);padding:16px 22px;display:grid;gap:10px;min-width:0}
 .lsec h2,.wlist h2{font:700 var(--fs-body)/1.5 var(--zh)}
 .lsec p{max-width:40em}
+/* 「文法重点」里标出来的句型和解释（2026-12-08，CYR-70，他挑的「句型带浅底」）：句型是主题主色的字加主题的浅底，圆角跟着主题（不设主题是直角）；
+   折行时浅底每一段都带边和内边距，不断成碎块。解释只换字色，没有底 */
+.lsec .wt-p{color:var(--solid);background:var(--solid-soft);border:1px solid var(--line);border-radius:var(--th-dot-r,0);padding:1px 5px;margin:0 1px;font-weight:600;
+  -webkit-box-decoration-break:clone;box-decoration-break:clone}
+.lsec .wt-e{color:var(--hot2);font-weight:500}
 .lsec .note{border-left:4px solid var(--no);background:var(--panel2);padding:8px 14px;box-shadow:none;max-width:none}   /* 行长由 .learn 的栏宽管（排版规矩：一行 38 到 44 个字） */
 .lsec .note.tip{border-left-color:var(--cool)}
 .rule{width:100%;border-collapse:collapse}
