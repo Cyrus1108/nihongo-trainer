@@ -3962,3 +3962,132 @@ test('记住的跟着 lateCredit 走：打开课表和加练跟着变，关掉�
   for (const [x, cc] of [[a, cf], [b, withLc(true)]]) assert.deepEqual(x, out(blankCore(), cc));
   assert.deepEqual(out(Core, withLc('true')), a, '写错的值和不写是同一份');
 });
+
+/* ---------- wordGap ---------- */
+const planAll = p => ids(p.phases.flatMap(ph => ph.items));
+// 一个词 W 三道题 W-0、W-1、W-2；另一个词 U 两道。X = W-0 按时答对升到间隔 iv，今天正好到期；Y = W-1 在今天往前 k 天有一条 extra 记录
+function wgCase(iv, k, ys, eng0) {
+  const pool = [...wN('W', 'pV', 3), ...wN('U', 'pV', 2), mk('g1', 'pA'), mk('g2', 'pA')];
+  const c = climb('W-0', iv, 0), T = c.day + iv;
+  const log = c.log.slice();
+  for (const y of ys || [rec(AD(T - k), 'W-1', true)]) log.push(y);
+  log.sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0));
+  return {pool, log, today: AD(T)};
+}
+const WG = (n, more) => ({newPerDay: 0, reviewCap: 40, engine: Object.assign({wordGap: n}, more || {})});
+
+test('wordGapOf 规整：只有 1 以上的整数算开', () => {
+  for (const v of [undefined, null, 0, -7, 2.5, '7', true, NaN]) assert.equal(Core.wordGapOf({wordGap: v}), 0, JSON.stringify(v));
+  assert.equal(Core.wordGapOf(undefined), 0); assert.equal(Core.wordGapOf(null), 0);
+  assert.equal(Core.wordGapOf({wordGap: 1}), 1); assert.equal(Core.wordGapOf({wordGap: 7}), 7);
+});
+
+test('wordGap：同一个词的别的题前几天第一次就答对，间隔 3 以上的单词复习今天不出；不算进总数；到期日不变', () => {
+  const {pool, log, today} = wgCase(7, 2);
+  const off = Core.buildPlan(pool, log, today, WG(0), 0), on = Core.buildPlan(pool, log, today, WG(7), 0);
+  assert.ok(planAll(off).includes('W-0'));
+  assert.ok(!planAll(on).includes('W-0'));
+  assert.equal(off.total - on.total, 1);
+  // 到期日、状态不变：第二天它照样到期（Y 隔了 3 天，还 < 7，仍不出；隔到第 7 天就回来）
+  const st = Core.replay(log, undefined, WG(7).engine).get('W-0');
+  assert.equal(st.due, today); assert.equal(st.interval, 7);
+  // forecast 不看 wordGap
+  assert.deepEqual(Core.forecast(pool, log, today, 10, WG(7).engine), Core.forecast(pool, log, today, 10, {}));
+});
+
+test('wordGap 边界：间隔 2 照出、3 不出；正好第 N 天出、N-1 天不出；也要隔不到 X 自己的间隔', () => {
+  // 间隔 2（firstGap 2 得到）：照出
+  const pool = [...wN('W', 'pV', 3)];
+  const l2 = [rec(D1, 'W-0', true), rec(AD(1), 'W-1', true)];
+  assert.equal(Core.replay(l2, undefined, {firstGap: 2}).get('W-0').interval, 2);
+  assert.ok(planAll(Core.buildPlan(pool, l2, AD(2), WG(7, {firstGap: 2}), 0)).includes('W-0'));
+  // 间隔 3：不出
+  const c3 = wgCase(3, 1);
+  assert.ok(!planAll(Core.buildPlan(c3.pool, c3.log, c3.today, WG(7), 0)).includes('W-0'));
+  assert.ok(planAll(Core.buildPlan(c3.pool, c3.log, c3.today, WG(0), 0)).includes('W-0'));
+  // N = 3、X 间隔 7：隔 2 天不出，正好 3 天出
+  for (const [k, show] of [[1, false], [2, false], [3, true], [4, true]]) {
+    const c = wgCase(7, k);
+    assert.equal(planAll(Core.buildPlan(c.pool, c.log, c.today, WG(3), 0)).includes('W-0'), show, `N=3 k=${k}`);
+  }
+  // N = 7、X 间隔 3：上限是 min(7, 3) = 3，隔 2 天不出、3 天出
+  for (const [k, show] of [[2, false], [3, true]]) {
+    const c = wgCase(3, k);
+    assert.equal(planAll(Core.buildPlan(c.pool, c.log, c.today, WG(7), 0)).includes('W-0'), show, `N=7 iv=3 k=${k}`);
+  }
+  // N = 7、X 间隔 16：隔 6 天不出、正好 7 天出
+  for (const [k, show] of [[6, false], [7, true]]) {
+    const c = wgCase(16, k);
+    assert.equal(planAll(Core.buildPlan(c.pool, c.log, c.today, WG(7), 0)).includes('W-0'), show, `N=7 iv=16 k=${k}`);
+  }
+  // N = 1：dayDiff >= 1 且 < 1 不可能，等于没有效果
+  const c1 = wgCase(7, 1);
+  assert.deepEqual(Core.buildPlan(c1.pool, c1.log, c1.today, WG(1), 0), Core.buildPlan(c1.pool, c1.log, c1.today, WG(0), 0));
+});
+
+test('wordGap：只算「那道题那天的第一条正式记录答对」；加练不算；同一道题自己不算；别的词不算；文法、听力不受影响', () => {
+  const at = (ys, n = 7) => { const c = wgCase(7, 0, ys.map(f => f)); return planAll(Core.buildPlan(c.pool, c.log, c.today, WG(n), 0)).includes('W-0'); };
+  const c0 = wgCase(7, 2), T = c0.today, back = k => Core.addDays(T, -k);
+  const dr = (d, item, ok) => rx(d, item, ok, {drill: 1});
+  assert.equal(at([rec(back(2), 'W-1', true)]), false);                                   // 正式、第一条、答对
+  assert.equal(at([rec(back(2), 'W-1', false), rec(back(2), 'W-1', true)]), true);        // 第一条答错，重做答对：不算
+  assert.equal(at([dr(back(2), 'W-1', true)]), true);                                     // 只有加练：不算
+  assert.equal(at([dr(back(2), 'W-1', false), rec(back(2), 'W-1', true)]), false);       // 先加练、再正式答对：第一条正式记录答对，算
+  assert.equal(at([rec(back(3), 'W-1', true), rec(back(2), 'W-1', false)]), false);       // 最近一次是答错，但前一天第一条答对，仍在 N 天内：算
+  assert.equal(at([rec(back(2), 'U-0', true)]), true);                                    // 别的词：不算
+  assert.equal(at([rec(back(2), 'W-2', true), rec(back(2), 'W-1', false)]), false);       // 一个词里有一道算就不出
+  // 只有它自己一道题的词：自己最近答对也不会把自己藏起来（自己的记录已经定了到期日）
+  const one = [...wN('S', 'pV', 1)], cs = climb('S-0', 7, 0), Ts = AD(cs.day + 7);
+  assert.ok(planAll(Core.buildPlan(one, cs.log, Ts, WG(30), 0)).includes('S-0'));
+  // 文法：两道文法题的 q 一样（mk 的 q 都是 'q'），也不受影响
+  const gp = [mk('g1', 'pA'), mk('g2', 'pA')], cg = climb('g1', 7, 0), Tg = cg.day + 7;
+  const lg = cg.log.concat([rec(AD(Tg - 2), 'g2', true)]);
+  assert.ok(planAll(Core.buildPlan(gp, lg, AD(Tg), WG(7), 0)).includes('g1'));
+  // 听力
+  const lp = [Object.assign(lis('l1', 'pL'), {word: 'L'}), Object.assign(lis('l2', 'pL'), {word: 'L'})], cl = climb('l1', 7, 0), Tl = cl.day + 7;
+  assert.ok(planAll(Core.buildPlan(lp, cl.log.concat([rec(AD(Tl - 2), 'l2', true)]), AD(Tl), WG(7), 0)).includes('l1'));
+});
+
+test('wordGap：今天已经正式答过的照旧留在原位；一天里一题一题答，课表不变', () => {
+  const {pool, log, today} = wgCase(7, 2);
+  const cf = WG(7);
+  const morning = Core.buildPlan(pool, log, today, cf, 0);
+  assert.ok(!planAll(morning).includes('W-0'));
+  // 他今天从别处（比如自选）正式答了 W-0：留在课表里
+  const withX = log.concat([rx(today, 'W-0', true, {t: 5})]);
+  assert.ok(planAll(Core.buildPlan(pool, withX, today, cf, 0)).includes('W-0'));
+  // 照课表一题一题答，每答一题重排，课表和早上一样
+  const day = log.slice(); let t = 10;
+  for (const id of planAll(morning)) {
+    day.push(rx(today, id, true, {t: t++}));
+    assert.deepEqual(planIds(Core.buildPlan(pool, day, today, cf, 0)), planIds(morning), id);
+  }
+});
+
+test('wordGap：rescueFirst 的两段、按分钟排都照这条取舍', () => {
+  const {pool, log, today} = wgCase(7, 2);
+  for (const more of [{rescueFirst: 1}, {rescueFirst: 5}, {oneWord: true}, {pointCap: 1}, {weak: true}]) {
+    for (const m of [undefined, 1, 5, 30]) {
+      const on = Core.buildPlan(pool, log, today, WG(7, more), 0, m), off = Core.buildPlan(pool, log, today, WG(0, more), 0, m);
+      assert.ok(!planAll(on).includes('W-0'), `${JSON.stringify(more)} m=${m}`);
+      // oneWord 开着时，不开 wordGap 也只出 W 的一道（W-1 到期更早，排在前面），所以只比开着时
+      if ((!m || m >= 5) && !more.oneWord) assert.ok(planAll(off).includes('W-0'), `off ${JSON.stringify(more)} m=${m}`);
+    }
+  }
+});
+
+test('wordGap 关着（不写或写错）时，和开工时（99734eb）逐项一样', () => {
+  const Old = coreFrom(KW_SRC);
+  let n = 0, total = 0;
+  const bad = [undefined, 0, -1, 2.5, '7', true, null];
+  for (let k = 0; k < 21; k++) {
+    const base = SYN_CFGS[k % 3], days = 4 + (k * 5) % 22, today = Core.addDays(D1, days - 1);
+    const v = bad[k % bad.length];
+    const cf = v === undefined ? base : Object.assign({}, base, {engine: Object.assign({}, base.engine || {}, {wordGap: v})});
+    const raw = genLog({items: SYN, cfg: base, seed: 7950 + k, days, start: D1, todayN: 2 + k % 7, places: k % 2 ? 3 : 0, drills: 0.15});
+    const r = compareCores({Old, New: Core, items: SYN, points: SYN_PTS, cfg: cf, raw, today});
+    assert.deepEqual(r.diffs, [], `第 ${k} 份（wordGap ${JSON.stringify(v)}）`);
+    total += r.total; n++;
+  }
+  console.log(`wordGap 没开：和 99734eb 比了 ${n} 份记录、${total} 项`);
+});
