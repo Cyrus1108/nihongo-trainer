@@ -265,9 +265,9 @@
   const clinicOf = eng => (eng && Number.isInteger(eng.clinic) && eng.clinic >= 1 ? eng.clinic : 0);
   // 专注范围入口开关（cfg.engine.focusPick，2026-12-05 加的）：写 true 才算开。核心的新函数不看这个开关，只有页面的入口看。
   const focusPickOn = eng => !!(eng && eng.focusPick === true);
-  // 晚来还答对，多升几档（cfg.engine.lateCredit，2026-12-09 加的，CYR-79）：写 true 才算开。只改重放（stepOne 里答对那一支）：
-  // 不是第一次见、答之前间隔 i >= 1、不是等着的摸底题（due 是 null）、离上一次改排程的那天隔了 g 天且 g > i 时，
-  // 新间隔是 nextInterval(i + floor((g - i) / 2))；别的照旧 nextInterval(i)。加练在会升级的情况下（drill: "schedule"、到期了）同样照这条算。
+  // 晚来还答对，多升几档（cfg.engine.lateCredit，2026-12-09 加的，CYR-79；同日第二轮改成只管单词、给足）：写 true 才算开。只改重放（stepOne 里答对那一支）：
+  // 只对单词题（skill === 'vocab'，重放时没给题库就当不是单词）。不是第一次见、答之前间隔 i >= 1、不是等着的摸底题（due 是 null）、
+  // 离上一次改排程的那天隔了 g 天且 g > i 时，新间隔是 nextInterval(g)；别的照旧 nextInterval(i)。加练在会升级的情况下（drill: "schedule"、到期了）同样照这条算。
   const lateCreditOn = eng => !!(eng && eng.lateCredit === true);
   // 同一个词隔几天（cfg.engine.wordGap，2026-12-09 加的，CYR-79）：1 以上的整数才算开，别的当没开，返回 0。只改 buildPlan 的取舍，不改重放：
   // 今天到期、今天还没正式答过的单词复习题 X，今天开始时间隔 >= 3，而且同一个词（wordKey）的另一道单词题在今天之前的某一天 d
@@ -277,11 +277,20 @@
   // 复习段排好、取舍完以后做一次稳定的分组，不熟的在前、熟的（今天开始时 lapses 是 0 且间隔 >= 7）在后，各自里面的先后不变；
   // rescueFirst 开着时只动后面「拖久的」那一段。之后才按 reviewCap、按分钟截，所以留到明天的先是熟的。
   const knownLastOn = eng => !!(eng && eng.knownLast === true);
-  // 晚来答对时，拿来升一级的那个间隔。i 是答之前的间隔，from 是上一次改排程的那天，d 是这一条的日子。
+  // 晚来答对时，拿来升一级的那个间隔。i 是答之前的间隔，from 是上一次改排程的那天，d 是这一条的日子。g > i 时就是 g（给足）。
   function lateBase(i, from, d) {
     if (!(i >= 1) || !from) return i;
     const g = dayDiff(from, d);
-    return g > i ? i + Math.floor((g - i) / 2) : i;
+    return g > i ? g : i;
+  }
+  // 只管单词的重放规则（lateCredit）要知道哪些题是单词：开关都关着、或者没给题库时是 null（和加这些开关之前一模一样）。
+  // 不然是 {late, vocab}：vocab 是题库里单词题的题号。replay 和 scan 用同一个建法。
+  function vocabRulesOf(eng, items) {
+    const late = lateCreditOn(eng);
+    if (!late || !Array.isArray(items)) return null;
+    const vocab = new Set();
+    for (const it of items) if (it && it.skill === 'vocab') vocab.add(it.id);
+    return {late, vocab};
   }
 
   /* ---------- 整理作答记录 ----------
@@ -386,13 +395,13 @@
   // pr 是摸底的重算状态（placeRun），只在 engine.placement 开着、又给了题库时才有；没有时和加摸底之前一模一样。
   // fg 是 firstGapOf(engine)：0 时和加这个开关之前一模一样。
   // pr.wait（engine.probeWait 开着才有）：这条记录排完以后，再按「摸底答错的等这个词学过再回来」改摸底题的到期日（见 waitNote）。
-  // lc 是 lateCreditOn(engine)：false 时和加这个开关之前一模一样。
-  function step(st, r, sched, pr, fg, lc) {
-    const ch = stepOne(st, r, sched, pr, fg, lc);
+  // vr 是 vocabRulesOf(engine, 题库)：null 时和加 lateCredit 之前一模一样。
+  function step(st, r, sched, pr, fg, vr) {
+    const ch = stepOne(st, r, sched, pr, fg, vr);
     if (pr && pr.wait) waitNote(pr, st, r);
     return ch;
   }
-  function stepOne(st, r, sched, pr, fg, lc) {
+  function stepOne(st, r, sched, pr, fg, vr) {
     let s = st.get(r.item);
     const isNew = !s && !isDrill(r);
     if (pr) placeNote(pr, r, isNew);
@@ -406,8 +415,9 @@
       s.tries++;
       if (s.lastDay === r.d) return false;
     }
-    // lateCredit：第一次见的（isNew）、等着的摸底题（due 是 null）不算；上一次改排程的那天要在这里先记下来，下一行就盖掉了
-    const lateFrom = lc && !isNew && s.due !== null ? s.lastDay : null;
+    // lateCredit：只管单词题；第一次见的（isNew）、等着的摸底题（due 是 null）不算；上一次改排程的那天要在这里先记下来，下一行就盖掉了
+    const vx = vr && !isNew && s.due !== null && vr.vocab.has(r.item) ? vr : null;
+    const lateFrom = vx && vx.late ? s.lastDay : null;
     s.lastDay = r.d;
     const gap = (pr && isNew && r.ok ? placeSkip(pr, r) : 0) || (fg && isNew && r.ok ? fg : 0);
     if (r.ok) { s.interval = gap || nextInterval(lateFrom ? lateBase(s.interval, lateFrom, r.d) : s.interval); s.reps++; }
@@ -421,10 +431,10 @@
   // eng 是 cfg.engine，决定加练记录怎么算；items 是题库，只有 eng.placement 开着时才用到（摸底的规则要知道哪些题是同一个词）。
   // 摸底开着时，返回的 Map 上另挂一个 place（见 placeFinish），其余和以前一样。
   function replay(log, beforeDay, eng, items) {
-    const st = new Map(), sched = drillMode(eng) === 'schedule', pr = placeRun(items, eng), fg = firstGapOf(eng), lc = lateCreditOn(eng);
+    const st = new Map(), sched = drillMode(eng) === 'schedule', pr = placeRun(items, eng), fg = firstGapOf(eng), vr = vocabRulesOf(eng, items);
     for (const r of log) {
       if (beforeDay && r.d >= beforeDay) continue;
-      step(st, r, sched, pr, fg, lc);
+      step(st, r, sched, pr, fg, vr);
     }
     if (pr) st.place = placeFinish(pr, st);
     return st;
@@ -1371,7 +1381,7 @@
        engine.clinic     1 以上的整数：当天正式作答答错满这么多条且有顽固题时开启错题诊所，见 clinicOf 和 clinicState
        engine.wordGap    1 以上的整数：同一个词的别的单词题前几天第一次就答对了，间隔 3 以上的单词复习今天先不出（隔不到这么多天、也隔不到它自己的间隔），见 wordGapOf 和 buildPlan
        engine.knownLast  true：复习段排好、取舍完以后，熟的（lapses 0、间隔 >= 7）挪到最后（rescueFirst 时只动「拖久的」），再按上限截，见 knownLastOn 和 buildPlan
-       engine.lateCredit true：隔得比间隔久还答对时，按多隔的天数的一半多升（改重放），见 lateCreditOn 和 stepOne */
+       engine.lateCredit true：单词题隔得比间隔久（g 天）还答对时，按 g 升一档（nextInterval(g)，改重放），见 lateCreditOn 和 stepOne */
   const HALF_LIFE = 14;               // 14 天前的作答，分量减半
   const FRESH_WEIGHT = 0.5;           // 第一次见就答错，多半是还没学，分量减半
   const LAPSE_COST = 1.3;             // 答对过又答错，比一般的错更说明没记牢
@@ -1392,11 +1402,11 @@
   // 第一次答对隔几天（firstGap）、晚来答对多升几档（lateCredit）跟着 peng 走：weakness、leeches、加练的底子给 eng 传的是 null（只为了加练记录不进排程），
   // peng 才是真的开关。这样 wasDue（留存用）和 replay 是同一个口径。
   function scan(log, eng, lastDay, items, peng) {
-    const sched = drillMode(eng) === 'schedule', st = new Map(), last = new Map(), events = [], pr = placeRun(items, peng), fg = firstGapOf(peng), lc = lateCreditOn(peng);
+    const sched = drillMode(eng) === 'schedule', st = new Map(), last = new Map(), events = [], pr = placeRun(items, peng), fg = firstGapOf(peng), vr = vocabRulesOf(peng, items);
     for (const r of log) {
       if (lastDay && r.d > lastDay) continue;
       const s0 = st.get(r.item), wasDue = !!(s0 && s0.due && s0.due <= r.d);
-      step(st, r, sched, pr, fg, lc);
+      step(st, r, sched, pr, fg, vr);
       if (isDrill(r)) continue;
       const h = last.get(r.item);
       if (h && h.d === r.d) continue;
