@@ -367,11 +367,61 @@ button{font:inherit;color:inherit}
 /* 多条并列的东西一条一行：一行里最要紧的那一个（助词本身）用标题那一档的大字，结论和例句跟在右边 */
 .rule.keyed td{padding-top:12px;padding-bottom:12px}
 .rule td.big{font:700 var(--fs-title)/1.2 var(--ja);white-space:nowrap;padding-right:22px;vertical-align:middle}
+/* 大字那一栏放的是中文标签（「な形容词・名词」这类）时不用标题档：正文档加粗，八个字以内不折行（s），更长的可以折（2026-12-08，CYR-55） */
+.rule td.big.zb{font:700 var(--fs-body)/1.75 var(--zh);white-space:normal;padding-right:14px;vertical-align:top}
+.rule td.big.zb.s{white-space:nowrap}
 @media (max-width:600px){
-  .rule.keyed thead{display:none}
-  .rule.keyed tr{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:14px;border-top:1px solid var(--line);padding:10px 0}
-  .rule.keyed td{border-top:0;padding:0}
-  .rule.keyed td.big{grid-row:1 / span 2;align-self:start;padding-right:0}
+  .rule.keyed:not(.ext) thead{display:none}
+  .rule.keyed:not(.ext) tr{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:14px;border-top:1px solid var(--line);padding:10px 0}
+  .rule.keyed:not(.ext) td{border-top:0;padding:0}
+  .rule.keyed:not(.ext) td.big{grid-row:1 / span 2;align-self:start;padding-right:0}
+}
+/* 带例句栏的表（ruleShape 认的，2026-12-08，CYR-55「例句排版过于密集」，他挑的「序号加松开」）。
+   电脑宽度（宽于 600）：还是表。例句一组一块，中文另起一行、读数档、淡色，和日语的第一个字对齐；一格两组以上（并且有一句超过 6 个字）的
+   每组前面画 a. b. c.（CSS 计数器，不进文字），组和组之间空一段加一道虚线。栏宽给例句那一栏多留。第一栏是日语大字的五张（jbig）电脑上一点不动 */
+/* 例句里要加粗的字另画了一份（.j.jh，带 <b class="hit">），只在手机卡里露出来；电脑宽度照旧是原样那一份（.j.jp） */
+.rule .j.jh{display:none}
+.lsec .rule.exw td.xl .u.pair{display:grid;grid-template-columns:minmax(0,1fr);align-items:baseline;margin:0}
+.lsec .rule.exw td.xl .u .z{font:var(--fs-read)/1.6 var(--zh);color:var(--dim)}
+.lsec .rule.exw td.xn{counter-reset:rx}
+.lsec .rule.exw td.xn .u.pair{grid-template-columns:1.4em minmax(0,1fr);counter-increment:rx}
+.lsec .rule.exw td.xn .u.pair::before{content:counter(rx,lower-alpha) ".";grid-row:1 / span 2;font:700 var(--fs-read)/1 var(--mono);color:var(--solid)}
+.lsec .rule.exw td.xn .u.pair+.u.pair{margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)}
+.lsec .rule.exw.x3e2 th:nth-child(1){width:19%}
+.lsec .rule.exw.x3e2 th:nth-child(2){width:27%}
+.lsec .rule.exw.x3e2 th:nth-child(3){width:54%}
+.lsec .rule.exw.x2e1 th:nth-child(1){width:30%}
+.lsec .rule.exw.x2e1 th:nth-child(2){width:70%}
+.lsec .rule.exw.x2e0 th:nth-child(1){width:60%}
+.lsec .rule.exw.x2e0 th:nth-child(2){width:40%}
+/* 栏宽是给浏览器的起点：第一栏（这一行的说法、中文标签）不从词中间断开，只在「・」「」」这类标点和空白处折行，放不下时那一栏自己变宽
+   （「动词・「い」形容词」原来折成「形」「容词」两行，「「やめとけばよかった」」折出一个「た」」）。实在一段都放不下才在字中间断 */
+@media (min-width:601px){ .lsec .rule.exw td:is(.rh,.zb){word-break:keep-all;overflow-wrap:break-word} }
+/* 手机宽度（600 及以下）：一行一张卡（他画的那种）。第一行是这一行第一栏（日语用标题档，中文用正文档加粗）；
+   中间各栏一栏一行，前面是这张表的表头当标签（读数档、淡色）；空一段，下面是例句，日语一行、中文另起一行，几组的照上面加序号和虚线；
+   例句里字面上出现第一栏那个说法的，那一段加粗（b.hit）。卡有底色和边，跟主题走 */
+@media (max-width:600px){
+  .lsec .rule.ext,.lsec .rule.ext tbody{display:block;width:auto}
+  .lsec .rule.ext thead{display:none}
+  .lsec .rule.ext tr{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;padding:12px 14px;margin-top:10px;background:var(--panel2);border:1px solid var(--line);border-radius:var(--th-r,0)}
+  .lsec .rule.ext tr:first-child{margin-top:0}
+  .lsec .rule.ext td{display:block;border:0;padding:0;min-width:0;max-width:none;white-space:normal;vertical-align:baseline}
+  .lsec .rule.ext td.rh{font:700 var(--fs-body)/1.6 var(--zh)}
+  .lsec .rule.ext td.rh.rhj{font:700 var(--fs-title)/1.25 var(--ja)}
+  .lsec .rule.ext td[data-h]::before{content:attr(data-h) "：";font:400 var(--fs-read)/1.6 var(--zh);color:var(--dim)}
+  .lsec .rule.ext td.xc{margin-top:8px}
+  .lsec .rule.ext td.xc .j.jp{display:none}
+  .lsec .rule.ext td.xc .j.jh{display:inline}
+  .lsec .rule.ext td.xc .hit{font-weight:700}
+  .lsec .rule.ext td.xc.hi{font-weight:400}   /* 没写 big 的表里例句栏原来整格加粗（td.hi）；卡里例句用正文的粗细，加粗的那一段才看得出来 */
+  /* 卡里的例句不论长短都是日语一行、中文另起一行（电脑宽度上只列短词的格子照旧不动）；没序号的几组之间只空一点 */
+  .lsec .rule.ext td.xc .u.pair{display:grid;grid-template-columns:minmax(0,1fr);align-items:baseline;margin:0}
+  .lsec .rule.ext td.xc .u .z{font:var(--fs-read)/1.6 var(--zh);color:var(--dim)}
+  .lsec .rule.ext td.xc:not(.xn) .u.pair+.u.pair{margin-top:8px}
+  .lsec .rule.ext td.xn{counter-reset:rx}
+  .lsec .rule.ext td.xn .u.pair{grid-template-columns:1.4em minmax(0,1fr);counter-increment:rx}
+  .lsec .rule.ext td.xn .u.pair::before{content:counter(rx,lower-alpha) ".";grid-row:1 / span 2;font:700 var(--fs-read)/1 var(--mono);color:var(--solid)}
+  .lsec .rule.ext td.xn .u.pair+.u.pair{margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)}
 }
 .see{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline}
 .link{background:none;border:0;padding:0;color:var(--hot2);font:700 var(--fs-body)/1.75 var(--zh);cursor:pointer;text-decoration:underline;text-underline-offset:3px}
@@ -1215,11 +1265,21 @@ button.kt-cell:active{transform:scale(.96)}
    格里直属的日语短词（span.w）也放开；左大字格限宽 140，里面的短词不论套几层都放开，不然会压到右边那栏。
    都按词组断（auto-phrase），不认它的浏览器退回逐字断，仍不出卡片、不压字 */
 @media (max-width:600px){
-  :root[data-theme] .rule :is(th,td.s,td.big){white-space:normal}
-  :root[data-theme] .rule td:not(.big)>span.w,
-  :root[data-theme] .rule.keyed td.big span.w{white-space:normal;word-break:auto-phrase}
-  :root[data-theme] .rule:not(.keyed) :is(th,td):not(:last-child){padding-right:10px}
-  :root[data-theme] .rule.keyed td.big{max-width:140px;overflow-wrap:anywhere}
+  :root[data-theme] .rule:not(.ext) :is(th,td.s,td.big){white-space:normal}
+  :root[data-theme] .rule:not(.ext) td:not(.big)>span.w,
+  :root[data-theme] .rule.keyed:not(.ext) td.big span.w{white-space:normal;word-break:auto-phrase}
+  :root[data-theme] .rule:not(.keyed):not(.ext) :is(th,td):not(:last-child){padding-right:10px}
+  :root[data-theme] .rule.keyed:not(.ext) td.big{max-width:140px;overflow-wrap:anywhere}
+}
+/* 学习页里没有例句栏的表（变化表、只列短词的、整张中文的）在窄屏上照旧是表（2026-12-08，CYR-55）。上面那段原来只在设了主题时生效，
+   不设主题时 v-te、v-nai、v-pot 冲出白卡片 8 到 32 像素：同样几条不分主题用在学习页的表上。带例句栏的表成卡了，不用它。
+   上面那段留着，管的是「动词变化表」那一页的 .rule.vt-table（设了主题时一直是这样，不动它） */
+@media (max-width:600px){
+  .lsec .rule:not(.ext) :is(th,td.s,td.big){white-space:normal}
+  .lsec .rule:not(.ext) td:not(.big)>span.w,
+  .lsec .rule.keyed:not(.ext) td.big span.w{white-space:normal;word-break:auto-phrase}
+  .lsec .rule:not(.keyed):not(.ext) :is(th,td):not(:last-child){padding-right:10px}
+  .lsec .rule.keyed:not(.ext) td.big{max-width:140px;overflow-wrap:anywhere}
 }
 
 /* ---------- 主题切换钮（一直在主界面标题旁）、「样张」说明（只在测试进度且地址带 ?themes 时由页面插入） ---------- */
