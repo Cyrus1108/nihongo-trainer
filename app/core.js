@@ -273,9 +273,10 @@
   // 今天到期、今天还没正式答过的单词复习题 X，今天开始时间隔 >= 3，而且同一个词（wordKey）的另一道单词题在今天之前的某一天 d
   // 有一条「那道题那天的第一条正式记录（不是加练）、答对」，1 <= dayDiff(d, 今天) < min(N, X 的间隔) 时，今天不出 X（到期日、状态都不变）。
   const wordGapOf = eng => (eng && Number.isInteger(eng.wordGap) && eng.wordGap >= 1 ? eng.wordGap : 0);
-  // 熟的排在复习段最后（cfg.engine.knownLast，2026-12-09 加的，CYR-79）：写 true 才算开。只改 buildPlan 的先后：
-  // 复习段排好、取舍完以后做一次稳定的分组，不熟的在前、熟的（今天开始时 lapses 是 0 且间隔 >= 7）在后，各自里面的先后不变；
-  // rescueFirst 开着时只动后面「拖久的」那一段。之后才按 reviewCap、按分钟截，所以留到明天的先是熟的。
+  // 先答错过的、再新题、熟的最后（cfg.engine.knownLast，2026-12-09 加的，CYR-79；同日第二轮改成三段）：写 true 才算开。只改 buildPlan 的先后：
+  // 复习照不开 rescueFirst 时排好、取舍完以后做一次稳定的分组：不熟的（今天开始时 lapses >= 1 或间隔 < 7）在前、熟的（lapses 是 0 且间隔 >= 7）在后，
+  // 各自里面的先后不变；之后才按 reviewCap、按分钟截，所以留到明天的先是熟的。有复习题时课表分三段，借 rescueFirst 的阶段：
+  // rescue「快忘的」= 不熟的复习 → 摸底（有才出）→ 新题各阶段 → review「拖久的」= 熟的复习。开着时 rescueFirst、newFirst 都不起作用。
   const knownLastOn = eng => !!(eng && eng.knownLast === true);
   // 没答错过的单词，答对一次跳一档（cfg.engine.skipStep，2026-12-09 加的，CYR-79 第二轮）：写 true 才算开。只改重放（stepOne 里答对那一支），只对单词题：
   // 一条记录要改排程、答对、不是第一次见、答之前这道题 lapses 是 0 且间隔 i >= 1 时，先照现在的办法（含 lateCredit）算出新间隔 n，
@@ -734,7 +735,7 @@
     // 文法同点限量（engine.pointCap，见 pointCapOf）：只管文法复习，今天答过的留着也算进它各个知识点的数，任一知识点满 N 就跳过。
     const ow = oneWordOn(eng), isV = i => i.skill === 'vocab';
     const pc = pointCapOf(eng), isG = i => i.skill === 'grammar';
-    const rf = rescueFirstOf(eng);
+    const kl = knownLastOn(eng), rf = kl ? 0 : rescueFirstOf(eng);   // knownLast 开着时 rescueFirst 让位
     const triedWords = ow ? new Set(items.filter(i => isV(i) && tried.has(i.id)).map(wordKey)) : null;
     const triedPts = pc ? new Map() : null;
     if (pc) {
@@ -795,11 +796,13 @@
         dueList = dueP.filter(i => keepDue(i, takenW, takenP));   // 跳过的仍然到期，之后的日子再出
       } else dueList = dueP;
     }
-    // knownLast（见 knownLastOn）：熟的挪到后面，只看今天开始时的状态，一天里不变。今天答过的题和别的题一样参加分组。
-    if (knownLastOn(eng)) {
+    // knownLast（见 knownLastOn）：不熟的在前、熟的在后，只看今天开始时的状态，一天里不变。今天答过的题和别的题一样按今天开始时的状态分。
+    // 不熟的那些记作 headSet，下面分阶段时和 rescueFirst 的第一段一样处理。
+    if (kl) {
       const known = i => { const s = before.get(i.id); return s.lapses === 0 && s.interval >= 7; };
-      const split = list => list.filter(i => !known(i)).concat(list.filter(known));
-      dueList = headSet ? dueList.filter(i => headSet.has(i.id)).concat(split(dueList.filter(i => !headSet.has(i.id)))) : split(dueList);
+      const head = dueList.filter(i => !known(i));
+      headSet = new Set(head.map(i => i.id));
+      dueList = head.concat(dueList.filter(known));
     }
     // 复习取前 n 道；今天已经答过的、排在 n 之后的照样留着
     const cutReview = n => { const r = dueList.slice(0, n); for (const i of dueList.slice(n)) if (tried.has(i.id)) r.push(i); return r; };
@@ -890,11 +893,12 @@
     }
 
     // 开着 rescueFirst 且有复习题时分成三段：rescue「快忘的」→ 摸底（有才出）→ 新题各阶段 → review「拖久的」（此时 newFirst 不起作用）。
+    // 开着 knownLast 时同样分三段，第一段是不熟的复习、最后一段是熟的复习（headSet 在上面换成了不熟的那些）。
     // 没有复习题时不拆（和关着时一样）；未开 rescueFirst 且有复习题、开着 newFirst 时把先出的新题合成 first「新的」，再复习，再出剩下的各技能新题。
     // 课表内补的摸底题单独作 place「摸底」阶段，排在 first 后面、review 前面；没有 first 时排在最前。
-    const nf = !rf && review.length ? newFirstOf(eng) : 0;
+    const nf = !rf && !kl && review.length ? newFirstOf(eng) : 0;
     let phases;
-    if (rf && review.length) {
+    if ((rf || kl) && review.length) {
       const rescue = review.filter(i => headSet.has(i.id));
       const later = review.filter(i => !headSet.has(i.id));
       phases = [
@@ -1390,7 +1394,7 @@
        engine.pointCap   1 以上的整数：今天课表里的文法复习，同一个知识点最多出这么多道，见 pointCapOf 和 buildPlan
        engine.clinic     1 以上的整数：当天正式作答答错满这么多条且有顽固题时开启错题诊所，见 clinicOf 和 clinicState
        engine.wordGap    1 以上的整数：同一个词的别的单词题前几天第一次就答对了，间隔 3 以上的单词复习今天先不出（隔不到这么多天、也隔不到它自己的间隔），见 wordGapOf 和 buildPlan
-       engine.knownLast  true：复习段排好、取舍完以后，熟的（lapses 0、间隔 >= 7）挪到最后（rescueFirst 时只动「拖久的」），再按上限截，见 knownLastOn 和 buildPlan
+       engine.knownLast  true：有复习题时课表分三段：不熟的复习（rescue「快忘的」）→ 摸底和新题 → 熟的复习（lapses 0、间隔 >= 7，review「拖久的」），先分再按上限截；盖过 rescueFirst、newFirst，见 knownLastOn 和 buildPlan
        engine.lateCredit true：单词题隔得比间隔久（g 天）还答对时，按 g 升一档（nextInterval(g)，改重放），见 lateCreditOn 和 stepOne
        engine.skipStep   true：没答错过（lapses 0）的单词题答对时，在算好的新间隔上再跳一档，跳完超过 35 天就不跳（改重放），见 skipStepOn 和 stepOne */
   const HALF_LIFE = 14;               // 14 天前的作答，分量减半

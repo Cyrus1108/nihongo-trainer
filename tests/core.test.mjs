@@ -4264,6 +4264,7 @@ test('knownLast：不熟的在前、熟的在后，各自先后不变；lapses 1
   const off = Core.buildPlan(pool, log, today, {newPerDay: 0, reviewCap: 40}, 0), on = Core.buildPlan(pool, log, today, KL(), 0);
   assert.deepEqual(planAll(off), ['k1', 'k2', 'k3', 'k4', 'k5', 'k6']);
   assert.deepEqual(planAll(on), ['k2', 'k4', 'k5', 'k1', 'k3', 'k6']);
+  assert.deepEqual(on.phases.map(p => [p.key, ids(p.items)]), [['rescue', ['k2', 'k4', 'k5']], ['review', ['k1', 'k3', 'k6']]]);
   const st = Core.replay(log).get('k4'); assert.equal(st.lapses, 1); assert.equal(st.interval, 7);
   // 间隔 6 和 7（只有 firstGap 6 造得出间隔 6）：k1 第一次答对 6 天、再答对升到 7，熟；k7 只答过一次，间隔 6，不熟。k1 先到期
   const fg6 = {firstGap: 6}, lf = sortD([rec(AD(T - 15), 'k1', true), rec(AD(T - 9), 'k1', true), rec(AD(T - 7), 'k7', true)]);
@@ -4289,17 +4290,16 @@ test('knownLast：到期超过 reviewCap 时，留到明天的先是熟的（分
   assert.deepEqual(planAll(Core.buildPlan(pool, withK6, today, Object.assign(KL(), {reviewCap: 3}), 0)), ['k2', 'k4', 'k5', 'k6']);
 });
 
-test('knownLast：rescueFirst 开着时第一段不动，只分后面那段；一天里一题一题答，课表不变', () => {
+test('knownLast：rescueFirst 也开着时以 knownLast 为准（和只开 knownLast 逐项一样）；一天里一题一题答，课表不变', () => {
   const pool = many('k', 'pK', 8), T = 80, today = AD(T);
   const log = sortD([...atDue('k1', 16, T - 9), ...atDue('k2', 3, T - 8), ...atDue('k3', 7, T - 7), ...atDue('k4', 7, T - 6, true),
     ...atDue('k5', 1, T - 5), ...atDue('k6', 35, T - 4)]);
-  const offP = Core.buildPlan(pool, log, today, {newPerDay: 0, reviewCap: 40, engine: {rescueFirst: 2}}, 0);
-  const onP = Core.buildPlan(pool, log, today, KL({rescueFirst: 2}), 0);
-  assert.deepEqual(ids(onP.phases[0].items), ids(offP.phases[0].items), '第一段「快忘的」不动');
-  const rest = ids(offP.phases[1].items);
-  const known = new Set(['k1', 'k3', 'k6']);
-  assert.deepEqual(ids(onP.phases[1].items), rest.filter(i => !known.has(i)).concat(rest.filter(i => known.has(i))));
-  for (const cf of [KL(), KL({rescueFirst: 2}), Object.assign(KL(), {reviewCap: 3})]) {
+  for (const rf of [1, 2, 5, 20]) for (const m of [undefined, 1, 30]) {
+    assert.deepEqual(Core.buildPlan(pool, log, today, KL({rescueFirst: rf}), 0, m), Core.buildPlan(pool, log, today, KL(), 0, m), `rescueFirst ${rf} m=${m}`);
+    assert.deepEqual(Core.buildPlan(pool, log, today, Object.assign(KL({rescueFirst: rf, newFirst: 3}), {newPerDay: 5}), 0, m),
+      Core.buildPlan(pool, log, today, Object.assign(KL(), {newPerDay: 5}), 0, m), `rescueFirst ${rf} newFirst m=${m}`);
+  }
+  for (const cf of [KL(), KL({rescueFirst: 2}), Object.assign(KL(), {reviewCap: 3}), Object.assign(KL({newFirst: 2}), {newPerDay: 2})]) {
     const morning = Core.buildPlan(pool, log, today, cf, 0), day = log.slice();
     let t = 10;
     for (const id of planAll(morning)) {
@@ -4307,6 +4307,47 @@ test('knownLast：rescueFirst 开着时第一段不动，只分后面那段；�
       assert.deepEqual(planIds(Core.buildPlan(pool, day, today, cf, 0)), planIds(morning), id);
     }
   }
+});
+
+test('knownLast 三段：快忘的（不熟的复习）→ 新题各阶段 → 拖久的（熟的复习）；newFirst 让位；只有一种复习时只出那一段；没有复习时和关着一样', () => {
+  const pool = [...many('k', 'pK', 6), ...many('n', 'pN', 4), mk('v1', 'pV', 'vocab'), mk('v2', 'pV2', 'vocab'), lis('l1', 'pL')];
+  const T = 80, today = AD(T);
+  const log = sortD([...atDue('k1', 16, T - 9), ...atDue('k2', 3, T - 8), ...atDue('k3', 7, T - 7), ...atDue('k4', 7, T - 6, true),
+    ...atDue('k5', 1, T - 5), ...atDue('k6', 35, T - 4)]);
+  const cf = more => ({newPerDay: 6, reviewCap: 40, engine: Object.assign({knownLast: true}, more || {})});
+  const shape = p => p.phases.map(ph => [ph.key, ph.name, ids(ph.items)]);
+  for (const more of [{}, {newFirst: 3}, {rescueFirst: 2}, {newFirst: 3, rescueFirst: 2}]) {
+    const on = Core.buildPlan(pool, log, today, cf(more), 0), off = Core.buildPlan(pool, log, today, {newPerDay: 6, reviewCap: 40}, 0);
+    const keys = on.phases.map(p => p.key);
+    assert.equal(keys[0], 'rescue', JSON.stringify(more)); assert.equal(on.phases[0].name, '快忘的');
+    assert.deepEqual(ids(on.phases[0].items), ['k2', 'k4', 'k5']);
+    assert.equal(keys[keys.length - 1], 'review'); assert.equal(on.phases[keys.length - 1].name, '拖久的');
+    assert.deepEqual(ids(on.phases[keys.length - 1].items), ['k1', 'k3', 'k6']);
+    assert.ok(!keys.includes('first'), 'newFirst 让位');
+    assert.deepEqual(keys.slice(1, -1), off.phases.filter(p => p.key !== 'review').map(p => p.key), '中间是原来的各个新题阶段，先后照旧');
+    for (const k of keys.slice(1, -1)) assert.deepEqual(ids(on.phases.find(p => p.key === k).items), ids(off.phases.find(p => p.key === k).items), k);
+    assert.equal(on.total, off.total); assert.equal(on.moreNew, off.moreNew);
+  }
+  // 只有不熟的复习：快忘的 → 新题，没有拖久的
+  const onlyWeak = sortD([...atDue('k2', 3, T - 8), ...atDue('k4', 7, T - 6, true)]);
+  assert.deepEqual(Core.buildPlan(pool, onlyWeak, today, cf(), 0).phases.map(p => p.key)[0], 'rescue');
+  assert.ok(!Core.buildPlan(pool, onlyWeak, today, cf(), 0).phases.some(p => p.key === 'review'));
+  // 只有熟的复习：新题 → 拖久的，没有快忘的
+  const onlyKnown = sortD([...atDue('k1', 16, T - 9), ...atDue('k3', 7, T - 7)]);
+  const pk = Core.buildPlan(pool, onlyKnown, today, cf(), 0);
+  assert.ok(!pk.phases.some(p => p.key === 'rescue'));
+  assert.deepEqual(pk.phases[pk.phases.length - 1].key, 'review');
+  assert.deepEqual(ids(pk.phases[pk.phases.length - 1].items), ['k1', 'k3']);
+  // 没有复习：和关着一样（开着 newFirst 时也一样）
+  for (const more of [{}, {newFirst: 3}]) {
+    const none = [rec(AD(T - 2), 'k1', true), rec(AD(T - 1), 'k1', true)];   // 间隔 3，过几天才到期
+    assert.deepEqual(shape(Core.buildPlan(pool, none, today, cf(more), 0)), shape(Core.buildPlan(pool, none, today, {newPerDay: 6, reviewCap: 40, engine: more}, 0)));
+  }
+  // 今天已经答过的题：按今天开始时的状态留在它那一段（答过的熟题 k6 被 reviewCap 截在外面时接在拖久的最后）
+  const withK = log.concat([rx(today, 'k2', false, {t: 1}), rx(today, 'k6', true, {t: 2})]);
+  const capped = Core.buildPlan(pool, withK, today, Object.assign(cf(), {reviewCap: 4}), 0);
+  assert.deepEqual(ids(capped.phases[0].items), ['k2', 'k4', 'k5']);
+  assert.deepEqual(ids(capped.phases[capped.phases.length - 1].items), ['k1', 'k6']);
 });
 
 test('knownLast 关着（不写或写的不是 true）时，和开工时（99734eb）逐项一样', () => {
@@ -4326,7 +4367,7 @@ test('knownLast 关着（不写或写的不是 true）时，和开工时（99734
 });
 
 /* ---------- 三个一起开 ---------- */
-const KW3 = {lateCredit: true, wordGap: 7, knownLast: true};
+const KW3 = {lateCredit: true, wordGap: 3, knownLast: true, skipStep: true};   // 第二轮：主导开 wordGap 3，加 skipStep
 // 隔三差五才练：每天照页面的做法一题一题答，每答一题重排，课表要和早上一样；早上的课表里核对 wordGap 和 knownLast 的规则（另照规则原文从记录算，不用核心的中间结果）
 function kwRun({items, cfg, days, seed, pOk = 0.85, pDay = 0.5, minutes}) {
   const R = rng(seed), log = [], wg = cfg.engine.wordGap, kl = cfg.engine.knownLast === true;
@@ -4350,12 +4391,12 @@ function kwRun({items, cfg, days, seed, pOk = 0.85, pDay = 0.5, minutes}) {
     const inPlan = new Set(morning.phases.flatMap(p => p.items.map(x => x.id)));
     for (const it of due) if (blocked(it)) { assert.ok(!inPlan.has(it.id), `${d}：${it.id} 该隔开`); hidden++; }
     if (kl) {
-      const rev = morning.phases.find(p => p.key === 'review');
-      if (rev) {
-        const known = x => { const s = before.get(x.id); return s.lapses === 0 && s.interval >= 7; };
-        const flags = rev.items.map(known), firstKnown = flags.indexOf(true);
-        if (firstKnown >= 0) { assert.ok(flags.slice(firstKnown).every(Boolean), `${d}：熟的后面又出现不熟的`); moved += flags.length - firstKnown; }
-      }
+      // 三段：rescue 全是不熟的、review 全是熟的（今天开始时的状态）；有 rescue 就在最前、有 review 就在最后；不出 first
+      const known = x => { const s = before.get(x.id); return s.lapses === 0 && s.interval >= 7; };
+      const keys = morning.phases.map(p => p.key), resc = morning.phases.find(p => p.key === 'rescue'), rev = morning.phases.find(p => p.key === 'review');
+      assert.ok(!keys.includes('first'), `${d}：开着 knownLast 不该有 first`);
+      if (resc) { assert.equal(keys[0], 'rescue', d); assert.ok(resc.items.every(x => !known(x)), `${d}：快忘的里有熟的`); }
+      if (rev) { assert.equal(keys[keys.length - 1], 'review', d); assert.ok(rev.items.every(known), `${d}：拖久的里有不熟的`); moved += rev.items.length; }
     }
     checked++;
     for (let guard = 0; guard < 2000; guard++) {
@@ -4375,6 +4416,7 @@ test('三个一起开：隔三差五地练 60 天，每天课表照两条规则�
     ['只开三个', {newPerDay: 8, reviewCap: 40, engine: Object.assign({}, KW3)}],
     ['加 oneWord、firstGap', {newPerDay: 8, reviewCap: 25, engine: Object.assign({oneWord: true, firstGap: 3}, KW3)}],
     ['加 rescueFirst、weak、drill schedule', {newPerDay: 8, reviewCap: 30, engine: Object.assign({rescueFirst: 5, weak: true, drill: 'schedule', oneWord: true}, KW3)}],
+    ['wordGap 7', {newPerDay: 8, reviewCap: 25, engine: Object.assign({oneWord: true, firstGap: 3}, KW3, {wordGap: 7})}],
     ['加 newFirst、pointCap', {newPerDay: 10, reviewCap: 20, engine: Object.assign({newFirst: 4, pointCap: 2, oneWord: true}, KW3)}],
   ];
   let hidden = 0, moved = 0;
@@ -4384,8 +4426,8 @@ test('三个一起开：隔三差五地练 60 天，每天课表照两条规则�
     hidden += r.hidden; moved += r.moved;
   }
   assert.ok(hidden > 20, `被 wordGap 隔开的情况要真的碰到（碰到 ${hidden} 次）`);
-  assert.ok(moved > 20, `被 knownLast 挪到后面的情况要真的碰到（碰到 ${moved} 次）`);
-  console.log(`三个一起开：wordGap 隔开 ${hidden} 次，knownLast 挪后 ${moved} 次`);
+  assert.ok(moved > 20, `knownLast 的熟的那一段要真的碰到（碰到 ${moved} 次）`);
+  console.log(`四个一起开：wordGap 隔开 ${hidden} 次，knownLast 排到最后的熟题 ${moved} 次`);
 });
 
 test('三个一起开：真实题库上一题一题答课表不变；三个都写错的值时和 99734eb 逐项一样（含按分钟、再来一组）', () => {
@@ -4396,7 +4438,7 @@ test('三个一起开：真实题库上一题一题答课表不变；三个都�
   const Old = coreFrom(KW_SRC);
   const rawR = genLog({items: itemsR, cfg: cfgR, seed: 8299, days: 5, start: D1, todayN: 15, places: 20});
   const td = Core.addDays(D1, 4);
-  const badEng = Object.assign({}, cfgR.engine, {lateCredit: 'true', wordGap: '7', knownLast: 1});
+  const badEng = Object.assign({}, cfgR.engine, {lateCredit: 'true', wordGap: '7', knownLast: 1, skipStep: 'true'});
   const cfBad = Object.assign({}, cfgR, {engine: badEng});
   const cmp = compareCores({Old, New: Core, items: itemsR, points: pts, cfg: cfBad, raw: rawR, today: td});
   assert.deepEqual(cmp.diffs, []);
@@ -4409,9 +4451,9 @@ test('三个一起开：记住的跟着每个开关走，换哪一个都重算',
   const cf = {newPerDay: 8, reviewCap: 20, engine: {oneWord: true}};
   const r = kwRun({items: OW_POOL, cfg: {newPerDay: 8, reviewCap: 20, engine: Object.assign({oneWord: true}, KW3)}, days: 30, seed: 11});
   const today = Core.addDays(D1, 30);
-  const variants = [{}, KW3, {lateCredit: true}, {wordGap: 7}, {wordGap: 3}, {knownLast: true}, KW3, {}];
+  const variants = [{}, KW3, {lateCredit: true}, {wordGap: 7}, {wordGap: 3}, {knownLast: true}, {skipStep: true}, {knownLast: true, rescueFirst: 3}, KW3, {}];
   const plans = variants.map(v => Core.buildPlan(OW_POOL, r.log, today, Object.assign({}, cf, {engine: Object.assign({}, cf.engine, v)}), 0));
   variants.forEach((v, k) => assert.deepEqual(plans[k], blankCore().buildPlan(OW_POOL, r.log, today, Object.assign({}, cf, {engine: Object.assign({}, cf.engine, v)}), 0), JSON.stringify(v)));
-  assert.deepEqual(plans[0], plans[7]); assert.deepEqual(plans[1], plans[6]);
+  assert.deepEqual(plans[0], plans[9]); assert.deepEqual(plans[1], plans[8]); assert.deepEqual(plans[5], plans[7], 'rescueFirst 让位');
   assert.notDeepEqual(plans[0], plans[1], '三个都开以后今天的课表要变');
 });
