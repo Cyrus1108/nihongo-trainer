@@ -2106,16 +2106,83 @@ function learnBack() {
     if (cur && !locked) { cur.shownAt = Date.now(); if (cur.item.type === 'input' && !hasKbd()) inBox.focus({preventScroll: true}); }   // 有实体键盘的设备不自动对焦
   }, RM ? 0 : OUT_MS + 40);
 }
+/* 讲解表的版面（2026-12-08，CYR-55「例句排版过于密集」）。只改怎么画，题库一个字不动。
+   带例句栏的表：有一栏的每一格都是一串日语，至少一半的格里有带中文的组（[日语, 中文]），并且其中最长的日语超过 6 个字
+   （按空格拆开数，「買う 買って 買った」这种变化串算三个短词）。合这个条件的栏有几个取最后一个。
+   这种表在电脑宽度上例句另起一行写中文、两组以上的加序号（a. b. c.，CSS 计数器画的，不进文字、不念）；手机宽度上一行一张卡。
+   第一栏是日语大字的那五张（p-place 这类，他认可过的）电脑宽度上一点不动，只在手机宽度上成卡。别的表（变化表、只列短词的、整张中文的）照旧是表 */
+const RULE_SHORT = 6;
+const rulePairs = c => Array.isArray(c) ? c.filter(u => Array.isArray(u) && u[1]) : [];
+const ruleLong = c => Math.max(0, ...rulePairs(c).map(u => Math.max(0, ...String(u[0]).split(' ').map(w => [...w].length))));
+function ruleShape(rule) {
+  const n = rule.rows.length; let ex = -1;
+  for (let k = 0; k < rule.head.length; k++) {
+    const cells = rule.rows.map(r => r[k]);
+    if (!cells.every(Array.isArray)) continue;
+    if (cells.filter(c => rulePairs(c).length).length * 2 >= n && Math.max(0, ...cells.map(ruleLong)) > RULE_SHORT) ex = k;
+  }
+  const big = Number.isInteger(rule.big) ? rule.big : undefined;
+  const jaBig = big !== undefined && n > 0 && rule.rows.every(r => Array.isArray(r[big]));
+  return {ex, big, jaBig, head: rule.head};
+}
+// 手机卡里例句加粗的字：第一栏的日语（一串日语就是每一组；一段字里「」引的；没有「」时整段只由假名、汉字、〜～・／组成、有假名、每串汉字后面紧跟假名的才算），
+// 去掉首尾的「〜」「～」和空白，有「・」「／」的拆开，不到 2 个字的不找。只照原样找，不按活用形去变
+const RULE_KANA = /[぀-ゟ゠-ヿ]/;
+function ruleTerms(c) {
+  let js = [];
+  if (Array.isArray(c)) js = c.map(u => String(Array.isArray(u) ? u[0] : u));
+  else {
+    const s = String(c), q = [...s.matchAll(/「([^」]*)」/g)].map(m => m[1]);
+    if (q.length) js = q;
+    else if (/^[぀-ゟ゠-ヿ一-鿿々〜～／\s？！]+$/.test(s) && RULE_KANA.test(s) &&
+      [...s.matchAll(/[一-鿿々]+/g)].every(m => RULE_KANA.test(s[m.index + m[0].length] || ''))) js = [s];
+  }
+  const out = [];
+  for (const j of js) for (const part of j.split(/[・／]/)) {
+    const t = part.replace(/^[〜～\s]+|[〜～\s]+$/g, '');
+    if ([...t].length >= 2 && !out.includes(t)) out.push(t);
+  }
+  return out.sort((a, b) => b.length - a.length);   // 长的先找
+}
+function ruleHit(w, terms) {
+  if (!terms || !terms.length) return esc(w);
+  let out = '', i = 0;
+  while (i < w.length) {
+    const t = terms.find(x => w.startsWith(x, i));
+    if (t) { out += `<b class="hit">${esc(t)}</b>`; i += t.length; } else { out += esc(w[i]); i += 1; }
+  }
+  return out;
+}
 // 对照表的一格。big 是这张表里用大字的那一栏（一行里最要紧的那一个，比如助词本身）；没指定时第二栏加粗。
-// 一格是一段中文，或者一串日语；日语的每一组可以带中文意思（[日语, 中文]），带了就一组占一行
-function ruleCell(c, k, big) {
-  const cls = k === big ? 'big' : big === undefined && k === 1 && Array.isArray(c) ? 'hi' : '';   // 加粗只给日语的格子，一整句中文不加粗
-  if (!Array.isArray(c)) return `<td class="${cls}${[...c].length <= 10 ? ' s' : ''}">${jaMark(c)}</td>`;   // 十个字以内的格子不折行（不然「一类动词」会折成两行）
-  return `<td class="${cls}">${c.map(u => {
+// 一格是一段中文，或者一串日语；日语的每一组可以带中文意思（[日语, 中文]），带了就一组占一行。
+// sh 是 ruleShape 的结果，terms 是这一行第一栏里要在例句里加粗的字（只在手机卡里变粗）
+function ruleCell(c, k, big, sh, terms) {
+  const cls = [k === big ? 'big' : big === undefined && k === 1 && Array.isArray(c) ? 'hi' : ''];   // 加粗只给日语的格子，一整句中文不加粗
+  const ext = !!sh && sh.ex >= 0;
+  if (k === big && !Array.isArray(c)) cls.push('zb');   // 大字那一栏放的是中文：改成正文加粗，八个字以内不折行
+  if (ext && k === sh.ex) { cls.push('xc'); if (ruleLong(c) > RULE_SHORT) cls.push(rulePairs(c).length >= 2 ? 'xl xn' : 'xl'); }
+  else if (ext && k === 0) cls.push('rh', Array.isArray(c) ? 'rhj' : 'rhz');   // 手机卡的第一行
+  const lab = ext && k !== sh.ex && k !== 0 && sh.head[k] ? ` data-h="${esc(sh.head[k])}"` : '';   // 手机卡里这一行前面的标签（表头）
+  if (!Array.isArray(c)) return `<td class="${cls.filter(Boolean).join(' ')}${[...c].length <= (cls.includes('zb') ? 8 : 10) ? ' s' : ''}"${lab}>${jaMark(c)}</td>`;   // 十个字以内的格子不折行（不然「一类动词」会折成两行）
+  const hit = ext && k === sh.ex ? terms : null;
+  return `<td class="${cls.filter(Boolean).join(' ')}"${lab}>${c.map(u => {
     const [ja, zh] = Array.isArray(u) ? u : [u, ''];
-    const words = String(ja).split(' ').map(w => `<span${[...w].length <= 8 ? ' class="w"' : ''}>${esc(w)}</span>`).join('');   // 八个字以内的词不拆开，整句可以折行
-    return `<span class="u${zh ? ' pair' : ''}"><span class="j" lang="ja">${words}</span>${zh ? `<span class="z">${esc(zh)}</span>` : ''}</span>`;
+    const words = f => String(ja).split(' ').map(w => `<span${[...w].length <= 8 ? ' class="w"' : ''}>${f(w)}</span>`).join('');   // 八个字以内的词不拆开，整句可以折行
+    const plain = words(esc), bold = hit ? words(w => ruleHit(w, hit)) : plain;
+    // 有要加粗的字时另画一份带 <b> 的（jh，只在手机卡里露出来），电脑宽度照旧是原样那一份（jp）：
+    // <b> 把一串字切成几段，浏览器折行的位置会变（x4-te-miru 的「作っ／てみたいです」），电脑上那五张日语大字的表要一点不变
+    const j = bold === plain ? `<span class="j" lang="ja">${plain}</span>` : `<span class="j jp" lang="ja">${plain}</span><span class="j jh" lang="ja">${bold}</span>`;
+    return `<span class="u${zh ? ' pair' : ''}">${j}${zh ? `<span class="z">${esc(zh)}</span>` : ''}</span>`;
   }).join('')}</td>`;
+}
+function ruleTable(rule) {
+  const sh = ruleShape(rule), big = sh.big, ext = sh.ex >= 0;
+  const cls = ['rule', big !== undefined ? 'keyed' : '', ext ? 'ext' : '', ext && !sh.jaBig ? 'exw' : '', ext && sh.jaBig ? 'jbig' : '',
+    ext ? `x${rule.head.length}e${sh.ex}` : ''].filter(Boolean).join(' ');
+  return `<table class="${cls}"><thead><tr>${rule.head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rule.rows.map(r => {
+    const terms = ext && sh.ex !== 0 ? ruleTerms(r[0]) : null;
+    return `<tr>${r.map((c, k) => ruleCell(c, k, big, sh, terms)).join('')}</tr>`;
+  }).join('')}</tbody></table>`;
 }
 function exHTML(it, m) {
   const last = m[m.length - 1];
@@ -2273,7 +2340,7 @@ function renderLearn() {
     if (l) {
       out.push(`<section class="lsec in" data-sec="what"><h2>${pageOnly(t.id) ? '重点' : '文法重点'}</h2>${whatLines(l).map(x => `<p>${x}</p>`).join('')}</section>`);
       if (l.rule) out.push(`<section class="lsec in" data-sec="rule"><h2>${esc(l.rule.title || '变化规则')}</h2>
-        <table class="rule${Number.isInteger(l.rule.big) ? ' keyed' : ''}"><thead><tr>${l.rule.head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${l.rule.rows.map(r => `<tr>${r.map((c, k) => ruleCell(c, k, Number.isInteger(l.rule.big) ? l.rule.big : undefined)).join('')}</tr>`).join('')}</tbody></table>
+        ${ruleTable(l.rule)}
         ${l.tip ? `<p class="note tip">${jaMark(l.tip)}</p>` : ''}</section>`);
       const see = (l.see || []).filter(id => pointById.has(id));
       // 没有「容易搞混」的文字、只有相关的知识点时（で 的五种用法），这一节的标题就写「相关知识点」，不挂一个空的「容易搞混」
