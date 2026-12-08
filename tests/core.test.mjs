@@ -1312,6 +1312,8 @@ const SYN_CFGS = [
 ];
 const realCfg = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'config.json'), 'utf8'));
 // 和旧版核心比的测试用：仓库里的配置去掉旧版不认的开关（2026-11-17 起 config.json 打开了 firstGap、oneWord，旧版当没开，比出来就不一样了）
+// 和 CYR-79 之前的旧版核心比的测试用：只去掉这次加的三个开关（主导打开它们那天，旧版当没开，比出来就不一样了），别的开关照仓库里的配置
+const realCfgPre79 = () => { const c = realCfg(); if (c.engine) { c.engine = Object.assign({}, c.engine); for (const k of ['lateCredit', 'wordGap', 'knownLast']) delete c.engine[k]; } return c; };
 const realCfgOld = () => { const c = realCfg(); if (c.engine) { c.engine = Object.assign({}, c.engine); for (const k of ['firstGap', 'oneWord', 'cover', 'probeWait', 'newFirst', 'placePerDay', 'focusPick', 'rescueFirst', 'pointCap', 'clinic', 'lateCredit', 'wordGap', 'knownLast']) delete c.engine[k]; } return c; };
 
 test('晚到：认出来的就是「今天第一条后面、日期更早的」；不分正式、加练、摸底；坏的、重复的、日期比今天晚的不算', () => {
@@ -2649,7 +2651,7 @@ test('placePerDay 关着（不写、无效值、或 placement 关着）时，bui
     assert.deepEqual(r.diffs, [], `第 ${k} 份（placePerDay ${JSON.stringify(v)}）`);
     total += r.total; n++;
   }
-  const itemsR = realItems(), cfgR = realCfg(), pts = [...new Set(itemsR.flatMap(i => i.points))].map(id => ({id, name: id, group: 'G'}));
+  const itemsR = realItems(), cfgR = realCfgPre79(), pts = [...new Set(itemsR.flatMap(i => i.points))].map(id => ({id, name: id, group: 'G'}));
   const rawR = genLog({items: itemsR, cfg: cfgR, seed: 7199, days: 5, start: D1, todayN: 15, places: 20});
   const td = Core.addDays(D1, 4);
   for (const v of [undefined, 0, '15']) {
@@ -3061,7 +3063,7 @@ test('rescueFirst 和 pointCap 都关着（不写或无效值）时，和改之�
     assert.deepEqual(r.diffs, [], `第 ${k} 份（rf=${JSON.stringify(rf)} pc=${JSON.stringify(pc)}）`);
     total += r.total; n++;
   }
-  const itemsR = realItems(), cfgR = realCfg(), pts = [...new Set(itemsR.flatMap(i => i.points))].map(id => ({id, name: id, group: 'G'}));
+  const itemsR = realItems(), cfgR = realCfgPre79(), pts = [...new Set(itemsR.flatMap(i => i.points))].map(id => ({id, name: id, group: 'G'}));
   const rawR = genLog({items: itemsR, cfg: cfgR, seed: 8199, days: 5, start: D1, todayN: 15, places: 20});
   const td = Core.addDays(D1, 4);
   for (const over of [{}, {rescueFirst: 0, pointCap: 0}, {rescueFirst: '20', pointCap: -1}]) {
@@ -3567,7 +3569,7 @@ test('clinic 开关关着、以及开关开着但诊所没答时，课表和重�
     assert.deepEqual(r.diffs, [], `第 ${k} 份（clinic=${JSON.stringify(v)}）`);
     total += r.total; n++;
   }
-  const itemsR = realItems(), cfgR = realCfg(), pts = [...new Set(itemsR.flatMap(i => i.points))].map(id => ({id, name: id, group: 'G'}));
+  const itemsR = realItems(), cfgR = realCfgPre79(), pts = [...new Set(itemsR.flatMap(i => i.points))].map(id => ({id, name: id, group: 'G'}));
   const rawR = genLog({items: itemsR, cfg: cfgR, seed: 9199, days: 5, start: D1, todayN: 15, places: 20});
   const td = Core.addDays(D1, 4);
   for (const over of [{}, {clinic: 0}, {clinic: 3}, {clinic: 15}]) {
