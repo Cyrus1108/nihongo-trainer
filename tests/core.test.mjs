@@ -1661,7 +1661,7 @@ test('whatShow：真实题库里每个写了「文法重点」的知识点都写
   const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'content');
   const pts = fs.readdirSync(dir).filter(f => f.endsWith('.json')).flatMap(f => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')).points || []);
   const withWhat = pts.filter(p => p.learn && Array.isArray(p.learn.what));
-  assert.equal(withWhat.length, 80);   // 铺开时数的：class-grammar 28、gogogo-31 9、gogogo-32 7、gogogo-33 6、handout-04 2、handout-27 2、know 1、open-n4-grammar 15、try-n3-07 10
+  assert.equal(withWhat.length, 88);   // 铺开时数的：class-grammar 28、gogogo-31 9、gogogo-32 7、gogogo-33 6、handout-04 2、handout-27 2、know 1、open-n4-grammar 15、try-n3-07 10、try-n3-09 8
   assert.deepEqual(withWhat.filter(p => !Array.isArray(p.learn.whatShow)).map(p => p.id), [], '有讲解的页都要写 whatShow');
   assert.deepEqual(pts.filter(p => p.learn && p.learn.whatShow !== undefined && !Array.isArray(p.learn.what)).map(p => p.id), []);
   let marked = 0;
@@ -1679,7 +1679,7 @@ test('whatShow：真实题库里每个写了「文法重点」的知识点都写
 
 test('显示字段：真实题库里文法题印在学习页上的日语，有汉字的都写了读音（# 和中文的除外）', () => {
   const g = realItems().filter(i => i.skill === 'grammar');
-  assert.equal(g.length, 515);   // class-grammar 168 道，加 try-n3-07 的 47 道、handout-27 的 10 道、open-n4-grammar 的 90 道、gogogo-33 的 46 道、handout-04 的 31 道、gogogo-31 的 65 道、gogogo-32 的 58 道
+  assert.equal(g.length, 564);   // class-grammar 168 道，加 try-n3-07 的 47 道、try-n3-09 的 49 道、handout-27 的 10 道、open-n4-grammar 的 90 道、gogogo-33 的 46 道、handout-04 的 31 道、gogogo-31 的 65 道、gogogo-32 的 58 道
   const kanji = /[㐀-鿿々〆ヶ]/;
   // 答案是中文、或者是「て形」这类讲文法用的说法的，不标读音（只是排在日语那一格里）
   const ZH_ANS = new Set(['pot-09', 'js-02', 'pk-04', 'md-04', 'no-02']);
