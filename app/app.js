@@ -894,6 +894,16 @@ let itemById = new Map();
 let cur = null, locked = false, advT = 0, lastPhase = null, summaryFired = false, view = 'home', wrongN = 0, ready = false;
 let dkArmed = false;   // 输入题空着按了一次回车，等着再按一次算不知道
 function disarmDk() { dkArmed = false; dkHint.hidden = true; }
+// 差一点，再打一次（CYR-81，engine.nearRetry 开着时）：输入题只差清浊音、促音、长音时，第一次提交不存、不判错，留着字让他当场再打一次。
+// 一道题只给一次，记在 cur.near 上；换题、离开做题页、在输入框里按 Esc、过了半夜，提示清掉、次数重新算（这一下当作没答过，什么都不存）。
+// 提示在这里建，不改 index.html；放在「不知道」那一行的左边，和「再按一次回车算不知道」同一个位置
+const nearHint = document.createElement('span');
+nearHint.className = 'near-hint'; nearHint.lang = 'zh-Hans'; nearHint.hidden = true; nearHint.setAttribute('role', 'status');
+nearHint.textContent = '差一点，再打一次';
+dkRow.prepend(nearHint);
+function clearNear() { nearHint.hidden = true; inBox.classList.remove('near'); if (cur) { cur.near = false; cur.nearDay = ''; } }
+// 判分的附加规则：engine.kanjiOk 开着时，打出题目自己 word 的汉字写法也算对。关着时不传参数，Core.checkAnswer 和原来一模一样
+const judgeOpts = () => (Core.kanjiOkOn(cfg && cfg.engine) ? {kanjiOk: true} : undefined);
 const pending = []; let flushing = false;
 let dayOver = false;   // 过了半夜答了一题、等着重载（answerAfterMidnight）
 // 今天能做多少分钟（2026-11-24 换掉「只做 15 分钟」）：0 是「全部」，课表和以前一模一样；别的数交给 Core.buildPlan 按时间分配。
@@ -1490,7 +1500,7 @@ function showCards(justDone, ups) {
 
 /* ---------- 题目面板 ---------- */
 function clearPanel() {
-  clearTimeout(advT); stopCount(); disarmDk();
+  clearTimeout(advT); stopCount(); disarmDk(); clearNear();
   for (const n of [qTag, listenEl, opts, inForm, dkRow, sumEl, weakEl, qScript, qWhy, toClinicBtn, moreBtn, toHomeBtn, nextBtn, flagBox, endSide, endProg]) n.hidden = true;   // 知识点卡片和「本周进步」做题时收起，结算时才出来
   qBox.classList.remove('end', 'has-prog', 'lsn', 'lsn-done');   // lsn：这一题是听力题；lsn-done：听力题答完了（只在宽于 760 时有样子，见 style.css 的 listen-1）
   qNo.textContent = ''; qHint.textContent = ''; qWhy.className = 'q-why'; qScript.className = 'q-script';
@@ -1560,14 +1570,18 @@ function armQ() {
 function answer(given, dk = false) {
   if (locked || !cur || view !== 'play') return;   // 不在做题页（比如正看着学习页）时，什么路径都不许存下一条作答
   const nowDay = Core.localDay(new Date());
+  if (cur.near && cur.nearDay !== nowDay) clearNear();   // 给过「差一点」以后过了半夜：前一次当作没答过，次数重新算
+  if (!dk && !cur.near && cur.item.type === 'input' && Core.nearRetryOn(cfg.engine) && Core.nearMiss(cur.item, given, judgeOpts())) return showNear(nowDay);
   if (nowDay !== today) return answerAfterMidnight(given, nowDay, dk);   // 过了半夜：这一题记在新的一天，存上以后再重新出今天的课表
   locked = true; disarmDk(); dkRow.hidden = true;
-  const it = cur.item, ok = dk ? false : Core.checkAnswer(it, given);
+  const it = cur.item, ok = dk ? false : Core.checkAnswer(it, given, judgeOpts());
   const before = it.points.map(pid => (stats.get(pid) ? stats.get(pid).level : 1));
   const cleared0 = sess.cleared, combo0 = sess.combo;
   // 按字截（不按 UTF-16）：截在表情、扩展区汉字的半中间，服务会拒收整条
   const rec = {t: Date.now(), d: today, item: it.id, ok, ans: dk ? '不知道' : Array.from(String(given)).slice(0, 200).join(''), ms: Date.now() - cur.shownAt};
   if (dk && accepts.has('dk')) rec.dk = 1;
+  if (cur.near && accepts.has('near')) rec.near = 1;   // 这一题给过「差一点」、这是第二次（ok 是第二次的结果）。旧服务不认得就不写，照 dk
+  nearHint.hidden = true; inBox.classList.remove('near');
   lastAns = {id: it.id, ans: rec.ans, ok, dk: !!dk};   // 换到下一题时，字幕条上显示它
   if (it.skill === 'listening') { rec.plays = cur.plays; rec.slow = cur.slow; }
   const fk = focusKind(it), ckKind = clinicKind();
@@ -1715,9 +1729,11 @@ function advance() {
 // 没存上（服务关了、超时）时先不重载，重载会把没存上的这条丢掉；提示条上有重试，重试存上了再重载。
 function answerAfterMidnight(given, nowDay, dk = false) {
   locked = true; dayOver = true; clearTimeout(advT); autoAdv = false; disarmDk(); dkRow.hidden = true;
-  const it = cur.item, ok = dk ? false : Core.checkAnswer(it, given);
+  const it = cur.item, ok = dk ? false : Core.checkAnswer(it, given, judgeOpts());
   const rec = {t: Date.now(), d: nowDay, item: it.id, ok, ans: dk ? '不知道' : Array.from(String(given)).slice(0, 200).join(''), ms: Date.now() - cur.shownAt};   // 按字截，同 answer()
   if (dk && accepts.has('dk')) rec.dk = 1;
+  if (cur.near && accepts.has('near')) rec.near = 1;   // 同 answer()
+  nearHint.hidden = true; inBox.classList.remove('near');
   if (it.skill === 'listening') { rec.plays = cur.plays; rec.slow = cur.slow; }
   const fk = focusKind(it), ckKind = clinicKind();
   if (mode === 'place' || inPlanPlace(it) || fk === 'place') rec.place = 1; else if (inDrill() || fk === 'drill' || ckKind === 'drill') rec.drill = 1;
@@ -1747,6 +1763,15 @@ function answerAfterMidnight(given, nowDay, dk = false) {
   addRec(rec);
   afterFlush = () => { if (!pending.includes(rec)) { saved = true; go(); } };
   save(rec);
+}
+// 判出「差一点」：不存、不锁题、不出解释、不扣连对、不出声。字留在框里，框保持可写，光标放进框里、移到最后，有没有实体键盘都能直接接着打
+function showNear(day) {
+  cur.near = true; cur.nearDay = day;
+  nearHint.hidden = false; dkRow.hidden = false; inBox.classList.add('near');
+  inBox.readOnly = false;
+  inBox.focus({preventScroll: true});
+  const n = inBox.value.length;
+  try { inBox.setSelectionRange(n, n); } catch (e) { /* 不支持选区的输入框：光标在哪就在哪 */ }
 }
 let midSeen = null;   // 过了半夜答的那一题：他看过了（答对过了 1.5 秒，或按了回车、「下一题」）。存上了再加上这一下才重载
 
@@ -2468,7 +2493,7 @@ function nav(v, {dir = 1, instant = false} = {}) {
   if (v === 'home' && customScopeFallback !== null) { sel.scope = customScopeFallback; customScopeFallback = null; }
   const seq = ++navSeq; clearTimeout(navT);
   if (v !== 'learn' && replayOn) hush();   // 离开学习页：正在重听的那一句停下，喇叭恢复原样
-  if (v !== 'play') disarmDk();            // 离开做题页：清掉「再按一次回车算不知道」
+  if (v !== 'play') { disarmDk(); clearNear(); }   // 离开做题页：清掉「再按一次回车算不知道」和「差一点」（这一下当作没答过，回来重新算）
   const from = shown; view = v; chrome();
   const swap = () => {
     if (seq !== navSeq) return;
@@ -3272,7 +3297,7 @@ addEventListener('keydown', e => {
   const bare = !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && !composing;
   const mod = e.ctrlKey || e.metaKey || e.altKey;   // 带 Alt、Ctrl、Win 的回车、空格：不前进、不点卡片，也不拦（浏览器和系统的快捷键照常）
   // 有实体键盘、光标在没答的输入题框里：Esc 只让光标离开输入框（打的字留着，「再按一次回车算不知道」收起），不离开做题页；再按一次才是返回
-  if (e.key === 'Escape' && !composing && hasKbd() && t === inBox && view === 'play' && cur && !locked && !inBox.readOnly) { e.preventDefault(); disarmDk(); inBox.blur(); return; }
+  if (e.key === 'Escape' && !composing && hasKbd() && t === inBox && view === 'play' && cur && !locked && !inBox.readOnly) { e.preventDefault(); disarmDk(); clearNear(); inBox.blur(); return; }
   if (e.key === 'Escape') { if (!composing) { e.preventDefault(); backAct(); } return; }
   // 焦点在按钮、链接或能点的卡上按住回车、空格：自动重复的那几下拦下，浏览器（和下面卡片那一行）不连着点。第一下照常
   if (e.repeat && (e.key === 'Enter' || e.key === ' ') && t && t.closest && t.closest('button, a[href], [role="button"], .card.tap, summary')) { e.preventDefault(); return; }
