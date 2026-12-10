@@ -1314,7 +1314,7 @@ const realCfg = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'config.json'),
 // 和旧版核心比的测试用：仓库里的配置去掉旧版不认的开关（2026-11-17 起 config.json 打开了 firstGap、oneWord，旧版当没开，比出来就不一样了）
 // 和 CYR-79 之前的旧版核心比的测试用：只去掉这次加的三个开关（主导打开它们那天，旧版当没开，比出来就不一样了），别的开关照仓库里的配置
 const realCfgPre79 = () => { const c = realCfg(); if (c.engine) { c.engine = Object.assign({}, c.engine); for (const k of ['lateCredit', 'wordGap', 'knownLast', 'skipStep']) delete c.engine[k]; } return c; };
-const realCfgOld = () => { const c = realCfg(); if (c.engine) { c.engine = Object.assign({}, c.engine); for (const k of ['firstGap', 'oneWord', 'cover', 'probeWait', 'newFirst', 'placePerDay', 'focusPick', 'rescueFirst', 'pointCap', 'clinic', 'lateCredit', 'wordGap', 'knownLast', 'skipStep']) delete c.engine[k]; } return c; };
+const realCfgOld = () => { const c = realCfg(); if (c.engine) { c.engine = Object.assign({}, c.engine); for (const k of ['firstGap', 'oneWord', 'cover', 'probeWait', 'newFirst', 'placePerDay', 'focusPick', 'rescueFirst', 'pointCap', 'clinic', 'lateCredit', 'wordGap', 'knownLast', 'skipStep', 'nearRetry', 'kanjiOk']) delete c.engine[k]; } return c; };
 
 test('晚到：认出来的就是「今天第一条后面、日期更早的」；不分正式、加练、摸底；坏的、重复的、日期比今天晚的不算', () => {
   const T = D3, Y = D2;
@@ -4456,4 +4456,116 @@ test('三个一起开：记住的跟着每个开关走，换哪一个都重算',
   variants.forEach((v, k) => assert.deepEqual(plans[k], blankCore().buildPlan(OW_POOL, r.log, today, Object.assign({}, cf, {engine: Object.assign({}, cf.engine, v)}), 0), JSON.stringify(v)));
   assert.deepEqual(plans[0], plans[9]); assert.deepEqual(plans[1], plans[8]); assert.deepEqual(plans[5], plans[7], 'rescueFirst 让位');
   assert.notDeepEqual(plans[0], plans[1], '三个都开以后今天的课表要变');
+});
+
+/* ---------- CYR-81：打字题「差一点给第二次」和「打出汉字也算对」 ---------- */
+const nin = (accept, extra = {}) => Object.assign({id: 'n1', type: 'input', accept, points: ['p'], skill: 'vocab'}, extra);
+
+test('差一点：清浊音、促音、长音各自的正反例', () => {
+  // 清浊音
+  assert.equal(Core.nearMiss(nin(['がっこう']), 'かっこう'), true);
+  assert.equal(Core.nearMiss(nin(['ほん']), 'ぽん'), true);
+  assert.equal(Core.nearMiss(nin(['ぶどう']), 'ふとう'), true);
+  assert.equal(Core.nearMiss(nin(['ばら']), 'まら'), false);   // は行和ま行不同，不是清浊
+  // 长音
+  assert.equal(Core.nearMiss(nin(['おかあさん']), 'おかさん'), true);
+  assert.equal(Core.nearMiss(nin(['とうきょう']), 'ときょ'), true);   // 拗音看小假名的段：きょ 后面的 う
+  assert.equal(Core.nearMiss(nin(['せんせい']), 'せんせ'), true);
+  assert.equal(Core.nearMiss(nin(['おねえさん']), 'おねさん'), true);
+  assert.equal(Core.nearMiss(nin(['おおきい']), 'おきい'), true);
+  assert.equal(Core.nearMiss(nin(['かい']), 'か'), false);          // あ段后面的 い 不是长音
+  assert.equal(Core.nearMiss(nin(['かお']), 'か'), false);          // あ段后面的 お 不是长音
+  // 促音
+  assert.equal(Core.nearMiss(nin(['きって']), 'きて'), true);
+  assert.equal(Core.nearMiss(nin(['きて']), 'きって'), true);       // 多打一个 っ 也算
+  assert.equal(Core.nearMiss(nin(['きって']), 'きつて'), false);    // 大的 つ 不是促音
+});
+
+test('差一点：片假名、ー、两样同时差', () => {
+  assert.equal(Core.nearMiss(nin(['コーヒー']), 'コヒ'), true);
+  assert.equal(Core.nearMiss(nin(['コーヒー']), 'こひい'), true);
+  assert.equal(Core.nearMiss(nin(['コーヒー']), 'コーヒー'), false);   // 本来就对，不算差一点
+  assert.equal(Core.nearMiss(nin(['ベッド']), 'へと'), true);           // 浊音和促音一起差
+  assert.equal(Core.nearMiss(nin(['がっこう']), 'かこ'), true);        // 三样一起差
+  assert.equal(Core.nearMiss(nin(['ちょっと']), 'ちょと'), true);
+});
+
+test('差一点：多一个不相干的字、少字、别的假名不同，都不算', () => {
+  assert.equal(Core.nearMiss(nin(['がっこう']), 'がっこうえ'), false);
+  assert.equal(Core.nearMiss(nin(['がっこう']), 'がっこうx'), false);
+  assert.equal(Core.nearMiss(nin(['がっこう']), 'がっく'), false);
+  assert.equal(Core.nearMiss(nin(['がっこう']), 'がこ'), true);
+  assert.equal(Core.nearMiss(nin(['たべる']), 'たべ'), false);
+  assert.equal(Core.nearMiss(nin(['たべる']), 'たべれ'), false);
+  assert.equal(Core.nearMiss(nin(['たべる']), '食べる'), false);       // 有汉字的输入不折
+  assert.equal(Core.nearMiss(nin(['がっこう']), ''), false);
+  assert.equal(Core.nearMiss(nin(['がっこう']), '　。'), false);
+});
+
+test('差一点：accept 有多个写法，只拿纯假名的那几个比；不是输入题不算', () => {
+  const it = nin(['書いて', 'かいて']);
+  assert.equal(Core.nearMiss(it, 'がいて'), true);
+  assert.equal(Core.nearMiss(it, 'かいって'), true);
+  assert.equal(Core.nearMiss(it, '書いて'), false);
+  const it2 = nin(['だいじ', 'おおごと']);
+  assert.equal(Core.nearMiss(it2, 'たいじ'), true);
+  assert.equal(Core.nearMiss(it2, 'おごと'), true);
+  assert.equal(Core.nearMiss(nin(['シート・ベルト']), 'しとべると'), false);   // ・ 不是假名，这个写法不折
+  assert.equal(Core.nearMiss(nin(['シートベルト', 'シート・ベルト']), 'しとべると'), true);
+  assert.equal(Core.nearMiss({id: 'c', type: 'choice', options: ['がっこう', 'x'], answer: 'がっこう'}, 'かっこう'), false);
+  assert.equal(Core.nearMiss(null, 'かっこう'), false);
+});
+
+test('差一点、汉字也算对：两个开关只认 true，不写就是关', () => {
+  for (const [v, on] of [[undefined, false], [false, false], [1, false], ['true', false], [true, true]]) {
+    assert.equal(Core.nearRetryOn({nearRetry: v}), on);
+    assert.equal(Core.kanjiOkOn({kanjiOk: v}), on);
+  }
+  assert.equal(Core.nearRetryOn(undefined), false);
+  assert.equal(Core.kanjiOkOn(null), false);
+  const real = realCfg();
+  assert.equal(Core.nearRetryOn(real.engine), false);   // 仓库里的 config.json 没写这两个键
+  assert.equal(Core.kanjiOkOn(real.engine), false);
+});
+
+test('汉字也算对：kanjiOk 的正反例；不给参数时和原来一样', () => {
+  const it = nin(['あさい'], {q: '浅い', word: '浅い'});
+  assert.equal(Core.checkAnswer(it, '浅い'), false);                       // 不给参数：照旧
+  assert.equal(Core.checkAnswer(it, '浅い', {kanjiOk: false}), false);
+  assert.equal(Core.checkAnswer(it, '浅い', {kanjiOk: true}), true);
+  assert.equal(Core.checkAnswer(it, ' 浅い。', {kanjiOk: true}), true);      // 先统一写法
+  assert.equal(Core.checkAnswer(it, 'あさい', {kanjiOk: true}), true);
+  assert.equal(Core.checkAnswer(it, '浅', {kanjiOk: true}), false);
+  assert.equal(Core.checkAnswer(it, '深い', {kanjiOk: true}), false);
+  assert.equal(Core.checkAnswer(it, '', {kanjiOk: true}), false);
+  assert.equal(Core.checkAnswer(nin(['カード'], {word: 'カード'}), 'かーど', {kanjiOk: true}), true);   // 纯假名的 word：只照 accept
+  assert.equal(Core.checkAnswer(nin(['カード'], {word: 'カード'}), 'カド', {kanjiOk: true}), false);
+  assert.equal(Core.checkAnswer(nin(['あさい']), '浅い', {kanjiOk: true}), false);                     // 没有 word
+  assert.equal(Core.nearMiss(it, '浅い', {kanjiOk: true}), false);   // 已经算对，不是差一点
+  assert.equal(Core.nearMiss(it, 'あざい', {kanjiOk: true}), true);
+  // 选择题不受影响
+  assert.equal(Core.checkAnswer(items[0], 'a', {kanjiOk: true}), true);
+  assert.equal(Core.checkAnswer(items[0], 'b', {kanjiOk: true}), false);
+  // 真实题库：不给参数时，每道输入题对 accept、word、空串的判定和给 {kanjiOk:false} 一样
+  for (const r of realItems().filter(i => i.type === 'input')) {
+    for (const g of [...r.accept, r.word || '', '']) assert.equal(Core.checkAnswer(r, g), Core.checkAnswer(r, g, {kanjiOk: false}), r.id);
+  }
+});
+
+test('记录上多一个 near：重放、课表、统计都不变', () => {
+  const its = realItems(), cfgR = realCfgOld(), pts = [...new Set(its.flatMap(i => i.points))].map(id => ({id, name: id, group: 'G'}));
+  const inputs = its.filter(i => i.type === 'input').slice(0, 30);
+  const base = [];
+  let t = Date.UTC(2026, 10, 1);
+  for (let d = 0; d < 8; d++) {
+    const day = Core.addDays('2026-11-01', d);
+    inputs.forEach((it, i) => { if ((i + d) % 3) base.push({t: t += 60000, d: day, item: it.id, ok: (i * 7 + d) % 4 !== 0, ans: 'x', ms: 3000}); });
+  }
+  const withNear = base.map((r, i) => (i % 2 ? Object.assign({}, r, {near: 1}) : r));
+  const today = '2026-11-10';
+  const a = Core.tidyLog(base, {today}), b = Core.tidyLog(withNear, {today});
+  const sa = Core.replay(a.log, undefined, cfgR.engine, its), sb = Core.replay(b.log, undefined, cfgR.engine, its);
+  assert.deepEqual([...sb.entries()], [...sa.entries()]);
+  assert.equal(JSON.stringify(Core.buildPlan(its, b.pick, today, cfgR)), JSON.stringify(Core.buildPlan(its, a.pick, today, cfgR)));
+  assert.equal(JSON.stringify([...Core.pointStats(pts, its, sb, today).entries()]), JSON.stringify([...Core.pointStats(pts, its, sa, today).entries()]));
 });

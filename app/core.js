@@ -1031,10 +1031,51 @@
   /* ---------- 判分 ---------- */
   // 判分前先统一写法：全角半角、片假名折成平假名、去掉空格和标点。
   const norm = s => String(s).normalize('NFKC').replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 0x60)).replace(STRIP_PUNCT_RE, '');
-  function checkAnswer(item, given) {
+  // opts.kanjiOk（engine.kanjiOk 开着时页面传）：题目自己的 word 里有汉字，打出这个写法也算对（CYR-81）。不传 opts 时和原来一模一样
+  function checkAnswer(item, given, opts) {
     if (item.type === 'choice') return given === item.answer;
     const g = norm(given);
-    return g !== '' && item.accept.some(a => norm(a) === g);
+    if (g === '') return false;
+    if (item.accept.some(a => norm(a) === g)) return true;
+    return !!(opts && opts.kanjiOk && typeof item.word === 'string' && KANJI_RE.test(item.word) && norm(item.word) === g);
+  }
+  const KANJI_RE = /[㐀-䶿一-鿿豈-﫿々〆]/;
+  // 两个开关（CYR-81，2026-12-09 他选的做法）：只认 true，不写就是关
+  const nearRetryOn = eng => !!(eng && eng.nearRetry === true);
+  const kanjiOkOn = eng => !!(eng && eng.kanjiOk === true);
+
+  /* 差一点：输入题只差清浊音、促音、长音（CYR-81）。
+     先照 norm 统一写法；统一后已经对了（含 opts.kanjiOk 的汉字写法）不算差一点。
+     否则输入和 accept 里每一个纯假名的写法各自再「折」一次，折完相等才算差一点。折的规则只有三样：
+       清浊音：浊音、半浊音折回清音（が→か、ば／ぱ→は、ゔ→う）；
+       促音：去掉小的 っ；
+       长音：去掉 ー；去掉把前一个假名的母音拉长的那个假名（あ段后的 あ、い段后的 い、う段后的 う、え段后的 い或え、お段后的 う或お；拗音看小假名的段）。
+     这三样以外还有别的差别的（多字、少字、别的假名不同），折完不会相等，照旧算答错 */
+  const PURE_KANA_RE = /^[ぁ-ゖゝゞー]+$/;   // norm 以后：平假名、ゝゞ、ー
+  const DAN = (() => {
+    const m = new Map();
+    const rows = {a: 'あかさたなはまやらわぁゃゎ', i: 'いきしちにひみりぃ', u: 'うくすつぬふむゆるぅゅ', e: 'えけせてねへめれぇ', o: 'おこそとのほもよろをぉょ'};
+    for (const [v, s] of Object.entries(rows)) for (const c of s) m.set(c, v);
+    return m;
+  })();
+  const LONG = {a: 'あ', i: 'い', u: 'う', e: 'いえ', o: 'うお'};
+  function foldNear(s) {
+    // 浊音、半浊音折清：拆成「清音 + 浊点」再去掉浊点（ゔ 拆开是 う + 浊点）
+    const k = s.normalize('NFD').replace(/[゙゚]/g, '').normalize('NFC').replace(/っ/g, '').replace(/ー/g, '');
+    let out = '', prev = '';
+    for (const c of k) {
+      const v = DAN.get(prev);
+      if (!(v && LONG[v].includes(c))) out += c;
+      prev = c;
+    }
+    return out;
+  }
+  function nearMiss(item, given, opts) {
+    if (!item || item.type !== 'input' || !Array.isArray(item.accept)) return false;
+    const g = norm(given);
+    if (g === '' || !PURE_KANA_RE.test(g) || checkAnswer(item, given, opts)) return false;
+    const fg = foldNear(g);
+    return fg !== '' && item.accept.some(a => { const n = norm(a); return PURE_KANA_RE.test(n) && foldNear(n) === fg; });
   }
 
   // 固定种子的洗牌：同一道题同一天同一次尝试，选项顺序不变。
@@ -2215,7 +2256,7 @@
 
   return {LEARNED_AT, wordStats, wordKey, wordGroups, planValue, planDayFor, planStatus, planReport, rubyParts, rubySplit, furiPlain, showParts, showPlain, whatShowErrs, whatParts: s => showParts(s, WHAT_RE),
           tidyLog, pickLog, INTERVALS, MATURE, LEVELS, localDay, addDays, dayDiff, nextInterval, replay, itemMastery, levelOf, levelProgress,
-          pointStats, focusOrder, buildPlan, sessionState, RETRY_MAX, streak, norm, checkAnswer, seededShuffle, mergePacks, validateContent, checkLearn, LEARN,
+          pointStats, focusOrder, buildPlan, sessionState, RETRY_MAX, streak, norm, checkAnswer, nearMiss, foldNear, nearRetryOn, kanjiOkOn, seededShuffle, mergePacks, validateContent, checkLearn, LEARN,
           FORMS, FORM_KEYS, conj, makeConjTable, checkConj, normalizeConjAnswer, KANA, KANA_CELLS, pickKana, checkKana, ENGINE, isDrill, drillMode, weakness, activeLessons, buildDrill, drillState, leeches, retention, forecast, dailyStats, progress,
           isPlace, placeOn, placePerDayOf, placeGap, buildPlacement, placeState, placementStats,
           newFirstOf, rescueFirstOf, pointCapOf, lateCreditOn, skipStepOn, wordGapOf, knownLastOn, clinicOf, clinicState, clinicBanner, focusPickOn, focusCatalog, buildFocus, focusState, SEC, minutesOf, itemsIn, minutesFor};
