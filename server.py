@@ -76,7 +76,7 @@ KEEP_BACKUPS = 14
 MIRROR_RETRY = 60            # 网盘那份没放成时，至少隔这么多秒再试
 MIRROR_SLOW = 10             # 网盘那份复制了这么多秒还没完，页面顶上（errors）也说一句
 BACKUP_RETRY = 600           # 本机那份备份临时失败（文件被占着）时，隔这么多秒再试
-COUNTS = ("plays", "slow", "drill", "place", "dk")   # 听力题：答题前播放了几次、其中慢速几次；drill 是 1 表示这条是加练，place 是 1 表示这条是摸底，都不是正式课表里的；dk 是 1 表示点了「不知道」
+COUNTS = ("plays", "slow", "drill", "place", "dk", "near")   # 听力题：答题前播放了几次、其中慢速几次；drill 是 1 表示这条是加练，place 是 1 表示这条是摸底，都不是正式课表里的；dk 是 1 表示点了「不知道」；near 是 1 表示这道输入题先「差一点」、用过第二次（CYR-81）
 
 # 同步（docs/同步的约定.md）。进度文件夹里没有 sync.json 时，这一整套都不起作用
 SYNC_NAME = "sync.json"
