@@ -895,13 +895,13 @@ let cur = null, locked = false, advT = 0, lastPhase = null, summaryFired = false
 let dkArmed = false;   // 输入题空着按了一次回车，等着再按一次算不知道
 function disarmDk() { dkArmed = false; dkHint.hidden = true; }
 // 差一点，再打一次（CYR-81，engine.nearRetry 开着时）：输入题只差清浊音、促音、长音时，第一次提交不存、不判错，留着字让他当场再打一次。
-// 一道题只给一次，记在 cur.near 上；换题、离开做题页、在输入框里按 Esc、过了半夜，提示清掉、次数重新算（这一下当作没答过，什么都不存）。
+// 一道题只给一次，记在 cur.near 上；提示出来后原样再交（统一写法后一样）的不算第二次，记在 cur.nearGiven 上；换题、离开做题页、在输入框里按 Esc、过了半夜，提示清掉、次数重新算（这一下当作没答过，什么都不存）。
 // 提示在这里建，不改 index.html；放在「不知道」那一行的左边，和「再按一次回车算不知道」同一个位置
 const nearHint = document.createElement('span');
 nearHint.className = 'near-hint'; nearHint.lang = 'zh-Hans'; nearHint.hidden = true; nearHint.setAttribute('role', 'status');
 nearHint.textContent = '差一点，再打一次';
 dkRow.prepend(nearHint);
-function clearNear() { nearHint.hidden = true; inBox.classList.remove('near'); if (cur) { cur.near = false; cur.nearDay = ''; } }
+function clearNear() { nearHint.hidden = true; inBox.classList.remove('near'); if (cur) { cur.near = false; cur.nearDay = ''; cur.nearGiven = ''; } }
 // 判分的附加规则：engine.kanjiOk 开着时，打出题目自己 word 的汉字写法也算对。关着时不传参数，Core.checkAnswer 和原来一模一样
 const judgeOpts = () => (Core.kanjiOkOn(cfg && cfg.engine) ? {kanjiOk: true} : undefined);
 const pending = []; let flushing = false;
@@ -1571,7 +1571,9 @@ function answer(given, dk = false) {
   if (locked || !cur || view !== 'play') return;   // 不在做题页（比如正看着学习页）时，什么路径都不许存下一条作答
   const nowDay = Core.localDay(new Date());
   if (cur.near && cur.nearDay !== nowDay) clearNear();   // 给过「差一点」以后过了半夜：前一次当作没答过，次数重新算
-  if (!dk && !cur.near && cur.item.type === 'input' && Core.nearRetryOn(cfg.engine) && Core.nearMiss(cur.item, given, judgeOpts())) return showNear(nowDay);
+  // 提示出来以后原样再交（统一写法后和给提示的那一次一样，比如反射性地又按了一下回车）：当作没交，不算第二次。交几次都一样（2026-12-11 复核）
+  if (!dk && cur.near && Core.norm(given) === cur.nearGiven) return showNear(nowDay, given);
+  if (!dk && !cur.near && cur.item.type === 'input' && Core.nearRetryOn(cfg.engine) && Core.nearMiss(cur.item, given, judgeOpts())) return showNear(nowDay, given);
   if (nowDay !== today) return answerAfterMidnight(given, nowDay, dk);   // 过了半夜：这一题记在新的一天，存上以后再重新出今天的课表
   locked = true; disarmDk(); dkRow.hidden = true;
   const it = cur.item, ok = dk ? false : Core.checkAnswer(it, given, judgeOpts());
@@ -1764,9 +1766,9 @@ function answerAfterMidnight(given, nowDay, dk = false) {
   afterFlush = () => { if (!pending.includes(rec)) { saved = true; go(); } };
   save(rec);
 }
-// 判出「差一点」：不存、不锁题、不出解释、不扣连对、不出声。字留在框里，框保持可写，光标放进框里、移到最后，有没有实体键盘都能直接接着打
-function showNear(day) {
-  cur.near = true; cur.nearDay = day;
+// 判出「差一点」（或提示出来后原样再交）：不存、不锁题、不出解释、不扣连对、不出声。字留在框里，框保持可写，光标放进框里、移到最后，有没有实体键盘都能直接接着打
+function showNear(day, given) {
+  cur.near = true; cur.nearDay = day; cur.nearGiven = Core.norm(given);   // 记下给提示的那一次（统一写法后），原样再交的不算第二次
   nearHint.hidden = false; dkRow.hidden = false; inBox.classList.add('near');
   inBox.readOnly = false;
   inBox.focus({preventScroll: true});
