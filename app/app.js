@@ -5309,6 +5309,57 @@ async function selfTest() {
       const gone = bTimers.length === 0;
       ck1a('mod-keys', kept && gone && evs.every(e => !e.defaultPrevented) && !!cur && !locked, `timers=${t0}/${bTimers.length} kept=${kept} gone=${gone}`);
     };
+    /* 下面两项原来要等当天课表碰巧凑出条件才跑（2026-12-11：TRY N3 第 9 课合并以后，那一天 60 题里一道非听力的输入题都没有；
+       上一题的页上有本组没答的题的那些时刻，上一题那一条又都被「答完念一遍」的台词盖着），两项都没跑到，自检报 input-kbd-checked、fix1a-ran 不过。
+       现在不等：到点自己凑出条件再跑原来那两段检查。用的仍是真的上一题那一条、真的学习页、真的输入题；不答题、不存记录，跑完恢复原状。凑不出来照旧报不过 */
+    let stageTries = {mask: 0, kbd: 0};
+    // 上一题的学习页遮挡：上一题（或今天在这一组里答过的另一题）的那一页上，要有这一组还没答的题；当前这题也得是这一组还没答的
+    const maskPrevPick = () => {
+      const fit = P => !!P && itemById.has(P.id) && maskWant(P.id).has(cur.item.id) && listIds(pageOf(itemById.get(P.id))).some(id => maskWant(P.id).has(id));
+      if (fit(prevRec)) return prevRec;
+      const seen = new Set();
+      for (let i = log.length - 1; i >= 0; i--) {   // 今天在这一组（不是加练）答过的，从最近的往前找
+        const r = log[i];
+        if (r.d !== today || Core.isDrill(r) || seen.has(r.item)) continue;
+        seen.add(r.item);
+        const P = {id: r.item, ans: r.ans, ok: r.ok, dk: !!r.dk};
+        if (fit(P)) return P;
+      }
+      return null;
+    };
+    const stageMaskPrev = async () => {
+      stageTries.mask++;
+      await waitPrev();   // 「答完念一遍」的台词还盖着上一题那一条：等它换回来
+      if (!cur || locked || view !== 'play' || cur.item.skill === 'listening') return;
+      const P = maskPrevPick(); if (!P) return;
+      const keepPrev = prevRec, keepLast = lastAns, swap = P !== prevRec;
+      if (swap) { prevRec = lastAns = P; clearSub(); }   // 字幕条上的「上一题」临时换成今天真答过的那一条
+      fix1a.maskStage = swap ? `换成 ${P.id}（原来 ${keepPrev && keepPrev.id}）` : `就是上一题 ${P.id}`;
+      if (!vPrev.hidden) await checkMaskPrev();
+      if (swap) { prevRec = keepPrev; lastAns = keepLast; clearSub(); }
+    };
+    // 有实体键盘时输入题的那一套：要一道非听力、自检还没点进过框的输入题露在做题页上，字幕条上有上一题
+    const kbdPick = () => {
+      const fit = i => !!i && i.type === 'input' && i.skill !== 'listening' && i.id !== inputPoked && !!pageOf(i);
+      if (fit(cur.item)) return cur.item;
+      return queueOf(sess).find(fit) || content.items.find(fit) || null;   // 课表里有就用课表里的，没有才从题库里拿
+    };
+    const stageKbdInput = async () => {
+      stageTries.kbd++;
+      await waitPrev();
+      if (!cur || locked || view !== 'play' || !prevRec || vPrev.hidden) return false;
+      const t = kbdPick(); if (!t) return false;
+      if (t !== cur.item) {   // 临时放到这一阶段队头出出来（只露出来、不答）；那段检查最后回主界面再「继续」，课表照原样重算、接着出原来那一题
+        const q = sess.phases[sess.cur].queue;
+        q.unshift(t); showCurrent(); q.shift();
+        await tick(OUT_MS + 60);
+        await waitPrev();
+        if (!cur || cur.item !== t || locked || !prevRec || vPrev.hidden) return false;
+      }
+      fix1a.kbdStage = t.id;
+      await checkKbdInput();
+      return true;
+    };
     const run2 = async () => {
       while (cur && n < 2000) {
         if (!f1a.mod && prevChecked && mode === 'day' && cur && !locked) checkModKeys();
@@ -5317,9 +5368,8 @@ async function selfTest() {
           const n0 = log.length, id = cur.item.id, ev = pressKey(' ');
           ck1a('space-noscroll', ev.defaultPrevented && !locked && !!cur && cur.item.id === id && log.length === n0, `dp=${ev.defaultPrevented} cur=${cur && cur.item.id}/${id}`);
         }
-        // 挑上一题那一页上正好有还没答的题的时候
-        if (!f1a.maskPrev && prevChecked && mode === 'day' && cur && !locked && prevRec && !vPrev.hidden && cur.item.skill !== 'listening' && itemById.has(prevRec.id) &&
-          listIds(pageOf(itemById.get(prevRec.id))).some(id => maskWant(prevRec.id).has(id))) await checkMaskPrev();
+        // 上一题那一页上有这一组还没答的题（不是上一题就拿今天这一组答过的另一题），见 stageMaskPrev
+        if (!f1a.maskPrev && stageTries.mask < 6 && prevChecked && mode === 'day' && cur && !locked && shown === 'play' && cur.item.skill !== 'listening' && maskPrevPick()) await stageMaskPrev();
         // 这一阶段只剩当前这一题（不是听力题、后面还有阶段）：答对它，查补跳以后的阶段条
         if (!f1a.phase && phaseChecked && mode === 'day' && cur && !locked && cur.item.skill !== 'listening' && sess.cur < sess.phases.length - 1 && sess.phases[sess.cur].queue.length === 1) { await checkPhaseLearn(); continue; }
         if (!f1a.maskWord && mode === 'day' && cur && !locked && cur.item.skill === 'vocab' && pageOf(cur.item).kind === 'w' && (f => f.read || f.mean || f.ex)(wordFacts(pageOf(cur.item).id))) await checkMaskWord();
@@ -5329,9 +5379,8 @@ async function selfTest() {
         if (!kbdListen && mode === 'day' && cur && !locked && shown === 'play' && cur.item.skill === 'listening' && cur.item.type === 'input') await checkKbdListen();
         if (!prevKeyDone.listen && mode === 'day' && cur && !locked && cur.item.skill === 'listening' && prevRec && !vPrev.hidden) await checkListenKey();
         if (!slowDone.choice && prevKeyDone.listen && mode === 'day' && cur && !locked && shown === 'play' && cur.item.skill === 'listening' && cur.item.type === 'choice') { await checkSlowKey(); continue; }
-        // 输入题先不进输入框：等半路回主界面那一项做过（这里也要回一趟主界面），挑一道自检还没点进过输入框的
-        if (!kbdInput && midDone && mode === 'day' && cur && !locked && shown === 'play' && cur.item.type === 'input' && cur.item.skill !== 'listening' &&
-          cur.item.id !== inputPoked && prevRec && !vPrev.hidden) { await checkKbdInput(); continue; }
+        // 输入题先不进输入框：等半路回主界面那一项做过（这里也要回一趟主界面），挑一道自检还没点进过输入框的（当前这题不是就凑一道，见 stageKbdInput）
+        if (!kbdInput && stageTries.kbd < 6 && midDone && mode === 'day' && cur && !locked && shown === 'play' && prevRec) { if (await stageKbdInput()) continue; }
         await step();
         if (!prevChecked && mode === 'day' && n > 1 && cur && !locked && lastAns && lastAns.ok && cur.item.skill !== 'listening') await checkPrev();
         if (prevChecked && !inputBack && mode === 'day' && cur && !locked && cur.item.type === 'input' && prevRec && !vPrev.hidden) await checkInputBack();
