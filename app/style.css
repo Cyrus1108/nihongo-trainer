@@ -249,6 +249,9 @@ button{font:inherit;color:inherit}
 .dk-row{display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap}
 .dk-row .k{margin-right:auto}
 .dk-btn{color:var(--dim);padding:5px 12px}
+/* 差一点，再打一次（CYR-81）：和「再按一次回车算不知道」同一个位置，字大一档、用主题的第二强调色；输入框的边框跟着换成同一个颜色 */
+.near-hint{margin-right:auto;font:700 var(--fs-body)/1.4 var(--zh);color:var(--hot2)}
+.inbox.near{border-color:var(--hot2)}
 
 .note{background:var(--panel);border-left:4px solid var(--cool);padding:8px 14px;box-shadow:var(--shadow);overflow-wrap:anywhere}
 .listen{display:flex;gap:10px;align-items:center}

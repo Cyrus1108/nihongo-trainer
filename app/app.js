@@ -894,6 +894,16 @@ let itemById = new Map();
 let cur = null, locked = false, advT = 0, lastPhase = null, summaryFired = false, view = 'home', wrongN = 0, ready = false;
 let dkArmed = false;   // 输入题空着按了一次回车，等着再按一次算不知道
 function disarmDk() { dkArmed = false; dkHint.hidden = true; }
+// 差一点，再打一次（CYR-81，engine.nearRetry 开着时）：输入题只差清浊音、促音、长音时，第一次提交不存、不判错，留着字让他当场再打一次。
+// 一道题只给一次，记在 cur.near 上；提示出来后原样再交（统一写法后一样）的不算第二次，记在 cur.nearGiven 上；换题、离开做题页、在输入框里按 Esc、过了半夜，提示清掉、次数重新算（这一下当作没答过，什么都不存）。
+// 提示在这里建，不改 index.html；放在「不知道」那一行的左边，和「再按一次回车算不知道」同一个位置
+const nearHint = document.createElement('span');
+nearHint.className = 'near-hint'; nearHint.lang = 'zh-Hans'; nearHint.hidden = true; nearHint.setAttribute('role', 'status');
+nearHint.textContent = '差一点，再打一次';
+dkRow.prepend(nearHint);
+function clearNear() { nearHint.hidden = true; inBox.classList.remove('near'); if (cur) { cur.near = false; cur.nearDay = ''; cur.nearGiven = ''; } }
+// 判分的附加规则：engine.kanjiOk 开着时，打出题目自己 word 的汉字写法也算对。关着时不传参数，Core.checkAnswer 和原来一模一样
+const judgeOpts = () => (Core.kanjiOkOn(cfg && cfg.engine) ? {kanjiOk: true} : undefined);
 const pending = []; let flushing = false;
 let dayOver = false;   // 过了半夜答了一题、等着重载（answerAfterMidnight）
 // 今天能做多少分钟（2026-11-24 换掉「只做 15 分钟」）：0 是「全部」，课表和以前一模一样；别的数交给 Core.buildPlan 按时间分配。
@@ -1490,7 +1500,7 @@ function showCards(justDone, ups) {
 
 /* ---------- 题目面板 ---------- */
 function clearPanel() {
-  clearTimeout(advT); stopCount(); disarmDk();
+  clearTimeout(advT); stopCount(); disarmDk(); clearNear();
   for (const n of [qTag, listenEl, opts, inForm, dkRow, sumEl, weakEl, qScript, qWhy, toClinicBtn, moreBtn, toHomeBtn, nextBtn, flagBox, endSide, endProg]) n.hidden = true;   // 知识点卡片和「本周进步」做题时收起，结算时才出来
   qBox.classList.remove('end', 'has-prog', 'lsn', 'lsn-done');   // lsn：这一题是听力题；lsn-done：听力题答完了（只在宽于 760 时有样子，见 style.css 的 listen-1）
   qNo.textContent = ''; qHint.textContent = ''; qWhy.className = 'q-why'; qScript.className = 'q-script';
@@ -1560,14 +1570,20 @@ function armQ() {
 function answer(given, dk = false) {
   if (locked || !cur || view !== 'play') return;   // 不在做题页（比如正看着学习页）时，什么路径都不许存下一条作答
   const nowDay = Core.localDay(new Date());
+  if (cur.near && cur.nearDay !== nowDay) clearNear();   // 给过「差一点」以后过了半夜：前一次当作没答过，次数重新算
+  // 提示出来以后原样再交（统一写法后和给提示的那一次一样，比如反射性地又按了一下回车）：当作没交，不算第二次。交几次都一样（2026-12-11 复核）
+  if (!dk && cur.near && Core.norm(given) === cur.nearGiven) return showNear(nowDay, given);
+  if (!dk && !cur.near && cur.item.type === 'input' && Core.nearRetryOn(cfg.engine) && Core.nearMiss(cur.item, given, judgeOpts())) return showNear(nowDay, given);
   if (nowDay !== today) return answerAfterMidnight(given, nowDay, dk);   // 过了半夜：这一题记在新的一天，存上以后再重新出今天的课表
   locked = true; disarmDk(); dkRow.hidden = true;
-  const it = cur.item, ok = dk ? false : Core.checkAnswer(it, given);
+  const it = cur.item, ok = dk ? false : Core.checkAnswer(it, given, judgeOpts());
   const before = it.points.map(pid => (stats.get(pid) ? stats.get(pid).level : 1));
   const cleared0 = sess.cleared, combo0 = sess.combo;
   // 按字截（不按 UTF-16）：截在表情、扩展区汉字的半中间，服务会拒收整条
   const rec = {t: Date.now(), d: today, item: it.id, ok, ans: dk ? '不知道' : Array.from(String(given)).slice(0, 200).join(''), ms: Date.now() - cur.shownAt};
   if (dk && accepts.has('dk')) rec.dk = 1;
+  if (cur.near && accepts.has('near')) rec.near = 1;   // 这一题给过「差一点」、这是第二次（ok 是第二次的结果）。旧服务不认得就不写，照 dk
+  nearHint.hidden = true; inBox.classList.remove('near');
   lastAns = {id: it.id, ans: rec.ans, ok, dk: !!dk};   // 换到下一题时，字幕条上显示它
   if (it.skill === 'listening') { rec.plays = cur.plays; rec.slow = cur.slow; }
   const fk = focusKind(it), ckKind = clinicKind();
@@ -1715,9 +1731,11 @@ function advance() {
 // 没存上（服务关了、超时）时先不重载，重载会把没存上的这条丢掉；提示条上有重试，重试存上了再重载。
 function answerAfterMidnight(given, nowDay, dk = false) {
   locked = true; dayOver = true; clearTimeout(advT); autoAdv = false; disarmDk(); dkRow.hidden = true;
-  const it = cur.item, ok = dk ? false : Core.checkAnswer(it, given);
+  const it = cur.item, ok = dk ? false : Core.checkAnswer(it, given, judgeOpts());
   const rec = {t: Date.now(), d: nowDay, item: it.id, ok, ans: dk ? '不知道' : Array.from(String(given)).slice(0, 200).join(''), ms: Date.now() - cur.shownAt};   // 按字截，同 answer()
   if (dk && accepts.has('dk')) rec.dk = 1;
+  if (cur.near && accepts.has('near')) rec.near = 1;   // 同 answer()
+  nearHint.hidden = true; inBox.classList.remove('near');
   if (it.skill === 'listening') { rec.plays = cur.plays; rec.slow = cur.slow; }
   const fk = focusKind(it), ckKind = clinicKind();
   if (mode === 'place' || inPlanPlace(it) || fk === 'place') rec.place = 1; else if (inDrill() || fk === 'drill' || ckKind === 'drill') rec.drill = 1;
@@ -1747,6 +1765,15 @@ function answerAfterMidnight(given, nowDay, dk = false) {
   addRec(rec);
   afterFlush = () => { if (!pending.includes(rec)) { saved = true; go(); } };
   save(rec);
+}
+// 判出「差一点」（或提示出来后原样再交）：不存、不锁题、不出解释、不扣连对、不出声。字留在框里，框保持可写，光标放进框里、移到最后，有没有实体键盘都能直接接着打
+function showNear(day, given) {
+  cur.near = true; cur.nearDay = day; cur.nearGiven = Core.norm(given);   // 记下给提示的那一次（统一写法后），原样再交的不算第二次
+  nearHint.hidden = false; dkRow.hidden = false; inBox.classList.add('near');
+  inBox.readOnly = false;
+  inBox.focus({preventScroll: true});
+  const n = inBox.value.length;
+  try { inBox.setSelectionRange(n, n); } catch (e) { /* 不支持选区的输入框：光标在哪就在哪 */ }
 }
 let midSeen = null;   // 过了半夜答的那一题：他看过了（答对过了 1.5 秒，或按了回车、「下一题」）。存上了再加上这一下才重载
 
@@ -2468,7 +2495,7 @@ function nav(v, {dir = 1, instant = false} = {}) {
   if (v === 'home' && customScopeFallback !== null) { sel.scope = customScopeFallback; customScopeFallback = null; }
   const seq = ++navSeq; clearTimeout(navT);
   if (v !== 'learn' && replayOn) hush();   // 离开学习页：正在重听的那一句停下，喇叭恢复原样
-  if (v !== 'play') disarmDk();            // 离开做题页：清掉「再按一次回车算不知道」
+  if (v !== 'play') { disarmDk(); clearNear(); }   // 离开做题页：清掉「再按一次回车算不知道」和「差一点」（这一下当作没答过，回来重新算）
   const from = shown; view = v; chrome();
   const swap = () => {
     if (seq !== navSeq) return;
@@ -3272,7 +3299,7 @@ addEventListener('keydown', e => {
   const bare = !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && !composing;
   const mod = e.ctrlKey || e.metaKey || e.altKey;   // 带 Alt、Ctrl、Win 的回车、空格：不前进、不点卡片，也不拦（浏览器和系统的快捷键照常）
   // 有实体键盘、光标在没答的输入题框里：Esc 只让光标离开输入框（打的字留着，「再按一次回车算不知道」收起），不离开做题页；再按一次才是返回
-  if (e.key === 'Escape' && !composing && hasKbd() && t === inBox && view === 'play' && cur && !locked && !inBox.readOnly) { e.preventDefault(); disarmDk(); inBox.blur(); return; }
+  if (e.key === 'Escape' && !composing && hasKbd() && t === inBox && view === 'play' && cur && !locked && !inBox.readOnly) { e.preventDefault(); disarmDk(); clearNear(); inBox.blur(); return; }
   if (e.key === 'Escape') { if (!composing) { e.preventDefault(); backAct(); } return; }
   // 焦点在按钮、链接或能点的卡上按住回车、空格：自动重复的那几下拦下，浏览器（和下面卡片那一行）不连着点。第一下照常
   if (e.repeat && (e.key === 'Enter' || e.key === ' ') && t && t.closest && t.closest('button, a[href], [role="button"], .card.tap, summary')) { e.preventDefault(); return; }
@@ -5284,6 +5311,57 @@ async function selfTest() {
       const gone = bTimers.length === 0;
       ck1a('mod-keys', kept && gone && evs.every(e => !e.defaultPrevented) && !!cur && !locked, `timers=${t0}/${bTimers.length} kept=${kept} gone=${gone}`);
     };
+    /* 下面两项原来要等当天课表碰巧凑出条件才跑（2026-12-11：TRY N3 第 9 课合并以后，那一天 60 题里一道非听力的输入题都没有；
+       上一题的页上有本组没答的题的那些时刻，上一题那一条又都被「答完念一遍」的台词盖着），两项都没跑到，自检报 input-kbd-checked、fix1a-ran 不过。
+       现在不等：到点自己凑出条件再跑原来那两段检查。用的仍是真的上一题那一条、真的学习页、真的输入题；不答题、不存记录，跑完恢复原状。凑不出来照旧报不过 */
+    let stageTries = {mask: 0, kbd: 0};
+    // 上一题的学习页遮挡：上一题（或今天在这一组里答过的另一题）的那一页上，要有这一组还没答的题；当前这题也得是这一组还没答的
+    const maskPrevPick = () => {
+      const fit = P => !!P && itemById.has(P.id) && maskWant(P.id).has(cur.item.id) && listIds(pageOf(itemById.get(P.id))).some(id => maskWant(P.id).has(id));
+      if (fit(prevRec)) return prevRec;
+      const seen = new Set();
+      for (let i = log.length - 1; i >= 0; i--) {   // 今天在这一组（不是加练）答过的，从最近的往前找
+        const r = log[i];
+        if (r.d !== today || Core.isDrill(r) || seen.has(r.item)) continue;
+        seen.add(r.item);
+        const P = {id: r.item, ans: r.ans, ok: r.ok, dk: !!r.dk};
+        if (fit(P)) return P;
+      }
+      return null;
+    };
+    const stageMaskPrev = async () => {
+      stageTries.mask++;
+      await waitPrev();   // 「答完念一遍」的台词还盖着上一题那一条：等它换回来
+      if (!cur || locked || view !== 'play' || cur.item.skill === 'listening') return;
+      const P = maskPrevPick(); if (!P) return;
+      const keepPrev = prevRec, keepLast = lastAns, swap = P !== prevRec;
+      if (swap) { prevRec = lastAns = P; clearSub(); }   // 字幕条上的「上一题」临时换成今天真答过的那一条
+      fix1a.maskStage = swap ? `换成 ${P.id}（原来 ${keepPrev && keepPrev.id}）` : `就是上一题 ${P.id}`;
+      if (!vPrev.hidden) await checkMaskPrev();
+      if (swap) { prevRec = keepPrev; lastAns = keepLast; clearSub(); }
+    };
+    // 有实体键盘时输入题的那一套：要一道非听力、自检还没点进过框的输入题露在做题页上，字幕条上有上一题
+    const kbdPick = () => {
+      const fit = i => !!i && i.type === 'input' && i.skill !== 'listening' && i.id !== inputPoked && !!pageOf(i);
+      if (fit(cur.item)) return cur.item;
+      return queueOf(sess).find(fit) || content.items.find(fit) || null;   // 课表里有就用课表里的，没有才从题库里拿
+    };
+    const stageKbdInput = async () => {
+      stageTries.kbd++;
+      await waitPrev();
+      if (!cur || locked || view !== 'play' || !prevRec || vPrev.hidden) return false;
+      const t = kbdPick(); if (!t) return false;
+      if (t !== cur.item) {   // 临时放到这一阶段队头出出来（只露出来、不答）；那段检查最后回主界面再「继续」，课表照原样重算、接着出原来那一题
+        const q = sess.phases[sess.cur].queue;
+        q.unshift(t); showCurrent(); q.shift();
+        await tick(OUT_MS + 60);
+        await waitPrev();
+        if (!cur || cur.item !== t || locked || !prevRec || vPrev.hidden) return false;
+      }
+      fix1a.kbdStage = t.id;
+      await checkKbdInput();
+      return true;
+    };
     const run2 = async () => {
       while (cur && n < 2000) {
         if (!f1a.mod && prevChecked && mode === 'day' && cur && !locked) checkModKeys();
@@ -5292,9 +5370,8 @@ async function selfTest() {
           const n0 = log.length, id = cur.item.id, ev = pressKey(' ');
           ck1a('space-noscroll', ev.defaultPrevented && !locked && !!cur && cur.item.id === id && log.length === n0, `dp=${ev.defaultPrevented} cur=${cur && cur.item.id}/${id}`);
         }
-        // 挑上一题那一页上正好有还没答的题的时候
-        if (!f1a.maskPrev && prevChecked && mode === 'day' && cur && !locked && prevRec && !vPrev.hidden && cur.item.skill !== 'listening' && itemById.has(prevRec.id) &&
-          listIds(pageOf(itemById.get(prevRec.id))).some(id => maskWant(prevRec.id).has(id))) await checkMaskPrev();
+        // 上一题那一页上有这一组还没答的题（不是上一题就拿今天这一组答过的另一题），见 stageMaskPrev
+        if (!f1a.maskPrev && stageTries.mask < 6 && prevChecked && mode === 'day' && cur && !locked && shown === 'play' && cur.item.skill !== 'listening' && maskPrevPick()) await stageMaskPrev();
         // 这一阶段只剩当前这一题（不是听力题、后面还有阶段）：答对它，查补跳以后的阶段条
         if (!f1a.phase && phaseChecked && mode === 'day' && cur && !locked && cur.item.skill !== 'listening' && sess.cur < sess.phases.length - 1 && sess.phases[sess.cur].queue.length === 1) { await checkPhaseLearn(); continue; }
         if (!f1a.maskWord && mode === 'day' && cur && !locked && cur.item.skill === 'vocab' && pageOf(cur.item).kind === 'w' && (f => f.read || f.mean || f.ex)(wordFacts(pageOf(cur.item).id))) await checkMaskWord();
@@ -5304,9 +5381,8 @@ async function selfTest() {
         if (!kbdListen && mode === 'day' && cur && !locked && shown === 'play' && cur.item.skill === 'listening' && cur.item.type === 'input') await checkKbdListen();
         if (!prevKeyDone.listen && mode === 'day' && cur && !locked && cur.item.skill === 'listening' && prevRec && !vPrev.hidden) await checkListenKey();
         if (!slowDone.choice && prevKeyDone.listen && mode === 'day' && cur && !locked && shown === 'play' && cur.item.skill === 'listening' && cur.item.type === 'choice') { await checkSlowKey(); continue; }
-        // 输入题先不进输入框：等半路回主界面那一项做过（这里也要回一趟主界面），挑一道自检还没点进过输入框的
-        if (!kbdInput && midDone && mode === 'day' && cur && !locked && shown === 'play' && cur.item.type === 'input' && cur.item.skill !== 'listening' &&
-          cur.item.id !== inputPoked && prevRec && !vPrev.hidden) { await checkKbdInput(); continue; }
+        // 输入题先不进输入框：等半路回主界面那一项做过（这里也要回一趟主界面），挑一道自检还没点进过输入框的（当前这题不是就凑一道，见 stageKbdInput）
+        if (!kbdInput && stageTries.kbd < 6 && midDone && mode === 'day' && cur && !locked && shown === 'play' && prevRec) { if (await stageKbdInput()) continue; }
         await step();
         if (!prevChecked && mode === 'day' && n > 1 && cur && !locked && lastAns && lastAns.ok && cur.item.skill !== 'listening') await checkPrev();
         if (prevChecked && !inputBack && mode === 'day' && cur && !locked && cur.item.type === 'input' && prevRec && !vPrev.hidden) await checkInputBack();
