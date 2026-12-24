@@ -9,14 +9,17 @@
 import argparse
 import copy
 import hashlib
+import hmac
 import http.client
 import json
 import math
 import os
 import re
+import secrets
 import shutil
 import socket
 import ssl
+import stat
 import subprocess
 import sys
 import tempfile
@@ -30,7 +33,7 @@ from datetime import date, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse, urlsplit
 
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "app"
@@ -237,18 +240,28 @@ def remember_real_progress(progress, record=None):
 
 def real_progress_hit(data, root=None, record=None):
     """--data（或 NIHONGO_DATA）指的是不是真的进度文件夹：和主文件夹的 progress 是同一个，或者和 REAL_RECORD 里记的任何一个是同一个。
-    是就回那个真的进度文件夹，不是回 None。REAL_RECORD 不在、读不了，就只看第一种。只认「同一个文件夹」，不看里面有什么。"""
+    是就回那个真的进度文件夹，不是回 None。REAL_RECORD 不在、读不了，就只看第一种。只认「同一个文件夹」，不看里面有什么。
+    CYR-95 起在真的进度文件夹里面的也算（比如 progress/p-<编号>，那是另一份真的档案）：一样回那个真的进度文件夹。"""
     real = main_checkout(Path(root or ROOT)) / "progress"
-    if same_folder(data, real):
+    if same_folder(data, real) or inside_folder(data, real):
         return real
     try:
         noted = read_real_record(record)
     except (OSError, ValueError):
         return None
     for x in noted:
-        if same_folder(data, x):
+        if same_folder(data, x) or inside_folder(data, x):
             return Path(x)
     return None
+
+
+def inside_folder(a, b) -> bool:
+    """a 是不是在文件夹 b 里面（更深的一层或几层，不含 b 自己）。按解析过的绝对路径比，不分大小写；目录联接、符号链接解析以后再比。"""
+    try:
+        ra, rb = os.path.normcase(os.path.realpath(a)), os.path.normcase(os.path.realpath(b))
+        return ra != rb and os.path.commonpath([ra, rb]) == rb
+    except (OSError, ValueError):   # 不在同一个盘上
+        return False
 
 
 def static_rel(raw: str):
@@ -536,6 +549,27 @@ def mirror_copy(src: Path, dst: Path) -> None:
     copy_synced(src, dst, must_sync=False)
 
 
+def unparsable(path: Path) -> bool:
+    """备份文件本身读不了：有 NUL（断电后留下的零）、不是 UTF-8，或者有一行不是 JSON。只用来挑提示的说法，不影响备份怎么做。"""
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return True
+    if b"\0" in data:
+        return True
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return True
+    for line in text.splitlines():
+        if line.strip():
+            try:
+                json.loads(line)
+            except ValueError:
+                return True
+    return False
+
+
 def continues(src: Path, old: Path) -> bool:
     """进度记录只追加，所以现在的文件应该以旧备份的内容开头。"""
     if src.stat().st_size < old.stat().st_size:
@@ -686,8 +720,13 @@ class Backup:
             if newest.name == f"reviews-{today}.jsonl":   # 坏的正好是今天的文件名：先改名留着（改了名就不算备份，不进「留 14 份」），再做今天的
                 kept = self.set_aside(newest)
             # 第二新的对得上只证明记录的前半截没变（后半截被改坏也走到这里），所以只说对得上的那一段，不说「记录本身没问题」
-            note = (f"最新一份备份（{newest.name}）坏了。记录和再前一份备份（{second.name}）对得上。"
-                    f"坏的那一份没删（{kept}），今天的备份照常做了。")
+            # 最新那一份真读不了（有零、乱码、不是 JSON）才说它坏了；读得了只是对不上，可能是记录在那之后被改过，不下结论说备份坏了（CYR-68）
+            if unparsable(newest):
+                note = (f"最新一份备份（{newest.name}）坏了。记录和再前一份备份（{second.name}）对得上。"
+                        f"坏的那一份没删（{kept}），今天的备份照常做了。")
+            else:
+                note = (f"最新一份备份（{newest.name}）和现在的记录对不上，可能是记录在那之后被改过。"
+                        f"记录和再前一份备份（{second.name}）对得上。那一份没删（{kept}），今天的备份照常做了。")
         self.dest.mkdir(parents=True, exist_ok=True)
         target = self.dest / f"reviews-{today}.jsonl"
         tmp = self.dest / f"reviews-{today}.jsonl.tmp"
@@ -736,17 +775,20 @@ def load_state(progress: Path, test_mode: bool = False, backup=None, private=Non
         for it in pack.get("items") if isinstance(pack.get("items"), list) else []:
             if isinstance(it, dict) and it.get("id") in private_clips and isinstance(it.get("audio"), str):
                 clips[it["id"]] = {"file": "paudio/" + it["id"], "text": it["audio"]}
-    log, bad = read_records(progress / LOG_NAME, read_review)   # 给页面读：t 只查形状（钟往回调过也读得出）。读不了抛 Unreadable，由接口回 503
-    if bad:
-        errors.append(f"进度记录里有 {bad} 行读不了，已跳过")
-    flags, fbad = read_records(progress / FLAG_NAME, read_flag)
-    if fbad:
-        errors.append(f"「这题有问题」的记录里有 {fbad} 行读不了，已跳过")
+    if progress is None:   # CYR-95：还没打开档案（有两份以上、在选择页）：只给题库和设置，不读任何人的记录
+        log, flags = [], []
+    else:
+        log, bad = read_records(progress / LOG_NAME, read_review)   # 给页面读：t 只查形状（钟往回调过也读得出）。读不了抛 Unreadable，由接口回 503
+        if bad:
+            errors.append(f"进度记录里有 {bad} 行读不了，已跳过")
+        flags, fbad = read_records(progress / FLAG_NAME, read_flag)
+        if fbad:
+            errors.append(f"「这题有问题」的记录里有 {fbad} 行读不了，已跳过")
     busy, took = backup.mirror_busy() if backup else (None, 0)
     if busy and took >= MIRROR_SLOW:   # 网盘那份复制了好一阵还没完（网盘卡住了）：页面顶上也说一句。答题照常
         errors.append(f"{busy}，网盘可能卡住了。本机的备份正常，答题照常存")
     # testMode：进度文件夹是手动指定的（测试用），页面的自动自检只在这种时候才允许运行
-    return {"config": config, "packs": packs, "log": log, "errors": errors, "progressDir": str(progress), "testMode": test_mode,
+    return {"config": config, "packs": packs, "log": log, "errors": errors, "progressDir": str(progress) if progress is not None else None, "testMode": test_mode,
             "backup": backup.view() if backup else None, "flags": flags, "clips": clips,
             "accepts": list(COUNTS),   # 这个服务认得哪些可选字段：页面靠它知道服务是不是新的，旧服务会把不认得的字段丢掉
             "sync": sync.status() if sync else {"on": False}}   # 同步的情况。没有 sync.json 时只有 {"on": false}，页面就不显示那一行
@@ -1008,7 +1050,8 @@ def merge_records(progress: Path, name: str, clean, recs, backup=None):
 # ---------- 同步（docs/同步的约定.md） ----------
 
 class SyncError(Exception):
-    """一轮同步停下的原因。kind：net 连不上或暂时的、login 要重新登录、reject 后端拒收、config sync.json 不对。"""
+    """一轮同步停下的原因。kind：net 连不上或暂时的、login 要重新登录、reject 后端拒收、config sync.json 不对、
+    identity 登录或续期回来的帐号不是这份进度绑着的那一个（CYR-91，什么都没改）。"""
 
     def __init__(self, kind, msg):
         super().__init__(msg)
@@ -1081,6 +1124,14 @@ def net_reason(e, wait=SYNC_WAIT, took=None) -> str:
         return f"等了 {secs(wait)} 秒没有回应"
     why = f"{type(r).__name__}：{r}" if str(r) else type(r).__name__
     return why if took is None else f"{why}，等了 {took:.1f} 秒"
+
+
+_USER_ID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+
+
+def user_id_ok(v) -> bool:
+    """登录接口回的 user.id 是不是认得的样子（Supabase 给的是 uuid）：不是字符串、空白、带别的字的都不认（CYR-91）。"""
+    return isinstance(v, str) and _USER_ID.fullmatch(v) is not None
 
 
 def secs(x) -> str:
@@ -1179,6 +1230,11 @@ class Sync:
         self.inflight = None
         self.late = None                      # 不等了、还在路上的那个续期请求 {"t", "box", "url", "old"}：它迟到但成功了，新令牌照样存下
         self.ssl_ctx = None                   # https 用的证书设置只做一次（要读 Windows 的证书库，慢）
+        # 档案（CYR-95）：这份档案被关掉、切到别的档案以后 closed 为真：kick、定时自查、读状态前的同步都不做，排着的一轮清掉；
+        # 还在路上的那一轮照旧做完，它只写自己的文件夹。elsewhere(地址, user.id)：本机别的档案已经绑着这个帐号时回那份档案的编号；
+        # 若其他档案的 sync.json 存在但暂时读不了或解析不了，则抛 SyncError('identity') 保守拒收
+        self.closed = False
+        self.elsewhere = None
 
     # ---- sync.json ----
     def read(self):
@@ -1384,6 +1440,8 @@ class Sync:
         """每 SYNC_TICK 秒看一眼卡没卡住；每 SYNC_SELFCHECK 秒看一眼：同步线程不在了就重起，记录文件里有没推的又没人在做，就排一轮只推的。
         自己不联网，只排一轮；没 sync.json、没登录、被闸拦下时什么都不做。"""
         self.check_stuck()
+        if self.closed:   # 档案关着：不排任何一轮
+            return
         now = time.monotonic()
         if now - self.last_selfcheck < self.selfcheck_every():
             return
@@ -1516,8 +1574,9 @@ class Sync:
     # ---- 什么时候做 ----
     def kick(self, full: bool, by_self=False):
         """排一轮（full 是推和拉，不然只推），返回那一轮做完时会设上的 Event。没有 sync.json 返回 None。不等。
-        by_self：定时自查排的。别的（存题、页面要状态、登录、现在同步）都把定时自查的退避归零。"""
-        if not self.path.exists():
+        by_self：定时自查排的。别的（存题、页面要状态、登录、现在同步）都把定时自查的退避归零。
+        档案关着（closed）也返回 None：切走以后迟到的存题请求不替关掉的档案排同步，重新打开时再推。"""
+        if self.closed or not self.path.exists():
             return None
         if not by_self:
             self.fail_streak = 0
@@ -1540,6 +1599,21 @@ class Sync:
         self.start_ticker()
         return ev
 
+    def close(self):
+        """档案关掉或切走（CYR-95）：此后 kick、定时自查、读状态前的同步都不做；排着还没开始的那一轮清掉（等它的人马上放行）。
+        正在做的那一轮不等它：它只读写 self.progress 这一个文件夹，做完照旧写回自己的 sync.json。"""
+        with self.cond:
+            self.closed = True
+            self.want = None
+            self.pending_since = None
+            self.next_done.set()                 # 排着的那一轮不做了：等它的请求不用白等 5 秒
+            self.next_done = threading.Event()   # 重新打开以后排的新一轮用新的，不和上面这个已经设上的混在一起
+
+    def reopen(self):
+        """重新打开这份档案：恢复 kick、定时自查。由打开档案的人接着 kick(True)。"""
+        with self.cond:
+            self.closed = False
+
     def now(self, wait=SYNC_WAIT):
         """推和拉一轮，最多等 wait 秒。"""
         ev = self.kick(True)
@@ -1548,7 +1622,7 @@ class Sync:
 
     def before_state(self):
         """页面来要状态：有一轮推和拉排着或正在做（比如启动时那一轮），等它做完；不然离上一轮开始超过 SYNC_EVERY 秒，先同步一轮。都最多等 5 秒。"""
-        if not self.path.exists():
+        if self.closed or not self.path.exists():
             return
         now_ms = int(time.time() * 1000)
         pend = self.full_done
@@ -1605,7 +1679,9 @@ class Sync:
         if not self.own():
             return "other", self.not_own("这个服务不同步")
         self.file_rt = cfg.get("refresh")
-        self.adopt_late(cfg)
+        refused = self.adopt_late(cfg)
+        if refused:
+            return "identity", refused.msg
         live = self.live
         if live:
             if live["url"] == cfg["url"] and self.file_rt == live["file"]:   # 文件里还是那个已经用掉的旧令牌：换成内存里的新的，再试着存
@@ -1621,6 +1697,9 @@ class Sync:
             self.access, self.live = None, None
             self.save(cfg)
             return "login", f"要重新登录（{cfg['relogin']}）"
+        if cfg.get("refresh") and self.bound_of(cfg)[0] == "conflict":   # CYR-91：记的帐号前后对不上，一个请求都不发（游标、令牌都不动）
+            return "identity", ("这份进度的 sync.json 里记的帐号前后对不上，确认不了它属于谁，这里先不同步。"
+                                "本机的记录都还在，照常做题；要接着同步，请另开一个新的进度文件夹登录（后端里你名下的记录会拉下来）")
         return None
 
     # ---- 一轮 ----
@@ -1651,6 +1730,12 @@ class Sync:
         self.busy_since = time.monotonic()
         n = {"pushed": 0, "pulled": 0, "badPush": 0, "badPull": 0}
         try:
+            if self.bound_of(cfg)[0] == "unknown":
+                # CYR-91：拿着续期令牌却没记下是哪个帐号（旧的 sync.json）：推、拉之前先拿存着的这个令牌续一次，
+                # 后端说出是谁、记进 sync.json 以后才往下做；续不成或者还是认不出，这一轮一行都不推
+                self.token(cfg, force=True)
+                if self.bound_of(cfg)[0] != "known":
+                    raise SyncError("identity", "确认不了这份进度属于哪个帐号，这一轮没有推、也没有拉")
             cur = self.cursor(cfg)
             for name, table, fname in SYNC_TABLES:
                 self.push(cfg, cur[name], table, fname, n)
@@ -1668,7 +1753,8 @@ class Sync:
         t.update(result="ok", why=f"推 {n['pushed']} 条、拉 {n['pulled']} 条")
 
     def cursor(self, cfg) -> dict:
-        """推和拉的游标，绑在「地址加登录的人」上：换了项目或帐号就归零（整份重推、重拉，去重会挡住重复）。"""
+        """推和拉的游标，绑在「地址加登录的人」上：换了项目或帐号就归零（整份重推、重拉，去重会挡住重复）。
+        CYR-91 以后已经绑了帐号的进度换不了帐号（identity_refusal），归零只剩没记下 user 的旧游标补上 user、游标丢了这几种。"""
         bound = f"{cfg['url']}|{cfg.get('user') or ''}"
         cur = cfg.get("cursor")
         if not isinstance(cur, dict) or cur.get("bound") != bound:
@@ -1764,25 +1850,130 @@ class Sync:
 
     def adopt_late(self, cfg):
         """不等了的那个续期请求后来回来了：成功的话后端已经换了令牌，新令牌照样存下（不然文件里那个旧的再用就作废了）。
-        还在路上就先不动（同一时间只有一个请求在路上，新的续期也发不出去）。期间重新登录过、改了地址，就不要它了。"""
+        还在路上就先不动（同一时间只有一个请求在路上，新的续期也发不出去）。期间重新登录过、改了地址，就不要它了。
+        归属核对不通过（例如该帐号已绑在另一份档案上）时返回那个 SyncError('identity')，让调用方停下，不再拿旧令牌重续。"""
         lt = self.late
         if not lt or lt["t"].is_alive():
-            return
+            return None
         self.late = None
         r = lt["box"].get("r")
         if not r or not 200 <= r[0] < 300:
-            return
+            return None
         if cfg.get("url") != lt["url"] or cfg.get("refresh") != lt["old"]:
-            return
+            return None
         try:
             self.take_session(cfg, r[1])
             self.say("上一次不等了的续期请求后来回来了，新令牌已经存下")
-        except SyncError:
-            pass
+        except SyncError as e:
+            if e.kind == "identity":
+                if getattr(e, "unverified", False):
+                    # 仅因另一份档案的 sync.json 暂时读不了而保守拒收：保留这份迟到回应，等临时故障消除后下一轮再核对
+                    self.late = lt
+                self.say(f"上一次不等了的续期请求后来回来了，没有收下：{e.msg}")
+                return e
+        return None
 
-    def take_session(self, cfg, raw) -> dict:
+    # ---- 这份进度绑着谁（CYR-91：同一个进度文件夹上不许悄悄换成另一个帐号同步） ----
+    @staticmethod
+    def bound_of(cfg):
+        """这份进度以前跟哪个帐号同步过。返回 (情况, 地址, user.id)：
+          none      没有任何绑定线索（全新的、或者一直只在本机用）；
+          known     认得出是谁：项目地址加 user.id；
+          unknown   有登录过的痕迹（续期令牌、游标里有东西、relogin、authUrl、email），却没记下是哪个帐号（游标的 bound 缺了、读不懂、或者 user 那一半是空的也算）；
+          conflict  几处记的对不上，或者记的 user.id 格式不对。
+        线索：sync.json 的 user（地址取 authUrl；没有 authUrl 时取游标里同一个 user 的地址，再没有就是现在的 url）、游标（bound 是「地址|user.id」）、续期令牌。
+        只认 user.id，不认邮箱。要在 cursor() 把游标归零之前看（归零会盖掉旧的线索）。"""
+        url = cfg.get("url")
+        user, auth_url = cfg.get("user"), cfg.get("authUrl")
+        if auth_url is not None and not isinstance(auth_url, str):
+            return "conflict", None, None
+        if user is not None and user != "" and not user_id_ok(user):
+            return "conflict", None, None
+        user = user or None
+        cur = cfg.get("cursor")
+        has_cur = cur is not None and cur != {}
+        b = cur.get("bound") if isinstance(cur, dict) else None
+        b_url = b_user = None
+        if isinstance(b, str) and "|" in b:
+            b_url, b_user = b.split("|", 1)
+            if b_user and not user_id_ok(b_user):
+                return "conflict", None, None
+        known = set()
+        if user:
+            known.add((auth_url or (b_url if b_user == user else None) or url, user))
+        if b_user:
+            known.add((b_url, b_user))
+        if len(known) > 1:
+            return "conflict", None, None
+        if known:
+            (k_url, k_user), = known
+            return "known", k_url, k_user
+        # 登录过的痕迹（续期令牌、游标、要重新登录的原因、登录时的地址、登录用的邮箱）在、却没记下 user：归属不明，不当成全新的。
+        # 比如续期令牌作废被清掉以后只剩 relogin 和 authUrl。邮箱只当「登录过」的痕迹，不拿它认人
+        if cfg.get("refresh") or has_cur or any(cfg.get(k) not in (None, "") for k in ("relogin", "authUrl", "email")):
+            return "unknown", None, None
+        return "none", None, None
+
+    def identity_refusal(self, cfg, new_user, grant):
+        """登录、续期（包括迟到的续期回应）成功以后、改动任何东西之前核对：回来的帐号能不能接着用这份进度。能用返回 None，不能用返回给人看的一句话。
+        grant 是 password（输邮箱密码登录）或 refresh_token（拿存着的续期令牌续）。
+        回应里没有 user.id、是空白或格式不对：哪种情况都不收（全新的也不收）。"""
+        if not user_id_ok(new_user):
+            return "后端没给出能认的帐号编号，确认不了登录的是谁，这次没有收下（sync.json 没有改动）"
+        state, b_url, b_user = self.bound_of(cfg)
+        if state == "none":   # 全新的、或者一直只在本机用：照旧，第一次登录的帐号就是它绑着的
+            return None
+        other = "本机的记录都还在，照常做题；要用这个帐号同步，请另开一个新的进度文件夹登录（后端里这个帐号名下的记录会拉下来）"
+        if state == "conflict":
+            return f"这份进度的 sync.json 里记的帐号前后对不上，确认不了它属于谁，这里先不同步、也不换帐号。{other}"
+        if state == "unknown":
+            if grant == "refresh_token":   # 续的就是存着的那个令牌：同一个会话，补记是谁（run 在推之前先续这一次）
+                return None
+            return f"这份进度以前同步过，但没记下是哪个帐号，确认不了是不是同一个人，这次登录没有收下。{other}"
+        if cfg.get("url") != b_url:
+            return f"这份进度绑着另一个同步项目上的帐号，sync.json 现在指着别的项目，不能换过去同步。{other}"
+        if new_user != b_user:
+            if grant == "refresh_token":
+                return "续期回来的帐号和这份进度绑着的不是同一个，没有收下；请重新登录原来的帐号"
+            return f"这份进度已经和另一个帐号绑在一起，不能换成这个帐号同步：换了会把两个人的作答和标记混在一起（原来的登录设置没有改动）。{other}"
+        return None
+
+    def _commit_session(self, cfg, j, at, rt, exp, user, email, was) -> dict:
+        """把核对通过的会话写回 sync.json 并更新内存令牌。首次绑定（was != 'known'）写不进时原样还原并抛 SyncError('identity')。"""
+        before = copy.deepcopy(cfg)
+        if email is not None:
+            cfg["email"] = email
+        if isinstance(user, str) and user:
+            cfg["user"] = user
+        cfg["refresh"], cfg["authUrl"] = rt, cfg["url"]
+        cfg.pop("relogin", None)
+        if self.save(cfg):   # 续期令牌只能用一次：先存下新的
+            self.pinned["refresh"] = rt
+            self.access, self.access_until = at, time.monotonic() + exp
+            self.live = None
+            return j
+        if was != "known":
+            # CYR-95：这一次是新绑定（第一次登录、或者认领归属不明的旧会话），绑的是谁却没写进 sync.json：不收。
+            # 只靠内存往下推拉的话，一重启文件里还是没绑人（或者是旧的那个令牌），换个人登录就会把这份记录推到他名下。
+            # 内存里的设置照原样换回去，访问令牌、新的续期令牌都不留（不留下能被悄悄接着用的凭证）
+            cfg.clear()
+            cfg.update(before)
+            self.access, self.live = None, None
+            raise SyncError("identity", f"这个帐号是谁没能写进 sync.json（{self.save_err or '写不进'}），这次没有收下，也没有同步。"
+                                        "本机的记录都还在；等文件能写了再登录")
+        # 已经稳稳绑着这个帐号（文件里记着 user）的续期：照旧先用内存里的新令牌，之后每一轮再试着写回
+        self.pinned["refresh"] = rt
+        self.access, self.access_until = at, time.monotonic() + exp
+        self.live = {"url": cfg["url"], "file": self.file_rt, "new": rt}
+        return j
+
+    def take_session(self, cfg, raw, grant="refresh_token", email=None, require_empty_guest=False) -> dict:
         """登录、续期成功的回应：新的续期令牌先写回 sync.json，访问令牌只放内存。
-        写不进时新令牌先留在内存里用（后端已经换了令牌，文件里那个旧的再过 10 秒就用不了），之后每一轮再试着写回。"""
+        写不进时新令牌先留在内存里用（后端已经换了令牌，文件里那个旧的再过 10 秒就用不了），之后每一轮再试着写回。
+        回来的帐号和这份进度绑着的不是同一个（identity_refusal）：什么都不改（令牌、邮箱、user、游标、内存里的访问令牌都照旧），抛 SyncError('identity')。
+        首次绑定（was != 'known'）在 PROFILE_LOCK 里把 elsewhere 核对和 sync.json 落盘做成原子的一步；
+        空访客没带 choice 登录（require_empty_guest）时再拿 LOCK，落盘前再次原子核对有没有刚写进来的作答或标记，有就抛 SyncError('choice')。
+        锁顺序严格为 Sync.lock -> PROFILE_LOCK -> LOCK，且绝不在锁里联网。"""
         try:
             j = json.loads(raw.decode("utf-8"))
             at, rt, exp = j["access_token"], j["refresh_token"], j.get("expires_in", 3600)
@@ -1791,26 +1982,37 @@ class Sync:
             exp = float(exp) if is_num(exp) and 0 < exp < 10 ** 7 else 3600.0
         except Exception:
             raise SyncError("net", "登录接口回的内容读不懂") from None
-        self.pinned["refresh"] = rt
         self.remember(at, rt)
         user = (j.get("user") or {}).get("id") if isinstance(j.get("user"), dict) else None
-        if isinstance(user, str) and user:
-            cfg["user"] = user
-        cfg["refresh"], cfg["authUrl"] = rt, cfg["url"]
-        cfg.pop("relogin", None)
-        self.access, self.access_until = at, time.monotonic() + exp
-        if self.save(cfg):   # 续期令牌只能用一次：先存下新的
-            self.live = None
-        else:
-            self.live = {"url": cfg["url"], "file": self.file_rt, "new": rt}
-        return j
+        why = self.identity_refusal(cfg, user, grant)
+        if why:
+            raise SyncError("identity", why)
+        was = self.bound_of(cfg)[0]
+        if was == "known":
+            return self._commit_session(cfg, j, at, rt, exp, user, email, was)
+        with PROFILE_LOCK:
+            if self.elsewhere is not None:
+                # CYR-95：要新绑的这个帐号已经绑在本机另一份档案上：不收（两份档案同步同一个帐号，两边的记录会互相拉进去）。什么都没改
+                other = self.elsewhere(cfg.get("url"), user)
+                if other:
+                    e = SyncError("identity", "这个帐号已经绑在本机另一份档案上，请切到那份档案再登录（这份档案没有改动）")
+                    e.elsewhere = other
+                    raise e
+            if was == "none" and require_empty_guest:
+                with LOCK:
+                    if Profiles.has_records(self.progress):
+                        raise SyncError("choice", GUEST_CHOICE_ERR)
+                    return self._commit_session(cfg, j, at, rt, exp, user, email, was)
+            return self._commit_session(cfg, j, at, rt, exp, user, email, was)
 
     def token(self, cfg, force=False) -> str:
         """访问令牌。没有、快过期、或者 force（数据接口回了 401）就续期。
         续期的请求发出去以后连不上、回应读不懂：后端可能已经换了令牌，马上用同一个旧令牌再试一次（10 秒的宽限之内，后端会给同一个新的）。"""
         if self.access and not force and time.monotonic() < self.access_until - SYNC_EARLY:
             return self.access
-        self.adopt_late(cfg)   # 迟到的续期刚回来：用它换来的令牌，不再拿旧令牌去续
+        refused = self.adopt_late(cfg)   # 迟到的续期刚回来：用它换来的令牌，不再拿旧令牌去续
+        if refused:
+            raise refused
         if self.access and not force and time.monotonic() < self.access_until - SYNC_EARLY:
             return self.access
         self.access = None
@@ -1820,8 +2022,8 @@ class Sync:
                 if 200 <= code < 300:
                     self.take_session(cfg, raw)
                     return self.access
-            except SyncError:
-                if attempt == 0:
+            except SyncError as e:
+                if attempt == 0 and e.kind != "identity":   # 帐号对不上不是连不上：不再拿旧令牌去续一次
                     continue
                 raise
             break
@@ -2009,8 +2211,34 @@ class Sync:
         return [{"seq": one[0].get("seq"), "rec": None, "arrived": one[0].get("arrived")}], hdrs
 
     # ---- 登录 ----
-    def login(self, email, password):
-        """他在页面上输一次。成功返回 None，不然返回给他看的一句话。口令只在这个函数里用一下，不存、不写日志。"""
+    def logout(self):
+        """退出同步（CYR-95）：只从 sync.json 删掉续期令牌，内存里的访问令牌、没存下的新令牌、迟到的续期都丢掉。
+        user、authUrl、email、游标都留着：这份档案照旧绑着原来的帐号，只有原帐号能重新登录（别人登录会被 identity_refusal 拒掉）。
+        记录文件不动，本机谁都还能打开这份档案（退出不是锁定）。成功返回 None，不然返回给人看的一句话（什么都没改）。"""
+        if not self.grab("退出", 3 * SYNC_WAIT):
+            return "正在同步，等一下再退出"
+        try:
+            cfg, err = self.read()
+            if err or cfg is None:
+                return err or "没开同步"
+            # 从没登录过（none）的什么都不写：写了 relogin 它就成了「归属不明」，以后谁都登录不了
+            if self.bound_of(cfg)[0] != "none" and (cfg.get("refresh") is not None or cfg.get("relogin") is None):
+                cfg.pop("refresh", None)
+                # 留一个「登录过」的痕迹：没记下 user 的旧档案删掉续期令牌以后也还是「归属不明」，不会被当成全新的、让别人登录接管
+                cfg["relogin"] = "已经退出同步，要接着同步请用原来的帐号重新登录"
+                if not self.save(cfg):
+                    return f"{self.save_err or 'sync.json 写不进'}，没有退出"
+            self.pinned["refresh"] = None
+            self.access, self.access_until, self.live, self.late = None, 0.0, None, None
+            self.st.update(error=None, kind=None)
+            return None
+        finally:
+            self.drop()
+
+    def login(self, email, password, info=None, require_empty_guest=False):
+        """他在页面上输一次。成功返回 None，不然返回给他看的一句话。口令只在这个函数里用一下，不存、不写日志。
+        info（可选的 dict）：没收下是因为帐号对不上时填 kind="identity"，帐号绑在本机另一份档案上时再填 elsewhere=那份档案的编号；
+        空访客不带 choice 登录、等待后端期间又出现作答或标记时填 kind="choice"、need="choice"。"""
         if not self.grab("登录", 3 * SYNC_WAIT):
             return "正在同步，等一下再登录"
         self.pinned["password"] = password
@@ -2023,16 +2251,31 @@ class Sync:
                 return why
             if not self.own():
                 return self.not_own("在这里登录不了")
+            if require_empty_guest and self.bound_of(cfg)[0] == "none" and Profiles.has_records(self.progress):
+                if info is not None:
+                    info["kind"] = "choice"
+                    info["need"] = "choice"
+                return GUEST_CHOICE_ERR
             self.file_rt = cfg.get("refresh")
             try:
                 code, raw, _ = self.auth(cfg, "password", {"email": email, "password": password})
             except SyncError as e:
                 return self.scrub(e.msg)
             if 200 <= code < 300:
-                cfg["email"] = email
-                try:
-                    self.take_session(cfg, raw)
+                try:   # 邮箱、令牌、user 都在 take_session 核对过帐号以后才改：对不上就什么都不动，原来的登录照旧
+                    self.take_session(cfg, raw, grant="password", email=email, require_empty_guest=require_empty_guest)
                 except SyncError as e:
+                    if e.kind == "identity":
+                        self.say(f"这次登录没有收下：{e.msg}")
+                        if info is not None:
+                            info["kind"] = "identity"
+                            if getattr(e, "elsewhere", None):
+                                info["elsewhere"] = e.elsewhere
+                    elif e.kind == "choice":
+                        self.say(f"这次登录没有收下：{e.msg}")
+                        if info is not None:
+                            info["kind"] = "choice"
+                            info["need"] = "choice"
                     return self.scrub(e.msg)
                 self.st.update(error=None, kind=None)
                 self.start_ticker(cfg)
@@ -2310,7 +2553,740 @@ def shell_version() -> int:
         return 1
 
 
-def make_handler(progress: Path, test_mode: bool = False, backup=None, private=None, private_note=None, sync=None):
+# ---------- 档案（CYR-95，docs/学习者档案设计.md 第 1 步；接口说明在 docs/档案接口.md） ----------
+
+PROFILES_NAME = "profiles.json"   # 档案索引，放在进度文件夹（根）里。旧的那份进度就是根本身（dir "."），新档案在 p-<编号>/
+PROFILE_ID = re.compile(r"[0-9a-f]{16}")   # 档案编号：16 位小写十六进制，服务自己随机生成，永不重用（只用 fullmatch）
+PROFILE_NAME_MAX = 40
+PROFILE_MAX = 50           # 新建时最多几份
+PROFILE_PARSE_MAX = 1000   # 读索引时多于这么多份算坏了
+PROFILE_HEADER = "X-Profile"   # 写入要带：<编号>.<凭证>
+PROFILE_LOCK = threading.RLock()   # 打开、关掉、新建、核对凭证、首次归属核对与落盘都在这把锁里；不在里面联网
+GUEST_CHOICE_ERR = ("这份档案里已经有作答或标记。登录前要选：并进这个帐号（adopt，推上去撤不回），"
+                    "或者新建一份空档案再登录（new，这份原样留着）。这次没有登录")
+
+
+class ProfileRefused(Exception):
+    """档案这一层不让做：code 是要回的状态码，body 是回的 JSON（都有 error 和 kind）。"""
+
+    def __init__(self, code, body):
+        super().__init__(body.get("error"))
+        self.code, self.body = code, body
+
+
+class ProfileSlot:
+    """一份档案对应的一组对象：文件夹、Backup、Sync。整个进程里每份档案只有一组：sync.lock 锁在句柄上，A→B→A 要用回原来那个。"""
+
+    def __init__(self, pid, folder, backup, sync):
+        self.pid, self.dir, self.backup, self.sync = pid, folder, backup, sync
+
+
+class ProfileSession:
+    """打开一次档案：一个新的凭证。关掉或切走以后 alive 为假，凭它的写入、读状态一律 409。"""
+
+    def __init__(self, slot, token):
+        self.slot, self.pid, self.token, self.alive = slot, slot.pid, token, True
+
+    @property
+    def open_value(self):
+        return f"{self.pid}.{self.token}"
+
+
+def profile_name_ok(name) -> bool:
+    return (isinstance(name, str) and 0 < len(name) <= PROFILE_NAME_MAX and name == name.strip()
+            and not any(ord(c) < 32 or ord(c) == 127 for c in name) and not _LONE_SURROGATE.search(name))
+
+
+class Profiles:
+    """本机的几份档案（CYR-95）。只有一份时和以前一样：直接打开、不带凭证的写入照收。
+    索引坏了、读不了、或者不见了而文件夹里还有 p-* 时停在恢复状态（recovery）：不打开任何档案、不读任何人的记录、不同步、不写入、不重建索引。"""
+
+    def __init__(self, root, test_mode=False, backup_dest=None, mirror_dest=None):
+        self.root = Path(root)
+        self.path = self.root / PROFILES_NAME
+        self.test_mode = test_mode
+        self.backup_dest, self.mirror_dest = backup_dest, mirror_dest
+        self.index = None        # 读进来（或刚建）的索引
+        self.recovery = None     # 恢复状态：{"problem": 原因}
+        self.note = None         # 给页面、窗口的一句话（索引没写进去、只有的那份档案打不开）
+        self.volatile = False    # 索引只在内存里（写不进、或者是旧的调用方式）：不新建档案
+        self.slots = {}          # 编号 -> ProfileSlot，建了就一直留着
+        self.cur = None          # 现在打开的 ProfileSession，没有打开的是 None
+
+    @classmethod
+    def fixed(cls, root, test_mode=False, backup=None, sync=None):
+        """旧的调用方式（make_handler 只给了一个进度文件夹和它的 backup、sync）：一份旧档案、只在内存里，不写 profiles.json。"""
+        p = cls(root, test_mode)
+        pid = "0" * 16
+        p.index = {"v": 1, "active": pid, "profiles": {pid: {"name": "本机档案", "dir": ".", "legacy": True, "created": 0, "closedAt": 0}}}
+        p.volatile = True
+        p.slots[pid] = ProfileSlot(pid, p.root, backup, sync)
+        p.cur = ProfileSession(p.slots[pid], secrets.token_hex(16))
+        return p
+
+    # ---- 启动 ----
+    def load(self):
+        """启动时调用一次（要先拿到 server.lock）。返回自己。"""
+        with PROFILE_LOCK:
+            try:
+                raw = self.path.read_bytes()
+            except FileNotFoundError:
+                raw = None
+            except OSError as e:
+                return self._recover(f"档案索引 {PROFILES_NAME} 读不了（{e.strerror or type(e).__name__}）")
+            if raw is None:
+                try:
+                    traces = self.traces()
+                except OSError as e:
+                    return self._recover(f"看不了进度文件夹里有什么（{e.strerror or type(e).__name__}），认不出有没有别的档案")
+                if traces:
+                    return self._recover(f"档案索引 {PROFILES_NAME} 不见了，进度文件夹里却还有 {len(traces)} 份档案的痕迹（{'、'.join(traces[:5])}）")
+                # 第一次用新代码（旧版单人升级）：只登记原来这一份（dir "."），不搬、不改任何文件
+                pid = self.new_id(set())
+                self.index = {"v": 1, "active": pid, "profiles": {pid: {"name": "本机档案", "dir": ".", "legacy": True,
+                                                                         "created": int(time.time() * 1000), "closedAt": 0}}}
+                try:
+                    self.save(self.index)
+                except OSError as e:
+                    self.volatile = True
+                    self.note = (f"档案索引 {PROFILES_NAME} 没写进去（{e.strerror or type(e).__name__}），这次只用原来这一份进度；"
+                                 "要新建档案，等这个文件写得进再说")
+            else:
+                idx, why = self.parse(raw)
+                if why:
+                    return self._recover(f"档案索引 {PROFILES_NAME} 坏了（{why}）")
+                self.index = idx
+            ids = list(self.index["profiles"])
+            if len(ids) == 1:   # 只有一份：直接打开（和以前一样）。两份以上：先停在选择页
+                try:
+                    self._activate(ids[0], startup=True)
+                except ProfileRefused as e:
+                    self.note = e.body.get("error")
+            return self
+
+    def _recover(self, problem):
+        self.recovery, self.index, self.cur = {"problem": problem}, None, None
+        return self
+
+    def recovery_body(self) -> dict:
+        p = self.recovery["problem"]
+        return {"error": f"{p}。为了不把别人的记录拿出来，这次没有打开任何档案，不同步、不写入，原来的文件都没动。"
+                         "先把整个进度文件夹备份一份，再找人看一下",
+                "kind": "recovery", "recovery": {"problem": p}, "profile": None, "profiles": []}
+
+    def traces(self) -> list:
+        """进度文件夹里像档案的东西：名字以 p- 开头的（文件夹、文件都算）。"""
+        try:
+            return sorted(n for n in os.listdir(self.root) if n.lower().startswith("p-"))
+        except FileNotFoundError:
+            return []
+
+    @staticmethod
+    def parse(raw: bytes):
+        """读索引。返回 (索引, None)，坏了返回 (None, 原因)。只认得 v 是 1 的；多出来的字段留着（写回时照抄），不拿来做事。"""
+        try:
+            text = raw.decode("utf-8-sig")
+            if json_depth(text) > MAX_DEPTH:
+                return None, "嵌套太深"
+            idx = json.loads(text, parse_constant=_no_constant)
+        except (UnicodeDecodeError, ValueError, RecursionError):
+            return None, "不是能读的 JSON"
+        if not isinstance(idx, dict):
+            return None, "最外层不是对象"
+        v = idx.get("v")
+        if not (isinstance(v, int) and not isinstance(v, bool)):
+            return None, "没有版本号 v"
+        if v != 1:
+            return None, f"版本 {v} 不认得（多半是新版写的）"
+        profs = idx.get("profiles")
+        if not isinstance(profs, dict) or not profs:
+            return None, "profiles 不是一组档案"
+        if len(profs) > PROFILE_PARSE_MAX:
+            return None, "档案多得不正常"
+        legacy = 0
+        for pid, p in profs.items():
+            if not PROFILE_ID.fullmatch(pid):
+                return None, f"档案编号 {pid[:24]!r} 不对"
+            if not isinstance(p, dict):
+                return None, f"档案 {pid} 不是对象"
+            if not profile_name_ok(p.get("name")):
+                return None, f"档案 {pid} 的名字不对"
+            if p.get("legacy") not in (None, True, False):
+                return None, f"档案 {pid} 的 legacy 不对"
+            is_legacy = p.get("legacy") is True
+            if p.get("dir") != ("." if is_legacy else f"p-{pid}"):   # 文件夹由编号决定，不认索引里写的别的位置
+                return None, f"档案 {pid} 的文件夹不对"
+            legacy += is_legacy
+            for k in ("created", "closedAt"):
+                x = p.get(k, 0)
+                if not (isinstance(x, int) and not isinstance(x, bool) and 0 <= x <= T_SHAPE_MAX):
+                    return None, f"档案 {pid} 的 {k} 不对"
+        if legacy > 1:
+            return None, "有两份旧档案"
+        act = idx.get("active")
+        if act is not None and act not in profs:
+            return None, "active 指的档案不在"
+        return idx, None
+
+    def save(self, idx):
+        """先写临时文件、刷盘再改名（和 Sync.save 一样）。写不进抛 OSError，原来的索引不动。"""
+        tmp = self.path.with_name(PROFILES_NAME + ".tmp")
+        data = json.dumps(idx, ensure_ascii=False, indent=1).encode("utf-8")
+        try:
+            with tmp.open("wb") as fh:
+                fh.write(data)
+                fh.flush()
+                try:
+                    os.fsync(fh.fileno())
+                except OSError:
+                    pass
+            for i in range(10):
+                try:
+                    os.replace(tmp, self.path)
+                    return
+                except PermissionError:
+                    if i == 9:
+                        raise
+                    time.sleep(0.03)
+        except OSError:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+            raise
+
+    def new_id(self, taken) -> str:
+        """新的档案编号：随机，不和索引里的、已有的 p-* 文件夹、备份里同名的子文件夹撞上。"""
+        while True:
+            pid = secrets.token_hex(8)
+            if pid in taken or os.path.lexists(self.root / f"p-{pid}"):
+                continue
+            if any(d is not None and os.path.lexists(Path(d) / pid) for d in (self.backup_dest, self.mirror_dest)):
+                continue
+            return pid
+
+    # ---- 位置 ----
+    def folder_of(self, pid) -> Path:
+        """档案的文件夹，只由编号决定（不查在不在）。"""
+        p = self.index["profiles"][pid]
+        return self.root if p.get("legacy") is True else self.root / f"p-{pid}"
+
+    def dir_of(self, pid) -> Path:
+        """要打开的档案的文件夹：编号要在索引里；新档案的文件夹要真的在、是普通文件夹、解析以后还在进度文件夹的下一层（不跟着联接、链接跑到别处）。"""
+        if not (isinstance(pid, str) and PROFILE_ID.fullmatch(pid) and pid in self.index["profiles"]):
+            raise ProfileRefused(404, {"kind": "profile", "error": "没有这份档案"})
+        d = self.folder_of(pid)
+        if d == self.root:
+            return d
+        gone = ProfileRefused(409, {"kind": "profile", "gone": pid, "error": "这份档案的文件夹不见了（或者不是普通文件夹），没有打开"})
+        try:
+            if not d.is_dir() or d.is_symlink() or (hasattr(d, "is_junction") and d.is_junction()):
+                raise gone
+            real = os.path.realpath(d)
+        except OSError:
+            raise gone from None
+        if not same_folder(os.path.dirname(real), self.root) or os.path.normcase(os.path.basename(real)) != os.path.normcase(d.name):
+            raise gone
+        return d
+
+    def _slot(self, pid) -> ProfileSlot:
+        d = self.dir_of(pid)   # 每次都查：文件夹不见了就不打开
+        s = self.slots.get(pid)
+        if s is None:
+            legacy = d == self.root
+            bdest = self.backup_dest if legacy or self.backup_dest is None else self.backup_dest / pid
+            mdest = self.mirror_dest if legacy or self.mirror_dest is None else self.mirror_dest / pid
+            if not legacy and mdest is not None:
+                try:   # Backup 只建最后一层：网盘的那个总文件夹先建好（它的上一层不在就是网盘没开，照旧报出来）
+                    if self.mirror_dest.parent.is_dir():
+                        self.mirror_dest.mkdir(exist_ok=True)
+                except OSError:
+                    pass
+            bk = Backup(d, bdest, mdest)
+            sy = Sync(d, bk, test_mode=self.test_mode)
+            sy.closed = True   # 打开（_activate）时才 reopen
+            sy.elsewhere = lambda url, user, me=pid: self.elsewhere(me, url, user)
+            s = self.slots[pid] = ProfileSlot(pid, d, bk, sy)
+        return s
+
+    # ---- 读别的档案的 sync.json（不经过 Sync，不碰它的令牌和状态） ----
+    @staticmethod
+    def sync_cfg(folder):
+        """返回 (设置或 None, 文件在不在)。读不了、写法不对：(None, True)。Windows 上另一条线程正改名写回时稍等再试几次。"""
+        path = Path(folder) / SYNC_NAME
+        for i in range(6):
+            try:
+                raw = path.read_bytes()
+                break
+            except FileNotFoundError:
+                return None, False
+            except PermissionError:
+                if i == 5:
+                    return None, True
+                time.sleep(0.02)
+            except OSError:
+                return None, True
+        try:
+            cfg = json.loads(raw.decode("utf-8-sig"), parse_constant=_no_constant)
+        except (UnicodeDecodeError, ValueError, RecursionError):
+            return None, True
+        return (cfg if isinstance(cfg, dict) else None), True
+
+    @classmethod
+    def kind_of(cls, folder):
+        """档案归谁：none 访客、known 已绑定、unknown 归属不明（sync.json 读不了也算）、conflict 前后对不上。返回 (种类, 有没有 sync.json)。"""
+        cfg, exists = cls.sync_cfg(folder)
+        if not exists:
+            return "none", False
+        if cfg is None:
+            return "unknown", True
+        return Sync.bound_of(cfg)[0], True
+
+    @staticmethod
+    def has_records(folder) -> bool:
+        """档案文件夹里已经有作答或标记（非空；文件在但读不了属性也保守按有记录算）。"""
+        for name in (LOG_NAME, FLAG_NAME):
+            try:
+                if (Path(folder) / name).stat().st_size > 0:
+                    return True
+            except FileNotFoundError:
+                continue
+            except OSError:
+                return True
+        return False
+
+    @classmethod
+    def guest_with_records(cls, folder) -> bool:
+        """访客档案（sync.json 里没有任何绑定线索）里已经有作答或标记：第一次登录要他说清楚 adopt 还是 new。"""
+        cfg, _ = cls.sync_cfg(folder)
+        if cfg is None or Sync.bound_of(cfg)[0] != "none":
+            return False
+        return cls.has_records(folder)
+
+    def elsewhere(self, me, url, user):
+        """本机除了 me 以外，哪份档案已经绑着「地址 + user.id」：回它的编号，没有回 None。只看各档案自己 sync.json 里的绑定（bound_of）。
+        若其他档案存在 sync.json 但暂时读不了或解析不了（sync_cfg 回 (None, True)），不能当作已确认无绑定：
+        在没查到明确命中时抛 SyncError('identity')（带 unverified=True）保守拒收，免得同一帐号趁读取失败在新档案重复绑定。"""
+        with PROFILE_LOCK:
+            if not self.index:
+                return None
+            others = [(pid, self.folder_of(pid)) for pid in self.index["profiles"] if pid != me]
+            want = (url or "").rstrip("/")
+            unreadable = False
+            for pid, d in others:
+                cfg, exists = self.sync_cfg(d)
+                if cfg is None:
+                    if exists:
+                        unreadable = True
+                    continue
+                st, b_url, b_user = Sync.bound_of(cfg)
+                if st == "known" and b_user == user and (b_url or "").rstrip("/") == want:
+                    return pid
+            if unreadable:
+                e = SyncError("identity",
+                              "本机另一份档案的 sync.json 暂时读不了或写法不对，确认不了这个帐号有没有绑在别处，这次没有收下，也没有同步（原有文件和会话都没改动）。"
+                              "请先关掉可能占着文件的程序，或检查另一份档案的 sync.json，恢复后再重试")
+                e.unverified = True
+                raise e
+            return None
+
+    def seed(self):
+        """新档案的 sync.json 只抄地址和公开密钥（不抄令牌、user、游标）：先找现在打开的，再找旧档案，再找别的。本机一份都没有回 None。"""
+        order = ([self.cur.pid] if self.cur else []) + sorted(self.index["profiles"], key=lambda p: self.index["profiles"][p].get("legacy") is not True)
+        for pid in order:
+            cfg, _ = self.sync_cfg(self.folder_of(pid))
+            if not cfg or not sync_url_ok(cfg.get("url")):
+                continue
+            key = cfg.get("key")
+            if isinstance(key, str) and key and len(key) <= 4096 and not any(c.isspace() or ord(c) < 32 for c in key):
+                return {"url": cfg["url"].rstrip("/"), "key": key}
+        return None
+
+    # ---- 给页面看 ----
+    def listing(self) -> list:
+        with PROFILE_LOCK:
+            if self.recovery or not self.index:
+                return []
+            cur = self.cur.pid if self.cur else None
+            items = [(pid, dict(p), self.folder_of(pid)) for pid, p in self.index["profiles"].items()]
+        out = []
+        for pid, p, d in items:
+            kind, has = self.kind_of(d)
+            out.append({"id": pid, "name": p["name"], "legacy": p.get("legacy") is True, "kind": kind, "sync": has,
+                        "current": pid == cur, "created": p.get("created", 0), "closedAt": p.get("closedAt", 0), "missing": not d.is_dir()})
+        return out
+
+    def info(self, pid):
+        return next((x for x in self.listing() if x["id"] == pid), None)
+
+    # ---- 凭证 ----
+    def _need_index(self):
+        if self.recovery:
+            raise ProfileRefused(409, self.recovery_body())
+
+    @staticmethod
+    def _same(given, sess) -> bool:
+        return isinstance(given, str) and hmac.compare_digest(given.encode("utf-8", "replace"), sess.open_value.encode("ascii"))
+
+    def check(self, header) -> ProfileSession:
+        """写入前核对（在 PROFILE_LOCK 里取一次当前的档案，之后这个请求一直用它）。
+        带了凭证：要和现在打开的一模一样。没带：只有一份档案、而且打开着才照收（旧页面、phone_merge.mjs）；两份以上一律 409。"""
+        with PROFILE_LOCK:
+            self._need_index()
+            cur = self.cur
+            if not header:
+                if cur is not None and len(self.index["profiles"]) == 1:
+                    return cur
+                if cur is None:
+                    raise ProfileRefused(409, {"kind": "profile", "need": "open", "error": "还没有打开档案，这次什么都没写"})
+                raise ProfileRefused(409, {"kind": "profile", "need": "header", "error": "本机有好几份档案，这个请求没说是写给哪一份，什么都没写"})
+            if cur is None or not self._same(header, cur):
+                raise ProfileRefused(409, {"kind": "profile", "error": "档案已经切换或关掉了，这一页的内容没有写进去，请重新打开页面"})
+            return cur
+
+    def _check_switch(self, header):
+        """打开、关掉、新建：带着现在的凭证，或者现在没有打开的档案（选择页）。"""
+        self._need_index()
+        if self.cur is None:
+            return None
+        return self.check(header)
+
+    def state_session(self, given):
+        """读状态（GET /api/state、/api/sync）用：恢复状态 503；带了 ?open= 而对不上 409（旧标签页拿不到别人的记录）；没带就是现在打开的（可能是 None）。"""
+        with PROFILE_LOCK:
+            if self.recovery:
+                raise ProfileRefused(503, self.recovery_body())
+            cur = self.cur
+            if given is not None and (cur is None or not self._same(given, cur)):
+                raise ProfileRefused(409, {"kind": "profile", "error": "档案已经切换或关掉了，这一页的内容不再更新，请重新打开页面"})
+            return cur
+
+    # ---- 打开、关掉、新建 ----
+    def _activate(self, pid, startup=False) -> ProfileSession:
+        """打开 pid（要拿着 PROFILE_LOCK）。先把索引写好（写不进就什么都不变），再关掉旧的、换上新凭证。"""
+        slot = self._slot(pid)
+        now = int(time.time() * 1000)
+        idx = copy.deepcopy(self.index)
+        old = self.cur
+        if old is not None and old.pid in idx["profiles"]:
+            idx["profiles"][old.pid]["closedAt"] = now
+        idx["active"] = pid
+        if idx != self.index and not self.volatile:
+            try:
+                self.save(idx)
+            except OSError as e:
+                if not startup:
+                    raise ProfileRefused(500, {"kind": "profile", "error": f"档案索引写不进（{e.strerror or type(e).__name__}），没有切换"}) from None
+                self.note = f"档案索引写不进（{e.strerror or type(e).__name__}），这次照旧打开了这份档案"
+        self.index = idx
+        if old is not None:
+            old.alive = False   # 此后凭旧凭证的写入、读状态都 409
+            if old.slot.sync:
+                old.slot.sync.close()
+        sess = ProfileSession(slot, secrets.token_hex(16))
+        self.cur = sess
+        slot.sync.reopen()
+        if not startup:   # 启动时由 main 自己备份、印字、排第一轮
+            if slot.backup:
+                with LOCK:
+                    slot.backup.ensure()
+            slot.sync.kick(True)
+        return sess
+
+    def open(self, pid, header) -> ProfileSession:
+        with PROFILE_LOCK:
+            self._check_switch(header)
+            if not (isinstance(pid, str) and pid in self.index["profiles"]):
+                raise ProfileRefused(404, {"kind": "profile", "error": "没有这份档案"})
+            return self._activate(pid)
+
+    def close(self, header):
+        """关掉现在的档案，回到选择页（不退出同步、不锁定：谁都还能再打开它）。"""
+        with PROFILE_LOCK:
+            cur = self._check_switch(header)
+            if cur is None:
+                return
+            idx = copy.deepcopy(self.index)
+            idx["profiles"][cur.pid]["closedAt"] = int(time.time() * 1000)
+            idx["active"] = None
+            if not self.volatile:
+                try:
+                    self.save(idx)
+                except OSError as e:
+                    raise ProfileRefused(500, {"kind": "profile", "error": f"档案索引写不进（{e.strerror or type(e).__name__}），没有关掉"}) from None
+            self.index = idx
+            cur.alive = False
+            if cur.slot.sync:
+                cur.slot.sync.close()
+            self.cur = None
+
+    def new(self, name, header) -> str:
+        with PROFILE_LOCK:
+            self._check_switch(header)
+            return self._create(name)
+
+    def _create(self, name) -> str:
+        """建一份空的访客档案（要拿着 PROFILE_LOCK），不打开。先建文件夹和 sync.json（只抄地址和公开密钥），最后写索引；索引写不进就把刚建的收回去。"""
+        if self.volatile:
+            raise ProfileRefused(503, {"kind": "profile", "error": "档案索引现在写不进，先不新建档案"})
+        if not profile_name_ok(name):
+            raise ProfileRefused(400, {"kind": "profile", "error": f"档案名字要 1 到 {PROFILE_NAME_MAX} 个字，前后不带空格、不带控制字符"})
+        if len(self.index["profiles"]) >= PROFILE_MAX:
+            raise ProfileRefused(409, {"kind": "profile", "error": f"最多 {PROFILE_MAX} 份档案"})
+        pid = self.new_id(set(self.index["profiles"]))
+        d = self.root / f"p-{pid}"
+        seed = self.seed()
+        try:
+            d.mkdir()
+        except OSError as e:
+            raise ProfileRefused(500, {"kind": "profile", "error": f"建不了档案的文件夹（{e.strerror or type(e).__name__}）"}) from None
+        idx = copy.deepcopy(self.index)
+        idx["profiles"][pid] = {"name": name, "dir": f"p-{pid}", "created": int(time.time() * 1000), "closedAt": 0}
+        try:
+            if seed:
+                tmp = d / (SYNC_NAME + ".tmp")
+                tmp.write_bytes(json.dumps(seed, ensure_ascii=False, indent=1).encode("utf-8"))
+                os.replace(tmp, d / SYNC_NAME)
+            self.save(idx)
+        except OSError as e:
+            for f in (d / SYNC_NAME, d / (SYNC_NAME + ".tmp")):   # 只收回这一次自己刚建的：最多一份只有地址和公开密钥的 sync.json
+                try:
+                    f.unlink()
+                except OSError:
+                    pass
+            try:
+                d.rmdir()
+            except OSError:
+                pass
+            raise ProfileRefused(500, {"kind": "profile", "error": f"档案索引写不进（{e.strerror or type(e).__name__}），没有新建"}) from None
+        self.index = idx
+        return pid
+
+    def login_new(self, sess, header, name, email, password):
+        """访客选「新建」（或想用另一个帐号）：建一份空档案、在它上面登录，成功就切过去；原来的档案一个字节都不动。
+        返回 (状态码, JSON)。登录没成功：新档案留着（空的访客档案，不打开），回 created 给页面。联网时不拿 PROFILE_LOCK。"""
+        with PROFILE_LOCK:
+            if self.check(header) is not sess:
+                raise ProfileRefused(409, {"kind": "profile", "error": "档案已经切换或关掉了，这次没有登录"})
+            pid = self._create(name)
+            slot = self._slot(pid)
+        if not slot.sync.path.exists():
+            return 200, {"ok": False, "error": "本机没有能抄的同步地址和公开密钥，新档案只能当访客用，没有登录", "created": pid,
+                         "switched": False, "profiles": self.listing()}
+        info = {}
+        err = slot.sync.login(email, password, info)
+        if err:
+            return 200, {"ok": False, "error": err, "created": pid, "switched": False, "sync": slot.sync.status(), "profiles": self.listing(), **info}
+        with PROFILE_LOCK:
+            if self.cur is not sess or not sess.alive:   # 登录的这几秒里别处切换过：不替他切
+                return 200, {"ok": True, "error": None, "created": pid, "switched": False, "profiles": self.listing()}
+            new = self._activate(pid)
+        return 200, {"ok": True, "error": None, "created": pid, "switched": True, "profile": self.info(pid), "open": new.open_value,
+                     "sync": slot.sync.status(), "profiles": self.listing()}
+
+
+# 《日本语句型辞典》离线查阅（只读）：素材在仓库外面，服务只认素材库根目录下固定的两样东西——
+# 查阅/课内对照.json（知识点 → 书页）和 查阅/页图/rjx0001.png … rjx0850.png。不接受外面传进来的路径，
+# 不把路径、素材放进回应、日志、进度或仓库。没配置、配置坏了、文件缺了：接口照常回答，只是没有条目。
+PATTERN_CONFIG_NAME = "sentence-dictionary.json"   # 放在 %LOCALAPPDATA%\NihongoTrainer\ 下：{"root": "素材库根目录的绝对路径"}
+PATTERN_MAP = ("查阅", "课内对照.json")
+PATTERN_PAGES = ("查阅", "页图")
+PATTERN_PAGE_COUNT = 850
+PATTERN_PAGE_ID = re.compile(r"^[1-9][0-9]{0,2}\Z")   # 十进制正整数，不收前导 0、全角数字、符号
+PATTERN_POINT_ID = re.compile(r"^[A-Za-z0-9_-]{1,80}\Z")   # 知识点 id 的样子（t3-81、g31-nakereba、jt-state）
+PATTERN_DONE = "页图已核"   # 只给看过页图、核对过的记录
+PATTERN_MAP_MAX = 1024 * 1024        # 对照表最多这么大
+PATTERN_PAGE_MAX = 4 * 1024 * 1024   # 一张页图最多这么大（实际 40–150KB）
+PATTERN_CONFIG_MAX = 4096
+PATTERN_TEXT_MAX = 400               # 一条记录里每段文字最长多少字
+PNG_SIG = b"\x89PNG\r\n\x1a\n"
+
+
+def pattern_config_path():
+    """个人电脑上的外部设置文件在哪；没有 LOCALAPPDATA（不是 Windows）就没有。"""
+    base = os.environ.get("LOCALAPPDATA")
+    return Path(base) / "NihongoTrainer" / PATTERN_CONFIG_NAME if base else None
+
+
+def read_pattern_config(path):
+    """读一次外部设置，交回素材库根目录（字符串）；没有、读不了、格式不对都是 None 和一句不带路径的原因。"""
+    if path is None:
+        return None, None
+    try:
+        st = os.stat(path)
+    except FileNotFoundError:
+        return None, None
+    except OSError:
+        return None, "设置文件读不了"
+    if not stat.S_ISREG(st.st_mode) or st.st_size > PATTERN_CONFIG_MAX:
+        return None, "设置文件不对"
+    try:
+        with open(path, "rb") as f:
+            obj = json.loads(f.read(PATTERN_CONFIG_MAX + 1).decode("utf-8-sig"))
+    except (OSError, ValueError, RecursionError):
+        return None, "设置文件不是能读的 JSON"
+    root = obj.get("root") if isinstance(obj, dict) else None
+    if not isinstance(root, str) or not root.strip() or "\0" in root or len(root) > 1024:
+        return None, "设置文件里没有 root"
+    return root, None
+
+
+def _same_path(a: Path, b: Path) -> bool:
+    return os.path.normcase(str(a)) == os.path.normcase(str(b))
+
+
+def _plain_file(p: Path, limit: int):
+    """p 是普通文件（不是链接、不是联接点），实际位置就是这里，大小在 limit 以内：交回 os.stat，否则 None。"""
+    try:
+        st = os.lstat(p)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > limit or st.st_size <= 0:
+            return None
+        if not _same_path(p.resolve(strict=True), p):
+            return None
+        return st
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+
+class PatternDict:
+    """句型辞典的只读查阅。对照表很小，按文件的修改时间和大小认，变了才重读；页图不常驻，每次用户打开才读那一张。"""
+
+    def __init__(self, root):
+        self.lock = threading.Lock()
+        self.root = None
+        self.problem = None
+        self._key = None
+        self._points = {}
+        try:
+            if not isinstance(root, str) or not root.strip() or "\0" in root:
+                raise ValueError
+            raw = Path(root.strip())
+            if not raw.is_absolute():
+                self.problem = "素材库要写绝对路径"
+                return
+            base = raw.resolve(strict=True)
+            if not base.is_dir():
+                raise ValueError
+        except (OSError, RuntimeError, ValueError):
+            self.problem = "素材库找不到"
+            return
+        pages = base.joinpath(*PATTERN_PAGES)
+        try:
+            # 查阅、页图这两层不许是链接或联接点：解析出来的位置必须就是素材库底下的这两层
+            if not (pages.is_dir() and _same_path(pages.resolve(strict=True), pages)):
+                raise ValueError
+        except (OSError, RuntimeError, ValueError):
+            self.problem = "素材库里没有页图"
+            return
+        self.root = base
+        self.pages = pages
+        self.map_path = base.joinpath(*PATTERN_MAP)
+        self.points()   # 先读一遍，启动时就知道能不能用
+        if not self._points and self.problem is None:
+            self.problem = "对照表里还没有核对过的条目"
+
+    @property
+    def ok(self) -> bool:
+        return self.root is not None
+
+    @staticmethod
+    def clean(rec):
+        """只留五样：key、scan、printedPage、section、summary。状态不是「页图已核」、少了哪样、样子不对的整条不要。"""
+        if not isinstance(rec, dict) or rec.get("status") != PATTERN_DONE:
+            return None, None
+        pid, key, scan, page = rec.get("pointId"), rec.get("key"), rec.get("scan"), rec.get("printedPage")
+        section, summary = rec.get("section"), rec.get("summary")
+        if not (isinstance(pid, str) and PATTERN_POINT_ID.match(pid)):
+            return None, None
+        for s in (key, section, summary):
+            if not (isinstance(s, str) and s.strip() and len(s) <= PATTERN_TEXT_MAX and not any(ord(c) < 32 for c in s)):
+                return None, None
+        for n in (scan, page):
+            if not (isinstance(n, int) and not isinstance(n, bool)):
+                return None, None
+        if not (1 <= scan <= PATTERN_PAGE_COUNT and 1 <= page <= 2000):
+            return None, None
+        return pid, {"key": key.strip(), "scan": scan, "printedPage": page, "section": section.strip(), "summary": summary.strip()}
+
+    def points(self) -> dict:
+        if not self.ok:
+            return {}
+        with self.lock:
+            st = _plain_file(self.map_path, PATTERN_MAP_MAX)
+            if st is None:
+                self._key, self._points = None, {}
+                self.problem = "对照表找不到或不对"
+                return {}
+            key = (st.st_mtime_ns, st.st_size)
+            if key == self._key:
+                return self._points
+            try:
+                with open(self.map_path, "rb") as f:
+                    data = json.loads(f.read(PATTERN_MAP_MAX + 1).decode("utf-8-sig"))
+            except (OSError, ValueError, RecursionError):
+                data = None
+            if not isinstance(data, list):
+                self._key, self._points = None, {}
+                self.problem = "对照表读不了"
+                return {}
+            out = {}
+            for rec in data:
+                pid, entry = self.clean(rec)
+                if pid and entry not in out.setdefault(pid, []):
+                    out[pid].append(entry)
+            self._key, self._points, self.problem = key, out, None
+            return out
+
+    def entries(self, point) -> list:
+        if not (isinstance(point, str) and PATTERN_POINT_ID.match(point)):
+            return []
+        return [dict(e) for e in self.points().get(point, [])]
+
+    def page(self, raw):
+        """raw 是网址里的页号（原样，没解码）。交回这一张页图的字节；不合规矩、没有、读不了都是 None。"""
+        if not self.ok or not isinstance(raw, str) or not PATTERN_PAGE_ID.match(raw):
+            return None
+        n = int(raw)
+        if not 1 <= n <= PATTERN_PAGE_COUNT:
+            return None
+        p = self.pages / f"rjx{n:04d}.png"
+        st = _plain_file(p, PATTERN_PAGE_MAX)
+        if st is None:
+            return None
+        try:
+            with open(p, "rb") as f:
+                data = f.read(PATTERN_PAGE_MAX + 1)
+        except OSError:
+            return None
+        if len(data) > PATTERN_PAGE_MAX or not data.startswith(PNG_SIG):
+            return None
+        return data
+
+
+def pattern_dict_for(data, sentence_arg, config_path=None):
+    """测试进度（--data）只有显式带了 --sentence-dict 才接；平常启动先看 --sentence-dict，没有再读一次外部设置文件。
+    交回 (PatternDict 或 None, 一句给窗口看的说明，不带路径)。"""
+    if sentence_arg:
+        pd = PatternDict(sentence_arg)
+    elif data:
+        return None, None
+    else:
+        root, err = read_pattern_config(pattern_config_path() if config_path is None else config_path)
+        if root is None:
+            return None, err
+        pd = PatternDict(root)
+    if not pd.ok:
+        return None, pd.problem
+    return pd, pd.problem
+
+
+def make_handler(progress: Path, test_mode: bool = False, backup=None, private=None, private_note=None, sync=None, profiles=None,
+                 patterns=None):
+    """profiles 不给（旧的调用方式）：progress 和给的 backup、sync 当作唯一的一份档案，只在内存里。
+    给了：每个请求开头在 PROFILE_LOCK 里取一次当前的档案（文件夹、Backup、Sync、凭证），之后一直用它，不再读别的。"""
+    if profiles is None:
+        profiles = Profiles.fixed(progress, test_mode, backup, sync)
+
     class Handler(BaseHTTPRequestHandler):
         server_version = "Nihongo/1"
         timeout = 30   # 正文迟迟不来的连接不一直占着线程
@@ -2343,12 +3319,14 @@ def make_handler(progress: Path, test_mode: bool = False, backup=None, private=N
         def do_POST(self):
             return self.guarded(self.post)
 
-        def send(self, code: int, body: bytes, ctype: str):
+        def send(self, code: int, body: bytes, ctype: str, extra=()):
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
+            for k, v in extra:
+                self.send_header(k, v)
             self.end_headers()
             self.wfile.write(body)
 
@@ -2362,6 +3340,11 @@ def make_handler(progress: Path, test_mode: bool = False, backup=None, private=N
         def send_json(self, code: int, obj):
             self.send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"), MIME[".json"])
 
+        def query_open(self):
+            """?open=<编号>.<凭证>：页面读状态时带上，对不上就 409。没带是 None。"""
+            got = parse_qs(urlparse(self.path).query, keep_blank_values=True).get("open")
+            return got[0] if got else None
+
         def get(self):
             path = urlparse(self.path).path
             # 别的网站放一张 <img src="http://127.0.0.1:端口/api/state">，浏览器会带上 Sec-Fetch-Site: cross-site（另一个端口的本机网页是 same-site）。
@@ -2370,20 +3353,56 @@ def make_handler(progress: Path, test_mode: bool = False, backup=None, private=N
             if path.startswith("/api/") and (self.headers.get("Sec-Fetch-Site") or "").strip().lower() in ("cross-site", "same-site"):
                 return self.send_json(403, {"error": "来源不对"})
             if path == "/api/state":
-                if backup:
-                    with LOCK:
-                        backup.ensure()   # 打开页面时顺便看一眼：过了一天要备份，网盘那份没放成要再试
-                if sync:
-                    sync.before_state()   # 出今天的课表之前先对一次：离上一轮超过 60 秒就同步（最多等 5 秒），拉下来的也在这次的记录里
                 try:
-                    state = load_state(progress, test_mode, backup, private, private_note, sync)
+                    sess = profiles.state_session(self.query_open())   # 恢复状态 503；?open= 对不上 409：不备份、不同步、不读记录
+                except ProfileRefused as e:
+                    return self.send_json(e.code, e.body)
+                if sess is None:   # 两份以上、还没选：只给题库和设置，log、flags 是空的，不备份、不同步
+                    try:
+                        state = load_state(None, test_mode, None, private, private_note, None)
+                    except Unreadable as e:
+                        return self.send_json(503, {"error": str(e)})
+                    state.update(profile=None, open=None, profiles=profiles.listing(), profileNote=profiles.note)
+                    return self.send_json(200, state)
+                slot = sess.slot
+                if slot.backup:
+                    with LOCK:
+                        slot.backup.ensure()   # 打开页面时顺便看一眼：过了一天要备份，网盘那份没放成要再试
+                if slot.sync:
+                    slot.sync.before_state()   # 出今天的课表之前先对一次：离上一轮超过 60 秒就同步（最多等 5 秒），拉下来的也在这次的记录里
+                try:
+                    state = load_state(slot.dir, test_mode, slot.backup, private, private_note, slot.sync)
                 except Unreadable as e:
                     return self.send_json(503, {"error": str(e)})
+                if not sess.alive:   # 读的这一会儿里切到了别的档案：这一份不交出去（凭证已经作废，交出去页面也存不进）
+                    return self.send_json(409, {"kind": "profile", "error": "档案刚刚切换了，请重新打开页面"})
+                state.update(profile=profiles.info(sess.pid), open=sess.open_value, profiles=profiles.listing(), profileNote=profiles.note)
                 return self.send_json(200, state)
             if path == "/api/whoami":            # 只回读写哪个进度文件夹（又双击了一次启动.bat 时，新起的那个拿它认人；不同步、不备份、不读记录）
                 return self.send_json(200, {"app": "nihongo", "progressDir": str(progress), "version": SERVER_VERSION, "build": SERVER_BUILD})
             if path == "/api/sync":              # 同步的情况，不联网
-                return self.send_json(200, sync.status() if sync else {"on": False})
+                try:
+                    sess = profiles.state_session(self.query_open())
+                except ProfileRefused as e:
+                    return self.send_json(200, {"on": False}) if e.code == 503 else self.send_json(e.code, e.body)
+                sy = sess.slot.sync if sess else None
+                return self.send_json(200, sy.status() if sy else {"on": False})
+            if path == "/api/profiles":          # 有哪几份档案：编号、名字、种类，不给邮箱、不给凭证
+                if profiles.recovery:
+                    return self.send_json(503, profiles.recovery_body())
+                cur = profiles.cur
+                return self.send_json(200, {"profiles": profiles.listing(), "current": cur.pid if cur else None, "note": profiles.note})
+            if path == "/api/patterns":          # 句型辞典：这个知识点核对过的书页（只读，不碰进度、不备份、不同步）
+                got = parse_qs(urlparse(self.path).query, keep_blank_values=True).get("point")
+                if not got or len(got) != 1 or not PATTERN_POINT_ID.match(got[0]):
+                    return self.send_json(400, {"error": "point 不对"})
+                return self.send_json(200, {"entries": patterns.entries(got[0]) if patterns else []})
+            if path.startswith("/api/patterns/page/"):   # 句型辞典的页图：只按页号给固定命名的那一张，不接受路径
+                raw = urlsplit(self.path).path   # 不用 urlparse 的 path：它会把「;参数」切掉，这里要原样认
+                data = patterns.page(raw[len("/api/patterns/page/"):]) if patterns and raw.startswith("/api/patterns/page/") else None
+                if data is None:
+                    return self.send_json(404, {"error": "没有这一页"})
+                return self.send(200, data, MIME[".png"], extra=(("Cross-Origin-Resource-Policy", "same-origin"),))
             if path.startswith("/paudio/"):      # 私人素材的录音：只按题目 id 给，路径由服务自己从题库里查，不接受外面传进来的路径
                 clip = read_private(private)[1].get(path[len("/paudio/"):]) if private else None
                 if not clip:
@@ -2404,7 +3423,8 @@ def make_handler(progress: Path, test_mode: bool = False, backup=None, private=N
 
         def post(self):
             what = {"/api/review": "review", "/api/flag": "flag", "/api/merge": "merge",
-                    "/api/sync/login": "login", "/api/sync/now": "now", "/api/publish": "publish"}.get(urlparse(self.path).path)
+                    "/api/sync/login": "login", "/api/sync/now": "now", "/api/publish": "publish", "/api/sync/logout": "logout",
+                    "/api/profile/open": "open", "/api/profile/close": "close", "/api/profile/new": "pnew"}.get(urlparse(self.path).path)
             if not what:
                 return self.send_json(404, {"error": "没有这个接口"})
             origin = self.headers.get("Origin")
@@ -2423,13 +3443,14 @@ def make_handler(progress: Path, test_mode: bool = False, backup=None, private=N
                         break
                     left -= len(chunk)
                 return self.send_json(400, {"error": "内容大小不对"})
+            choice = name = None
             try:
                 body = parse_body(self.rfile.read(size))
                 if what == "merge":
                     recs = body.get("recs") if isinstance(body, dict) else None
                     if not isinstance(recs, list) or len(recs) > MERGE_RECS:
                         raise ValueError(f"要有 recs，是一列记录，最多 {MERGE_RECS} 条")
-                elif what in ("login", "now", "publish"):
+                elif what in ("login", "now", "publish", "logout", "open", "close", "pnew"):
                     if not isinstance(body, dict):
                         raise ValueError("要是一个对象")
                     if what == "publish":
@@ -2442,19 +3463,43 @@ def make_handler(progress: Path, test_mode: bool = False, backup=None, private=N
                             raise ValueError("邮箱不对")
                         if not (isinstance(password, str) and 0 < len(password) <= 1024):
                             raise ValueError("密码不对")
+                        # CYR-95：访客档案里已经有记录时第一次登录要说清楚：adopt 并进这个帐号（推上去撤不回），new 新建一份空档案再登录
+                        choice = body.get("choice")
+                        if choice not in (None, "adopt", "new"):
+                            raise ValueError("choice 只能是 adopt 或 new")
+                        name = body.get("name", "新档案")
+                        if choice == "new" and not profile_name_ok(name):
+                            raise ValueError(f"档案名字要 1 到 {PROFILE_NAME_MAX} 个字，前后不带空格、不带控制字符")
                 else:
                     rec = clean_review(body) if what == "review" else clean_flag(body)
             except (ValueError, RecursionError) as e:
                 return self.send_json(400, {"error": f"记录格式不对：{e}"})
+            # 档案这一层（CYR-95）：在 PROFILE_LOCK 里核对一次凭证、取一次当前的档案，之后这个请求只用它的文件夹、Backup、Sync
+            hdr = self.headers.get(PROFILE_HEADER)
+            try:
+                if what == "open":
+                    sess = profiles.open(body.get("id"), hdr)
+                    return self.send_json(200, {"ok": True, "error": None, "profile": profiles.info(sess.pid), "open": sess.open_value,
+                                                "profiles": profiles.listing()})
+                if what == "close":
+                    profiles.close(hdr)
+                    return self.send_json(200, {"ok": True, "error": None, "profile": None, "open": None, "profiles": profiles.listing()})
+                if what == "pnew":
+                    pid = profiles.new(body.get("name"), hdr)
+                    return self.send_json(200, {"ok": True, "error": None, "id": pid, "profiles": profiles.listing()})
+                sess = profiles.check(hdr)
+            except ProfileRefused as e:
+                return self.send_json(e.code, e.body)
+            prog, bk, sy = sess.slot.dir, sess.slot.backup, sess.slot.sync
             if what == "publish":   # 发布内容给安卓 App：只认本机（上面的主机名、来源核对），走同步的锁和令牌
-                if not (sync and sync.path.exists()):
+                if not (sy and sy.path.exists()):
                     return self.send_json(404, {"error": "没开同步"})
                 src = os.environ.get("NIHONGO_PUBLISH_DIR") if test_mode else None   # 只给测试用：直接拿一个做好的文件夹（只查第四样，前三样不查）
                 if src:
                     bad = page_script_problem(Path(src))
                     if bad:
                         return self.send_json(200, {"ok": False, "error": f"不发：{bad}"})
-                    return self.send_json(200, sync.publish(Path(src), min_shell))
+                    return self.send_json(200, sy.publish(Path(src), min_shell))
                 bad = publish_repo_problem(ROOT)   # 前三样：主文件夹、在 main、没有没提交的改动。做网页之前查
                 if bad:
                     return self.send_json(200, {"ok": False, "error": f"不发：{bad}"})
@@ -2467,34 +3512,50 @@ def make_handler(progress: Path, test_mode: bool = False, backup=None, private=N
                     bad = page_script_problem(tmp / "www")   # 第四样：做出来的页面里每段内联 JS 过得了语法检查。上传之前查
                     if bad:
                         return self.send_json(200, {"ok": False, "error": f"不发：{bad}"})
-                    return self.send_json(200, sync.publish(tmp / "www", min_shell))
+                    return self.send_json(200, sy.publish(tmp / "www", min_shell))
                 finally:
                     shutil.rmtree(tmp, ignore_errors=True)
-            if what in ("login", "now"):
-                if not (sync and sync.path.exists()):
+            if what in ("login", "now", "logout"):
+                if not (sy and sy.path.exists()):
                     return self.send_json(404, {"error": "没开同步"})
+                if what == "logout":   # 退出同步：只删续期令牌，绑定（user、游标）留着；记录不动
+                    err = sy.logout()
+                    return self.send_json(200, {"ok": err is None, "error": err, "sync": sy.status()})
                 if what == "login":
-                    err = sync.login(email.strip(), password)
+                    if choice == "new":
+                        try:
+                            code, out = profiles.login_new(sess, hdr, name, email.strip(), password)
+                        except ProfileRefused as e:
+                            code, out = e.code, e.body
+                        password = body = None
+                        return self.send_json(code, out)
+                    if choice is None and Profiles.guest_with_records(prog):   # 不带 choice：一个请求都不发
+                        password = body = None
+                        return self.send_json(409, {"ok": False, "need": "choice", "kind": "choice", "sync": sy.status(),
+                                                    "error": GUEST_CHOICE_ERR})
+                    info = {}
+                    err = sy.login(email.strip(), password, info, require_empty_guest=(choice is None))
                     password = body = None
                     if err:
-                        return self.send_json(200, {"ok": False, "error": err, "sync": sync.status()})
-                sync.now()   # 推和拉一轮，最多等 5 秒；没做完照常回答，状态里 busy 是真
-                return self.send_json(200, {"ok": True, "error": None, "sync": sync.status()})
+                        code = 409 if info.get("kind") == "choice" else 200
+                        return self.send_json(code, {"ok": False, "error": err, "sync": sy.status(), **info})
+                sy.now()   # 推和拉一轮，最多等 5 秒；没做完照常回答，状态里 busy 是真
+                return self.send_json(200, {"ok": True, "error": None, "sync": sy.status()})
             try:
                 if what == "merge":
-                    res = merge_reviews(progress, recs, backup)
-                    if sync and res["added"]:
-                        sync.kick(False)
+                    res = merge_reviews(prog, recs, bk)
+                    if sy and res["added"]:
+                        sy.kick(False)
                     return self.send_json(200, res)
                 if what == "review":
-                    if not append_review(progress, rec, backup):
+                    if not append_review(prog, rec, bk):
                         return self.send_json(200, {"ok": True, "dup": True})   # 已经存过（上一次其实存上了、页面没等到回答）：当作存好了，不重写、不再推
                 else:
-                    append_flag(progress, rec)
+                    append_flag(prog, rec)
             except OSError as e:
                 return self.send_json(500, {"error": f"写不进文件：{e.strerror or e}"})
-            if sync:
-                sync.kick(False)   # 存下以后在后台推，不等
+            if sy:
+                sy.kick(False)   # 存下以后在后台推，不等（档案已经关掉的话 kick 什么都不做，重新打开时再推）
             self.send_json(200, {"ok": True})
 
     return Handler
@@ -2629,6 +3690,7 @@ def main():
     ap.add_argument("--mirror", help="第二份备份放哪个文件夹（网盘的同步文件夹；用了 --data 时不指定就不放）")
     ap.add_argument("--private", help="只限私人使用的录音放在哪个文件夹（素材库里）；用了 --data 时不指定就不用")
     ap.add_argument("--no-open", action="store_true", help="不自动打开浏览器")
+    ap.add_argument("--sentence-dict", help="《日本语句型辞典》素材库的根目录（只读查阅）；用了 --data 时不指定就不接")
     args = ap.parse_args()
 
     data = args.data or os.environ.get("NIHONGO_DATA")
@@ -2647,7 +3709,7 @@ def main():
             else:
                 what, used = "环境变量 NIHONGO_DATA", "设了这个环境变量"
                 fix = ("要用真的进度，先去掉这个环境变量再启动" if own else f"先去掉这个环境变量；{where}") + "；要测试，把它换成一个新建的空文件夹。"
-            print(f"不启动      {what} 指的是真的进度文件夹（{real}）。{used}就是测试进度：页面自检会往里面追加一整天的假作答，而且不备份。{fix}", flush=True)
+            print(f"不启动      {what} 指的是真的进度文件夹（{real}）或它里面的文件夹。{used}就是测试进度：页面自检会往里面追加一整天的假作答，而且不备份。{fix}", flush=True)
             return 2
     progress = Path(data).resolve() if data else main_checkout(ROOT) / "progress"
     if not data:
@@ -2693,34 +3755,53 @@ def main():
     cfg = read_config(cfg_errors)
     for msg in cfg_errors:
         print(f"设置有问题  {msg}", flush=True)
-    backup = Backup(progress, backup_dir_for(data, args.backup, cfg, Path.home()), mirror_dir_for(data, args.mirror, cfg))
+    backup_dest = backup_dir_for(data, args.backup, cfg, Path.home())
     private, private_note = private_dir_for(data, args.private, cfg)
-    with LOCK:
-        backup.ensure()
-    sync = Sync(progress, backup, test_mode=bool(data))
-    httpd.RequestHandlerClass = make_handler(progress, bool(data), backup, private, private_note, sync)
+    # 档案（CYR-95）：旧的那份进度就是进度文件夹本身，不搬不改；只有一份时直接打开，和以前一样
+    profiles = Profiles(progress, bool(data), backup_dest, mirror_dir_for(data, args.mirror, cfg)).load()
+    cur = profiles.cur
+    if cur and cur.slot.backup:
+        with LOCK:
+            cur.slot.backup.ensure()
+    patterns, patterns_note = pattern_dict_for(data, args.sentence_dict)
+    httpd.RequestHandlerClass = make_handler(progress, bool(data), None, private, private_note, None, profiles=profiles, patterns=patterns)
     if httpd.server_address[1] != args.port:
         print(f"端口 {args.port} 已经被占用（可能是之前开的服务还没关），这次改用 {httpd.server_address[1]}。"
               f"旧的那个窗口要是还开着，先关掉它，再重新打开。", flush=True)
     url = f"http://127.0.0.1:{httpd.server_address[1]}/"
     print(f"训练台地址  {url}", flush=True)
     print(f"进度记录在  {progress}", flush=True)
-    st = backup.view()
-    if st["error"]:
-        print(f"备份有问题  {st['error']}", flush=True)
-    elif st["dir"]:
-        print(f"进度备份在  {st['dir']}" + (f"（最近一份 {st['last']}）" if st["last"] else "（还没有记录可备份）"), flush=True)
-    if st["mirrorBusy"]:
-        print(f"网盘备份    正在后台复制到 {st['mirror']}，不用等它", flush=True)
-    elif st["mirrorError"]:
-        print(f"网盘备份    {st['mirrorError']}", flush=True)
-    elif st["mirror"] and st["mirrorLast"]:
-        print(f"网盘备份在  {st['mirror']}（最近一份 {st['mirrorLast']}）", flush=True)
+    if profiles.recovery:
+        print(f"档案有问题  {profiles.recovery['problem']}。没有打开任何档案，不同步、不写入，原来的文件都没动。"
+              "先把整个进度文件夹备份一份，再找人看一下", flush=True)
+    elif cur is None:
+        print(f"档案        本机有 {len(profiles.index['profiles'])} 份档案，在页面上选一份再开始", flush=True)
+    elif len(profiles.index["profiles"]) > 1 or not cur.slot.dir == progress:
+        print(f"档案        打开的是「{profiles.index['profiles'][cur.pid]['name']}」（{cur.slot.dir}）", flush=True)
+    if profiles.note:
+        print(f"档案        {profiles.note}", flush=True)
+    if cur:
+        backup, sync = cur.slot.backup, cur.slot.sync
+        st = backup.view()
+        if st["error"]:
+            print(f"备份有问题  {st['error']}", flush=True)
+        elif st["dir"]:
+            print(f"进度备份在  {st['dir']}" + (f"（最近一份 {st['last']}）" if st["last"] else "（还没有记录可备份）"), flush=True)
+        if st["mirrorBusy"]:
+            print(f"网盘备份    正在后台复制到 {st['mirror']}，不用等它", flush=True)
+        elif st["mirrorError"]:
+            print(f"网盘备份    {st['mirrorError']}", flush=True)
+        elif st["mirror"] and st["mirrorLast"]:
+            print(f"网盘备份在  {st['mirror']}（最近一份 {st['mirrorLast']}）", flush=True)
+    if patterns:
+        print(f"句型辞典    已接上（{len(patterns.points())} 个知识点有核对过的书页）" + (f"；{patterns_note}" if patterns_note else ""), flush=True)
+    elif patterns_note:
+        print(f"句型辞典    没接上：{patterns_note}。不影响别的功能", flush=True)
     if private_note:
         print(f"私人录音    {private_note}", flush=True)
     elif private:
         print(f"私人录音在  {private}（{len(read_private(private)[1])} 道题有录音）", flush=True)
-    if sync.path.exists():
+    if cur and cur.slot.sync.path.exists():
         sst = sync.status()
         if sst.get("kind") in ("config", "test"):
             print(f"同步不进行  {sst['error']}", flush=True)

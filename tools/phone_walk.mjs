@@ -1,11 +1,16 @@
 // 手机版读进度、存进度的走查。假的数据库照 claude.ai 文档里写的样子做：交回来的东西是冻结的；再次打开可能先给上次留下的副本，
 // 确认过的那一份随后才到。假的语音一句不念，只数次数。不碰真的进度，不联网。
 //
-// 用法（三步）：
-//   1. node tools/build_phone.mjs --out <文件夹>/out-new --log <记录的副本>
+// 用法（三步，文件夹一律写完整的绝对路径）：
+//   1. node tools/build_phone.mjs --out <文件夹>/out-new
+//      种子记录默认是空的（CYR-93：发布的页面不带任何人的记录；--log 已经不收）。题目照空记录的当天课表挑。
+//      想带一份合成的记录走：加 --test-seed <合成的 jsonl>（只在本机走查，做出来的没有发布清单）。不要拿真的记录，真的进度文件夹里的它也不读。
 //      想对照改动之前的版本：在上一版的工作树里同样做一份到 <文件夹>/out-old（没有这一份就只走新版）
-//   2. 在 <文件夹> 里放一个空白页 blank.html，起一个只听本机的静态服务：python -m http.server 8799 --bind 127.0.0.1 --directory <文件夹>
-//   3. node <dongxiao-fankui 的 cdp.mjs> tools/phone_walk.mjs <截图文件夹> http://127.0.0.1:8799
+//   2. 在 <文件夹> 里放一个空白页 blank.html，起一个只听本机的静态服务：python -m http.server <端口> --bind 127.0.0.1 --directory <文件夹>
+//      端口别用 8765（他真的服务）和 8791（tests/server_test.py 用的）
+//   3. node <dongxiao-fankui 的 cdp.mjs> tools/phone_walk.mjs <截图文件夹> http://127.0.0.1:<端口>
+// 页面一律带 ?fakevoice 打开；假的语音一句不念，fetch、XHR、WebSocket、EventSource、sendBeacon 往本机以外的地址一律拦下并记在「外网」里，
+// 页面自己要的资源（图、字体、录音）也查一遍来源。有一条就算没过。
 // 结果里「全过」是 true 才算过。有两种情况要真的等满 10 秒，整趟约一分半。
 //
 // 2026-11-14 写这份的起因：上一份走查用的假数据库交回的是普通对象、只读一次也不给副本，五种情况全过，
@@ -13,6 +18,20 @@
 import { createRequire } from 'node:module';
 
 const FAKE = `(() => {
+  // 走查不许连外网：往别处的请求拦下来、记下来；页面自己要的资源（图、字体、录音）也查来源
+  const ext = [], errs = [];
+  window.__external = ext; window.__errors = errs;
+  const local = u => { try { const x = new URL(String(u), location.href); return x.origin === location.origin || x.protocol === 'data:' || x.protocol === 'blob:' || x.protocol === 'about:'; } catch (e) { return true; } };
+  const of = window.fetch.bind(window);
+  window.fetch = (input, init) => { const u = typeof input === 'string' ? input : (input && input.url) || String(input); if (!local(u)) { ext.push(String(u)); return Promise.reject(new TypeError('走查不许连外网')); } return of(input, init); };
+  const xo = XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.open = function (m, u, ...r) { if (!local(u)) { ext.push(String(u)); throw new Error('走查不许连外网'); } return xo.call(this, m, u, ...r); };
+  for (const k of ['WebSocket', 'EventSource']) { const C = window[k]; if (C) window[k] = function (u, ...r) { if (!local(u)) { ext.push(String(u)); throw new Error('走查不许连外网'); } return new C(u, ...r); }; }
+  if (navigator.sendBeacon) { const sb = navigator.sendBeacon.bind(navigator); navigator.sendBeacon = (u, d) => { if (!local(u)) { ext.push(String(u)); return false; } return sb(u, d); }; }
+  try { new PerformanceObserver(l => { for (const e of l.getEntries()) if (!local(e.name)) ext.push(e.name); }).observe({type: 'resource', buffered: true}); } catch (e) {}
+  // 没接住的错误只记下来印在结果里（数据库报错那几种情况本来就会有），不算没过
+  addEventListener('error', e => errs.push(String(e.message || (e.target && (e.target.src || e.target.href)) || 'error')), true);
+  addEventListener('unhandledrejection', e => errs.push('rejection: ' + String(e.reason && (e.reason.message || e.reason.code) || e.reason)));
   const said = [];
   const synth = { speak(u) { said.push(u && u.text); }, cancel() {}, pause() {}, resume() {}, getVoices() { return []; }, speaking: false, pending: false, paused: false, addEventListener() {}, removeEventListener() {} };
   try { Object.defineProperty(window, 'speechSynthesis', { get: () => synth, configurable: true }); } catch (e) {}
@@ -83,18 +102,22 @@ export default async (p) => {
   const open = async (build, mode, { cloud = {}, ever = false, keep = false, wait = 1500 } = {}) => {
     await p.goto(p.url + '/blank.html', 390, 844, true);
     await p.eval(`(() => { ${keep ? '' : `localStorage.clear(); localStorage.setItem('__fake.cloud', ${JSON.stringify(JSON.stringify(cloud))}); ${ever ? `localStorage.setItem('phone.everStored.v1', 'true');` : ''}`} localStorage.setItem('__fake.mode', ${JSON.stringify(mode)}); })()`);
-    await p.goto(p.url + '/' + build + '/local.html', 390, 844, true);
+    await p.goto(p.url + '/' + build + '/local.html?fakevoice', 390, 844, true);
     await p.sleep(wait);
   };
   const look = () => p.eval(`(() => { const t = document.getElementById('tCard'), txt = t ? t.innerText.split(/[ \\n\\t]+/).join(' ').trim() : '';
-    const m = txt.match(/([0-9]+) 题做完/);
-    return { 卡片: txt.slice(0, 120), 停住: txt.indexOf('读不到网上的进度') === 0, 做完: m ? +m[1] : null, 原因: window.__phone.last, 存哪: window.__phone.mode, 页面报错: document.body.dataset.err || '',
+    // 今天做完几题，照主界面课表卡片现在的三种样子读（app.js renderHome）：做到一半写「做完 已做/总数」，做完了写「N 题做完」，
+    // 还没开始（fresh）不写做完，算 0。卡片是别的样子（停住、还在读、空的）就是 null，算没过
+    const m = txt.match(/做完 ([0-9]+)\\/[0-9]+/) || txt.match(/([0-9]+) 题做完/);
+    const fresh = !m && txt.indexOf('今天的课表 ') === 0 && /[0-9]+ 新题 [0-9]+ 复习/.test(txt) && !/做完|做到一半/.test(txt);
+    return { 卡片: txt.slice(0, 120), 停住: txt.indexOf('读不到网上的进度') === 0, 做完: m ? +m[1] : fresh ? 0 : null, 原因: window.__phone.last, 存哪: window.__phone.mode, 页面报错: document.body.dataset.err || '',
       读: window.__fake.get, 听: window.__fake.sub, 退订: window.__fake.unsub, 写了: window.__fake.set.slice(), 念了: window.__said.length,
-      溢出: document.documentElement.scrollWidth > innerWidth, 发件箱: JSON.parse(localStorage.getItem('phone.outbox.v1') || '[]').length }; })()`);
+      溢出: document.documentElement.scrollWidth > innerWidth, 发件箱: JSON.parse(localStorage.getItem('phone.outbox.v1') || '[]').length,
+      外网: window.__external.slice(), 没接住的错误: window.__errors.slice(0, 5) }; })()`);
   // want：{开: 今天做完几题} 或 {停: 原因里要有的字}
   const run = async (name, build, mode, opt, want) => {
     await open(build, mode, opt); const r = await look();
-    const tidy = r.念了 === 0 && !r.溢出 && !r.页面报错 && r.听 === r.退订;
+    const tidy = r.念了 === 0 && !r.溢出 && !r.页面报错 && r.听 === r.退订 && r.外网.length === 0;
     const 过 = tidy && ('停' in want ? r.停住 && r.写了.length === 0 && (r.原因.includes(want.停) || (want.旧 && r.卡片.includes('可能是网络不好'))) : !r.停住 && r.做完 === want.开);
     out.push({ 情况: name, 过, ...r }); return r;
   };
@@ -130,16 +153,16 @@ export default async (p) => {
   await open('out-new', 'fresh', { cloud: REAL, ever: true });
   const s1 = await post(); await p.sleep(200);
   const a1 = await look(), cloud1 = JSON.parse(await p.eval(`localStorage.getItem('__fake.cloud')`)), k0 = Object.keys(REAL)[0];
-  out.push({ 情况: '存一条', 过: s1 === 200 && a1.写了.length === 1 && a1.写了[0] !== k0 && JSON.stringify(cloud1[k0]) === JSON.stringify(REAL[k0]) && Object.keys(cloud1).length === 2 && a1.发件箱 === 0, 回应: s1, 写了: a1.写了 });
+  out.push({ 情况: '存一条', 过: s1 === 200 && a1.外网.length === 0 && a1.写了.length === 1 && a1.写了[0] !== k0 && JSON.stringify(cloud1[k0]) === JSON.stringify(REAL[k0]) && Object.keys(cloud1).length === 2 && a1.发件箱 === 0, 回应: s1, 写了: a1.写了 });
   await run('存完再打开（先给副本）', 'out-new', 'cacheFirst', { keep: true }, { 开: base + 2 });
 
   // 写不进：留在手机里，页面不报错；数据库好了以后补存
   await open('out-new', 'noWrite', { cloud: REAL, ever: true });
   const s2 = await post(); await p.sleep(300);
   const a2 = await look();
-  out.push({ 情况: '写不进时存一条', 过: s2 === 200 && a2.写了.length === 0 && a2.发件箱 === 1, 回应: s2, 发件箱: a2.发件箱 });
+  out.push({ 情况: '写不进时存一条', 过: s2 === 200 && a2.外网.length === 0 && a2.写了.length === 0 && a2.发件箱 === 1, 回应: s2, 发件箱: a2.发件箱 });
   const r3 = await run('数据库好了再打开', 'out-new', 'fresh', { keep: true }, { 开: base + 2 });
   out.push({ 情况: '补存', 过: r3.写了.length === 1 && r3.发件箱 === 0, 写了: r3.写了 });
 
-  return { 全过: out.every(r => r.过), 没过的: out.filter(r => !r.过), 各项: out.map(r => `${r.过 ? '过' : '没过'} ${r.情况}${r.原因 ? '（' + r.原因 + '）' : ''}`) };
+  return { 全过: out.every(r => r.过), 没过的: out.filter(r => !r.过), 各项: out.map(r => `${r.过 ? '过' : '没过'} ${r.情况}${r.做完 != null ? `（做完 ${r.做完}）` : ''}${r.原因 ? '（' + r.原因 + '）' : ''}`) };
 };

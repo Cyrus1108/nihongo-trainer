@@ -32,7 +32,10 @@ try {
   <header class="hdr">
     <button class="btn back" id="back" type="button" hidden><span class="cta-t" id="backTxt">返回</span></button>
 
-    <div class="hd" data-v="home"><div class="head"><h1>日语训练台</h1><span class="read" id="today"></span></div></div>
+    <div class="hd" data-v="home">
+      <div class="head"><h1>日语训练台</h1><span class="read" id="today"></span></div>
+      <button class="prof-btn" id="profBtn" type="button" hidden aria-haspopup="dialog"><span class="prof-k">档案</span><span class="prof-v" id="profNow"></span><span class="prof-tag" id="profTag"></span></button>
+    </div>
     <div class="hd hd-r" data-v="home">
       <div class="stat in"><span class="k" id="kExam">距离考试</span><span class="v" id="hExam">0</span></div>
       <div class="stat in"><span class="k">连续天数</span><span class="vrow"><span class="v"><b class="n" id="hStreak">0</b></span><span class="delta" id="dStreak" hidden></span></span></div>
@@ -47,6 +50,7 @@ try {
     <div class="hd" data-v="tables" hidden><p class="stepno"><b class="s-name" id="tablesTitle">对照表</b></p></div>
     <div class="hd" data-v="learn" hidden><p class="stepno"><b class="s-name" id="lName">知识点</b><span class="read" id="lHdr"></span></p></div>
     <div class="hd" data-v="progress" hidden><p class="stepno"><b class="s-name">我的进步</b></p></div>
+    <div class="hd" data-v="profiles" hidden><div class="head"><h1>日语训练台</h1><span class="read" id="profHdrNote"></span></div></div>
 
     <div class="hd hd-r" data-v="play" hidden>
       <div class="tools">
@@ -55,6 +59,12 @@ try {
         <button class="btn ico" id="tVoice" type="button" aria-pressed="true" aria-label="语音 开" title="语音 开"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="f" d="M5.5 5h13A1.5 1.5 0 0 1 20 6.5v8a1.5 1.5 0 0 1-1.5 1.5H12l-4.2 3.6V16H5.5A1.5 1.5 0 0 1 4 14.5v-8A1.5 1.5 0 0 1 5.5 5z"/><path class="in" d="M8 9.3h8M8 12.3h5"/><path class="x" d="M3.5 3.5l17 17"/></svg></button>
       </div>
     </div>
+
+    <button class="pomo-open" id="pomoOpen" type="button" data-phase="idle" hidden>
+      <span class="pomo-ring" aria-hidden="true"></span>
+      <span class="pomo-open-lbl" id="pomoLabel">番茄钟</span>
+      <span class="pomo-open-clk" id="pomoClock" hidden></span>
+    </button>
   </header>
 
   <main class="body">
@@ -93,10 +103,68 @@ try {
         <form class="sync-form" id="syncForm" hidden>
           <input class="sync-in" id="syncEmail" type="email" autocomplete="username" placeholder="邮箱" aria-label="邮箱" spellcheck="false">
           <input class="sync-in" id="syncPass" type="password" autocomplete="current-password" placeholder="密码" aria-label="密码">
-          <button class="btn" id="syncGo" type="submit">登录</button>
-          <button class="btn" id="syncNow" type="button" hidden>现在同步</button>
+          <div class="sync-choice" id="syncChoice" hidden>
+            <p class="sync-choice-t" id="syncChoiceTitle">这份访客档案已有学习记录，登录前请先选择：</p>
+            <div class="sync-choice-opts" role="radiogroup" aria-labelledby="syncChoiceTitle">
+              <label class="sync-opt">
+                <input type="radio" name="syncGuestChoice" id="syncChoiceNew" value="new" checked>
+                <span class="sync-opt-txt">
+                  <strong>保留访客并新建空档案登录</strong>
+                  <span class="k">默认选项。原访客记录留在原处，不并入这个账号。</span>
+                </span>
+              </label>
+              <div class="sync-new-row" id="syncNewRow">
+                <label class="k" for="syncNewName">新档案名</label>
+                <input class="sync-in sync-new-in" id="syncNewName" type="text" maxlength="40" value="新档案" placeholder="新档案名" autocomplete="off">
+              </div>
+              <label class="sync-opt">
+                <input type="radio" name="syncGuestChoice" id="syncChoiceAdopt" value="adopt">
+                <span class="sync-opt-txt">
+                  <strong>将当前访客记录并入这个账号</strong>
+                  <span class="k">本机已有作答和标记都会推到这个账号，推上去后撤不回。</span>
+                </span>
+              </label>
+            </div>
+            <div class="sync-choice-bar">
+              <button class="btn quiet" id="syncKeepGuest" type="button">继续当访客</button>
+            </div>
+          </div>
+          <div class="sync-btns">
+            <button class="btn" id="syncGo" type="submit">登录</button>
+            <button class="btn" id="syncNow" type="button" hidden>现在同步</button>
+            <button class="btn sync-logout" id="syncLogout" type="button" hidden>退出同步</button>
+          </div>
           <p class="sync-msg" id="syncMsg" role="status" hidden></p>
+          <div class="sync-alt" id="syncAlt" hidden></div>
+          <p class="sync-note k" id="syncNote" hidden></p>
         </form>
+      </div>
+    </section>
+
+    <section class="view" id="vProfiles" hidden>
+      <div class="prof-page">
+        <div class="prof-head in">
+          <h2 class="prof-title" id="profTitle" tabindex="-1">选择学习者档案</h2>
+          <p class="prof-desc" id="profDesc"></p>
+        </div>
+        <p class="prof-notice" id="profNotice" role="alert" hidden></p>
+        <div class="prof-list" id="profList" hidden></div>
+        <form class="prof-new in" id="profNewForm" hidden autocomplete="off">
+          <details class="prof-create">
+            <summary>新建访客档案</summary>
+            <div class="prof-new-row">
+              <input class="prof-in" id="profNewName" type="text" maxlength="40" placeholder="档案名称（1～40 字）" aria-label="新档案名称">
+              <button class="btn prof-btn-primary" id="profNewGo" type="submit">新建</button>
+            </div>
+            <p class="k">新档案从零开始，建好后可在列表中打开。</p>
+          </details>
+          <p class="prof-msg" id="profNewMsg" role="status" hidden></p>
+        </form>
+        <div class="prof-actions" id="profActions" hidden>
+          <button class="btn prof-btn-primary" id="profRetryStash" type="button" hidden>重试暂存到原档案</button>
+          <button class="btn prof-btn-primary" id="profReload" type="button">重新打开页面</button>
+        </div>
+        <p class="k prof-foot" id="profFoot">档案分开保存进度，不提供锁定或保密。</p>
       </div>
     </section>
 
@@ -162,6 +230,7 @@ try {
           <div class="q-meta"><span class="tag" id="qTag" hidden></span><span class="q-src" id="qNo"></span></div>
           <p class="q-text" id="qText"></p>
           <p class="q-hint" id="qHint"></p>
+          <div id="relearn" hidden></div>
           <div class="listen" id="listen" hidden>
             <button class="btn go" id="play" type="button">播放</button>
             <button class="btn" id="slow" type="button">慢速</button>
@@ -181,13 +250,16 @@ try {
           <div class="weak" id="weak" hidden></div>
           <div class="endside" id="endSide" hidden>
             <div class="wlist" id="wList" hidden></div>
-            <section class="cards" id="cards" aria-label="今天练到的知识点"></section>
+            <details class="end-more" id="allPoints">
+              <summary>练过的知识点</summary>
+              <section class="cards" id="cards" aria-label="今天练到的知识点"></section>
+            </details>
           </div>
-          <section class="endprog" id="endProg" aria-labelledby="endProgT" hidden>
-            <h2 id="endProgT">本周进步</h2>
+          <details class="endprog end-more" id="endProg" hidden>
+            <summary><h2 id="endProgT">本周进步</h2></summary>
             <ul class="cb-list" id="cbList"></ul>
             <div class="long-row" id="longRow"></div>
-          </section>
+          </details>
           <div class="q-foot">
             <div class="flagbox" id="flagBox" hidden>
               <button class="btn quiet" id="flag" type="button">这题有问题</button>
@@ -247,6 +319,183 @@ try {
     <span class="seal" id="seal" lang="ja"></span>
   </div>
 </div>
+
+<dialog class="pomo-dlg" id="pomoDialog" aria-labelledby="pomoTitle" data-phase="idle">
+  <div class="pomo-shell">
+    <div class="pomo-hd">
+      <div class="pomo-hd-main">
+        <h2 class="pomo-title" id="pomoTitle">番茄钟</h2>
+        <p class="pomo-round" id="pomoRound">每 4 轮后长休</p>
+      </div>
+      <button class="btn pomo-close" id="pomoClose" type="button" aria-label="关闭">×</button>
+    </div>
+
+    <div class="pomo-scene" aria-hidden="true">
+      <svg class="pomo-art art-default" viewBox="0 0 360 112" preserveAspectRatio="xMidYMid slice" focusable="false">
+        <rect class="sc-sky" width="360" height="112"/>
+        <circle class="sc-orb sc-orb-a" cx="282" cy="34" r="30"/>
+        <circle class="sc-orb sc-orb-b" cx="76" cy="86" r="24"/>
+        <path class="sc-grid" d="M0 78H360M0 94H360M60 78L36 112M120 78L106 112M180 78V112M240 78L254 112M300 78L324 112"/>
+        <path class="sc-hill" d="M0 80L64 56L132 76L212 46L290 74L360 58V112H0Z"/>
+        <path class="sc-ridge" d="M0 80L64 56L132 76L212 46L290 74L360 58"/>
+        <g class="sc-float">
+          <rect class="sc-spark" x="150" y="28" width="6" height="6" transform="rotate(45 153 31)"/>
+          <circle class="sc-spark2" cx="222" cy="24" r="3"/>
+          <circle class="sc-spark3" cx="98" cy="36" r="2.5"/>
+        </g>
+      </svg>
+
+      <svg class="pomo-art art-kaifu" viewBox="0 0 360 112" preserveAspectRatio="xMidYMid slice" focusable="false">
+        <rect class="sc-sky" width="360" height="112"/>
+        <rect class="sc-obi" x="0" y="0" width="7" height="112"/>
+        <circle class="sc-sun" cx="294" cy="32" r="20"/>
+        <path class="sc-breeze" d="M36 28C62 22 86 34 114 28M52 44C76 39 98 48 122 43"/>
+        <g class="sc-vinyl">
+          <circle class="sc-disc" cx="180" cy="64" r="40"/>
+          <circle class="sc-groove" cx="180" cy="64" r="32"/>
+          <circle class="sc-groove" cx="180" cy="64" r="24"/>
+          <circle class="sc-label" cx="180" cy="64" r="14"/>
+          <circle class="sc-hole" cx="180" cy="64" r="4"/>
+          <path class="sc-glint" d="M154 44A34 34 0 0 1 174 31"/>
+        </g>
+        <path class="sc-wave sc-wave-back" d="M0 84Q45 76 90 84T180 84T270 84T360 84V112H0Z"/>
+        <path class="sc-wave sc-wave-front" d="M0 94Q45 87 90 94T180 94T270 94T360 94V112H0Z"/>
+      </svg>
+
+      <svg class="pomo-art art-densha" viewBox="0 0 360 112" preserveAspectRatio="xMidYMid slice" focusable="false">
+        <rect class="sc-sky" width="360" height="112"/>
+        <path class="sc-cloud" d="M52 28h28a7 7 0 0 0 0-14 10 10 0 0 0-19-2A8 8 0 0 0 52 28Z"/>
+        <path class="sc-cloud" d="M254 24h24a6 6 0 0 0 0-12 8 8 0 0 0-15-2A6 6 0 0 0 254 24Z"/>
+        <path class="sc-hill-far" d="M0 78Q68 44 148 68T306 58L360 72V112H0Z"/>
+        <path class="sc-hill" d="M0 86Q90 66 190 82T360 78V112H0Z"/>
+        <path class="sc-wire" d="M0 36Q108 44 216 36T360 40"/>
+        <path class="sc-pole" d="M62 26V92M52 34H72M276 28V92M266 36H286"/>
+        <g class="sc-train">
+          <rect class="sc-car" x="116" y="56" width="128" height="32" rx="4"/>
+          <rect class="sc-stripe" x="116" y="75" width="128" height="5"/>
+          <rect class="sc-win" x="128" y="62" width="18" height="10" rx="1.5"/>
+          <rect class="sc-win" x="152" y="62" width="22" height="10" rx="1.5"/>
+          <rect class="sc-win" x="180" y="62" width="22" height="10" rx="1.5"/>
+          <rect class="sc-win" x="208" y="62" width="24" height="10" rx="1.5"/>
+          <path class="sc-panto" d="M170 56L176 46L184 56M168 46H186"/>
+          <circle class="sc-wheel" cx="140" cy="90" r="4"/>
+          <circle class="sc-wheel" cx="220" cy="90" r="4"/>
+        </g>
+        <path class="sc-rail" d="M0 94H360"/>
+        <path class="sc-ties" d="M0 98H360"/>
+      </svg>
+
+      <svg class="pomo-art art-shiki" viewBox="0 0 360 112" preserveAspectRatio="xMidYMid slice" focusable="false">
+        <rect class="sc-wall" width="360" height="112"/>
+        <rect class="sc-win-bg" x="38" y="10" width="284" height="82"/>
+        <path class="sc-mtn" d="M38 78L108 46L164 68L236 38L322 72V92H38Z"/>
+        <path class="sc-snow-cap" d="M108 46L122 54L112 56L104 52L96 55ZM236 38L254 48L242 50L234 45L222 49Z"/>
+        <path class="sc-pine" d="M84 82L92 60L100 82ZM264 82L274 56L284 82Z"/>
+        <g class="sc-snow">
+          <circle cx="76" cy="28" r="2"/>
+          <circle cx="136" cy="24" r="1.8"/>
+          <circle cx="196" cy="30" r="2.2"/>
+          <circle cx="256" cy="22" r="1.8"/>
+          <circle cx="298" cy="36" r="2"/>
+          <circle cx="164" cy="48" r="1.6"/>
+          <circle cx="218" cy="54" r="1.8"/>
+        </g>
+        <path class="sc-frame" d="M38 10H322V92H38ZM132 10V92M228 10V92M38 56H322"/>
+        <rect class="sc-sill" x="24" y="92" width="312" height="10"/>
+        <g class="sc-cup">
+          <path class="sc-cup-body" d="M270 76H290V88A6 6 0 0 1 284 92H276A6 6 0 0 1 270 88Z"/>
+          <path class="sc-steam" d="M276 72C274 68 278 65 276 61M284 72C282 68 286 65 284 61"/>
+        </g>
+      </svg>
+
+      <svg class="pomo-art art-toshi" viewBox="0 0 360 112" preserveAspectRatio="xMidYMid slice" focusable="false">
+        <rect class="sc-sky" width="360" height="112"/>
+        <circle class="sc-sun" cx="272" cy="34" r="18"/>
+        <path class="sc-city" d="M0 70H26V56H44V70H68V48H86V62H106V70H252V58H268V46H284V70H314V54H336V70H360V76H0Z"/>
+        <path class="sc-bridge" d="M78 74Q180 48 282 74M78 74H282M124 64V74M180 61V74M236 64V74"/>
+        <rect class="sc-river" x="0" y="74" width="360" height="38"/>
+        <g class="sc-ripples">
+          <path d="M46 84H112M216 84H304M96 94H188M246 96H316M36 102H124"/>
+        </g>
+        <path class="sc-bird" d="M132 30Q138 24 144 30Q150 24 156 30M168 38Q172 34 176 38Q180 34 184 38"/>
+      </svg>
+    </div>
+
+    <div class="pomo-hero">
+      <div class="pomo-dial" id="pomoTime" hidden>25:00</div>
+      <p class="pomo-hint" id="pomoHint">自由学习照常，点开始即可按轮专注。</p>
+    </div>
+
+    <p class="pomo-storage" id="pomoStorage" role="status" hidden></p>
+
+    <div class="pomo-actions">
+      <button class="btn pomo-btn-primary" id="pomoStart" type="button">开始专注</button>
+      <button class="btn" id="pomoPause" type="button" hidden>暂停</button>
+      <button class="btn" id="pomoSkip" type="button" hidden>跳过休息</button>
+      <button class="btn pomo-btn-stop" id="pomoStop" type="button" hidden>结束</button>
+    </div>
+
+    <details class="pomo-options" id="pomoOptions">
+      <summary>计时设置</summary>
+      <div class="pomo-settings" id="pomoSettings">
+        <div class="pomo-fields">
+          <label class="pomo-field" for="pomoWork">
+            <span class="k">专注</span>
+            <span class="pomo-in-wrap"><input class="pomo-in" id="pomoWork" type="number" required min="1" max="120" step="1" value="25" inputmode="numeric"><span class="k">分钟</span></span>
+          </label>
+          <label class="pomo-field" for="pomoShort">
+            <span class="k">短休</span>
+            <span class="pomo-in-wrap"><input class="pomo-in" id="pomoShort" type="number" required min="1" max="120" step="1" value="5" inputmode="numeric"><span class="k">分钟</span></span>
+          </label>
+          <label class="pomo-field" for="pomoLong">
+            <span class="k">长休</span>
+            <span class="pomo-in-wrap"><input class="pomo-in" id="pomoLong" type="number" required min="1" max="120" step="1" value="15" inputmode="numeric"><span class="k">分钟</span></span>
+          </label>
+        </div>
+        <p class="pomo-rule k">每 4 轮专注后长休一次。</p>
+      </div>
+
+      <label class="pomo-imm" for="pomoImmersive">
+        <input class="pomo-chk" id="pomoImmersive" type="checkbox">
+        <span>专注做题时隐藏装饰</span>
+      </label>
+    </details>
+
+    <details class="pomo-stats" id="pomoStats">
+      <summary>今日专注<span class="pomo-totals"><b id="pomoCount">0</b> 轮 · <b id="pomoDuration">0 分钟</b></span></summary>
+      <p>按作答间隔估算 <b id="pomoEstimate">0 分钟</b></p>
+      <p class="k">上方只计本机番茄钟，两种时长不相加。</p>
+    </details>
+  </div>
+</dialog>
+
+<dialog class="prof-dlg" id="profDialog" aria-labelledby="profDlgTitle">
+  <div class="prof-dlg-shell">
+    <div class="prof-dlg-hd">
+      <div class="prof-dlg-main">
+        <h2 class="prof-dlg-title" id="profDlgTitle">学习者档案</h2>
+      </div>
+      <button class="btn prof-dlg-close" id="profDlgClose" type="button" aria-label="关闭">×</button>
+    </div>
+    <p class="prof-notice" id="profDlgNotice" role="status" hidden></p>
+    <div class="prof-dlg-list" id="profDlgList"></div>
+    <form class="prof-dlg-new" id="profDlgNewForm" autocomplete="off">
+      <details class="prof-create">
+        <summary>新建访客档案</summary>
+        <div class="prof-new-row">
+          <input class="prof-in" id="profDlgNewName" type="text" maxlength="40" placeholder="档案名称（1～40 字）" aria-label="新档案名称">
+          <button class="btn prof-btn-primary" id="profDlgNewGo" type="submit">新建</button>
+        </div>
+        <p class="k">新档案从零开始，建好后可在列表中打开。</p>
+      </details>
+    </form>
+    <p class="prof-msg" id="profDlgMsg" role="status" hidden></p>
+    <div class="prof-dlg-foot">
+      <button class="btn" id="profDlgCloseProfile" type="button">关闭当前档案</button>
+    </div>
+    <p class="k prof-dlg-note">档案分开保存进度，不提供锁定或保密。</p>
+  </div>
+</dialog>
 
 <script src="core.js"></script>
 <script src="app.js"></script>

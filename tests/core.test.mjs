@@ -2616,7 +2616,6 @@ test('newFirst 开着：逐题作答（含答错重来）、再来一组、选�
 /* ==================== 摸底并进每天的课表（engine.placePerDay，2026-11-28） ==================== */
 const PPD_SRC = srcAt('24e3d1034ba4ea7ebe8748996879c738526e6cb8');   // 改之前合并好 main 的 core.js（还没有 placePerDay）
 const ppdCfg = (base, k, more) => Object.assign({}, base, {engine: Object.assign({placement: true}, base.engine || {}, {placePerDay: k}, more || {})});
-const COPY_LOG = 'C:\\Users\\qjuna\\Documents\\模型摸底-2026-11-28\\量三样\\reviews-去掉答案.jsonl';
 
 test('placePerDayOf 规整：只有摸底开着而且是 1 以上的整数才算开，其余一律当没开返回 0', () => {
   assert.equal(typeof Core.placePerDayOf, 'function');
@@ -2672,28 +2671,33 @@ test('placePerDay 关着（不写、无效值、或 placement 关着）时，bui
   console.log(`placePerDay 没开：和 24e3d10 比了 ${n} 份记录、${total} 项`);
 });
 
-test('placePerDay 重放不改：打开开关前后，合成记录与他的真实记录副本上每道题的到期日、每个词认不认得完全不变；缓存跟着开关变', () => {
+test('placePerDay 重放不改：打开开关前后，合成记录与公开题库生成的确定性记录上每道题的到期日、每个词认不认得完全不变；缓存跟着开关变', () => {
   const cf = SYN_CFGS[2], on = ppdCfg(cf, 15), today = Core.addDays(D1, 8);
   const log = genLog({items: SYN, cfg: cf, seed: 7201, days: 8, start: D1, places: 4, drills: 0.1});
   assert.deepEqual(sorted(Core.replay(log, undefined, on.engine, SYN)), sorted(Core.replay(log, undefined, cf.engine, SYN)));
   assert.deepEqual(Core.placementStats(SYN, log, on.engine), Core.placementStats(SYN, log, cf.engine));
   assert.deepEqual(Core.forecast(SYN, log, today, 14, on.engine), Core.forecast(SYN, log, today, 14, cf.engine));
 
-  // 在他的脱敏记录副本上核对：开关打开前后，每道题到期日、每个词认得与否一字不差
-  if (fs.existsSync(COPY_LOG)) {
-    const raw = fs.readFileSync(COPY_LOG, 'utf8').split(/\r?\n/).filter(l => l.trim()).map(l => JSON.parse(l));
-    const itemsR = realItems(), cfgOff = realCfg();
-    delete cfgOff.engine.placePerDay;
-    const cfgOn15 = Object.assign({}, cfgOff, {engine: Object.assign({}, cfgOff.engine, {placePerDay: 15})});
-    const tidy = Core.tidyLog(raw, {today: '2026-11-29'});
-    const stOff = Core.replay(tidy.log, undefined, cfgOff.engine, itemsR);
-    const stOn = Core.replay(tidy.log, undefined, cfgOn15.engine, itemsR);
-    assert.deepEqual(sorted(stOn), sorted(stOff), '真实记录副本每道题状态与到期日不变');
-    assert.deepEqual([...stOn.place.words], [...stOff.place.words], '每个摸过的词记录不变');
-    assert.deepEqual([...stOn.place.hidden], [...stOff.place.hidden], 'covered 隐藏题不变');
-    for (const w of stOff.place.pc.probe.keys()) assert.equal(stOn.place.known(w), stOff.place.known(w), `词 ${w} 认得与否不变`);
-    assert.deepEqual(Core.placementStats(itemsR, tidy.log, cfgOn15.engine), Core.placementStats(itemsR, tidy.log, cfgOff.engine));
-  }
+  // 公开题库真实题号 + 固定种子合成记录：开关打开前后状态必须逐项相同。
+  const itemsR = realItems(), cfgOff = realCfg();
+  cfgOff.engine = Object.assign({}, cfgOff.engine || {}, {placement: true});
+  delete cfgOff.engine.placePerDay;
+  const cfgOn15 = ppdCfg(cfgOff, 15);
+  const raw = genLog({items: itemsR, cfg: cfgOff, seed: 902813, days: 12, start: D1, places: 4, drills: 0});
+  assert.ok(raw.length > 0, '固定种子必须生成公开题库记录');
+  assert.ok(raw.some(r => r.place), '记录必须实际包含摸底作答');
+  assert.ok(raw.every(r => itemsR.some(i => i.id === r.item)), '合成记录只引用公开题库题号');
+  const tidy = Core.tidyLog(raw, {today: Core.addDays(D1, 11)});
+  const stOff = Core.replay(tidy.log, undefined, cfgOff.engine, itemsR);
+  const stOn = Core.replay(tidy.log, undefined, cfgOn15.engine, itemsR);
+  assert.deepEqual(sorted(stOn), sorted(stOff), '公开题库合成记录每道题状态与到期日不变');
+  assert.ok(stOff.place.words.size > 0, '合成记录必须摸过至少一个公开题库词');
+  assert.ok(stOff.place.hidden.size > 0, '合成记录必须产生 covered 隐藏题');
+  assert.deepEqual([...stOn.place.words], [...stOff.place.words], '每个摸过的词记录不变');
+  assert.deepEqual([...stOn.place.hidden], [...stOff.place.hidden], 'covered 隐藏题不变');
+  assert.ok(stOff.place.pc.probe.size > 0, '合成记录必须覆盖可查询认得状态的词');
+  for (const w of stOff.place.pc.probe.keys()) assert.equal(stOn.place.known(w), stOff.place.known(w), `词 ${w} 认得与否不变`);
+  assert.deepEqual(Core.placementStats(itemsR, tidy.log, cfgOn15.engine), Core.placementStats(itemsR, tidy.log, cfgOff.engine));
 
   // memoKey / sameKey：同一份记录来回切 placePerDay，每次都和新建的空白核心一致
   const sparsePool = [...many('g', 'pG', 6), ...Array.from({length: 8}, (_, i) => word3(`词${i}`, 'pW')).flat()];

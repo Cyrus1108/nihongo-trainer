@@ -32,7 +32,16 @@ const vDone = $('vDone'), barDone = $('barDone'), vCombo = $('vCombo'), vStreak 
       sum3 = $('sum3'), sumMin = $('sumMin'), tCard = $('tCard'), entriesEl = $('entries'), eCustom = $('eCustom'), eMap = $('eMap'), mTables = $('mTables'),
       ePlace = $('ePlace'), eDrill = $('eDrill'), hStreak = $('hStreak'), dStreak = $('dStreak'), vPlan = $('vPlan'),
       syncBox = $('syncBox'), syncLine = $('syncLine'), syncForm = $('syncForm'), syncEmail = $('syncEmail'), syncPass = $('syncPass'),
-      syncGo = $('syncGo'), syncNow = $('syncNow'), syncMsg = $('syncMsg'),
+      syncGo = $('syncGo'), syncNow = $('syncNow'), syncLogout = $('syncLogout'), syncMsg = $('syncMsg'),
+      syncChoice = $('syncChoice'), syncChoiceTitle = $('syncChoiceTitle'), syncChoiceNew = $('syncChoiceNew'), syncChoiceAdopt = $('syncChoiceAdopt'),
+      syncNewRow = $('syncNewRow'), syncNewName = $('syncNewName'), syncKeepGuest = $('syncKeepGuest'), syncAlt = $('syncAlt'), syncNote = $('syncNote'),
+      profBtn = $('profBtn'), profNow = $('profNow'), profTag = $('profTag'), profHdrNote = $('profHdrNote'),
+      profTitle = $('profTitle'), profDesc = $('profDesc'), profNotice = $('profNotice'), profList = $('profList'),
+      profNewForm = $('profNewForm'), profNewName = $('profNewName'), profNewGo = $('profNewGo'), profNewMsg = $('profNewMsg'),
+      profActions = $('profActions'), profRetryStash = $('profRetryStash'), profReload = $('profReload'), profFoot = $('profFoot'),
+      profDialog = $('profDialog'), profDlgClose = $('profDlgClose'), profDlgNotice = $('profDlgNotice'),
+      profDlgList = $('profDlgList'), profDlgNewForm = $('profDlgNewForm'), profDlgNewName = $('profDlgNewName'),
+      profDlgNewGo = $('profDlgNewGo'), profDlgMsg = $('profDlgMsg'), profDlgCloseProfile = $('profDlgCloseProfile'),
       hWeak = $('hWeak'), hWeakList = $('hWeakList'), hTime = $('hTime'), hTimeList = $('hTimeList'),
       pStrip = $('pStrip'), wkChart = $('wkChart'), wordTotal = $('wordTotal'), wordFunnel = $('wordFunnel'), wordPlaced = $('wordPlaced'),
       gramTotal = $('gramTotal'), gramStack = $('gramStack'), gramCards = $('gramCards'),
@@ -521,6 +530,212 @@ function shake() {
   qBox.animate([0, -10, 9, -7, 5, -3, 0].map(x => ({transform: `translateX(${x}px)`})), {duration: 380, easing: 'ease-out'});
 }
 
+/* PROFILE-CORE BEGIN（纯逻辑：不碰页面、不读时钟、不碰全局存储。tests/profiles.test.mjs 按这一行和 END 那一行抠出来测） */
+const ProfileCore = (() => {
+  const LS_KEYS = ['customSel', 'focusSel', 'dayMin', 'verbTableOptions', 'kanaTableOptions', 'pomoSettings', 'pomoTimer', 'pomoDaily'];
+  const SS_KEYS = ['extra', 'drill'];
+  const NAME_MAX = 40;
+  const STASH_MAX = 2000;
+  const keyFor = (pid, key) => (pid ? `p.${pid}.${key}` : key);
+  const stashKey = pid => (pid ? `p.${pid}.stash` : '');
+  const migratedKey = pid => (pid ? `p.${pid}.migrated` : '');
+  function kindLabel(kind) {
+    if (kind === 'known') return '已绑定账号';
+    if (kind === 'none') return '访客';
+    if (kind === 'unknown') return '归属未确认';
+    if (kind === 'conflict') return '归属冲突';
+    return '本机档案';
+  }
+  function validateName(raw) {
+    if (typeof raw !== 'string') return {ok: false, name: '', error: '档案名字要 1 到 40 个字'};
+    if (raw !== raw.trim()) return {ok: false, name: '', error: '档案名字前后不能带空格'};
+    const chars = Array.from(raw);
+    if (!chars.length || chars.length > NAME_MAX) return {ok: false, name: '', error: `档案名字要 1 到 ${NAME_MAX} 个字`};
+    for (const c of chars) { const cp = c.codePointAt(0); if (cp < 32 || cp === 127) return {ok: false, name: '', error: '档案名字不能带控制字符'}; }
+    return {ok: true, name: raw, error: ''};
+  }
+  // 首次打开旧单人档案（legacy: true）时把不带前缀的旧设置复制进 p.<id>.*，不删原键（回滚旧版仍可读）
+  function migrateLegacy(pid, isLegacy, ls, ss) {
+    if (!pid || !isLegacy || !ls) return {copied: [], skipped: true};
+    const mk = migratedKey(pid);
+    if (ls.getItem(mk) === '1') return {copied: [], skipped: true};
+    const copied = [];
+    for (const k of LS_KEYS) {
+      const dst = keyFor(pid, k);
+      if (ls.getItem(dst) !== null) continue;
+      const old = ls.getItem(k);
+      if (old !== null) { ls.setItem(dst, old); copied.push(k); }
+    }
+    if (ss) {
+      for (const k of SS_KEYS) {
+        const dst = keyFor(pid, k);
+        if (ss.getItem(dst) !== null) continue;
+        const old = ss.getItem(k);
+        if (old !== null) { ss.setItem(dst, old); copied.push('session:' + k); }
+      }
+    }
+    ls.setItem(mk, '1');
+    return {copied, skipped: false};
+  }
+  const validRec = r => !!r && typeof r === 'object' && !Array.isArray(r) && typeof r.item === 'string' && r.item.length > 0 && typeof r.d === 'string' && typeof r.t === 'number' && Number.isFinite(r.t) && typeof r.ok === 'boolean';
+  const recKey = r => `${Math.trunc(r.t)}|${r.item}`;
+  function mergeStash(existing, incoming) {
+    const out = [], seen = new Set();
+    for (const list of [existing, incoming]) {
+      if (!Array.isArray(list)) continue;
+      for (const r of list) {
+        if (!validRec(r)) continue;
+        const k = recKey(r);
+        if (seen.has(k)) continue;
+        seen.add(k); out.push(r);
+      }
+    }
+    return out;
+  }
+  function dropStashed(stashed, doneKeys) {
+    if (!Array.isArray(stashed) || !stashed.length) return [];
+    const drop = doneKeys instanceof Set ? doneKeys : new Set(doneKeys || []);
+    return stashed.filter(r => validRec(r) && !drop.has(recKey(r)));
+  }
+  function inspectStash(pid, ls) {
+    const k = stashKey(pid);
+    if (!k) return {ok: false, reason: 'no_profile', items: [], invalid: 0, raw: null, empty: false};
+    if (!ls || typeof ls.getItem !== 'function') return {ok: false, reason: 'unavailable', items: [], invalid: 0, raw: null, empty: false};
+    let raw;
+    try { raw = ls.getItem(k); } catch (e) { return {ok: false, reason: 'read_error', items: [], invalid: 0, raw: null, empty: false}; }
+    if (raw === null) return {ok: true, reason: '', items: [], invalid: 0, raw: null, empty: true};
+    let parsed;
+    try { parsed = JSON.parse(raw); } catch (e) { return {ok: false, reason: 'corrupt', items: [], invalid: 0, raw, empty: false}; }
+    if (!Array.isArray(parsed)) return {ok: false, reason: 'corrupt', items: [], invalid: 0, raw, empty: false};
+    const items = [], seen = new Set();
+    let invalid = 0;
+    for (const r of parsed) {
+      if (!validRec(r)) { invalid++; continue; }
+      const rk = recKey(r);
+      if (seen.has(rk)) continue;
+      seen.add(rk); items.push(r);
+    }
+    if (invalid > 0) return {ok: false, reason: 'corrupt', items, invalid, raw, empty: false};
+    return {ok: true, reason: '', items, invalid: 0, raw, empty: items.length === 0};
+  }
+  function saveStash(pid, incoming, ls, max = STASH_MAX) {
+    const k = stashKey(pid);
+    if (!k) return {ok: false, reason: 'no_profile', saved: 0, total: 0, pending: 0};
+    const cleanIn = mergeStash([], incoming);
+    if (!cleanIn.length) return {ok: true, reason: '', saved: 0, total: 0, pending: 0};
+    if (!ls || typeof ls.getItem !== 'function' || typeof ls.setItem !== 'function') {
+      return {ok: false, reason: 'unavailable', saved: 0, total: 0, pending: cleanIn.length};
+    }
+    const cur = inspectStash(pid, ls);
+    if (!cur.ok) {
+      return {ok: false, reason: cur.reason, saved: 0, total: cur.items.length, pending: cleanIn.length, invalid: cur.invalid};
+    }
+    const curKeys = new Set(cur.items.map(recKey));
+    if (cleanIn.every(r => curKeys.has(recKey(r)))) {
+      return {ok: true, reason: '', saved: cleanIn.length, total: cur.items.length, pending: 0, already: true};
+    }
+    const merged = mergeStash(cur.items, cleanIn);
+    if (merged.length > max) {
+      return {ok: false, reason: 'limit', limit: max, saved: 0, total: merged.length, pending: cleanIn.length};
+    }
+    const payload = JSON.stringify(merged);
+    try { ls.setItem(k, payload); } catch (e) {
+      return {ok: false, reason: 'write_error', saved: 0, total: cur.items.length, pending: cleanIn.length};
+    }
+    try {
+      if (ls.getItem(k) !== payload) return {ok: false, reason: 'verify_error', saved: 0, total: cur.items.length, pending: cleanIn.length};
+    } catch (e) {
+      return {ok: false, reason: 'verify_error', saved: 0, total: cur.items.length, pending: cleanIn.length};
+    }
+    return {ok: true, reason: '', saved: cleanIn.length, total: merged.length, pending: 0};
+  }
+  function pruneStash(pid, doneKeys, ls) {
+    const k = stashKey(pid);
+    if (!k) return {ok: false, reason: 'no_profile', left: 0};
+    if (!ls || typeof ls.getItem !== 'function' || typeof ls.setItem !== 'function' || typeof ls.removeItem !== 'function') {
+      return {ok: false, reason: 'unavailable', left: 0};
+    }
+    const cur = inspectStash(pid, ls);
+    if (!cur.ok) return {ok: false, reason: cur.reason, left: cur.items.length};
+    if (cur.empty) return {ok: true, reason: '', left: 0};
+    const left = dropStashed(cur.items, doneKeys);
+    if (left.length === cur.items.length) return {ok: true, reason: '', left: left.length};
+    try {
+      if (!left.length) {
+        ls.removeItem(k);
+        if (ls.getItem(k) !== null) return {ok: false, reason: 'verify_error', left: cur.items.length};
+      } else {
+        const payload = JSON.stringify(left);
+        ls.setItem(k, payload);
+        if (ls.getItem(k) !== payload) return {ok: false, reason: 'verify_error', left: cur.items.length};
+      }
+      return {ok: true, reason: '', left: left.length};
+    } catch (e) {
+      return {ok: false, reason: 'write_error', left: cur.items.length};
+    }
+  }
+  function stashFailReason(reason, limit = STASH_MAX) {
+    if (reason === 'limit') return `暂存队列已超过 ${limit} 条上限，未自动截断旧记录`;
+    if (reason === 'corrupt') return '本机原有暂存内容异常，为免覆盖旧记录未自动改写';
+    if (reason === 'read_error') return '读取本机原有暂存失败，为免覆盖旧记录未自动改写';
+    if (reason === 'unavailable') return '浏览器本机存储不可用';
+    if (reason === 'write_error' || reason === 'verify_error') return '本机存储空间已满或写入失败';
+    return '无法写入本机暂存';
+  }
+  function unsavedBlockMessage(action, count, stashRes) {
+    const act = action || '切换';
+    if (stashRes && stashRes.ok) {
+      return `当前档案还有 ${count} 条作答没存上，已暂存本机，请先重试保存后再${act}。`;
+    }
+    const why = stashFailReason(stashRes && stashRes.reason, stashRes && stashRes.limit);
+    return `当前档案还有 ${count} 条作答没存上，且未能暂存到本机（${why}）。请保留本页，恢复服务或存储后重试保存，再${act}。`;
+  }
+  // 重新打开档案时，若番茄钟仍在走且最后写入早于 closedAt，则按 closedAt 那一刻暂停/结算（不把别人用电脑的时间算进专注）
+  function settleClosedPomo(timer, rawSavedAt, closedAt, settings, Pomo) {
+    if (!timer || !Pomo || !(typeof closedAt === 'number' && Number.isFinite(closedAt) && closedAt > 0)) return null;
+    if (timer.paused || (timer.phase !== 'work' && timer.phase !== 'short' && timer.phase !== 'long')) return null;
+    const savedAt = typeof rawSavedAt === 'number' && Number.isFinite(rawSavedAt) && rawSavedAt > 0 ? rawSavedAt : 0;
+    const inferred = timer.segAt || (timer.endAt && timer.dur ? timer.endAt - timer.dur : 0);
+    const lastWrite = savedAt || inferred;
+    if (!(lastWrite > 0 && lastWrite <= closedAt)) return null;
+    if (closedAt < timer.endAt) return Pomo.pause(timer, closedAt);
+    if (timer.phase === 'work') return Pomo.advance(timer, settings, closedAt, true);
+    return Pomo.skipRest(timer);
+  }
+  const needsGuestChoice = (profile, logLen, flagCount) => !!(profile && profile.kind === 'none' && ((logLen | 0) > 0 || (flagCount | 0) > 0));
+  const isInvalidation = (status, body) => !!((status === 409 && body && (body.kind === 'profile' || body.kind === 'recovery')) || (status === 503 && body && body.kind === 'recovery'));
+  const activeOpenMatches = (myToken, newVal) => !(myToken && typeof newVal === 'string' && newVal.length > 0 && newVal !== myToken);
+  return {LS_KEYS, SS_KEYS, NAME_MAX, STASH_MAX, keyFor, stashKey, migratedKey, kindLabel, validateName, migrateLegacy, validRec, recKey, mergeStash, dropStashed, inspectStash, saveStash, pruneStash, stashFailReason, unsavedBlockMessage, settleClosedPomo, needsGuestChoice, isInvalidation, activeOpenMatches};
+})();
+/* PROFILE-CORE END */
+
+/* ---------- 档案运行时状态（CYR-96） ---------- */
+let profileMode = false, curProfile = null, openToken = '', profileList = [], profileNote = '';
+let profileInvalidated = false, profileSwitching = false, reloading = false, profViewMode = 'chooser';
+let staleProfileId = '', staleProfileName = '', staleBaseError = '', staleIsRecovery = false, staleRetryCount = 0;
+let forceGuestChoice = false, pendingCreatedId = '', pendingCreatedName = '', unknownNewMode = false;
+const stashedKeys = new Set();
+const pKey = k => (curProfile ? ProfileCore.keyFor(curProfile.id, k) : k);
+function safeLS() { try { return window.localStorage; } catch (e) { return null; } }
+function readStashState(pid) { return ProfileCore.inspectStash(pid, safeLS()); }
+function stashRecords(pid, recs) {
+  const res = ProfileCore.saveStash(pid, recs, safeLS());
+  if (res.ok && curProfile && curProfile.id === pid && Array.isArray(recs)) {
+    for (const r of recs) if (ProfileCore.validRec(r)) stashedKeys.add(ProfileCore.recKey(r));
+  }
+  return res;
+}
+function profileUrl(path) {
+  if (!openToken) return path;
+  const sep = path.includes('?') ? '&' : '?';
+  return `${path}${sep}open=${encodeURIComponent(openToken)}`;
+}
+function profileHeaders(tok = openToken) {
+  const h = {'Content-Type': 'application/json'};
+  if (tok) h['X-Profile'] = tok;
+  return h;
+}
+
 /* ---------- 数据 ---------- */
 let cfg = null, content = {points: [], items: [], groups: []}, verbPool = [], pointById = new Map(), log = [], today = '';
 let bootItems = 0;   // 开机时题库合起来有几道（滤掉用不了的之前），自检拿它查「一道都没滤掉」
@@ -536,12 +751,12 @@ const KANA_CHOICES = {script: ['hira', 'kata', 'both'], mode: ['show', 'cover', 
 function getKanaOptions() {
   const defaults = {script: 'hira', mode: 'show', amount: 'half'};
   let x = null;
-  try { x = JSON.parse(localStorage.getItem('kanaTableOptions') || 'null'); } catch (_) {}
+  try { x = JSON.parse(localStorage.getItem(pKey('kanaTableOptions')) || 'null'); } catch (_) {}
   if (!x || typeof x !== 'object') return defaults;
   const pick = k => (KANA_CHOICES[k].includes(x[k]) ? x[k] : defaults[k]);
   return {script: pick('script'), mode: pick('mode'), amount: pick('amount')};
 }
-let kanaOptions = getKanaOptions();
+let kanaOptions = {script: 'hira', mode: 'show', amount: 'half'};
 let kanaSelected = new Set(), kanaRevealed = new Set(), kanaAttempts = new Map();
 const tablesTitle = $('tablesTitle'), tablesStage = $('tablesStage');
 const VERB_FORMS = Core.FORMS.filter(f => f.key !== 'dict');   // 开关和表头的先后、形的名字都照 Core.FORMS
@@ -552,7 +767,7 @@ const verbDefaults = () => ({forms: ['masu', 'te', 'ta', 'nai', 'pot'], classes:
 function getVerbOptions() {
   const defaults = verbDefaults();
   let x = null;
-  try { x = JSON.parse(localStorage.getItem('verbTableOptions') || 'null'); } catch (_) {}
+  try { x = JSON.parse(localStorage.getItem(pKey('verbTableOptions')) || 'null'); } catch (_) {}
   if (!x || typeof x !== 'object') return defaults;
   const forms = Array.isArray(x.forms) ? VERB_FORMS.map(f => f.key).filter(k => x.forms.includes(k)) : [];
   const classes = Array.isArray(x.classes) ? VERB_CLASSES.filter(c => x.classes.includes(c)) : [];
@@ -562,8 +777,8 @@ function getVerbOptions() {
     gaps: ['few', 'half', 'all'].includes(x.gaps) ? x.gaps : defaults.gaps,
   };
 }
-let verbOptions = getVerbOptions();
-function saveVerbOptions() { localStorage.setItem('verbTableOptions', JSON.stringify(verbOptions)); }
+let verbOptions = verbDefaults();
+function saveVerbOptions() { try { localStorage.setItem(pKey('verbTableOptions'), JSON.stringify(verbOptions)); } catch (e) {} }
 function verbProgress() {
   const cells = verbTableNow?.rows.flatMap((r, ri) => r.cells
     .map((c, ci) => [c, ri * verbTableNow.forms.length + ci])
@@ -732,7 +947,7 @@ function renderTables() {
   } else if (tablesPage === 'verb') renderVerbTable();
   else renderKanaTable();
 }
-function saveKanaOptions() { localStorage.setItem('kanaTableOptions', JSON.stringify(kanaOptions)); }
+function saveKanaOptions() { try { localStorage.setItem(pKey('kanaTableOptions'), JSON.stringify(kanaOptions)); } catch (e) {} }
 function renewKana() {
   kanaSelected = new Set(Core.pickKana(Core.KANA_CELLS, kanaOptions.amount));
   kanaRevealed = new Set();
@@ -991,10 +1206,9 @@ const SCOPES = {weak: {name: '弱项', desc: '答错过、还没稳住的题'}, 
 const SKILL_OPTS = [{v: 'vocab', name: '单词', desc: '读音、意思、写法'}, {v: 'grammar', name: '文法', desc: '助词、活用、句型'}, {v: 'listening', name: '听力', desc: '听一句，选意思'}];
 const LEN_OPTS = [{v: '10', name: '10 题'}, {v: '20', name: '20 题'}, {v: '5m', name: '5 分钟'}];
 const SKILL_NAME = {vocab: '单词', grammar: '文法', listening: '听力'};
-let sel = {scope: 'weak', skill: 'vocab', len: '10'}, selSaved = false;   // 第一次的默认；之后停在上次选的（存在这个浏览器里）
-try { const x = JSON.parse(localStorage.getItem('customSel') || 'null'); if (x && SCOPES[x.scope] && SKILL_NAME[x.skill] && LEN_OPTS.some(o => o.v === x.len)) { sel = x; selSaved = true; } } catch (e) {}
+let sel = {scope: 'weak', skill: 'vocab', len: '10'}, selSaved = false;   // 第一次的默认；之后停在上次选的（按档案存在这个浏览器里）
 let customScopeFallback = null;   // 半程课表时临时选中的专注范围；离开自选流程后还原用户保存的范围
-// 专注范围上次勾了什么，存在这个浏览器的 localStorage（focusSel）；题库里已经没有的知识点自动去掉
+// 专注范围上次勾了什么，按档案存在这个浏览器的 localStorage（focusSel）；题库里已经没有的知识点自动去掉
 let focusSel = {lessons: [], levels: [], groups: [], points: []};
 const normFocusSel = x => ({
   lessons: Array.isArray(x && x.lessons) ? [...new Set(x.lessons.filter(v => typeof v === 'string'))] : [],
@@ -1002,8 +1216,19 @@ const normFocusSel = x => ({
   groups: Array.isArray(x && x.groups) ? [...new Set(x.groups.filter(v => typeof v === 'string'))] : [],
   points: Array.isArray(x && x.points) ? [...new Set(x.points.filter(v => typeof v === 'string'))] : [],
 });
-try { const x = JSON.parse(localStorage.getItem('focusSel') || 'null'); if (x && typeof x === 'object') focusSel = normFocusSel(x); } catch (e) {}
-const saveFocusSel = () => { try { localStorage.setItem('focusSel', JSON.stringify(focusSel)); } catch (e) {} };
+const saveFocusSel = () => { try { localStorage.setItem(pKey('focusSel'), JSON.stringify(focusSel)); } catch (e) {} };
+function loadProfilePrefs() {
+  kanaOptions = getKanaOptions();
+  verbOptions = getVerbOptions();
+  sel = {scope: 'weak', skill: 'vocab', len: '10'}; selSaved = false;
+  try { const x = JSON.parse(localStorage.getItem(pKey('customSel')) || 'null'); if (x && SCOPES[x.scope] && SKILL_NAME[x.skill] && LEN_OPTS.some(o => o.v === x.len)) { sel = x; selSaved = true; } } catch (e) {}
+  focusSel = {lessons: [], levels: [], groups: [], points: []};
+  try { const x = JSON.parse(localStorage.getItem(pKey('focusSel')) || 'null'); if (x && typeof x === 'object') focusSel = normFocusSel(x); } catch (e) {}
+  extra = 0; dayMin = 0; drillRound = 0;
+  try { const x = JSON.parse(sessionStorage.getItem(pKey('extra')) || 'null'); if (x && x.d === today) extra = x.n | 0; } catch (e) {}
+  try { const x = JSON.parse(localStorage.getItem(pKey('dayMin')) || 'null'); if (x && x.d === today && TIME_OPTS.includes(x.m)) dayMin = x.m; } catch (e) {}
+  try { const x = JSON.parse(sessionStorage.getItem(pKey('drill')) || 'null'); if (x && x.d === today) drillRound = x.n | 0; } catch (e) {}
+}
 let focusExpanded = new Set(), lastFocusRun = null, focusCatMemo = {items: null, cat: null}, focusPlanMemo = {records: null, items: null, engine: null, today: null, length: -1, lastT: null, lastItem: null, lastOk: null, table: new Map()};
 const focusOn = () => Core.focusPickOn(cfg && cfg.engine);
 function focusCat() {
@@ -1139,7 +1364,7 @@ function startDay() {
   if (daySess.done || !dayPlan.total) {   // 做完以后：再来一组新题，算在今日进度里
     if (dayPlan.moreNew <= 0) return;
     extra += cfg.newPerDay; summaryFired = false; title = '再来一组';
-    try { sessionStorage.setItem('extra', JSON.stringify({d: today, n: extra})); } catch (e) {}
+    try { sessionStorage.setItem(pKey('extra'), JSON.stringify({d: today, n: extra})); } catch (e) {}
   }
   mode = 'day'; group = null; clinicRun = null; lastPhase = null;
   recompute();
@@ -1160,11 +1385,11 @@ function startGroup(kind) {
   if (kind === 'drill') {
     const dr = nextDrill(); if (!dr) return;
     drillRound = dr.round; g = dr.plan;
-    try { sessionStorage.setItem('drill', JSON.stringify({d: today, n: drillRound})); } catch (e) {}
+    try { sessionStorage.setItem(pKey('drill'), JSON.stringify({d: today, n: drillRound})); } catch (e) {}
   } else if (kind === 'custom') {
     if (!drillPartOpen()) return;
     g = customPlan(sel);
-    try { localStorage.setItem('customSel', JSON.stringify(sel)); selSaved = true; } catch (e) {}
+    try { localStorage.setItem(pKey('customSel'), JSON.stringify(sel)); selSaved = true; } catch (e) {}
   } else if (kind === 'focusPick') {
     if (!focusScopeReady()) return;
     cleanFocusSel();
@@ -1173,7 +1398,7 @@ function startGroup(kind) {
     if (!g || !g.total) return;
     lastFocusRun = run;
     if (customScopeFallback === null) {
-      try { localStorage.setItem('customSel', JSON.stringify(sel)); selSaved = true; } catch (e) {}
+      try { localStorage.setItem(pKey('customSel'), JSON.stringify(sel)); selSaved = true; } catch (e) {}
     }
     saveFocusSel();
   } else g = Core.buildPlacement(pool(), pickRecs, today, cfg);
@@ -1269,38 +1494,66 @@ function renderAlert() {
 function showAlert(text) { alertInfo = text; renderAlert(); }
 const SAVE_WAIT = 10000;   // 存一条作答最多等 10 秒，没有回应算失败、留在队里
 // POST 一份 JSON，超时算失败。手机版的 fetch 是 phone.js 包的、不理 signal，所以另用定时器兜着
-async function postJson(url, obj) {
+async function postJson(url, obj, tok = openToken) {
+  if (profileInvalidated || reloading) throw Object.assign(new Error('invalidated'), {invalidated: true});
   const ac = typeof AbortController === 'function' ? new AbortController() : null;
   let timer = 0;
   const late = new Promise((_, rej) => { timer = setTimeout(() => { if (ac) ac.abort(); rej(Object.assign(new Error('timeout'), {timeout: true})); }, SAVE_WAIT); });
   try {
-    return await Promise.race([fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(obj), signal: ac ? ac.signal : undefined}), late]);
+    return await Promise.race([fetch(url, {method: 'POST', headers: profileHeaders(tok), body: JSON.stringify(obj), signal: ac ? ac.signal : undefined}), late]);
   } finally { clearTimeout(timer); }
 }
 async function errorOf(r) { try { const j = await r.json(); return j && typeof j.error === 'string' ? j.error.slice(0, 200) : ''; } catch (e) { return ''; } }
+async function jsonOf(r) { try { return await r.json(); } catch (e) { return null; } }
 let flushP = null, afterFlush = null;   // afterFlush：队列停下来以后要做的事（过了半夜等这一题存上再重载）
 function flush() {
-  if (!flushP) flushP = runFlush().finally(() => { flushP = null; if (afterFlush) afterFlush(); });
+  if (!flushP) flushP = runFlush().finally(() => { flushP = null; if (afterFlush && !profileInvalidated && !reloading) afterFlush(); });
   return flushP;
+}
+function clearStashedRec(rec) {
+  if (!curProfile || !stashedKeys.size || !rec) return;
+  const k = ProfileCore.recKey(rec);
+  if (!stashedKeys.has(k)) return;
+  const res = ProfileCore.pruneStash(curProfile.id, [k], safeLS());
+  if (res.ok) stashedKeys.delete(k);
+}
+function removePendingItem(item) {
+  if (pending[0] === item) pending.shift();
+  else { const idx = pending.indexOf(item); if (idx >= 0) pending.splice(idx, 1); }
 }
 async function runFlush() {
   flushing = true;
   while (pending.length) {
+    if (profileInvalidated || reloading) { flushing = false; return; }
+    const reqTok = openToken;
+    const item = pending[0];
     let r, cause = '';
-    try { r = await postJson('/api/review', pending[0]); }
-    catch (e) { cause = e && e.timeout ? `等了 ${SAVE_WAIT / 1000} 秒没有回应。` : ''; }
+    try { r = await postJson('/api/review', item, reqTok); }
+    catch (e) {
+      if (profileInvalidated || reloading || (e && e.invalidated)) { flushing = false; return; }
+      cause = e && e.timeout ? `等了 ${SAVE_WAIT / 1000} 秒没有回应。` : '';
+    }
+    if (profileInvalidated || reloading || reqTok !== openToken) { flushing = false; return; }
+    if (r && (r.status === 409 || r.status === 503)) {
+      const j = await jsonOf(r);
+      if (profileInvalidated || reloading || reqTok !== openToken) { flushing = false; return; }
+      if (ProfileCore.isInvalidation(r.status, j)) { flushing = false; invalidateProfile(j); return; }
+      r = {ok: false, status: r.status, json: async () => j};
+    }
     if (r && r.status === 400) {   // 这条记录被拒收：拿出来，后面的照常存
-      rejected.push({rec: pending.shift(), why: await errorOf(r)});
+      removePendingItem(item);
+      clearStashedRec(item);
+      rejected.push({rec: item, why: await errorOf(r)});
       continue;
     }
-    if (r && r.ok) { pending.shift(); continue; }
+    if (r && r.ok) { removePendingItem(item); clearStashedRec(item); continue; }
     if (r) { const why = await errorOf(r); cause = `服务回了 ${r.status}${why ? `：${why}` : ''}。`; }
     saveFailMsg = `${cause}有 ${pending.length} 条作答还没存进文件。本地服务可能已经关了，请重新双击「启动.bat」，再点重试。`;
     flushing = false; renderAlert(); return;
   }
   saveFailMsg = ''; flushing = false; renderAlert();
 }
-function save(rec) { pending.push(rec); flush(); }
+function save(rec) { if (profileInvalidated || reloading) return; pending.push(rec); flush(); }
 addEventListener('beforeunload', e => { if (pending.length) { e.preventDefault(); e.returnValue = ''; } });
 
 /* ---------- 顶栏和阶段条 ---------- */
@@ -1487,19 +1740,27 @@ function levelUpCard(id) {
   }, 340);
 }
 
-// 结算时卡片才出来，放在结算卡右边那一块。升过级的标上「晋升」；刚做完时卡片一张张进来，并把第一张升级的抬起补放一次（做题时卡片收着，那一下他没看到）
-function showCards(justDone, ups) {
+// 结算先显示晋升的知识点，完整卡片和每道错题按需展开。
+function showCards(ups) {
   qBox.classList.add('end'); endSide.hidden = false;
   renderWrongs();
+  const all = $('allPoints');
+  all.hidden = !cardsEl.childElementCount;
+  all.querySelector('summary').textContent = `练过的知识点（${cardsEl.childElementCount}）`;
+  const promoted = ups.map(id => pointById.get(id)).filter(Boolean);
+  if (promoted.length) {
+    weakEl.hidden = false;
+    weakEl.insertAdjacentHTML('beforeend', '<h2>本组晋升</h2>' + promoted.map(p =>
+      `<button type="button" class="btn" data-promoted="${esc(p.id)}">${esc(p.name)}</button>`).join(''));
+  }
   for (const id of ups) { const c = cardOf(id); if (c && !c.querySelector('.up')) c.querySelector('.row').insertAdjacentHTML('beforeend', '<span class="up">晋升</span>'); }
-  if (!justDone) return;
-  enter([...(wList.hidden ? [] : [wList]), ...cardsEl.children]);
-  const first = ups.map(cardOf).find(Boolean);
-  if (first && !RM) setTimeout(() => { if (!endSide.hidden && first.isConnected) first.animate([{transform: 'translateY(0) scale(1)', easing: SPRING}, {transform: 'translateY(-14px) scale(1.07)', offset: .3}, {transform: 'translateY(-14px) scale(1.07)', offset: .72, easing: EASE}, {transform: 'translateY(0) scale(1)'}], {duration: 1150}); }, 2300);
 }
 
 /* ---------- 题目面板 ---------- */
 function clearPanel() {
+  $('relearn').hidden = true; $('relearn').replaceChildren();
+  weakEl.replaceChildren();
+  $('allPoints').open = endProg.open = false;
   clearTimeout(advT); stopCount(); disarmDk(); clearNear();
   for (const n of [qTag, listenEl, opts, inForm, dkRow, sumEl, weakEl, qScript, qWhy, toClinicBtn, moreBtn, toHomeBtn, nextBtn, flagBox, endSide, endProg]) n.hidden = true;   // 知识点卡片和「本周进步」做题时收起，结算时才出来
   qBox.classList.remove('end', 'has-prog', 'lsn', 'lsn-done');   // lsn：这一题是听力题；lsn-done：听力题答完了（只在宽于 760 时有样子，见 style.css 的 listen-1）
@@ -1512,7 +1773,22 @@ function message(title, hint) {
 function enter(nodes) {
   nodes.forEach((n, i) => n.animate([{opacity: 0, transform: 'translateY(14px)'}, {opacity: 1, transform: 'none'}], {duration: RM ? 1 : 320, delay: i * 50, easing: EASE, fill: 'backwards'}));
 }
-function showCurrent() {
+// 只在进入当天的第一道正式作答前讲解。无需额外写入学习记录。
+function teachProbe(it) {
+  const word = Core.wordKey(it), f = wordFacts(word), pane = $('relearn');
+  const meaning = f.mean || it.why || it.answer;
+  qTag.hidden = false; qTag.textContent = '摸底生词';
+  qText.lang = 'ja'; qText.textContent = word;
+  qHint.textContent = [f.read, meaning].filter(Boolean).join('　');
+  pane.innerHTML = (f.ex ? `<p class="ex-ja" lang="ja">${exJaHTML(f.ex)}</p><p class="k">${esc(exZh(f.ex) || '')}</p>` : '') +
+    '<button type="button" class="btn go">练这个词</button>';
+  pane.hidden = false;
+  pane.querySelector('button').onclick = () => {
+    if (launching || !ready || view !== 'play' || shown !== 'play' || !cur?.learning || cur.item !== it || midnight()) return;
+    showCurrent(it.id);
+  };
+}
+function showCurrent(taughtId) {
   if (dayOver) return;   // 过了半夜、等着重载：不再出题
   locked = false; cur = null;
   prevRec = lastAns; autoAdv = false;
@@ -1536,6 +1812,10 @@ function showCurrent() {
   const tries = log.filter(r => r.d === today && r.item === it.id).length;
   cur = {item: it, shownAt: Date.now(), plays: 0, slow: 0};
   clearPanel();
+  if (mode === 'day' && plan.relearn?.includes(it.id) && taughtId !== it.id && !tries) {
+    cur.learning = true;
+    return teachProbe(it);
+  }
   const pt = pointById.get(it.points[0]);
   qTag.textContent = pt ? pt.name : ''; qTag.hidden = !pt;
   qNo.innerHTML = `<span class="k" lang="ja">${esc(typeof it.src === 'string' ? it.src : '')}</span>`;   // 出处写坏了（不是字符串）就空着，不出 undefined   // 第几题/共几题挪到了阶段条上
@@ -1561,14 +1841,175 @@ function showCurrent() {
 }
 // 题目真正露出来的那一刻：从这时起算用时（ms），听力题这时才自动播放
 function armQ() {
-  if (!cur || locked) return;
+  if (!cur || cur.learning || locked) return;
   const it = cur.item;
   cur.shownAt = Date.now();
   if (it.skill === 'listening' && gesture) setTimeout(() => { if (cur && cur.item === it && !locked && !launching && view === 'play') speakQ(1); }, 350);   // 第一次点击之前浏览器不让出声，那时靠「播放」按钮
   if (it.type === 'input' && view === 'play' && !hasKbd()) inBox.focus({preventScroll: true});   // 有实体键盘的设备不自动对焦，按 Enter 才进
 }
+/* ---- CYR-65 答错比对 begin ---- */
+// 输入题答错时：把他打的字和最接近的那个正确写法逐字对一遍，标出不一样的字（打错的、多打的、漏打的），
+// 旁边写键盘上怎么打（ワ 打成 フ → 提示 wa）。同一道题今天答错满 RETRY_MAX 条、不再重问时，换成「这道今天先放过」。
+// 只读 Core（norm、RETRY_MAX、isDrill）和 esc，不碰任何状态；所有字都过 esc，题库和输入里的 < & " 不会变成标签。
+// 比对的键：NFKC、片假名折成平假名、小写；空格和标点（judge 本来就不管的那些）不参加比对，在他的字里原样显示。
+// CYR-81「差一点」那一次不判错，不走这里；第二次还错才出比对（清浊音、促音、长音的差别照样标出来）。
+const AnsDiff = (() => {
+  const MAX_LEN = 60;          // 两边任一超过这么多字就不比（O(n·m) 的表，60×60 足够一道题）
+  const MAX_HINTS = 3;         // 旁边最多写几处键位，多的写「还有 N 处」
+  const SKIP_RE = /^[\s。．.、,，！!？?「」]$/u;   // 和 Core 判分去掉的标点一致
+  const KANJI_RE = /[㐀-䶿一-鿿豈-﫿々〆]/;
+  const hira = c => c.replace(/[ァ-ヶ]/g, x => String.fromCharCode(x.charCodeAt(0) - 0x60));
+  const keyOf = c => hira(c.normalize('NFKC')).toLowerCase();
+  const chars = s => Array.from(String(s == null ? '' : s).normalize('NFKC'));
+
+  // 平假名 → 键盘上打的字（IME 的打法：ん 打 nn，小字 x 开头）
+  const R = {};
+  const rows = [
+    ['あいうえお', ['a', 'i', 'u', 'e', 'o']], ['かきくけこ', ['ka', 'ki', 'ku', 'ke', 'ko']], ['さしすせそ', ['sa', 'shi', 'su', 'se', 'so']],
+    ['たちつてと', ['ta', 'chi', 'tsu', 'te', 'to']], ['なにぬねの', ['na', 'ni', 'nu', 'ne', 'no']], ['はひふへほ', ['ha', 'hi', 'fu', 'he', 'ho']],
+    ['まみむめも', ['ma', 'mi', 'mu', 'me', 'mo']], ['やゆよ', ['ya', 'yu', 'yo']], ['らりるれろ', ['ra', 'ri', 'ru', 're', 'ro']],
+    ['わをん', ['wa', 'wo', 'nn']], ['がぎぐげご', ['ga', 'gi', 'gu', 'ge', 'go']], ['ざじずぜぞ', ['za', 'ji', 'zu', 'ze', 'zo']],
+    ['だぢづでど', ['da', 'di', 'du', 'de', 'do']], ['ばびぶべぼ', ['ba', 'bi', 'bu', 'be', 'bo']], ['ぱぴぷぺぽ', ['pa', 'pi', 'pu', 'pe', 'po']],
+    ['ぁぃぅぇぉ', ['xa', 'xi', 'xu', 'xe', 'xo']], ['ゃゅょゎ', ['xya', 'xyu', 'xyo', 'xwa']], ['ゔ', ['vu']], ['ゐゑ', ['wyi', 'wye']], ['っ', ['xtu']],
+  ];
+  for (const [ks, rs] of rows) Array.from(ks).forEach((k, i) => { R[k] = rs[i]; });
+  // 拗音和外来音：两个假名合起来打
+  const PAIR = {ふぁ: 'fa', ふぃ: 'fi', ふぇ: 'fe', ふぉ: 'fo', てぃ: 'thi', でぃ: 'dhi', うぃ: 'wi', うぇ: 'we', うぉ: 'who', ゔぁ: 'va', ゔぃ: 'vi', ゔぇ: 've', ゔぉ: 'vo',
+    しぇ: 'she', じぇ: 'je', ちぇ: 'che', とぅ: 'twu', どぅ: 'dwu'};
+  const SMALL_Y = {ゃ: 'a', ゅ: 'u', ょ: 'o'};
+  const YOON = {し: 'sh', じ: 'j', ち: 'ch'};   // しゃ sha、じゃ ja、ちゃ cha；其余 き+ゃ → kya
+  function pairAt(t, i) {   // t 是键（平假名），i 和 i+1 能合起来打就返回打法
+    const a = t[i], b = t[i + 1];
+    if (!a || !b) return '';
+    if (PAIR[a + b]) return PAIR[a + b];
+    if (SMALL_Y[b] && R[a] && R[a].length >= 2 && R[a].endsWith('i')) return (YOON[a] || R[a].slice(0, -1) + 'y') + SMALL_Y[b];
+    return '';
+  }
+  // 正确写法 t（键的数组）第 i 个字在键盘上怎么打；看前后文（拗音、促音）。打不出来的（汉字、别的字）返回 ''
+  function romajiAt(t, i) {
+    const c = t[i];
+    if (c === 'ー') return '-';
+    if (c === 'っ') {   // 促音：双写下一个音的辅音
+      const nx = pairAt(t, i + 1) || R[t[i + 1]] || '';
+      return /^[bcdfghjkmpqrstvwxyz]/.test(nx) && !nx.startsWith('n') ? nx[0] + nx : 'xtu';
+    }
+    if (pairAt(t, i)) return pairAt(t, i);
+    if (i > 0 && SMALL_Y[c] && pairAt(t, i - 1)) return pairAt(t, i - 1);
+    if (i > 0 && PAIR[t[i - 1] + c]) return PAIR[t[i - 1] + c];
+    if (c === 'ん') return /^[aiueoyn]/.test(R[t[i + 1]] || '') ? 'nn' : 'n';
+    if (R[c]) return R[c];
+    if (/^[a-z0-9]$/.test(c)) return c;
+    return '';
+  }
+
+  // 编辑距离 + 回溯，得到逐字的 eq / sub / ins（他多打的）/ del（他漏打的）
+  function align(g, t) {
+    const n = g.length, m = t.length, d = [];
+    for (let i = 0; i <= n; i++) { d.push(new Array(m + 1).fill(0)); d[i][0] = i; }
+    for (let j = 0; j <= m; j++) d[0][j] = j;
+    for (let i = 1; i <= n; i++) for (let j = 1; j <= m; j++)
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (g[i - 1] === t[j - 1] ? 0 : 1));
+    const ops = [];
+    let i = n, j = m;
+    while (i > 0 || j > 0) {
+      if (i > 0 && j > 0 && d[i][j] === d[i - 1][j - 1] + (g[i - 1] === t[j - 1] ? 0 : 1)) { ops.push({op: g[i - 1] === t[j - 1] ? 'eq' : 'sub', gi: i - 1, ti: j - 1}); i--; j--; }
+      else if (i > 0 && d[i][j] === d[i - 1][j] + 1) { ops.push({op: 'ins', gi: i - 1, ti: j}); i--; }
+      else { ops.push({op: 'del', gi: i, ti: j - 1}); j--; }
+    }
+    return {dist: d[n][m], ops: ops.reverse()};
+  }
+
+  // 拿哪一个写法来比：accept 里（kanjiOk 开着而且他打了汉字时，加上题目的 word）键最接近的那个；一样近取排在前面的
+  function targetsOf(item, gStr, opts) {
+    const out = (Array.isArray(item.accept) ? item.accept : []).filter(a => typeof a === 'string');
+    if (opts && opts.kanjiOk && typeof item.word === 'string' && KANJI_RE.test(item.word) && KANJI_RE.test(gStr)) out.push(item.word);
+    return out;
+  }
+
+  /* 比一道输入题：返回 null（不用比：不是输入题、没打字、答对了、太长、差太多）或
+     {target 拿来比的写法, dist, parts: [{op, g?, t?}]（按他打的顺序，标点 op 'skip'）, hints: [{op, g?, t?, key}]} */
+  function compare(item, given, opts) {
+    if (!item || item.type !== 'input') return null;
+    const gAll = chars(given);
+    const gIdx = [], gKeys = [];
+    gAll.forEach((c, i) => { if (!SKIP_RE.test(c)) { gIdx.push(i); gKeys.push(keyOf(c)); } });
+    if (!gKeys.length || gKeys.length > MAX_LEN) return null;
+    let best = null;
+    for (const a of targetsOf(item, gAll.join(''), opts)) {
+      const tChars = chars(a).filter(c => !SKIP_RE.test(c));
+      if (!tChars.length || tChars.length > MAX_LEN) continue;
+      const tKeys = tChars.map(keyOf);
+      const r = align(gKeys, tKeys);
+      if (r.dist === 0) return null;   // 统一写法后一样：其实是对的，不比
+      if (!best || r.dist < best.dist) best = {target: a, tChars, tKeys, dist: r.dist, ops: r.ops};
+    }
+    // 差太多（比出来几乎全是红的，没用）就不比，只出正确答案：差的字数超过 max(2, 一半)，或者一个字都对不上（一个字的答案除外）
+    if (!best || best.dist > Math.max(2, Math.ceil(best.tKeys.length / 2))) return null;
+    if (best.tKeys.length > 1 && !best.ops.some(o => o.op === 'eq')) return null;
+    // 按他打的顺序排出来；标点照原样插回去
+    const parts = [], hints = [];
+    let gp = 0;
+    const flushSkip = upto => { while (gp < upto) { parts.push({op: 'skip', g: gAll[gp]}); gp++; } };
+    for (const o of best.ops) {
+      if (o.op === 'del') {
+        if (o.gi < gIdx.length) flushSkip(gIdx[o.gi]); else flushSkip(gAll.length);
+        const p = {op: 'del', t: best.tChars[o.ti], key: romajiAt(best.tKeys, o.ti)};
+        parts.push(p); hints.push(p);
+        continue;
+      }
+      flushSkip(gIdx[o.gi]);
+      const p = {op: o.op, g: gAll[gp]};
+      if (o.op === 'sub') { p.t = best.tChars[o.ti]; p.key = romajiAt(best.tKeys, o.ti); }
+      parts.push(p); gp++;
+      if (o.op !== 'eq') hints.push(p);
+    }
+    flushSkip(gAll.length);
+    return {target: best.target, dist: best.dist, parts, hints};
+  }
+
+  const kbd = k => (k ? `，打 <kbd lang="en">${esc(k)}</kbd>` : '');
+  const hintHTML = h => (h.op === 'sub' ? `<span class="qd-h">「<span lang="ja">${esc(h.g)}</span>」应为「<span lang="ja">${esc(h.t)}</span>」${kbd(h.key)}</span>`
+    : h.op === 'del' ? `<span class="qd-h">漏了「<span lang="ja">${esc(h.t)}</span>」${kbd(h.key)}</span>`
+    : `<span class="qd-h">多打了「<span lang="ja">${esc(h.g)}</span>」</span>`);
+  // 接在 qWhy 里 pickedHTML 的位置；不用比时返回 ''
+  function html(item, given, opts) {
+    const r = compare(item, given, opts);
+    if (!r) return '';
+    const row = r.parts.map(p => (p.op === 'eq' || p.op === 'skip' ? esc(p.g)
+      : p.op === 'sub' ? `<mark class="qd-sub">${esc(p.g)}</mark>`
+      : p.op === 'ins' ? `<mark class="qd-ins">${esc(p.g)}</mark>`
+      : '<mark class="qd-del" aria-label="漏打的字">‸</mark>')).join('');
+    const shown = r.hints.slice(0, MAX_HINTS).map(hintHTML).join('');
+    const more = r.hints.length > MAX_HINTS ? `<span class="qd-h">还有 ${r.hints.length - MAX_HINTS} 处</span>` : '';
+    return `<span class="q-diff"><span class="qd-row" lang="ja">${row}</span><span class="qd-keys" lang="zh-Hans">${shown}${more}</span></span>`;
+  }
+
+  /* 这一条（已经 addRec 进 log 的答错记录 rec）是不是让这道题今天答错满 RETRY_MAX 条、离开队列、不再重问。
+     数法照 Core.sessionOf：同一天、同一道、答错（「不知道」也算）；正式和加练分开数（opts.mixDrill 时一起数，专注一组就是混着数的）。
+     摸底题（place）本来就只问一次，不说这句。正好第 RETRY_MAX 条时才说（之后不会再出这道题；万一再出，也不重复说） */
+  function giveUp(log, rec, opts) {
+    if (!rec || rec.ok || rec.place) return false;
+    const mix = !!(opts && opts.mixDrill), drill = Core.isDrill(rec);
+    let n = 0;
+    for (const r of log) if (r && r.d === rec.d && r.item === rec.item && !r.ok && (mix || Core.isDrill(r) === drill)) n++;
+    return n === Core.RETRY_MAX;
+  }
+  const GIVE_UP = {ja: 'この問題は今日はここまで。', zh: '这道今天先放过'};
+  const giveUpHTML = () => `<span class="q-giveup" lang="zh-Hans">${esc(GIVE_UP.zh)}</span>`;
+
+  return {compare, html, romajiAt, giveUp, giveUpHTML, GIVE_UP, MAX_LEN};
+})();
+/* ---- CYR-65 答错比对 end ---- */
+
+const feedbackPreview = new URLSearchParams(location.search).has('feedback');
+function feedbackHTML(it, given, dk, rec) {
+  if (!feedbackPreview) return dk ? '' : pickedHTML(it, given);
+  const hint = dk ? '' : AnsDiff.html(it, given, judgeOpts()) || pickedHTML(it, given);
+  const answered = rec.d === today ? log : log.concat(rec);
+  return hint + (AnsDiff.giveUp(answered, rec, {mixDrill: focusKind(it) != null}) ? AnsDiff.giveUpHTML() : '');
+}
 function answer(given, dk = false) {
-  if (locked || !cur || view !== 'play') return;   // 不在做题页（比如正看着学习页）时，什么路径都不许存下一条作答
+  if (locked || !cur || cur.learning || view !== 'play' || profileInvalidated || profileSwitching || reloading) return;   // 不在做题页（比如正看着学习页）或档案已失效/切换中时，什么路径都不许存下一条作答
   const nowDay = Core.localDay(new Date());
   if (cur.near && cur.nearDay !== nowDay) clearNear();   // 给过「差一点」以后过了半夜：前一次当作没答过，次数重新算
   // 提示出来以后原样再交（统一写法后和给提示的那一次一样，比如反射性地又按了一下回车）：当作没交，不算第二次。交几次都一样（2026-12-11 复核）
@@ -1633,7 +2074,7 @@ function answer(given, dk = false) {
     sfx.no(); shake();
     const l = wrongLine(combo0, isPl); say(l.ja, l.zh);   // 连对 10 以上断掉的，换成「断掉了」那几句；摸底答错照旧
     const whyH = rubyHTML(it.why || '');
-    qWhy.innerHTML = `<b lang="${it.type === 'choice' && it.oz ? 'zh-Hans' : 'ja'}"${bigAns(it.answer) ? ' class="big"' : ''}>${esc(it.answer)}</b><span class="why${rbCls(whyH)}">${whyH}</span>${dk ? '' : pickedHTML(it, given)}`;
+    qWhy.innerHTML = `<b lang="${it.type === 'choice' && it.oz ? 'zh-Hans' : 'ja'}"${bigAns(it.answer) ? ' class="big"' : ''}>${esc(it.answer)}</b><span class="why${rbCls(whyH)}">${whyH}</span>${feedbackHTML(it, given, dk, rec)}`;
     qWhy.hidden = false;
     qWhy.animate([{opacity: 0, transform: 'translateY(8px)'}, {opacity: 1, transform: 'none'}], {duration: 280, easing: EASE});
   }
@@ -1673,6 +2114,7 @@ function answer(given, dk = false) {
     const go = () => { if (Date.now() < leadUntil) advT = setTimeout(go, 120); else advance(); };
     advT = setTimeout(go, RM ? 500 : 1000); autoAdv = true;
   }
+  if (pomoAfterAnswer) pomoAfterAnswer();   // 番茄钟到点了在等这一题：它会停下自动下一题，留一会儿看对错再打开休息
 }
 const oneWord = it => /^[^（）。、？！?!\s]+（[^（）]+）$/.test(it.script || '');   // 听力题的原文是不是单个词：一个词加括号里的读法，没有句读
 /* 听力题答完的原文（2026-12-05 CYR-33 他选的 listen-1）。
@@ -1749,7 +2191,7 @@ function answerAfterMidnight(given, nowDay, dk = false) {
   if (it.type !== 'choice') inBox.classList.add(ok ? 'ok' : 'no');
   if (!ok) {
     const whyH = rubyHTML(it.why || '');
-    qWhy.innerHTML = `<b lang="${it.type === 'choice' && it.oz ? 'zh-Hans' : 'ja'}"${[...String(it.answer)].length <= 12 ? ' class="big"' : ''}>${esc(it.answer)}</b><span class="why${rbCls(whyH)}">${whyH}</span>${dk ? '' : pickedHTML(it, given)}`;
+    qWhy.innerHTML = `<b lang="${it.type === 'choice' && it.oz ? 'zh-Hans' : 'ja'}"${[...String(it.answer)].length <= 12 ? ' class="big"' : ''}>${esc(it.answer)}</b><span class="why${rbCls(whyH)}">${whyH}</span>${feedbackHTML(it, given, dk, rec)}`;
     qWhy.hidden = false;
   }
   if (it.skill === 'listening') { paintScript(it); qScript.hidden = false; qBox.classList.add('lsn-done'); }   // 听力题照 answer() 出原文和中文（2026-12-06 补修二）
@@ -1793,15 +2235,24 @@ flagBtn.addEventListener('click', () => {
   flagChoices.forEach(b => { b.hidden = b.dataset.flag === 'audio' && cur.item.skill !== 'listening'; });
 });
 flagChoices.forEach(b => b.addEventListener('click', async () => {
-  if (!cur) return;
+  if (!cur || profileInvalidated || profileSwitching || reloading) return;
+  const reqTok = openToken;
   const it = cur.item, rec = {t: Date.now(), d: cur.flagDay || today, item: it.id, kind: b.dataset.flag, ans: cur.given || ''};   // flagDay：过了半夜答的那一题
   flagChoices.forEach(x => { x.hidden = true; });
   try {
-    const r = await postJson('/api/flag', rec);   // 和存作答一样最多等 10 秒，服务卡住不回也会说没记上
+    const r = await postJson('/api/flag', rec, reqTok);   // 和存作答一样最多等 10 秒，服务卡住不回也会说没记上
+    if (profileInvalidated || reloading || reqTok !== openToken) return;
+    if (r.status === 409 || r.status === 503) {
+      const j = await jsonOf(r);
+      if (profileInvalidated || reloading || reqTok !== openToken) return;
+      if (ProfileCore.isInvalidation(r.status, j)) { invalidateProfile(j); return; }
+      throw new Error(String(r.status));
+    }
     if (!r.ok) throw new Error(String(r.status));
     flagged.add(flagKey(it.id));
     if (cur && cur.item === it) flagDone.hidden = false;
   } catch (e) {
+    if (profileInvalidated || reloading || reqTok !== openToken) return;
     if (cur && cur.item === it) flagBtn.hidden = false;
     showAlert('这题的标记没记上。本地服务可能已经关了，请重新双击「启动.bat」再标一次。', false);
   }
@@ -1857,14 +2308,16 @@ function showSummary() {
   sumEl.hidden = false;
   const weak = weakRows();
   if (weak.length) {
-    weakEl.innerHTML = `<h2>今天答错过</h2><ul>${weak.map(([p, n]) => `<li><span class="nm">${esc(p.name)}</span><span class="c"><span class="read">${n}</span> 次</span></li>`).join('')}</ul>`;
+    const row = ([p, n]) => `<li><span class="nm">${esc(p.name)}</span><span class="c"><span class="read">${n}</span> 次</span></li>`;
+    weakEl.innerHTML = `<h2>今天答错过</h2><ul>${weak.slice(0, 3).map(row).join('')}</ul>` +
+      (weak.length > 3 ? `<details class="end-more"><summary>其余 ${weak.length - 3} 个知识点</summary><ul>${weak.slice(3).map(row).join('')}</ul></details>` : '');
     weakEl.hidden = false;
   }
   renderEndProgress(progressData());
   renderClinicBtn();
   moreBtn.hidden = plan.moreNew <= 0; toHomeBtn.hidden = false;   // 出路：错题诊所（开着才有）、再来一组，或者回主界面（地图在主界面上）
   if (justDone && !RM) { enter([qText, endProg]); countRows(rows); } else enter([qText, sumEl, endProg]);
-  showCards(justDone, ups.map(p => p.id));
+  showCards(ups.map(p => p.id));
   if (justDone) {
     summaryFired = true;
     const perfect = sess.distinct > 0 && sess.wrongItems.length === 0 && !(sess.placeUnknown > 0);
@@ -1899,7 +2352,7 @@ function showGroupSummary() {
   moreBtn.hidden = !more; toHomeBtn.hidden = false;
   const justDone = !groupFired && sess.answered > 0;
   if (justDone && !RM) { enter([qText]); countRows(rows); } else enter([qText, sumEl]);
-  showCards(justDone, []);
+  showCards([]);
   if (justDone) {
     groupFired = true;
     const l = pickLine('groupDone', LINES.groupDone);
@@ -2016,6 +2469,113 @@ const pointOf = it => (it ? pointById.get(it.points[0]) : null);
 let wordMemo = null;   // 题库读进来以后就不变，按词分好记住
 const wordsOf = () => wordMemo || (wordMemo = Core.wordGroups(content.items));
 const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// ==word-class start== CYR-92 查看单词时标明词类：第一类／第二类／第三类动词（含例外）、い形容词、な形容词
+// 用法：wordClassLabel(word, {reading, zh, verbTable})
+//   word      题目里的 it.word（日语原形，可带汉字，也可只有假名）
+//   reading   可选，读音（平假名或片假名）。只有假名的同形词（いる、かえる、きる…）靠它和 zh 分辨
+//   zh        可选，中文意思（如 it.answer）。同形异义的假名词用来分辨，比如「いる」写“需要”就是要る
+//   verbTable 可选，content/verbs-table.json 的 verbTable（{verbs:[{w,r,cls,k}]}），传了就以它为准补充动词
+// 返回：标签字符串，如「第一类动词」「第一类动词（例外：…）」「い形容词」；不是动词/形容词或词表里没有的词返回 ''（不猜）。
+// 不按词尾猜：动词和形容词都来自下面逐词核对过的词表（content/ 公开题库里出现的全部动词、形容词，加少量常用词），
+// 只有「〜する」「〜来る」结尾的复合动词按规则归第三类——这两个结尾本身就决定了变法。
+const WC_LABEL = {v1: '第一类动词', v2: '第二类动词', v3: '第三类动词', ai: 'い形容词', na: 'な形容词'};
+const WC_LEX = (() => {
+  const m = new Map();
+  const add = (cls, s, note) => s.trim().split(/\s+/).forEach(w => m.set(w, note ? {cls, note} : {cls}));
+  // 第一类（五段）
+  add('v1', `会う 合う 洗う 言う 歌う 買う 使う 違う 手伝う 笑う 拾う 払う 吸う 通う 向かう 行う 落ち着く 伺う もらう かまう 思う 習う 貰う
+ 書く 聞く 歩く 働く 置く 着く 付く 空く 開く 沸く 焼く 泣く 鳴く 動く 続く 驚く 履く 咲く 引く 弾く 吹く 磨く 乾く 渇く すく いただく 頂く 戴く 叩く 届く 抱く 描く 招く 除く
+ 泳ぐ 急ぐ 騒ぐ 脱ぐ
+ 話す 出す 返す 貸す 消す 押す 渡す 差す 探す 捜す 直す 落とす 起こす 壊す 写す 足す 沸かす 申す 致す 引っ越す 思い出す 引き出す 降り出す なくす 無くす 動かす 回す 指す
+ 待つ 持つ 立つ 打つ 勝つ 役に立つ 育つ
+ 死ぬ
+ 遊ぶ 呼ぶ 飛ぶ 運ぶ 選ぶ 喜ぶ 並ぶ 学ぶ
+ 飲む 読む 住む 休む 済む 止む やむ 踏む 包む 噛む 盗む 込む 混む 進む 楽しむ 頼む 編む 生む 産む 望む
+ 分かる わかる 終わる 始まる 止まる 泊まる 閉まる 曲がる 上がる 下がる 集まる 決まる 変わる 見つかる かかる 掛かる 助かる 座る 取る 撮る 降る 乗る 登る 売る 作る 送る 残る 祈る 踊る 渡る 曇る 鳴る 貼る 張る 太る 怒る 謝る 眠る 通る 光る 戻る 寄る 移る 飾る 回る 直る 治る 触る 釣る 塗る なる 成る やる 困る 守る 頑張る 亡くなる なくなる 無くなる 終る 叱る 断る 起こる 写る 映る 被る 計る 測る 量る
+ ご覧になる おいでになる お休みになる`);
+  // 第一类里的例外
+  add('v1', '帰る', '例外：「え段＋る」，按第一类变化');
+  add('v1', '入る はいる 要る 知る 切る 走る 滑る 減る 喋る しゃべる 照る 蹴る 握る 限る 参る 混じる 焦る 茂る 湿る 散る 嘲る 遮る 覆る 甦る 蘇る', '例外：「い段/え段＋る」，按第一类变化');
+  add('v1', '行く いく ゆく', '例外：て形是「行って」，不是「行いて」');
+  add('v1', 'ある 有る 在る', '例外：ない形是「ない」，不是「あらない」');
+  add('v1', 'いらっしゃる おっしゃる なさる くださる 下さる', '例外：ます形是「〜います」，不是「〜ります」');
+  add('v1', '問う', '例外：て形是「問うて」');
+  // 第二类（一段）
+  add('v2', `食べる 見る 寝る 起きる 着る 出る 居る 似る 煮る 得る 経る
+ やめる 辞める 止める 伝える 始める 痩せる 迎える 倒れる 負ける 調べる ほめる 褒める 下げる 足りる 壊れる いじめる 生きる 捕まえる 揺れる 植える 建てる 片付ける 捨てる 差し上げる 届ける 慣れる 増える 取り替える 暮れる 決める 受ける 汚れる 過ぎる 尋ねる 落ちる 申し上げる 訪ねる 続ける 乗り換える 漬ける 知らせる 集める 割れる 逃げる 変える 替える 換える 代える 焼ける 立てる 比べる くれる 呉れる 投げる 冷える 連れる 育てる 見つける 考える 別れる 濡れる 間違える 浴びる あびる 降りる 下りる 生まれる 産まれる つける 付ける 点ける 勤める 務める 見せる 消える 借りる 晴れる 忘れる できる 出来る 締める 答える 出かける 出掛ける 閉める 入れる 教える 疲れる あげる 上げる 開ける 覚える 遅れる 着替える 数える 感じる 信じる 閉じる 案じる かける 掛ける 欠ける 越える 超える 見える 聞こえる 生える 抱える 与える 加える 支える 混ぜる 並べる 留める 預ける 助ける 避ける 分ける 溶ける 解ける 流れる 離れる 伸びる 延びる いる`);
+  // 第三类
+  add('v3', 'する 来る くる');
+  // い形容词
+  add('ai', `大きい 小さい 高い 安い 長い 短い 新しい 古い 多い 少ない 早い 速い 遅い 近い 遠い 広い 狭い 重い 軽い 強い 弱い 暑い 寒い 熱い 厚い 冷たい 暖かい 温かい 涼しい ぬるい
+ 明るい 暗い 白い 黒い 赤い 青い 黄色い 丸い 太い 細い 浅い 深い 薄い 堅い 硬い 固い 柔らかい 細かい 甘い 辛い 苦い 痛い 眠い 怖い 恐い 汚い 危ない 低い 若い
+ おいしい 美味しい まずい 不味い うまい 上手い 旨い 面白い おもしろい つまらない 楽しい 嬉しい うれしい 悲しい 寂しい 恥ずかしい 忙しい 欲しい 難しい 易しい 優しい 正しい 美しい 厳しい 珍しい 詳しい 親しい 激しい
+ すばらしい 素晴らしい すごい 凄い ひどい 酷い うるさい かわいい 可愛い おかしい よろしい 宜しい 偉い 狡い ずるい くさい 臭い 痒い 酸っぱい 眩しい`);
+  add('ai', 'いい 良い よい', '例外：「いい」变化时用「よ」：よくない、よかった');
+  // な形容词
+  add('na', `静か 便利 不便 簡単 大事 大切 残念 無理 安全 危険 熱心 立派 十分 変 確か 盛ん 特別 普通 自由 必要 複雑 丁寧 適当 急 本当 結構 別 大丈夫 丈夫 一生懸命 だめ 駄目 まっすぐ 真っ直ぐ
+ いろいろ 色々 にぎやか 賑やか ソフト 大変 嫌 邪魔 好き 大好き 上手 下手 元気 暇 親切 失礼 素敵 得意 苦手 真面目 まじめ 様々 楽 ハンサム 健康 平気 迷惑 正直 心配 反対`);
+  add('na', 'きれい 綺麗 有名 嫌い 大嫌い ていねい', '例外：以「い」音结尾，接名词时加「な」');
+  add('na', '同じ', '例外：接名词不加「な」：同じ人');
+  // verbs-table.json 里列的其他写法
+  add('v1', '召し上がる');
+  add('ai', '悪い');
+  add('v1', '掛る 懸かる 懸る はく 穿く 佩く 帯く 遣る 折る 構う 間に合う');
+  add('v2', '懸ける 苛める 虐める 折れる ぬれる 誉める 賞める 称める 讃める');
+  return m;
+})();
+// 只有假名、会碰上同形异义的动词：读音一样、类别不同。zh 里出现前面的字就取那一类
+const WC_KANA_HOMO = {
+  'いる': [[/需要|要/, 'v1', '要る', '例外：「い段＋る」，按第一类变化'], [/在|有|居/, 'v2', '居る']],
+  'かえる': [[/回|归/, 'v1', '帰る', '例外：「え段＋る」，按第一类变化'], [/换|变|改/, 'v2', '変える・替える']],
+  'きる': [[/切|剪|砍|挂断/, 'v1', '切る', '例外：「い段＋る」，按第一类变化'], [/穿/, 'v2', '着る']],
+  'ねる': [[/睡|躺/, 'v2', '寝る'], [/揉|推敲/, 'v1', '練る']],
+  'へる': [[/减|少/, 'v1', '減る', '例外：「え段＋る」，按第一类变化'], [/经/, 'v2', '経る']],
+  'しる': [[/知|懂/, 'v1', '知る', '例外：「い段＋る」，按第一类变化']],
+};
+// 汉字写法相同、读音不同类别也不同的词：按读音分
+const WC_BY_READING = {'為る': {'する': 'v3', 'なる': 'v1'}};
+const wcKata = s => String(s || '').replace(/[ァ-ヶ]/g, c => String.fromCharCode(c.charCodeAt(0) - 96));
+function wordClass(word, opts = {}) {
+  const w = String(word || '').trim().replace(/[〜～]/g, '');
+  if (!w) return null;
+  const kana = wcKata(w), zh = String(opts.zh || '');
+  // 假名同形词：有意思就分辨，分不出来就两类都写上，不挑一个猜
+  const homo = Object.hasOwn(WC_KANA_HOMO, kana) && kana === w ? WC_KANA_HOMO[kana] : null;
+  if (homo) {
+    const hit = zh && homo.find(([re]) => re.test(zh));
+    if (hit) return {cls: hit[1], note: hit[3] || '', kanji: hit[2]};
+    if (homo.length > 1) return {cls: 'ambig', note: homo.map(h => `${h[2]}是${WC_LABEL[h[1]]}`).join('，')};
+  }
+  if (Object.hasOwn(WC_BY_READING, w)) {
+    const r = WC_BY_READING[w], cls = r[wcKata(opts.reading)];
+    if (cls) return {cls, note: ''};
+    return {cls: 'ambig', note: Object.entries(r).map(([k, c]) => `读${k}是${WC_LABEL[c]}`).join('，')};
+  }
+  const vt = opts.verbTable && opts.verbTable.verbs;
+  if (vt) {
+    const rd = wcKata(opts.reading);
+    const v = vt.find(x => x.w === w && (!rd || !x.r || x.r === rd)) || vt.find(x => (x.k || []).includes(w));
+    if (v) {
+      const cls = {u: 'v1', ru: 'v2', suru: 'v3', kuru: 'v3'}[v.cls];
+      const lex = WC_LEX.get(w);
+      if (cls) return {cls, note: lex && lex.cls === cls ? lex.note || '' : ''};
+    }
+  }
+  const e = WC_LEX.get(w);
+  if (e) return {cls: e.cls, note: e.note || ''};
+  // 复合的第三类：「勉強する」「コピーする」「持って来る」——结尾的する/来る本身决定变法（「愛する」这类一字汉语＋する也按第三类教）
+  if (w.length > 2 && /する$/.test(w)) return {cls: 'v3', note: ''};
+  if (w.length > 2 && /(?:て|で)(来る|くる)$/.test(w)) return {cls: 'v3', note: ''};
+  return null;
+}
+function wordClassLabel(word, opts = {}) {
+  const c = wordClass(word, opts);
+  if (!c) return '';
+  if (c.cls === 'ambig') return `看写法：${c.note}`;
+  return WC_LABEL[c.cls] + (c.note ? `（${c.note}）` : '');
+}
+// ==word-class end==
+
 function wordFacts(w) {
   const list = wordsOf().get(w) || [];
   const read = KANA.test(w) ? '' : ((list.find(i => !i.qz && KANA.test(i.answer) && i.answer !== w) || {}).answer || '');
@@ -2183,7 +2743,7 @@ function ruleHit(w, terms) {
 // 对照表的一格。big 是这张表里用大字的那一栏（一行里最要紧的那一个，比如助词本身）；没指定时第二栏加粗。
 // 一格是一段中文，或者一串日语；日语的每一组可以带中文意思（[日语, 中文]），带了就一组占一行。
 // sh 是 ruleShape 的结果，terms 是这一行第一栏里要在例句里加粗的字（只在手机卡里变粗）
-function ruleCell(c, k, big, sh, terms) {
+function ruleCell(c, k, big, sh, terms, dateRow = false) {
   const cls = [k === big ? 'big' : big === undefined && k === 1 && Array.isArray(c) ? 'hi' : ''];   // 加粗只给日语的格子，一整句中文不加粗
   const ext = !!sh && sh.ex >= 0;
   if (k === big && !Array.isArray(c)) cls.push('zb');   // 大字那一栏放的是中文：改成正文加粗，八个字以内不折行
@@ -2199,16 +2759,18 @@ function ruleCell(c, k, big, sh, terms) {
     // 有要加粗的字时另画一份带 <b> 的（jh，只在手机卡里露出来），电脑宽度照旧是原样那一份（jp）：
     // <b> 把一串字切成几段，浏览器折行的位置会变（x4-te-miru 的「作っ／てみたいです」），电脑上那五张日语大字的表要一点不变
     const j = bold === plain ? `<span class="j" lang="ja">${plain}</span>` : `<span class="j jp" lang="ja">${plain}</span><span class="j jh" lang="ja">${bold}</span>`;
-    return `<span class="u${zh ? ' pair' : ''}">${j}${zh ? `<span class="z">${esc(zh)}</span>` : ''}</span>`;
+    const reading = dateRow && k === 1 && /日 ([ぁ-ゖ]+)$/.exec(ja);
+    const audio = reading ? `<button class="btn ico replay date-read" type="button" data-reading="${reading[1]}" aria-pressed="false" aria-label="朗读${reading[1]}">${SPEAKER}</button>` : '';
+    return `<span class="u${zh ? ' pair' : ''}">${j}${audio}${zh ? `<span class="z">${esc(zh)}</span>` : ''}</span>`;
   }).join('')}</td>`;
 }
-function ruleTable(rule) {
+function ruleTable(rule, dateRow = false) {
   const sh = ruleShape(rule), big = sh.big, ext = sh.ex >= 0;
   const cls = ['rule', big !== undefined ? 'keyed' : '', ext ? 'ext' : '', ext && !sh.jaBig ? 'exw' : '', ext && sh.jaBig ? 'jbig' : '',
     ext ? `x${rule.head.length}e${sh.ex}` : ''].filter(Boolean).join(' ');
   return `<table class="${cls}"><thead><tr>${rule.head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rule.rows.map(r => {
     const terms = ext && sh.ex !== 0 ? ruleTerms(r[0]) : null;
-    return `<tr>${r.map((c, k) => ruleCell(c, k, big, sh, terms)).join('')}</tr>`;
+    return `<tr>${r.map((c, k) => ruleCell(c, k, big, sh, terms, dateRow)).join('')}</tr>`;
   }).join('')}</tbody></table>`;
 }
 function exHTML(it, m) {
@@ -2285,14 +2847,16 @@ function replayStop() {   // 只把喇叭恢复原样；声音由调用的人停
   if (stubVoice) document.body.dataset.replayOn = '';
 }
 function replayPlay(btn) {
-  const it = itemById.get(btn.dataset.replay), l = it && leadOf(it);
+  const it = itemById.get(btn.dataset.replay), text = btn.dataset.reading;
+  const src = text && readClip(text);
+  const l = text ? {text, rate: .9, src, gain: src ? READ_GAIN : 1} : it && leadOf(it);
   const again = btn === replayOn;
   hush();   // 先停下别的声音（连同正在放的这一句）
   if (again || !l) return;
   replayOn = btn; btn.setAttribute('aria-pressed', 'true');
   const k = ++replayK, end = () => { if (k === replayK) replayStop(); };
   const est = replayEst(l);
-  if (stubVoice) { document.body.dataset.replayText = l.text; document.body.dataset.replaySrc = l.src || ''; document.body.dataset.replayOn = it.id; }
+  if (stubVoice) { document.body.dataset.replayText = l.text; document.body.dataset.replaySrc = l.src || ''; document.body.dataset.replayOn = text || it.id; }
   if (stubVoice && !(replayReal && l.src)) { replayT = setTimeout(end, est); return; }   // 测试进度上什么都不放（浏览器语音一句不交出去），按估的时长当作在放；放的是哪个录音记在 data-replay-src
   playLead(l, end);
   if (l.src) {
@@ -2325,7 +2889,255 @@ function showExZh(btn) {
   p.className = 'ex-zh'; p.lang = 'zh-Hans'; p.textContent = z;
   btn.replaceWith(p);
 }
+// CYR-48、52、50。只在预览入口出现。草稿不进入作答、同步、语音或判分。
+function punctuationHint(sentence) {
+  const s = sentence.trim();
+  if (!s) return '先写一句日语。';
+  const pairs = {'「':'」', '『':'』', '（':'）', '(':')'}, stack = [];
+  for (const ch of s) {
+    if (pairs[ch]) stack.push(pairs[ch]);
+    else if ('」』）)'.includes(ch) && stack.pop() !== ch) return `检查「${ch}」前面的引号或括号。`;
+  }
+  if (stack.length) return `还少一个 ${stack.pop()}`;
+  if (/[，,]/.test(s)) return '日语句中停顿通常用「、」。';
+  if (/[、。]{2,}/.test(s)) return '检查相邻的标点，有没有多打一个？';
+  if (!/[。！？?!」』]$/.test(s)) return '完整的句子可以在结尾加「。」。';
+  return '常见标点和括号未见异常。还需自己核对用词和文法。';
+}
+function attachNotebook(page) {
+  if (!curProfile || !new URLSearchParams(location.search).has('notebook')) return;
+  const key = pKey(`notebook.${page.kind}.${page.id}`), panel = document.createElement('details');
+  panel.className = 'notebook';
+  panel.innerHTML = `<summary>造句与笔记</summary>
+    <div class="note-body">
+      <label>用「${esc(page.kind === 'w' ? page.id : pointById.get(page.id).name)}」造一句话
+        <textarea lang="ja" rows="2" maxlength="500" autocomplete="off" spellcheck="false"></textarea>
+      </label>
+      <div class="note-tools"><button type="button" class="btn" data-check>检查标点</button><span class="k" role="status" data-hint></span></div>
+      <label>摘记<input type="text" maxlength="240" autocomplete="off" spellcheck="false" placeholder="记下用法，或粘贴例句"></label>
+      <div class="note-tools">
+        <button type="button" class="btn" aria-pressed="false" data-style="highlight">高亮</button>
+        <button type="button" class="btn" aria-pressed="false" data-style="bold">加粗</button>
+        <button type="button" class="btn" aria-pressed="false" data-style="underline">下划线</button>
+        <button type="button" class="btn" aria-pressed="false" data-style="star">☆ 星标</button>
+      </div>
+      <div class="note-tools"><button type="button" class="btn" data-save>保存到本机</button>
+        <span class="k" data-status role="status">仅保存在当前浏览器的这份档案里，不同步。</span>
+      </div>
+    </div>`;
+  const get = sel => panel.querySelector(sel);
+  panel.ontoggle = () => {
+    if (panel.open && panel.getBoundingClientRect().bottom > innerHeight - 112)
+      panel.scrollIntoView({block: 'start'});
+  };
+  const sentence = get('textarea'), excerpt = get('input'), status = get('[data-status]');
+  const controls = [...panel.querySelectorAll('[data-style]')];
+  const apply = (btn, value) => {
+    btn.setAttribute('aria-pressed', String(value));
+    excerpt.classList.toggle(btn.dataset.style, value);
+    if (btn.dataset.style === 'star') {
+      btn.textContent = value ? '★ 星标' : '☆ 星标';
+      get('summary').textContent = value ? '★ 造句与笔记' : '造句与笔记';
+    }
+  };
+  let initial;
+  try {
+    initial = localStorage.getItem(key);
+    if (initial !== null) {
+      const saved = JSON.parse(initial);
+      if (typeof saved.sentence !== 'string' || typeof saved.excerpt !== 'string' || !Array.isArray(saved.styles)) throw Error();
+      sentence.value = saved.sentence; excerpt.value = saved.excerpt;
+      controls.forEach(btn => apply(btn, saved.styles.includes(btn.dataset.style)));
+    }
+  } catch {
+    status.textContent = '本机笔记读取失败，暂时无法保存。';
+    get('[data-save]').disabled = true;
+  }
+  const dirty = () => { if (!get('[data-save]').disabled) status.textContent = '尚未保存，离开本页会丢失修改。'; };
+  for (const btn of controls) btn.onclick = () => { apply(btn, btn.getAttribute('aria-pressed') !== 'true'); dirty(); };
+  panel.oninput = () => { get('[data-hint]').textContent = ''; dirty(); };
+  get('[data-check]').onclick = () => { get('[data-hint]').textContent = punctuationHint(sentence.value); };
+  get('[data-save]').onclick = () => {
+    if (!curProfile || profileInvalidated || profileSwitching || reloading || !panel.isConnected) return;
+    const styles = controls.filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.style);
+    const value = JSON.stringify({sentence: sentence.value, excerpt: excerpt.value, styles});
+    try {
+      if (initial !== localStorage.getItem(key)) { status.textContent = '另一页已改过笔记，请先复制草稿再重新打开。'; return; }
+      localStorage.setItem(key, value); initial = value;
+      status.textContent = '已保存在本机，不同步。';
+    } catch { status.textContent = '保存失败，请先复制草稿。'; }
+  };
+  learnEl.querySelector('.lhead').after(panel);
+}
+
+/* ---------- 句型辞典（2026-12-14，《日本语句型辞典》接入计划第一批） ----------
+   已核对过的文法知识点，学习页最底下多一块默认收起的「查辞典」：用法提示、出处、页码，点「看原页」在弹窗里看扫描页。
+   只在电脑上本机服务开着辞典时出现：服务是本机地址、/api/whoami 认得是本训练台、/api/patterns 给了条目才画；
+   App、手机网页、旧服务（404）、没配辞典（空数组）、连不上，一律什么都不画，也不报错。
+   条目和页图只放在这一页的内存里，不进 localStorage、不进记录、不进同步。页图只在点「看原页」以后才读。
+   做题做到一半进来、这一组还有没答的题时（和遮答案同一个条件），诊所里还没出题的那一步，都不画，免得提示答案。 */
+const PD_MAX = 850;
+let pdProbe = null, pdSeq = 0, pdKeys = null, pdCloseNow = () => {};
+let pdEscHeld = false;   // 看原页弹窗是被这一次按下的 Esc 关掉的、还没松开：自动重复的那几下不落到学习页的「返回」（2026-12-14）
+let pdAsked = 0;   // 过了 attachPatterns 门口、真的去问条目的次数；页面自检用它核对做题中途进学习页时一次都不问
+const pdCache = new Map();   // 知识点 id -> Promise<条目>；读失败的不留，下次进这一页再问
+// 临时失败（连不上、HTTP 5xx、说是 JSON 却解析不了）：这一次不出入口，结果不记下，下次进学习页再问一次；不轮询、不自动重试。
+// 404（旧服务）、不是 JSON（不是本训练台）、正常的空结果照旧记下，这一页里不再问
+const pdTransient = r => { if (r && r.status >= 500) throw new Error('pd ' + r.status); return r; };
+function pdAllowed() {
+  if (window.__android || window.__phone || window.Native) return Promise.resolve(false);   // App、手机网页：不出
+  if (location.protocol !== 'http:' || !/^(127\.0\.0\.1|localhost|\[::1\])$/.test(location.hostname)) return Promise.resolve(false);   // 只认本机服务
+  if (!pdProbe) {
+    // 认人失败是临时的：清掉这次探测再往外抛，等着它的条目请求也一起不记缓存；下次进学习页重新探测
+    const probe = fetch('/api/whoami', {cache: 'no-store', credentials: 'same-origin'}).then(pdTransient)
+      .then(r => (r.ok && /json/i.test(r.headers.get('content-type') || '') ? r.json() : null)).then(j => !!(j && j.app === 'nihongo'))
+      .catch(e => { if (pdProbe === probe) pdProbe = null; throw e; });
+    pdProbe = probe;
+  }
+  return pdProbe;
+}
+// 只收认得的字段，长度设上限；页号要是 1 到 850 的整数。别的字段（状态、路径之类）一概不留
+function pdClean(j) {
+  if (!j || !Array.isArray(j.entries)) return [];
+  const s = (v, n) => (typeof v === 'string' && v.trim() && [...v].length <= n ? v.trim() : '');
+  const int = v => (Number.isInteger(v) && v >= 1 && v <= PD_MAX ? v : 0);
+  return j.entries.slice(0, 6).map(e => (e && typeof e === 'object' ? {
+    key: s(e.key, 40), scan: int(e.scan), printed: Number.isInteger(e.printedPage) && e.printedPage > 0 && e.printedPage < 2000 ? e.printedPage : 0,
+    section: s(e.section, 80), summary: s(e.summary, 240)} : null)).filter(e => e && e.key && e.scan && e.summary);
+}
+function pdEntries(pid) {
+  if (pdCache.has(pid)) return pdCache.get(pid);
+  const p = pdAllowed().then(ok => (ok ? fetch('/api/patterns?point=' + encodeURIComponent(pid), {cache: 'no-store', credentials: 'same-origin'}) : null))
+    .then(pdTransient)
+    .then(r => (r && r.ok && /json/i.test(r.headers.get('content-type') || '') ? r.json() : null))
+    .then(pdClean)
+    .catch(() => { if (pdCache.get(pid) === p) pdCache.delete(pid); return []; });   // 临时失败：只删自己这一份，这次静默不出
+  pdCache.set(pid, p);
+  return p;
+}
+const pdPageTxt = e => (e.printed ? `书页 ${e.printed}` : `扫描第 ${e.scan} 页`) + (e.section ? ` · ${e.section}` : '');
+function attachPatterns(t, mask) {
+  const seq = ++pdSeq;
+  if (t.kind !== 'p' || mask || inClinicStep() || !pointById.has(t.id)) return;
+  pdAsked++;
+  const tok = openToken, pid = t.id;
+  pdEntries(pid).then(list => {
+    // 等回来的时候已经换了页、换了档案、离开了学习页：什么都不画
+    if (seq !== pdSeq || !list.length || learnTop() !== t || view !== 'learn' || tok !== openToken || profileInvalidated || profileSwitching || reloading) return;
+    if (learnEl.querySelector('[data-pdict]')) return;
+    const panel = document.createElement('details');
+    panel.className = 'pdict';
+    panel.dataset.pdict = pid;
+    panel.innerHTML = `<summary>查辞典<span class="k">日本语句型辞典</span></summary><div class="pd-body">${list.map((e, i) => `
+      <div class="pd-ent" data-pd-entry="${i}">
+        <p class="pd-key"><span lang="ja">${esc(e.key)}</span></p>
+        <p>${jaMark(e.summary)}</p>
+        <p class="k pd-src">${esc(pdPageTxt(e))}</p>
+        <button class="btn pd-open" type="button" data-pd-open="${e.scan}" data-pd-printed="${e.printed || ''}">看原页</button>
+      </div>`).join('')}</div>`;
+    panel.addEventListener('toggle', () => {
+      // 展开后底下的内容被底栏盖住时往上挪（底部留的 120px 写在 CSS 的 scroll-margin 里）；比一屏还高时先对准标题
+      if (!panel.open) return;
+      const r = panel.getBoundingClientRect();
+      if (r.bottom > innerHeight - 112) panel.scrollIntoView({block: r.height > innerHeight - 160 ? 'start' : 'end', behavior: RM ? 'auto' : 'smooth'});
+    });
+    panel.addEventListener('click', ev => {
+      const b = ev.target.closest('[data-pd-open]'); if (!b) return;
+      pdOpen(+b.dataset.pdOpen, +b.dataset.pdPrinted || 0, b);
+    });
+    learnEl.append(panel);
+  });
+}
+// 看原页的弹窗：第一次点开时才建。上一页、下一页、放大、回到原页、关闭；Esc 由 <dialog> 自己关
+let pdDlg = null;
+function pdOpen(scan, printed, opener) {
+  if (!Number.isInteger(scan) || scan < 1 || scan > PD_MAX) return;
+  if (!pdDlg) pdDlg = pdBuild();
+  pdDlg.open0(scan, printed, opener);
+}
+function pdBuild() {
+  const dlg = document.createElement('dialog');
+  dlg.className = 'pd-dlg';
+  dlg.dataset.pdReader = '';
+  dlg.setAttribute('aria-labelledby', 'pdTitle');
+  dlg.innerHTML = `<div class="pd-bar">
+      <h2 id="pdTitle">原页 <span class="pd-num" data-pd-page></span></h2>
+      <button class="btn pd-x" type="button" data-pd-close aria-label="关闭">关闭</button>
+    </div>
+    <div class="pd-tools" role="toolbar" aria-label="翻页和放大">
+      <button class="btn" type="button" data-pd-prev>上一页</button>
+      <button class="btn" type="button" data-pd-next>下一页</button>
+      <button class="btn" type="button" data-pd-zoom aria-pressed="false">放大</button>
+      <button class="btn" type="button" data-pd-home>回到原页</button>
+    </div>
+    <div class="pd-view" data-pd-view tabindex="0" aria-label="扫描页">
+      <p class="k pd-msg" role="status" data-pd-status></p>
+      <img data-pd-img alt="" decoding="async" draggable="false">
+    </div>`;
+  document.body.append(dlg);
+  const q = s => dlg.querySelector(s);
+  const img = q('[data-pd-img]'), st = q('[data-pd-status]'), view0 = q('[data-pd-view]'), num = q('[data-pd-page]');
+  const prev = q('[data-pd-prev]'), next = q('[data-pd-next]'), zoom = q('[data-pd-zoom]'), home = q('[data-pd-home]');
+  let at = 0, origin = 0, originPrinted = 0, opener = null, loadSeq = 0;
+  const setZoom = on => {
+    dlg.classList.toggle('zoomed', on); zoom.setAttribute('aria-pressed', String(on)); zoom.textContent = on ? '缩小' : '放大';
+  };
+  const go = n => {
+    if (!Number.isInteger(n) || n < 1 || n > PD_MAX) return;
+    at = n;
+    const seq = ++loadSeq;
+    num.textContent = n === origin && originPrinted ? `书页 ${originPrinted}` : `扫描第 ${n} 页`;
+    prev.disabled = n <= 1; next.disabled = n >= PD_MAX; home.disabled = n === origin;
+    dlg.dataset.pdAt = String(n); dlg.dataset.pdState = 'loading';
+    st.textContent = '正在读取这一页…'; st.hidden = false;
+    img.hidden = true; img.alt = `日本语句型辞典 扫描第 ${n} 页`;
+    img.onload = () => { if (seq !== loadSeq) return; dlg.dataset.pdState = 'ok'; st.hidden = true; img.hidden = false; };
+    img.onerror = () => { if (seq !== loadSeq) return; dlg.dataset.pdState = 'error'; img.hidden = true; st.textContent = '这一页读不出来。可以翻到别的页，或关掉再试。'; st.hidden = false; };
+    img.src = '/api/patterns/page/' + n;
+    view0.scrollTo(0, 0);
+  };
+  dlg.open0 = (scan, printed, from) => {
+    origin = scan; originPrinted = printed || 0; opener = from || null;
+    setZoom(false);
+    if (!dlg.open) { try { dlg.showModal(); } catch (e) { return; } }
+    go(scan);
+    q('[data-pd-close]').focus({preventScroll: true});
+  };
+  const close = () => { if (dlg.open) dlg.close(); };
+  dlg.addEventListener('close', () => {
+    loadSeq++; img.onload = img.onerror = null; img.removeAttribute('src'); img.hidden = true;   // 关上就放掉这张图
+    dlg.dataset.pdState = 'closed';
+    const o = opener; opener = null;
+    if (o && o.isConnected) o.focus({preventScroll: true});
+  });
+  dlg.addEventListener('click', e => { if (e.target === dlg) close(); });   // 点弹窗外面的暗处也关
+  q('[data-pd-close]').onclick = close;
+  prev.onclick = () => go(at - 1);
+  next.onclick = () => go(at + 1);
+  home.onclick = () => go(origin);
+  zoom.onclick = () => setZoom(!dlg.classList.contains('zoomed'));
+  // 弹窗开着时按键都归它：← → 翻页，+ − 放大缩小，Home 回到原页。别的键不落到底下的学习页、做题页
+  pdKeys = e => {
+    if (!dlg.open) return false;
+    gesture = true;
+    if (e.key === 'Escape') pdEscHeld = true;   // Esc 照旧由 <dialog> 自己关；只记下「这一下还按着」
+    if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return true;
+    const k = e.key;
+    if (k === 'ArrowLeft' && !prev.disabled) { e.preventDefault(); go(at - 1); }
+    else if (k === 'ArrowRight' && !next.disabled) { e.preventDefault(); go(at + 1); }
+    else if (k === '+' || k === '=') { e.preventDefault(); setZoom(true); }
+    else if (k === '-' || k === '_') { e.preventDefault(); setZoom(false); }
+    else if (k === 'Home' && at !== origin) { e.preventDefault(); go(origin); }
+    return true;
+  };
+  addEventListener('keyup', e => { if (e.key === 'Escape') pdEscHeld = false; });
+  addEventListener('blur', () => { pdEscHeld = false; });
+  pdCloseNow = close;
+  return dlg;
+}
+
 function renderLearn() {
+  pdCloseNow();   // 换页时看原页的弹窗先关上
   if (replayOn) hush();   // 换到别的学习页：正在重听的那一句停下
   const t = learnTop(); if (!t) return;
   const miss = new Map();   // 题目 id -> 答错的那几条记录。整份记录只过一遍，不是每道题过一遍
@@ -2338,7 +3150,8 @@ function renderLearn() {
   if (t.kind === 'w') {
     const f = wordFacts(t.id), p = pointOf(f.list[0]), missN = f.list.filter(i => miss.has(i.id)).length;
     lName.textContent = '单词'; lHdr.textContent = p && p.level ? p.level : '';
-    const facts = [f.read && ['读法', f.read, 'ja'], f.mean && ['意思', f.mean, '']].filter(Boolean);
+    const pos = wordClassLabel(t.id, {reading: f.read, zh: f.mean, verbTable: {verbs: verbPool}});
+    const facts = [f.read && ['读法', f.read, 'ja'], f.mean && ['意思', f.mean, ''], pos && ['词类', pos, '']].filter(Boolean);
     const hide = !!mw && mw.has(t.id);   // 这个词在这一组里还有没答过的题：读法、意思、例句、这个词的每一道题先收起
     out.push(`<section class="lhead in"><span class="tag">${esc(p ? p.name : '单词')}</span><h1 lang="ja">${esc(t.id)}</h1>
       ${facts.length ? `<dl class="facts${hide ? ' masked' : ''}">${facts.map(([k, v, l]) => `<dt>${k}</dt>${hide ? `<dd><span class="k">${MASK_TXT}</span></dd>` : `<dd${l ? ` lang="${l}"` : ''}>${esc(v)}</dd>`}`).join('')}</dl>` : ''}
@@ -2367,7 +3180,7 @@ function renderLearn() {
     if (l) {
       out.push(`<section class="lsec in" data-sec="what"><h2>${pageOnly(t.id) ? '重点' : '文法重点'}</h2>${whatLines(l).map(x => `<p>${x}</p>`).join('')}</section>`);
       if (l.rule) out.push(`<section class="lsec in" data-sec="rule"><h2>${esc(l.rule.title || '变化规则')}</h2>
-        ${ruleTable(l.rule)}
+        ${ruleTable(l.rule, p.id === 'k-date')}
         ${l.tip ? `<p class="note tip">${jaMark(l.tip)}</p>` : ''}</section>`);
       const see = (l.see || []).filter(id => pointById.has(id));
       // 没有「容易搞混」的文字、只有相关的知识点时（で 的五种用法），这一节的标题就写「相关知识点」，不挂一个空的「容易搞混」
@@ -2389,18 +3202,32 @@ function renderLearn() {
     }
   }
   learnEl.innerHTML = out.join('');
+  if (!mask) attachNotebook(t);
+  attachPatterns(t, mask);   // 句型辞典：有核对过的条目才在最底下补一块（异步，换页后迟到的不画）
   if (view === 'learn') chrome();   // 学习页之间互跳不经过 nav：右下角的「练这 N 题」要跟着这一页刷新
 }
 // 结算右边上面那一块：这一组第一次就答错的题，点一行进它的学习页（单词题进这个词的页），那一题排在最上面
 function renderWrongs() {
   const ids = (sess.wrongItems || []).filter(id => itemById.has(id) && pointOf(itemById.get(id)));
   wList.hidden = !ids.length;
-  wList.innerHTML = ids.length ? '<h2>答错的题</h2>' + ids.map(id => {
+  const groups = new Map();
+  for (const id of ids) {
+    const point = pointOf(itemById.get(id));
+    if (!groups.has(point.id)) groups.set(point.id, []);
+    groups.get(point.id).push(id);
+  }
+  const row = id => {
     const it = itemById.get(id), m = log.filter(r => r.item === id && r.d === today && r.ok === false), last = m[m.length - 1], ans = last ? last.ans || '' : '', isDk = !!(last && last.dk);
     return `<button class="wrow" type="button" data-i="${esc(id)}" data-ans="${esc(ans)}"${isDk ? ' data-dk="1"' : ''}><span class="wq">${lineHTML(it)}</span><span class="go-l">学「${pageNameHTML(pageOf(it))}」</span>
       <span class="wp">${isDk ? '你点了不知道' : `你答了「<span lang="${ansLang(it)}">${esc(ans)}</span>」`}</span></button>`;
-  }).join('') : '';
+  };
+  wList.innerHTML = ids.length ? `<details class="end-more"><summary>错题回顾（${ids.length}）</summary>` +
+    [...groups].map(([pid, items]) => `<details class="end-group"><summary>${esc(pointById.get(pid).name)}（${items.length}）</summary>${items.map(row).join('')}</details>`).join('') + '</details>' : '';
 }
+weakEl.addEventListener('click', e => {
+  const btn = e.target.closest('[data-promoted]');
+  if (btn) openLearn(btn.dataset.promoted);
+});
 
 /* 学习页右下角「练这 N 题」（2026-11-14 第三段）：这一页的题里他做过的，口径和自选练习一样（Core.buildDrill 的 ids）：
    学过的、今天没到期的、今天没加练过的。作答带 drill: 1，算不算进排程照 engine.drill。没做过的题不出，不动每天的新题。
@@ -2448,7 +3275,7 @@ function openPrev() {
 }
 vPrev.addEventListener('click', openPrev);
 learnEl.addEventListener('click', e => {
-  const rp = e.target.closest('button[data-replay]'); if (rp) return replayPlay(rp);
+  const rp = e.target.closest('button[data-replay],button[data-reading]'); if (rp) return replayPlay(rp);
   const xz = e.target.closest('button[data-exzh]'); if (xz) return showExZh(xz);
   const s = e.target.closest('[data-see]'); if (s) return openLearn(s.dataset.see);
   const w = e.target.closest('[data-w]'); if (w) openPage({kind: 'w', id: w.dataset.w});
@@ -2460,7 +3287,7 @@ const LAUNCH_MS = 1500;   // 启动画面（照小过场）
 const OUT_MS = 160;       // 换屏时旧内容退场
 const SHIFT = 24;         // 换步时内容横移的距离（px）
 const AUTO_MS = 1200;     // 最后一步确认后，自动开始前可以取消的时间
-const VIEWS = {home: $('vHome'), steps: $('vSteps'), map: $('viewMap'), tables: $('viewTables'), progress: $('viewProg'), play: $('viewTrain'), learn: $('viewLearn')};
+const VIEWS = {home: $('vHome'), steps: $('vSteps'), map: $('viewMap'), tables: $('viewTables'), progress: $('viewProg'), play: $('viewTrain'), learn: $('viewLearn'), profiles: $('vProfiles')};
 let shown = null, navSeq = 0, navT = 0, step = 0, lockedIn = false, lockT = 0, fillAnim = null;
 const footOver = () => foot.classList.toggle('over', document.documentElement.scrollHeight > innerHeight + 2);
 new ResizeObserver(footOver).observe(screenEl); addEventListener('resize', footOver);
@@ -2494,9 +3321,11 @@ let streakRoll = null;   // 回到主界面时连续天数要不要当面加一�
 function nav(v, {dir = 1, instant = false} = {}) {
   if (v === 'home' && customScopeFallback !== null) { sel.scope = customScopeFallback; customScopeFallback = null; }
   const seq = ++navSeq; clearTimeout(navT);
+  if (v !== 'learn') { pdSeq++; pdCloseNow(); }   // 离开学习页：句型辞典迟到的条目不画，看原页的弹窗关上
   if (v !== 'learn' && replayOn) hush();   // 离开学习页：正在重听的那一句停下，喇叭恢复原样
   if (v !== 'play') { disarmDk(); clearNear(); }   // 离开做题页：清掉「再按一次回车算不知道」和「差一点」（这一下当作没答过，回来重新算）
   const from = shown; view = v; chrome();
+  if (pomoOnView) pomoOnView();
   const swap = () => {
     if (seq !== navSeq) return;
     showView(v);
@@ -2512,10 +3341,13 @@ function nav(v, {dir = 1, instant = false} = {}) {
 }
 // 顶部和底部跟着逻辑状态马上变：返回键、确认键上的字、左下的摘要
 function chrome() {
-  back.hidden = view === 'home';
+  back.hidden = view === 'home' || view === 'profiles';
   backTxt.textContent = lockedIn ? '取消' : '返回';
   foot.hidden = !(view === 'home' || view === 'steps' || view === 'learn');
   screenEl.classList.toggle('nofoot', foot.hidden);
+  if (view === 'profiles') {
+    goWhy.hidden = true; sum3.hidden = sumMin.hidden = true; return;
+  }
   if (view === 'home') {
     const d = dayState();
     const noMore = (d === 'done' || d === 'none') && !(dayPlan.moreNew > 0);   // 做完了、题库里也没有新题了（选了时间时：这个时间里放不下新题了）
@@ -2649,7 +3481,7 @@ function paintTime() {
 function setDayMin(m) {
   if (!TIME_OPTS.includes(m) || m === dayMin || mode !== 'day') return;
   dayMin = m;
-  try { localStorage.setItem('dayMin', JSON.stringify({d: today, m})); } catch (e) {}
+  try { localStorage.setItem(pKey('dayMin'), JSON.stringify({d: today, m})); } catch (e) {}
   recompute();
   if (!daySess.done) summaryFired = false;   // 改长以后又没做完：再做完时照常放「今天完成」的横幅、数结算的数
   renderHome();
@@ -2819,6 +3651,40 @@ function syncText(s) {   // [那一行的字, 是不是出了问题]
   const more = [s.badPull > 0 ? `后端有 ${s.badPull} 条收不了` : '', s.badPush > 0 ? `本机有 ${s.badPush} 条推不了` : '', warn].filter(Boolean);
   return [`同步 · 已同步到 ${syncClock(s.last)}${s.pushed ? ` · 推 ${s.pushed} 条` : ''}${s.pulled ? ` · 拉 ${s.pulled} 条` : ''}${more.map(x => ` · ${x}`).join('')}${busy}`, more.length > 0];
 }
+function syncNoteText() {
+  if (!profileMode || !curProfile) return '';
+  if (syncSt && syncSt.login) return '退出同步只断开云端同步，本机记录仍保留在当前档案；切换或关闭档案不提供锁定或保密。';
+  if (curProfile.kind === 'unknown' || curProfile.kind === 'conflict') return '这份档案的旧记录归属未确认，不能直接用密码绑定；如需登录其他账号，请新建空档案。';
+  return '切换或关闭档案只用于分开保存进度，不提供锁定或保密。';
+}
+function syncShowChoice() {
+  if (!profileMode || !curProfile || !syncSt || syncSt.login) return false;
+  if (unknownNewMode && (curProfile.kind === 'unknown' || curProfile.kind === 'conflict')) return true;
+  return curProfile.kind === 'none' && (forceGuestChoice || ProfileCore.needsGuestChoice(curProfile, log.length, flagged.size));
+}
+function renderSyncAlt(opts = {}) {
+  if (!syncAlt) return;
+  syncAlt.innerHTML = '';
+  const btns = [];
+  if (opts.elsewhere) {
+    const p = profileList.find(x => x.id === opts.elsewhere);
+    const label = p ? `切到已绑定档案「${p.name}」` : '切到已绑定档案';
+    btns.push({text: label, act: () => safeSwitchProfile(opts.elsewhere, syncSay)});
+  }
+  if (pendingCreatedId && (!opts.elsewhere || opts.elsewhere !== pendingCreatedId)) {
+    btns.push({text: `打开已建档案「${pendingCreatedName || '新档案'}」`, act: () => safeSwitchProfile(pendingCreatedId, syncSay)});
+  }
+  if (profileMode && curProfile && (curProfile.kind === 'unknown' || curProfile.kind === 'conflict') && !unknownNewMode) {
+    btns.push({text: '新建空档案并用其他账号登录', act: () => { unknownNewMode = true; renderSync(); syncSay('请输入邮箱、密码和新档案名。'); syncNewName.focus(); }});
+  }
+  for (const b of btns) {
+    const el = document.createElement('button');
+    el.type = 'button'; el.className = 'btn'; el.textContent = b.text;
+    el.addEventListener('click', b.act);
+    syncAlt.append(el);
+  }
+  syncAlt.hidden = !btns.length;
+}
 function renderSync() {
   syncBox.hidden = !syncOn(syncSt);
   if (syncBox.hidden) return;
@@ -2826,26 +3692,58 @@ function renderSync() {
   syncLine.textContent = t; syncLine.classList.toggle('bad', bad);
   syncBox.classList.toggle('bad', bad);   // 手机宽度下出了问题的那一行挪到主界面最上面：放在底下，长的原话会被右下角的确认键挡住
   syncNow.hidden = !syncSt.login;
+  if (syncLogout) syncLogout.hidden = !(profileMode && curProfile && syncSt.login);
   if (!syncEmail.value && typeof syncSt.email === 'string') syncEmail.value = syncSt.email;
+  if (syncChoice) {
+    const showChoice = syncShowChoice();
+    syncChoice.hidden = !showChoice;
+    syncForm.classList.toggle('has-choice', showChoice);
+    if (showChoice) {
+      const onlyNew = !!(unknownNewMode && curProfile && (curProfile.kind === 'unknown' || curProfile.kind === 'conflict'));
+      const adoptRow = syncChoiceAdopt && syncChoiceAdopt.closest('.sync-opt');
+      if (adoptRow) adoptRow.hidden = onlyNew;
+      if (onlyNew) syncChoiceNew.checked = true;
+      syncChoiceTitle.textContent = onlyNew ? '新建空白档案并用其他账号登录（原档案保持不变）：' : '这份访客档案已有学习记录，登录前请先选择：';
+      if (syncNewRow) syncNewRow.hidden = !syncChoiceNew.checked;
+    }
+  }
+  if (syncNote) {
+    const nt = syncNoteText();
+    syncNote.textContent = nt;
+    syncNote.hidden = !nt;
+  }
+  if (syncAlt && !syncAlt.children.length && profileMode && curProfile && (curProfile.kind === 'unknown' || curProfile.kind === 'conflict') && !unknownNewMode) renderSyncAlt();
 }
 // 回到主界面时问一次服务现在的情况（服务只报它记着的，不联网）。正在同步就过两秒再问
 // after：是登录、现在同步那一轮的后续（syncAfter 排的），问到的结果照 syncAfter 的规矩走（还忙就再排一次，拉到了就刷新）
 function syncRefresh(after = false) {
   renderSync();
+  if (profileInvalidated || reloading || (profileMode && !openToken)) return;
   if (!syncOn(syncSt) || Date.now() - syncAt < 1500) return;
+  const reqTok = openToken;
   syncAt = Date.now(); clearTimeout(syncT);
-  fetch('/api/sync').then(r => (r.ok ? r.json() : null)).then(j => {
+  fetch(profileUrl('/api/sync')).then(async r => {
+    if (profileInvalidated || reloading || reqTok !== openToken) return null;
+    if (r.status === 409) {
+      const j = await jsonOf(r);
+      if (profileInvalidated || reloading || reqTok !== openToken) return null;
+      if (ProfileCore.isInvalidation(409, j)) { invalidateProfile(j); return null; }
+      return null;
+    }
+    return r.ok ? r.json() : null;
+  }).then(j => {
+    if (profileInvalidated || reloading || reqTok !== openToken) return;
     if (!syncOn(j)) return syncStop();              // 问不到（服务关了、回的不对）：不留在「正在同步」
     if (after || syncFollow) return syncAfter(j);   // 回主界面时的普通一问清掉了 syncAfter 排的那一下：问到的照样按 syncAfter 走
     syncSt = j; renderSync();
     if (j.busy) syncLater(false);
-  }).catch(() => syncStop());
+  }).catch(() => { if (!profileInvalidated && !reloading && reqTok === openToken) syncStop(); });
 }
 // 服务还在忙：只在主界面上过 2 秒再问；不在主界面（排的时候、到点的时候）就停（2026-12-06 补修二）
 function syncLater(after) {
   clearTimeout(syncT);
-  if (view !== 'home') return syncStop(true);
-  syncT = setTimeout(() => { if (view !== 'home') return syncStop(true); syncAt = 0; syncRefresh(after); }, 2000);
+  if (view !== 'home' || profileInvalidated) return syncStop(true);
+  syncT = setTimeout(() => { if (view !== 'home' || profileInvalidated) return syncStop(true); syncAt = 0; syncRefresh(after); }, 2000);
 }
 // 不再接着问了（离开了主界面、问不到一次）：那一行不留「正在同步」。服务卡住时带的 warn 照旧显示、标红。
 // left：是因为离开了主界面才停的。只停问，「这一轮是登录、现在同步跟着的」（syncFollow）留着（2026-12-06 补修三）：回到主界面时那一问
@@ -2859,13 +3757,20 @@ function syncStop(left = false) {
 }
 function syncShowForm(open) {
   syncForm.hidden = !open; syncLine.setAttribute('aria-expanded', String(open));
-  if (open && !syncSt.login) (syncEmail.value ? syncPass : syncEmail).focus();
+  if (!open) { forceGuestChoice = false; unknownNewMode = false; }
+  if (open) {
+    if (syncChoiceNew) syncChoiceNew.checked = true;
+    renderSync();
+    renderSyncAlt();
+    if (!syncSt.login) (syncEmail.value ? syncPass : syncEmail).focus();
+  }
 }
 function syncSay(t) { syncMsg.textContent = t || ''; syncMsg.hidden = !t; }
 // 登录或现在同步以后拉下来了别的设备的记录：刷新一下页面，算进来（今天的课表照晚到的规矩不变）。还有没存上的作答时不刷新
 // 服务还在同步（busy）时，这一轮拉了几条还不算数：不刷新，2 秒后再问一次服务，同步完了照这里的规矩再看要不要刷新
 let syncFollow = false;   // 登录、现在同步以后服务还在忙：这一轮还没完，之后不管是谁去问服务，问到的都照 syncAfter 走
 function syncAfter(s) {
+  if (profileInvalidated) return;
   if (syncOn(s)) syncSt = s;
   renderSync();
   if (s && s.busy) { syncFollow = true; return syncLater(true); }   // 不在主界面时 syncLater 当场就停
@@ -2873,31 +3778,565 @@ function syncAfter(s) {
   if (s && s.pulled > 0 && !pending.length && view === 'home') syncReload();
 }
 function syncReload() { location.reload(); }
-async function syncPost(path, body) {
-  const r = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+async function syncPostRaw(path, body, tok = openToken) {
+  if (profileInvalidated || (reloading && tok !== openToken)) return {status: 409, ok: false, data: {kind: 'profile', error: '档案已经切换'}, invalidated: true};
+  const r = await fetch(path, {method: 'POST', headers: profileHeaders(tok), body: JSON.stringify(body)});
   let j = null; try { j = await r.json(); } catch (e) {}
-  if (!r.ok) throw new Error((j && j.error) || `本地服务回了 ${r.status}`);
-  return j;
+  if (reloading && tok !== openToken) return {status: r.status, ok: false, data: j, invalidated: true};
+  if (ProfileCore.isInvalidation(r.status, j)) {
+    invalidateProfile(j);
+    return {status: r.status, ok: false, data: j, invalidated: true};
+  }
+  return {status: r.status, ok: r.ok, data: j, invalidated: false};
 }
-syncLine.addEventListener('click', () => { if (syncOn(syncSt)) { syncShowForm(syncForm.hidden); syncSay(''); } });
+async function syncPost(path, body) {
+  const res = await syncPostRaw(path, body);
+  if (res.invalidated) throw new Error((res.data && res.data.error) || '档案已经切换');
+  if (!res.ok) throw new Error((res.data && res.data.error) || `本地服务回了 ${res.status}`);
+  return res.data;
+}
+function setSyncBusy(on) {
+  syncGo.disabled = syncNow.disabled = !!on;
+  if (syncLogout) syncLogout.disabled = !!on;
+  if (syncKeepGuest) syncKeepGuest.disabled = !!on;
+}
+async function refreshProfileMeta() {
+  if (!profileMode || profileInvalidated) return;
+  const reqTok = openToken;
+  try {
+    const r = await fetch('/api/profiles');
+    if (profileInvalidated || reqTok !== openToken) return;
+    if (r.status === 503) { const j = await jsonOf(r); if (ProfileCore.isInvalidation(503, j)) invalidateProfile(j); return; }
+    if (!r.ok) return;
+    const j = await jsonOf(r);
+    if (!j || !Array.isArray(j.profiles)) return;
+    profileList = j.profiles;
+    if (curProfile) {
+      const hit = profileList.find(x => x.id === curProfile.id);
+      if (hit) curProfile = hit;
+    }
+    renderProfileBtn();
+    renderSync();
+  } catch (e) {}
+}
+if (syncChoiceNew && syncChoiceAdopt) {
+  const updChoice = () => { if (syncNewRow) syncNewRow.hidden = !syncChoiceNew.checked; };
+  syncChoiceNew.addEventListener('change', updChoice);
+  syncChoiceAdopt.addEventListener('change', updChoice);
+}
+if (syncKeepGuest) {
+  syncKeepGuest.addEventListener('click', () => {
+    syncPass.value = ''; syncSay(''); renderSyncAlt(); syncShowForm(false); syncLine.focus();
+  });
+}
+syncLine.addEventListener('click', () => { if (syncOn(syncSt) && !profileInvalidated) { syncShowForm(syncForm.hidden); syncSay(''); } });
 syncForm.addEventListener('keydown', e => { if (e.key === 'Escape') { syncShowForm(false); syncLine.focus(); } });   // 表单浮在上面，Esc 收起
 syncForm.addEventListener('submit', async e => {
   e.preventDefault();
+  if (profileInvalidated || profileSwitching || reloading) return;
   const email = syncEmail.value.trim(), password = syncPass.value;
   if (!email || !password) return syncSay('要填邮箱和密码。');
-  syncGo.disabled = syncNow.disabled = true; syncSay('正在登录');
+  const reqTok = openToken;
+  // 若之前 choice=new 建好了一个空档案但登录失败：重试时直接打开它再登录，不重复建第二份
+  if (profileMode && pendingCreatedId && syncShowChoice() && syncChoiceNew.checked) {
+    const targetId = pendingCreatedId;
+    profileSwitching = true;
+    let openedTarget = false;
+    setSyncBusy(true); syncSay('正在打开已建档案并登录');
+    try {
+      if (pomoBeforeSwitch) pomoBeforeSwitch();
+      if (pending.length) {
+        await flush();
+        if (profileInvalidated || reloading || reqTok !== openToken) return;
+        if (pending.length) {
+          const sr = stashRecords(curProfile.id, pending);
+          syncSay(ProfileCore.unsavedBlockMessage('切换', pending.length, sr));
+          if (pomoBind) pomoBind(curProfile);
+          return;
+        }
+      }
+      const op = await syncPostRaw('/api/profile/open', {id: targetId}, reqTok);
+      if (op.invalidated || profileInvalidated || reqTok !== openToken) return;
+      if (!op.ok || !op.data || !op.data.open) {
+        if (pomoBind) pomoBind(curProfile);
+        return syncSay((op.data && op.data.error) || `打不开已建档案（${op.status}）`);
+      }
+      openedTarget = true;
+      reloading = true;
+      const newTok = op.data.open;
+      openToken = newTok; curProfile = null;
+      clearTimeout(syncT); syncFollow = false;
+      try { localStorage.setItem('activeOpen', newTok); } catch (ex) {}
+      const lg = await syncPostRaw('/api/sync/login', {email, password}, newTok);
+      if (lg.invalidated) return;
+      if (!lg.ok || !lg.data || !lg.data.ok) {
+        const msg = (lg.data && lg.data.error) || '没登录上';
+        try { sessionStorage.setItem(ProfileCore.keyFor(targetId, 'loginMsg'), JSON.stringify({msg, email, elsewhere: lg.data && lg.data.elsewhere || ''})); } catch (ex) {}
+      }
+      location.reload();
+      return;
+    } catch (x) {
+      if (openedTarget) {
+        try { sessionStorage.setItem(ProfileCore.keyFor(targetId, 'loginMsg'), JSON.stringify({msg: `没登录上：${x.message}`, email, elsewhere: ''})); } catch (ex) {}
+        location.reload();
+        return;
+      }
+      if (pomoBind && curProfile && !profileInvalidated) pomoBind(curProfile);
+      syncSay(`没登录上：${x.message}`);
+    } finally {
+      syncPass.value = '';
+      if (!reloading) { profileSwitching = false; setSyncBusy(false); }
+    }
+    return;
+  }
+  const payload = {email, password};
+  if (syncShowChoice()) {
+    const choice = syncChoiceAdopt.checked ? 'adopt' : 'new';
+    payload.choice = choice;
+    if (choice === 'new') {
+      const v = ProfileCore.validateName((syncNewName.value || '').trim());
+      if (!v.ok) { syncSay(v.error); syncNewName.focus(); return; }
+      payload.name = v.name;
+    }
+  }
+  const isNewSwitch = payload.choice === 'new';
+  if (isNewSwitch) profileSwitching = true;
+  setSyncBusy(true); syncSay(isNewSwitch ? '正在新建档案并登录' : '正在登录');
   try {
-    const j = await syncPost('/api/sync/login', {email, password});
-    if (!j.ok) { syncAfter(j.sync); return syncSay(j.error || '没登录上'); }
-    syncSay(''); syncShowForm(false); syncAfter(j.sync);
-  } catch (x) { syncSay(`没登录上：${x.message}`); }
-  finally { syncPass.value = ''; syncGo.disabled = syncNow.disabled = false; }
+    if (isNewSwitch) {
+      if (pomoBeforeSwitch) pomoBeforeSwitch();
+      if (pending.length) {
+        await flush();
+        if (profileInvalidated || reloading || reqTok !== openToken) return;
+        if (pending.length) {
+          const sr = stashRecords(curProfile.id, pending);
+          if (pomoBind) pomoBind(curProfile);
+          return syncSay(ProfileCore.unsavedBlockMessage('切换', pending.length, sr));
+        }
+      }
+    }
+    const res = await syncPostRaw('/api/sync/login', payload, reqTok);
+    if (res.invalidated || profileInvalidated || reloading || reqTok !== openToken) return;
+    const j = res.data;
+    if (res.status === 409 && j && j.need === 'choice') {
+      forceGuestChoice = true;
+      if (syncChoiceNew) syncChoiceNew.checked = true;
+      if (pomoBind && curProfile && isNewSwitch) pomoBind(curProfile);
+      renderSync();
+      return syncSay(j.error || '这份访客档案已有记录，登录前请先选择新建或并入。');
+    }
+    if (!res.ok || !j) {
+      if (pomoBind && curProfile && isNewSwitch) pomoBind(curProfile);
+      return syncSay((j && j.error) || `本地服务回了 ${res.status}`);
+    }
+    if (Array.isArray(j.profiles)) profileList = j.profiles;
+    if (isNewSwitch) {
+      if (j.ok && j.switched && j.open) {
+        reloading = true; openToken = ''; curProfile = null;
+        clearTimeout(syncT); syncFollow = false;
+        try { localStorage.setItem('activeOpen', j.open); } catch (ex) {}
+        location.reload();
+        return;
+      }
+      if (j.ok && !j.switched) {
+        invalidateProfile({error: '新档案已登录，但当前档案在别处已切换，请重新打开页面。'});
+        return;
+      }
+      if (pomoBind && curProfile) pomoBind(curProfile);
+      if (j.created && !j.elsewhere) { pendingCreatedId = j.created; pendingCreatedName = payload.name || '新档案'; }
+      renderSyncAlt({elsewhere: j.elsewhere || ''});
+      const extra = j.created && !j.elsewhere ? '（新空档案已建好；修改密码再点登录会直接用这份空档案，不会重复新建。）' : '';
+      return syncSay((j.error || '没登录上') + extra);
+    }
+    if (!j.ok) {
+      syncAfter(j.sync);
+      renderSyncAlt({elsewhere: j.elsewhere || ''});
+      return syncSay(j.error || '没登录上');
+    }
+    forceGuestChoice = false; pendingCreatedId = ''; pendingCreatedName = ''; unknownNewMode = false;
+    syncSay(''); renderSyncAlt(); syncShowForm(false); syncAfter(j.sync); refreshProfileMeta();
+  } catch (x) {
+    if (!profileInvalidated && !reloading && reqTok === openToken) {
+      if (pomoBind && curProfile && isNewSwitch) pomoBind(curProfile);
+      syncSay(`没登录上：${x.message}`);
+    }
+  } finally {
+    syncPass.value = '';
+    if (!reloading) { if (isNewSwitch) profileSwitching = false; setSyncBusy(false); }
+  }
 });
 syncNow.addEventListener('click', async () => {
-  syncGo.disabled = syncNow.disabled = true; syncSay('正在同步');
-  try { const j = await syncPost('/api/sync/now', {}); syncSay(''); syncAfter(j.sync); }
-  catch (x) { syncSay(`没同步上：${x.message}`); }
-  finally { syncGo.disabled = syncNow.disabled = false; }
+  if (profileInvalidated || profileSwitching || reloading) return;
+  const reqTok = openToken;
+  setSyncBusy(true); syncSay('正在同步');
+  try {
+    const j = await syncPost('/api/sync/now', {});
+    if (profileInvalidated || reloading || reqTok !== openToken) return;
+    syncSay(''); syncAfter(j.sync);
+  } catch (x) { if (!profileInvalidated && !reloading && reqTok === openToken) syncSay(`没同步上：${x.message}`); }
+  finally { if (!reloading) setSyncBusy(false); }
+});
+if (syncLogout) {
+  syncLogout.addEventListener('click', async () => {
+    if (profileInvalidated || profileSwitching || reloading || !profileMode || !curProfile) return;
+    const reqTok = openToken;
+    setSyncBusy(true); syncSay('正在退出同步');
+    try {
+      const res = await syncPostRaw('/api/sync/logout', {}, reqTok);
+      if (res.invalidated || profileInvalidated || reloading || reqTok !== openToken) return;
+      const j = res.data;
+      if (!res.ok || !j || !j.ok) return syncSay((j && j.error) || `没退出（${res.status}）`);
+      if (syncOn(j.sync)) syncSt = j.sync;
+      syncPass.value = '';
+      renderSync();
+      syncSay('已退出同步。本机记录仍保留在当前档案，原账号可重新登录；切换或关闭档案不是锁定保密。');
+      refreshProfileMeta();
+    } catch (x) { if (!profileInvalidated && !reloading && reqTok === openToken) syncSay(`没退出：${x.message}`); }
+    finally { if (!reloading) setSyncBusy(false); }
+  });
+}
+
+/* ---------- 学习者档案界面：顶栏入口、选择页、恢复页、失效页、切换弹窗（CYR-96） ---------- */
+function renderProfileBtn() {
+  if (!profBtn) return;
+  const show = profileMode && !!curProfile && !profileInvalidated;
+  profBtn.hidden = !show;
+  if (!show) return;
+  profNow.textContent = curProfile.name || '本机档案';
+  profBtn.setAttribute('aria-label', `学习者档案，${profNow.textContent}，${ProfileCore.kindLabel(curProfile.kind)}`);
+  profTag.textContent = ProfileCore.kindLabel(curProfile.kind);
+  profTag.dataset.kind = curProfile.kind || 'none';
+}
+function renderProfileCards(container, list, {forDialog = false, onPick} = {}) {
+  container.innerHTML = '';
+  for (const p of list) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    const isCur = !!(curProfile && p.id === curProfile.id);
+    const miss = !!p.missing;
+    if (forDialog) {
+      b.className = 'prof-dlg-item';
+      if (isCur) b.dataset.cur = 'true';
+      b.disabled = isCur || miss || profileSwitching;
+      const meta = [ProfileCore.kindLabel(p.kind), miss ? '文件夹缺失' : ''].filter(Boolean).join(' · ');
+      b.innerHTML = `<span class="prof-dlg-item-main"><span class="prof-dlg-item-name">${esc(p.name)}</span><span class="k">${esc(meta)}</span></span>` +
+        `<span class="prof-dlg-item-act">${isCur ? '当前使用' : miss ? '打不开' : '切换'}</span>`;
+    } else {
+      b.className = 'prof-card in';
+      b.disabled = miss || profileSwitching;
+      const badgeCls = miss ? 'prof-badge miss' : 'prof-badge';
+      const badgeTxt = miss ? '文件夹缺失' : ProfileCore.kindLabel(p.kind);
+      const metas = [p.legacy ? '原单人档案' : '独立档案', p.sync ? '已配同步地址' : '仅本机'].join(' · ');
+      b.innerHTML = `<span class="prof-card-top"><span class="prof-card-name">${esc(p.name)}</span><span class="${badgeCls}" data-kind="${esc(p.kind || 'none')}">${esc(badgeTxt)}</span></span>` +
+        `<span class="prof-card-meta"><span>${esc(metas)}</span></span>`;
+    }
+    const avatar = document.createElement('span');
+    avatar.className = 'prof-avatar';
+    avatar.setAttribute('aria-hidden', 'true');
+    avatar.textContent = Array.from(p.name || '访')[0];
+    b.prepend(avatar);
+    b.dataset.pid = p.id;
+    if (!b.disabled && onPick) b.addEventListener('click', () => onPick(p.id));
+    container.append(b);
+  }
+}
+function showProfileChooser(msg = '') {
+  profViewMode = 'chooser';
+  ready = false;
+  if (profBtn) profBtn.hidden = true;
+  if (profHdrNote) profHdrNote.textContent = `共 ${profileList.length} 份档案`;
+  profTitle.textContent = '选择学习者档案';
+  profDesc.textContent = profileList.length ? '' : '先新建一份访客档案。';
+  profNewForm.querySelector('details').open = !profileList.length;
+  const note = msg || profileNote;
+  profNotice.textContent = note;
+  profNotice.className = 'prof-notice';
+  profNotice.hidden = !note;
+  profList.hidden = !profileList.length;
+  renderProfileCards(profList, profileList, {forDialog: false, onPick: id => safeSwitchProfile(id, t => { profNotice.textContent = t; profNotice.className = 'prof-notice'; profNotice.hidden = !t; })});
+  profNewForm.hidden = false;
+  profNewMsg.hidden = true;
+  if (profRetryStash) profRetryStash.hidden = true;
+  profReload.disabled = false;
+  profReload.classList.add('prof-btn-primary');
+  profActions.hidden = true;
+  profFoot.hidden = false;
+  nav('profiles', {instant: true});
+}
+function showRecovery(body) {
+  profViewMode = 'recovery';
+  profileInvalidated = true;
+  ready = false; curProfile = null; openToken = '';
+  if (pomoSuspend) pomoSuspend();
+  if (profBtn) profBtn.hidden = true;
+  clearPersonalDisplay();
+  const prob = body && body.recovery && body.recovery.problem ? body.recovery.problem : '';
+  const err = body && body.error ? body.error : '档案索引需要检查。';
+  if (profHdrNote) profHdrNote.textContent = '已暂停打开';
+  profTitle.textContent = '档案需要检查，已暂停打开';
+  profDesc.textContent = '为了避免展示或混入他人的记录，本次没有打开任何档案，没有读取个人进度，也没有同步或写入文件。';
+  profNotice.textContent = prob && !err.includes(prob) ? `${prob}。${err}` : err;
+  profNotice.className = 'prof-notice';
+  profNotice.hidden = false;
+  profList.hidden = true;
+  profNewForm.hidden = true;
+  if (profRetryStash) profRetryStash.hidden = true;
+  profReload.disabled = false;
+  profReload.classList.add('prof-btn-primary');
+  profActions.hidden = false;
+  profReload.textContent = '重新检查';
+  profFoot.hidden = false;
+  nav('profiles', {instant: true});
+}
+function clearPersonalDisplay() {
+  $('relearn').hidden = true; $('relearn').replaceChildren();
+  log = []; pickRecs = []; state = new Map(); stats = new Map();
+  cur = null; locked = false; lastAns = prevRec = null; syncSt = null;
+  pStrip.innerHTML = ''; pStrip.hidden = true;
+  tCard.innerHTML = ''; entriesEl.hidden = true;
+  hWeakList.innerHTML = ''; hWeak.hidden = true; hTime.hidden = true;
+  syncEmail.value = ''; syncPass.value = ''; syncForm.hidden = true; syncBox.hidden = true;
+  qText.textContent = ''; qHint.textContent = ''; opts.innerHTML = ''; qWhy.innerHTML = ''; qScript.innerHTML = '';
+  if (pCardEl) { pCardEl.innerHTML = ''; pCardEl.hidden = true; }
+  vPrev.innerHTML = ''; vPrev.hidden = true; vJa.textContent = ''; vZh.textContent = '';
+  sumEl.innerHTML = ''; wList.innerHTML = ''; cardsEl.innerHTML = '';
+  mapGroups.innerHTML = ''; learnEl.innerHTML = ''; wkChart.innerHTML = '';
+  if (tablesStage) tablesStage.innerHTML = '';
+  alertInfo = ''; saveFailMsg = ''; renderAlert();
+  noteEl.textContent = ''; noteEl.hidden = true;
+}
+function renderInvalidatedState(stashRes) {
+  const stillPending = pending.length;
+  profViewMode = staleIsRecovery ? 'recovery' : 'invalidated';
+  if (profHdrNote) profHdrNote.textContent = stillPending ? '未存作答待暂存' : (staleIsRecovery ? '已暂停' : '页面已停用');
+  profTitle.textContent = staleIsRecovery ? '档案需要检查，已暂停打开' : '档案已经切换';
+  const pname = staleProfileName ? `「${staleProfileName}」` : '';
+  const parts = [];
+  if (staleBaseError) parts.push(staleBaseError);
+  if (stillPending > 0) {
+    profDesc.textContent = staleIsRecovery
+      ? '档案索引出现异常，这一页已隐藏个人内容并停表，不会向任何档案发数据。请先保留本页，恢复存储空间后重试暂存到原档案。'
+      : '另一处已经切换或关闭了档案，当前页面已隐藏个人内容并停表，不会向当前新档案发送数据。请先保留本页，恢复存储空间后重试暂存到原档案。';
+    const why = ProfileCore.stashFailReason(stashRes && stashRes.reason, stashRes && stashRes.limit);
+    parts.push(`原档案${pname}还有 ${stillPending} 条未写入作答未能暂存到本机：${why}。请保留本页；恢复存储后点下方按钮重试暂存到原档案，成功后再刷新。`);
+    profNotice.textContent = parts.join(' ');
+    profNotice.className = 'prof-notice';
+    profNotice.hidden = false;
+    if (profRetryStash) {
+      profRetryStash.textContent = `重试暂存到原档案${pname}`;
+      profRetryStash.hidden = !staleProfileId;
+      profRetryStash.disabled = !staleProfileId;
+    }
+    profReload.disabled = true;
+    profReload.classList.remove('prof-btn-primary');
+    profReload.textContent = '暂存成功后可重新打开页面';
+  } else {
+    profDesc.textContent = staleIsRecovery
+      ? '档案索引出现异常，这一页已停用，不会再读写任何进度。'
+      : '另一处已经切换或关闭了档案，当前页面已清空旧内容并安全停用，不会读写新档案。';
+    if (stashRes && stashRes.ok && stashRes.saved > 0) {
+      const tot = stashRes.total > stashRes.saved ? `（共 ${stashRes.total} 条）` : '';
+      if (staleRetryCount > 0) {
+        parts.push(`原档案${pname}的 ${stashRes.saved} 条未写入作答已成功暂存到本机${tot}，重新打开原档案时会自动补存。现在可以重新打开页面。`);
+      } else {
+        parts.push(`原档案${pname}有 ${stashRes.saved} 条未写入作答已暂存在本机${tot}，重新打开原档案时会自动补存。`);
+      }
+    }
+    profNotice.textContent = parts.join(' ') || '请重新打开页面以加载当前档案。';
+    profNotice.className = (stashRes && stashRes.ok && staleRetryCount > 0) ? 'prof-notice info' : 'prof-notice';
+    profNotice.hidden = false;
+    if (profRetryStash) profRetryStash.hidden = true;
+    profReload.disabled = false;
+    profReload.classList.add('prof-btn-primary');
+    profReload.textContent = '重新打开页面';
+  }
+  profList.hidden = true;
+  profNewForm.hidden = true;
+  profActions.hidden = false;
+  profFoot.hidden = false;
+}
+function retryStaleStash() {
+  if (!profileInvalidated || !staleProfileId || !pending.length) return;
+  staleRetryCount++;
+  const res = stashRecords(staleProfileId, pending);
+  if (res.ok) {
+    pending.length = 0;
+    stashedKeys.clear();
+    renderInvalidatedState(res);
+    if (profReload && !profReload.disabled) profReload.focus();
+  } else {
+    renderInvalidatedState(res);
+  }
+}
+function invalidateProfile(info) {
+  if (profileInvalidated) return;
+  profileInvalidated = true;
+  ready = false;
+  const pid = curProfile ? curProfile.id : '';
+  const pname = curProfile ? curProfile.name : '';
+  staleProfileId = pid;
+  staleProfileName = pname;
+  staleBaseError = info && info.error ? info.error : '';
+  staleIsRecovery = !!(info && info.kind === 'recovery');
+  staleRetryCount = 0;
+  afterFlush = null; midSeen = null;
+  clearTimeout(advT); autoAdv = false; pendAdv = false;
+  clearTimeout(syncT); syncFollow = false;
+  clearTimeout(navT); navSeq++;
+  clearTimeout(lockT); if (fillAnim) { fillAnim.cancel(); fillAnim = null; }
+  if (L) { L.timers.forEach(clearTimeout); L.anims.forEach(a => a.cancel()); launchEl.hidden = true; launching = false; L = null; }
+  hush(); stopAnnounce(); skipBanner(); stopCount(); disarmDk(); clearNear();
+  if (pomoSuspend) pomoSuspend();
+  if (profDialog && profDialog.open) { try { profDialog.close(); } catch (e) {} }
+  openToken = ''; curProfile = null;
+  if (profBtn) profBtn.hidden = true;
+  clearPersonalDisplay();
+  let stashRes = null;
+  if (pending.length) {
+    if (pid) {
+      stashRes = stashRecords(pid, pending);
+      if (stashRes.ok) { pending.length = 0; stashedKeys.clear(); }
+    } else {
+      stashRes = {ok: false, reason: 'no_profile', saved: 0, total: 0, pending: pending.length};
+    }
+  }
+  renderInvalidatedState(stashRes);
+  nav('profiles', {instant: true});
+}
+async function safeSwitchProfile(targetId, sayFn) {
+  if (profileSwitching || profileInvalidated || reloading || !targetId) return;
+  if (curProfile && targetId === curProfile.id) return;
+  const say = sayFn || (t => { if (profDlgMsg) { profDlgMsg.textContent = t || ''; profDlgMsg.hidden = !t; } });
+  const reqTok = openToken;
+  const hadCur = curProfile;
+  profileSwitching = true;
+  say('正在保存并切换档案…');
+  try {
+    if (hadCur) {
+      if (pomoBeforeSwitch) pomoBeforeSwitch();
+      clearTimeout(advT); autoAdv = false; hush(); skipBanner();
+      if (pending.length) {
+        await flush();
+        if (profileInvalidated || reloading || reqTok !== openToken) return;
+        if (pending.length) {
+          const sr = stashRecords(hadCur.id, pending);
+          if (pomoBind) pomoBind(hadCur);
+          say(ProfileCore.unsavedBlockMessage('切换', pending.length, sr));
+          return;
+        }
+      }
+    }
+    const res = await syncPostRaw('/api/profile/open', {id: targetId}, reqTok);
+    if (res.invalidated || profileInvalidated || reloading || reqTok !== openToken) return;
+    if (!res.ok || !res.data || !res.data.ok) {
+      if (hadCur && pomoBind) pomoBind(hadCur);
+      if (res.data && Array.isArray(res.data.profiles)) profileList = res.data.profiles;
+      say((res.data && res.data.error) || `切换失败（${res.status}）`);
+      return;
+    }
+    reloading = true; openToken = ''; curProfile = null;
+    clearTimeout(syncT); syncFollow = false;
+    try { localStorage.setItem('activeOpen', res.data.open || ('open:' + Date.now())); } catch (e) {}
+    location.reload();
+  } catch (e) {
+    if (hadCur && pomoBind && !profileInvalidated && !reloading) pomoBind(hadCur);
+    say(`切换失败：${e.message}`);
+  } finally { if (!reloading) profileSwitching = false; }
+}
+async function safeCloseProfile(sayFn) {
+  if (profileSwitching || profileInvalidated || reloading || !curProfile) return;
+  const say = sayFn || (t => { if (profDlgMsg) { profDlgMsg.textContent = t || ''; profDlgMsg.hidden = !t; } });
+  const reqTok = openToken;
+  const hadCur = curProfile;
+  profileSwitching = true;
+  say('正在保存并关闭档案…');
+  try {
+    if (pomoBeforeSwitch) pomoBeforeSwitch();
+    clearTimeout(advT); autoAdv = false; hush(); skipBanner();
+    if (pending.length) {
+      await flush();
+      if (profileInvalidated || reloading || reqTok !== openToken) return;
+      if (pending.length) {
+        const sr = stashRecords(hadCur.id, pending);
+        if (pomoBind) pomoBind(hadCur);
+        say(ProfileCore.unsavedBlockMessage('关闭', pending.length, sr));
+        return;
+      }
+    }
+    const res = await syncPostRaw('/api/profile/close', {}, reqTok);
+    if (res.invalidated || profileInvalidated || reloading || reqTok !== openToken) return;
+    if (!res.ok || !res.data || !res.data.ok) {
+      if (pomoBind) pomoBind(hadCur);
+      say((res.data && res.data.error) || `关闭档案失败（${res.status}）`);
+      return;
+    }
+    reloading = true; openToken = ''; curProfile = null;
+    clearTimeout(syncT); syncFollow = false;
+    try { localStorage.setItem('activeOpen', 'closed:' + Date.now()); } catch (e) {}
+    location.reload();
+  } catch (e) {
+    if (pomoBind && !profileInvalidated && !reloading) pomoBind(hadCur);
+    say(`关闭档案失败：${e.message}`);
+  } finally { if (!reloading) profileSwitching = false; }
+}
+async function createNewProfile(inputEl, msgEl, btnEl, inDialog) {
+  if (profileSwitching || profileInvalidated || reloading) return;
+  const v = ProfileCore.validateName((inputEl.value || '').trim());
+  if (!v.ok) { msgEl.textContent = v.error; msgEl.hidden = false; inputEl.focus(); return; }
+  const reqTok = openToken;
+  btnEl.disabled = true; msgEl.textContent = '正在新建…'; msgEl.hidden = false;
+  try {
+    const res = await syncPostRaw('/api/profile/new', {name: v.name}, reqTok);
+    if (res.invalidated || profileInvalidated || reqTok !== openToken) return;
+    if (!res.ok || !res.data || !res.data.ok) {
+      msgEl.textContent = (res.data && res.data.error) || `新建失败（${res.status}）`;
+      return;
+    }
+    if (Array.isArray(res.data.profiles)) profileList = res.data.profiles;
+    inputEl.value = '';
+    const create = inputEl.closest('details');
+    create.open = false;
+    create.querySelector('summary').focus();
+    msgEl.textContent = `已新建「${v.name}」，点击档案即可打开。`;
+    if (inDialog) renderProfDialog();
+    else {
+      profList.hidden = !profileList.length;
+      if (profHdrNote) profHdrNote.textContent = `共 ${profileList.length} 份档案`;
+      renderProfileCards(profList, profileList, {forDialog: false, onPick: id => safeSwitchProfile(id, t => { profNotice.textContent = t; profNotice.hidden = !t; })});
+    }
+  } catch (e) {
+    if (!profileInvalidated && reqTok === openToken) msgEl.textContent = `新建失败：${e.message}`;
+  } finally { btnEl.disabled = false; }
+}
+function renderProfDialog() {
+  if (!profDialog || !curProfile) return;
+  profDlgNotice.textContent = profileNote || '';
+  profDlgNotice.hidden = !profileNote;
+  renderProfileCards(profDlgList, profileList, {forDialog: true, onPick: id => safeSwitchProfile(id)});
+}
+async function openProfDialog() {
+  if (!profDialog || !profileMode || !curProfile || profileInvalidated) return;
+  if (profDlgMsg) { profDlgMsg.textContent = ''; profDlgMsg.hidden = true; }
+  profDlgNewForm.querySelector('details').open = false;
+  renderProfDialog();
+  if (!profDialog.open && typeof profDialog.showModal === 'function') {
+    try { profDialog.showModal(); } catch (e) { return; }
+  }
+  await refreshProfileMeta();
+  if (profDialog.open && curProfile && !profileInvalidated) renderProfDialog();
+}
+if (profBtn) profBtn.addEventListener('click', () => openProfDialog());
+if (profDlgClose) profDlgClose.addEventListener('click', () => { if (profDialog && profDialog.open) profDialog.close(); });
+if (profDlgCloseProfile) profDlgCloseProfile.addEventListener('click', () => safeCloseProfile());
+if (profNewForm) profNewForm.addEventListener('submit', e => { e.preventDefault(); createNewProfile(profNewName, profNewMsg, profNewGo, false); });
+if (profDlgNewForm) profDlgNewForm.addEventListener('submit', e => { e.preventDefault(); createNewProfile(profDlgNewName, profDlgMsg, profDlgNewGo, true); });
+if (profRetryStash) profRetryStash.addEventListener('click', () => retryStaleStash());
+if (profReload) profReload.addEventListener('click', () => { if (profileInvalidated && pending.length) return; location.reload(); });
+addEventListener('storage', e => {
+  if (e.key !== 'activeOpen' || !profileMode || !openToken || profileInvalidated || reloading) return;
+  if (!ProfileCore.activeOpenMatches(openToken, e.newValue)) {
+    invalidateProfile({error: '同一浏览器的另一标签页已切换或关闭档案。'});
+  }
 });
 
 /* ---------- 自选练习的三步（含专注范围：选范围 -> 选内容（课、级别、分组和知识点） -> 选长度） ---------- */
@@ -3046,7 +4485,7 @@ function pick(i) {
     const confirmingTemporaryFocus = customScopeFallback !== null && o.v === 'focus';
     if (!confirmingTemporaryFocus) {
       customScopeFallback = null;
-      try { localStorage.setItem('customSel', JSON.stringify(sel)); selSaved = true; } catch (e) {}
+      try { localStorage.setItem(pKey('customSel'), JSON.stringify(sel)); selSaved = true; } catch (e) {}
     }
   }
   $$('.pick', picks).forEach((b, k) => b.classList.toggle('on', k === i));
@@ -3284,10 +4723,21 @@ addEventListener('click', e => {
 }, true);
 // 主界面「主题」菜单开着时的按键（文件末尾主题那一段设成一个函数）：返回真就是这一下按键归菜单，下面的主按键处理不再往下走（CYR-77）
 let themeKeys = null;
+// 番茄钟（文件末尾那一段）设的三个钩子：弹窗开着时的按键归它；答完一题告诉它；换屏告诉它（沉浸、答完休息要看在哪一屏）。旧页面没有番茄钟的元素时都是 null
+let pomoKeys = null, pomoAfterAnswer = null, pomoOnView = null;
+let pomoBind = null, pomoBeforeSwitch = null, pomoSuspend = null;
+const profKeys = e => {
+  if (profDialog && profDialog.open) { gesture = true; return true; }
+  return profileInvalidated;
+};
 addEventListener('keydown', e => {
   if (LONE_KEYS.has(e.key)) return;   // 单按这几个键：什么都不做（不收横幅、不切音效）
+  if (pomoKeys && pomoKeys(e)) return;   // 番茄钟的弹窗开着：按键都归弹窗（Esc 由弹窗自己关），不落到底下的做题、翻页、返回
+  if (profKeys(e)) return;   // 档案弹窗开着或页面已因切换停用：按键不落到底下
+  if (pdKeys && pdKeys(e)) return;   // 句型辞典看原页的弹窗开着：按键归弹窗
   // 做题页上按住 Esc 不放：自动重复的那几下一律不做任何事（不然第一下出框，后面几下把页面返回掉）。只有新按下的那一下算（2026-12-07）
-  if (e.key === 'Escape' && e.repeat && view === 'play') { e.preventDefault(); return; }
+  // 看原页弹窗里按住 Esc 也一样：第一下关弹窗，没松开之前的自动重复不把学习页退掉；松开再按一次才是返回（2026-12-14）
+  if (e.key === 'Escape' && e.repeat && (view === 'play' || pdEscHeld)) { e.preventDefault(); return; }
   gesture = true;
   if (launching) { e.preventDefault(); e.stopPropagation(); swallowUntil = performance.now() + 400; endLaunch(true); return; }
   const bannerUp = bannerOn();   // 收横幅之前先记下它还在不在台上：0 在横幅还在时只收横幅（CYR-73）
@@ -3298,6 +4748,10 @@ addEventListener('keydown', e => {
   const t = e.target, tag = t && t.tagName, typing = tag === 'INPUT' || tag === 'TEXTAREA' || !!(t && t.isContentEditable), onBtn = !!(t && t.closest && t.closest('button'));
   const bare = !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && !composing;
   const mod = e.ctrlKey || e.metaKey || e.altKey;   // 带 Alt、Ctrl、Win 的回车、空格：不前进、不点卡片，也不拦（浏览器和系统的快捷键照常）
+  if (typing && t.closest('.notebook')) {
+    if (e.key === 'Escape') { e.preventDefault(); t.blur(); }
+    return;
+  }
   // 有实体键盘、光标在没答的输入题框里：Esc 只让光标离开输入框（打的字留着，「再按一次回车算不知道」收起），不离开做题页；再按一次才是返回
   if (e.key === 'Escape' && !composing && hasKbd() && t === inBox && view === 'play' && cur && !locked && !inBox.readOnly) { e.preventDefault(); disarmDk(); clearNear(); inBox.blur(); return; }
   if (e.key === 'Escape') { if (!composing) { e.preventDefault(); backAct(); } return; }
@@ -3305,6 +4759,14 @@ addEventListener('keydown', e => {
   if (e.repeat && (e.key === 'Enter' || e.key === ' ') && t && t.closest && t.closest('button, a[href], [role="button"], .card.tap, summary')) { e.preventDefault(); return; }
   if ((e.key === 'Enter' || e.key === ' ') && t && t.matches && t.matches('.card.tap')) { if (!mod) { e.preventDefault(); t.click(); } return; }   // 用 Tab 移到卡片上，回车进学习页
   if (view === 'play') {
+    if (t?.closest?.('summary')) return;
+    if (cur?.learning) {
+      if (!onBtn && (e.key === 'Enter' || e.key === ' ')) {
+        e.preventDefault();
+        if (bare) $('relearn').querySelector('button')?.click();
+      }
+      return;
+    }
     // 输入题答完以后输入框设成只读、焦点还留在上面：只放开 R、P 和 S（S 和 P 认的条件一样），回车、空格、数字键仍按打字拦截，避免和 inForm 的 submit 重复推进
     const roIn = t === inBox && inBox.readOnly;
     const roKey = roIn && (e.key === 'r' || e.key === 'R' || e.key === 'p' || e.key === 'P' || e.key === 's' || e.key === 'S');
@@ -3369,7 +4831,9 @@ async function boot() {
   try { r = await fetch('/api/state'); }
   catch (e) { clearTimeout(slowT); return halt('连不上本地服务', '请双击「启动.bat」重新打开。'); }
   if (!r.ok) {
-    stateErr = await errorOf(r);
+    const errBody = await jsonOf(r);
+    if (r.status === 503 && errBody && errBody.kind === 'recovery') { clearTimeout(slowT); return showRecovery(errBody); }
+    stateErr = errBody && typeof errBody.error === 'string' ? errBody.error.slice(0, 200) : '';
     if (!stateErr) { clearTimeout(slowT); return halt('读不到进度', `本地服务回了 ${r.status}。关掉重新打开再试一次。`); }
   } else {
     try { data = await r.json(); }
@@ -3377,6 +4841,24 @@ async function boot() {
   }
   clearTimeout(slowT);
   if (stateErr) return halt('读不到进度', `服务说：${stateErr}。关掉黑色窗口，再双击「启动.bat」。`);
+  const hasProfiles = Object.prototype.hasOwnProperty.call(data, 'profile') && Array.isArray(data.profiles);
+  profileMode = hasProfiles;
+  profileList = hasProfiles ? data.profiles : [];
+  profileNote = hasProfiles && typeof data.profileNote === 'string' ? data.profileNote : '';
+  if (profileMode && !data.profile) {
+    curProfile = null; openToken = '';
+    if (pomoSuspend) pomoSuspend();
+    return showProfileChooser();
+  }
+  curProfile = profileMode ? data.profile : null;
+  openToken = profileMode && typeof data.open === 'string' ? data.open : '';
+  if (profileMode && curProfile) {
+    try { ProfileCore.migrateLegacy(curProfile.id, !!curProfile.legacy, localStorage, sessionStorage); } catch (e) {}
+    if (openToken) {
+      try { if (localStorage.getItem('activeOpen') !== openToken) localStorage.setItem('activeOpen', openToken); } catch (e) {}
+    }
+  }
+  loadProfilePrefs();
   cfg = data.config;
   const errs = (data.errors || []).concat(Core.validateContent(data.packs));
   const merged = Core.mergePacks(data.packs), ids = new Set(merged.points.map(p => p.id));
@@ -3385,7 +4867,36 @@ async function boot() {
   merged.items = merged.items.filter(it => usable(it, ids));
   content = merged; pointById = new Map(content.points.map(p => [p.id, p])); itemById = new Map(content.items.map(i => [i.id, i]));
   // 记录先过整理：坏的丢掉、重复的只算一次、日期比今天还晚的先不算，再按 (日期, 时间) 排好。排程只看先后
-  const tidy = Core.tidyLog(data.log || [], {today});
+  const diskLog = Array.isArray(data.log) ? data.log : [];
+  let stashedToSave = [], stashWarn = '', stashClean = true;
+  if (profileMode && curProfile) {
+    const si = readStashState(curProfile.id);
+    const onDisk = new Set(diskLog.filter(ProfileCore.validRec).map(ProfileCore.recKey));
+    if (si.ok) {
+      if (si.items.length) {
+        const already = [];
+        for (const x of si.items) {
+          const k = ProfileCore.recKey(x);
+          if (onDisk.has(k)) already.push(k);
+          else stashedToSave.push(x);
+        }
+        if (already.length) ProfileCore.pruneStash(curProfile.id, already, safeLS());
+      }
+    } else {
+      stashClean = false;
+      if (si.reason === 'corrupt') {
+        if (si.items.length) {
+          stashedToSave = si.items.filter(x => !onDisk.has(ProfileCore.recKey(x)));
+          stashWarn = `本机暂存作答有 ${si.invalid} 条格式异常，已保留原内容未自动改写${stashedToSave.length ? `，其余 ${stashedToSave.length} 条有效作答正在补存` : ''}。`;
+        } else {
+          stashWarn = '本机暂存作答内容异常，未能自动读取，已保留原内容未覆盖。';
+        }
+      } else if (si.reason === 'read_error' || si.reason === 'unavailable') {
+        stashWarn = '无法读取本机暂存作答，已保留原内容未覆盖。';
+      }
+    }
+  }
+  const tidy = Core.tidyLog(stashedToSave.length ? diskLog.concat(stashedToSave) : diskLog, {today});
   log = tidy.log; pickRecs = Core.pickLog(tidy, today);
   for (const f of data.flags || []) flagged.add(`${f.d}|${f.item}`);
   itemClips = data.clips && typeof data.clips === 'object' ? data.clips : {};
@@ -3397,14 +4908,12 @@ async function boot() {
   const warns = [];
   if (errs.length) warns.push(`题库有 ${errs.length} 个问题，有问题的题已跳过。第一个是：${errs[0]}`);
   if (data.backup && data.backup.error) warns.push(data.backup.error);
+  if (stashWarn) warns.push(stashWarn);
   { const {bad, dup, future} = tidy.dropped;
     if (bad) warns.push(`作答记录里有 ${bad} 条读不了，没算进去。`);
     if (dup) warns.push(`有 ${dup} 条作答是重复的，只算了一次。`);
     if (future) warns.push(`有 ${future} 条作答的日期比今天还晚，先不算，到了那一天再算。`); }
   if (warns.length) showAlert(warns.join(' '));
-  try { const x = JSON.parse(sessionStorage.getItem('extra') || 'null'); if (x && x.d === today) extra = x.n | 0; } catch (e) {}
-  try { const x = JSON.parse(localStorage.getItem('dayMin') || 'null'); if (x && x.d === today && TIME_OPTS.includes(x.m)) dayMin = x.m; } catch (e) {}
-  try { const x = JSON.parse(sessionStorage.getItem('drill') || 'null'); if (x && x.d === today) drillRound = x.n | 0; } catch (e) {}
   const params = new URLSearchParams(location.search);
   // 「样张 · 这里答的题不算数」只在测试进度（testMode）下出现，避免正式进度上误导
   if (data.testMode && params.has('themes') && !document.querySelector('.th-note')) {
@@ -3413,6 +4922,7 @@ async function boot() {
     document.body.prepend(note);
   }
   // 自检时可以加 &placement 打开摸底、加 &newfirst 打开先出新题，不用改 config.json；只在测试进度文件夹上有效
+  if (data.testMode && params.has('relearn')) cfg.engine = {...cfg.engine, placement: true, placeRelearn: true};
   if (data.testMode && params.has('placement')) cfg.engine = Object.assign({}, cfg.engine, {placement: true});
   if (data.testMode && params.has('newfirst')) {
     const v = parseInt(params.get('newfirst'), 10);
@@ -3439,6 +4949,7 @@ async function boot() {
   };
   // 同样只在测试进度上：现在是哪一屏、哪一道题（截图脚本要挑着某几道题答错，页面里的变量它够不着）
   if (stubVoice) window.__cur = () => ({view, id: cur && cur.item ? cur.item.id : '', type: cur && cur.item ? cur.item.type : '', answer: cur && cur.item ? cur.item.answer : '', accept: cur && cur.item && cur.item.accept ? cur.item.accept[0] : ''});
+  if (stubVoice) window.__pendingCount = () => pending.length;   // 只供本地合成走查看未存队列，不暴露记录内容
   canListen = content.items.some(i => i.skill === 'listening' && canHear(i));
   const notes = [];
   if (!jaVoice && !stubVoice && content.items.some(i => i.skill === 'listening' && !canHear(i))) notes.push('这个浏览器没有日语语音，没录配音的听力题今天不出。换 Chrome 或 Edge 打开通常会有。');
@@ -3446,10 +4957,34 @@ async function boot() {
   if (!jaVoice && !stubVoice) notes.push('没录音的读法和整句不念。');
   if (data.backup && data.backup.mirrorError) notes.push(data.backup.mirrorError);
   if (Core.placeOn(cfg.engine) && !accepts.has('place')) notes.push('摸底要先重启服务：关掉黑色窗口，再双击「启动.bat」。');
+  if (profileNote) notes.push(profileNote);
+  if (stashedToSave.length) notes.push(`正在补存上次暂存的 ${stashedToSave.length} 条作答。`);
   if (notes.length) { noteEl.textContent = notes.join(' '); noteEl.hidden = false; }
   recompute(); ready = true;
+  if (stashedToSave.length) {
+    for (const rec of stashedToSave) { if (stashClean) stashedKeys.add(ProfileCore.recKey(rec)); pending.push(rec); }
+    flush();
+  }
+  if (pomoBind) pomoBind(curProfile);
+  renderProfileBtn();
   renderTop();
   nav(params.get('view') === 'map' ? 'map' : 'home', {instant: true});   // 打开页面先到主界面；开局横幅改在点了开始、启动画面退场时放
+  if (profileMode && curProfile) {
+    try {
+      const lmKey = ProfileCore.keyFor(curProfile.id, 'loginMsg');
+      const lmRaw = sessionStorage.getItem(lmKey);
+      if (lmRaw) {
+        sessionStorage.removeItem(lmKey);
+        const lm = JSON.parse(lmRaw);
+        if (lm && syncOn(syncSt)) {
+          if (lm.email) syncEmail.value = lm.email;
+          syncShowForm(true);
+          syncSay(lm.msg || '');
+          if (lm.elsewhere) renderSyncAlt({elsewhere: lm.elsewhere});
+        }
+      }
+    } catch (e) {}
+  }
   if (params.has('selftest')) {
     if (data.testMode) selfTest();
     else showAlert('自检会写入一整天的假作答，只能在用 --data 指定的测试进度文件夹上运行。', false);
@@ -4021,7 +5556,7 @@ async function selfTest() {
       const keepSt = syncSt, keepReload = syncReload, real = window.fetch;
       let reloads = 0, asked = 0;
       syncReload = () => { reloads++; };
-      window.fetch = (u, o) => (String(u).endsWith('/api/sync') && !(o && o.method) ? (asked++, Promise.resolve(new Response(JSON.stringify({...base, busy: false, last: Date.now(), pulled: 3}), {headers: {'Content-Type': 'application/json'}}))) : real(u, o));
+      window.fetch = (u, o) => (String(u).split('?')[0].endsWith('/api/sync') && !(o && o.method) ? (asked++, Promise.resolve(new Response(JSON.stringify({...base, busy: false, last: Date.now(), pulled: 3}), {headers: {'Content-Type': 'application/json'}}))) : real(u, o));
       try {
         syncAfter({...base, busy: true, last: now - 60000, pulled: 3});
         const early = reloads;
@@ -4041,7 +5576,7 @@ async function selfTest() {
       let reloads = 0, asked = 0, how = 'busy';   // how：busy 回还在忙，done 回同步完了（拉到 3 条），fail 回 500
       syncReload = () => { reloads++; };
       window.fetch = (u, o) => {
-        if (!String(u).endsWith('/api/sync') || (o && o.method)) return real(u, o);
+        if (!String(u).split('?')[0].endsWith('/api/sync') || (o && o.method)) return real(u, o);
         asked++;
         if (how === 'fail') return Promise.resolve(new Response('{}', {status: 500, headers: {'Content-Type': 'application/json'}}));
         return Promise.resolve(new Response(JSON.stringify({...base, busy: how === 'busy', last: Date.now(), pulled: 3}), {headers: {'Content-Type': 'application/json'}}));
@@ -4119,7 +5654,7 @@ async function selfTest() {
       const before = (await (await fetch('/api/state')).json()).log.length;
       // 练表不存记录：磁盘上的条数之外，页面内存里的作答记录、挑题用的那一份、等着存的那一份也都不能多（2026-12-05 加）
       const memNow = () => `log=${log.length} pickRecs=${pickRecs.length} pending=${pending.length}`, memBefore = memNow();
-      const saved = localStorage.getItem('verbTableOptions'), savedKana = localStorage.getItem('kanaTableOptions');
+      const saved = localStorage.getItem(pKey('verbTableOptions')), savedKana = localStorage.getItem(pKey('kanaTableOptions'));
       {   // 主界面上没有对照表的入口；「今天能做多少分钟」五个按钮都点得到（按钮正中那一点落在按钮自己身上，不被入口或课表卡片盖住）
         const hits = $$('[data-m]', hTimeList).map(b => {
           b.scrollIntoView({block: 'center'});
@@ -4344,7 +5879,7 @@ async function selfTest() {
           '{"forms":"masu","classes":null,"gaps":"x"}', '7', 'null'];
         const got = [];
         for (const raw of bads) {
-          localStorage.setItem('verbTableOptions', raw);
+          localStorage.setItem(pKey('verbTableOptions'), raw);
           verbOptions = getVerbOptions();   // 和打开页面时一样读一次
           verbTableNow = null;
           tablesPage = 'list';
@@ -4374,8 +5909,8 @@ async function selfTest() {
       ck('tables-esc-map', view === 'map' && shown === 'map' && scrollY === 0, `${view} ${shown} ${scrollY}`);
       const after = (await (await fetch('/api/state')).json()).log.length;
       ck('tables-no-record', before === after && memNow() === memBefore, `${before}→${after} ${memBefore}→${memNow()}`);
-      if (saved === null) localStorage.removeItem('verbTableOptions');
-      else localStorage.setItem('verbTableOptions', saved);
+      if (saved === null) localStorage.removeItem(pKey('verbTableOptions'));
+      else localStorage.setItem(pKey('verbTableOptions'), saved);
       verbOptions = getVerbOptions();
       out.tables = {before, after, inputs: inputs.length};
       {   // 五十音的选项存坏了也一样：读进来的每一项都认得，进得去、三块都在、格子 104 个
@@ -4383,7 +5918,7 @@ async function selfTest() {
           '{"script":"hira","mode":"type","amount":5}', '[]', '7'];
         const got = [];
         for (const raw of bads) {
-          localStorage.setItem('kanaTableOptions', raw);
+          localStorage.setItem(pKey('kanaTableOptions'), raw);
           kanaOptions = getKanaOptions();
           tablesPage = 'list';
           renderTables();
@@ -4396,7 +5931,7 @@ async function selfTest() {
         ck('kana-bad-options', !got.length, got.join(' | '));
         tablesPage = 'list';
       }
-      localStorage.setItem('kanaTableOptions', JSON.stringify({script: 'hira', mode: 'show', amount: 'all'}));
+      localStorage.setItem(pKey('kanaTableOptions'), JSON.stringify({script: 'hira', mode: 'show', amount: 'all'}));
       kanaOptions = {script: 'hira', mode: 'show', amount: 'all'};
       click(mTables);   // 鼠标点地图上的入口
       await tick(OUT_MS + 40);
@@ -4506,8 +6041,8 @@ async function selfTest() {
       ck('kana-renew', kanaAttempts.size === 0 && kanaSelected.size > 0);
       const kanaAfter = (await (await fetch('/api/state')).json()).log.length;
       ck('kana-no-record', before === kanaAfter && memNow() === memBefore, `${before}→${kanaAfter} ${memBefore}→${memNow()}`);
-      if (savedKana === null) localStorage.removeItem('kanaTableOptions');
-      else localStorage.setItem('kanaTableOptions', savedKana);
+      if (savedKana === null) localStorage.removeItem(pKey('kanaTableOptions'));
+      else localStorage.setItem(pKey('kanaTableOptions'), savedKana);
       kanaOptions = getKanaOptions();
       out.kana = {before, after: kanaAfter, cells: Core.KANA_CELLS.length};
       click(back);
@@ -5116,7 +6651,7 @@ async function selfTest() {
     // 当前这题没答时点「上一题」：上一题那一页按上面的口径遮、「刚才那一题」照常有答案；再开当前这一题所在的那一页（同样是做题时进来的），当前这一题那一行遮住
     const checkMaskPrev = async () => {
       f1a.maskPrev = true;
-      const pinR = prevRec, curIt = cur.item, n0 = log.length;
+      const pinR = prevRec, curIt = cur.item, n0 = log.length, ask0 = pdAsked;
       click(vPrev); await tick(OUT_MS + 60);
       const want = maskWant(pinR.id), r1 = maskRows(want), pin = $('lPin');
       const pinOk = view === 'learn' && !!pin && pin.dataset.item === pinR.id && !!pin.querySelector('b.a') && !pin.textContent.includes('答完再看');
@@ -5125,11 +6660,13 @@ async function selfTest() {
       const r2 = maskRows(want), pg2 = learnTop(), row = learnEl.querySelector(`.ex[data-item="${CSS.escape(curIt.id)}"]`);
       const w2 = pg2.kind === 'w' ? maskWord(pg2.id, want) : {ok: true, hide: false, got: ''};
       const curOk = want.has(curIt.id) && (row ? row.classList.contains('masked') : w2.hide);
+      const pdOk = pdAsked === ask0 && !learnEl.querySelector('[data-pdict]');   // 做题中途进来的两页：句型辞典一次都没去问，也没有入口
+      fix1a.maskPd = `${pdOk} asked=${pdAsked - ask0}`;
       fix1a.maskPage = `${pg1 && pg1.kind}:${pg1 && pg1.id} 遮 ${r1.hid} 行、照常 ${r1.open} 行；当前这题 ${curIt.id} 在 ${pg2.kind}:${pg2.id}${row ? '' : '（不在题目列表里）'}`;
       await backToPlay();
       const backOk = view === 'play' && shown === 'play' && !!cur && cur.item.id === curIt.id && !locked && log.length === n0;
-      ck1a('mask-prev', pinOk && r1.hid > 0 && !r1.bad.length && !r2.bad.length && curOk && w1.ok && w2.ok && backOk,
-        `pin=${pinOk} r1=${r1.hid}/${r1.open} ${r1.bad.slice(0, 3)} r2=${r2.hid}/${r2.open} ${r2.bad.slice(0, 3)} cur=${curOk} w1=${w1.got} w2=${w2.got} back=${backOk}`);
+      ck1a('mask-prev', pinOk && r1.hid > 0 && !r1.bad.length && !r2.bad.length && curOk && w1.ok && w2.ok && backOk && pdOk,
+        `pd=${pdOk} pin=${pinOk} r1=${r1.hid}/${r1.open} ${r1.bad.slice(0, 3)} r2=${r2.hid}/${r2.open} ${r2.bad.slice(0, 3)} cur=${curOk} w1=${w1.got} w2=${w2.got} back=${backOk}`);
     };
     /* 课表里答错一题、还停在这一题上（等着按「下一题」）时去它的学习页（2026-12-06 补修：不等下一题正好不是听力题，每次都跑到）：
        置顶的这一题照常带答案；再开它那一页（不置顶），这一题已经排回队尾等着重问，那一行照常有答案，不遮；这一组别的没答的题照样遮 */
@@ -5759,7 +7296,7 @@ async function selfTest() {
       ck('custom-no-endprog', endProg.hidden && !qBox.classList.contains('has-prog'));
       await toHome(toHomeBtn);
       out.custom.dayKept = dayNow() === day0;
-      out.custom.saved = (() => { try { return JSON.parse(localStorage.getItem('customSel')).scope === 'all'; } catch (e) { return false; } })() && $('eCustomA').textContent.startsWith('上次 ');
+      out.custom.saved = (() => { try { return JSON.parse(localStorage.getItem(pKey('customSel'))).scope === 'all'; } catch (e) { return false; } })() && $('eCustomA').textContent.startsWith('上次 ');
       out.custom.ok = want > 0 && out.custom.asked === want && out.custom.recs === want + 1 && out.custom.fields && out.custom.skill && out.custom.learned &&
         out.custom.sumShown && out.custom.dayKept && out.custom.saved;
       await settle();
@@ -5816,7 +7353,7 @@ async function selfTest() {
       {
         const inPlan = new Set(dayPlan.phases.flatMap(p => p.items.map(i => i.id))), want = Core.buildPlan(pool(), pickRecs, today, cfg, extra, 15);
         out.time = {full: fullTotal, m15: dayPlan.total, tried: triedIds.size, todo15: queueOf(daySess).length};
-        let saved = null; try { saved = JSON.parse(localStorage.getItem('dayMin') || 'null'); } catch (e) {}
+        let saved = null; try { saved = JSON.parse(localStorage.getItem(pKey('dayMin')) || 'null'); } catch (e) {}
         ck('time-15', done0 === 'done' && min0 === 0 && dayMin === 15 && dayPlan.total < fullTotal && dayPlan.total > triedIds.size && JSON.stringify(dayPlan) === JSON.stringify(want) &&
           [...triedIds].every(id => inPlan.has(id)) && dayState() === 'half' && btnOf('15').getAttribute('aria-pressed') === 'true' && btnOf('0').getAttribute('aria-pressed') === 'false' &&
           tCard.textContent.includes('做到一半') && goTxt.textContent === '继续' && log.length === nRec && !!saved && saved.d === today && saved.m === 15, JSON.stringify(out.time));
@@ -6736,7 +8273,7 @@ async function selfTest() {
     // 走完自选练习 -> 专注范围 -> 选内容 -> 选长度 -> 做完，核对每类记录标记、今天课表的四条（fp-day-kept）和半程课表回退。
     if (focusOn()) {
       const keep = {log, pickRecs, extra, dayMin, summaryFired, answeredThisVisit, mode, group, sel: {...sel}, focusSel: normFocusSel(focusSel), lastFocusRun,
-        lsCustom: localStorage.getItem('customSel'), lsFocus: localStorage.getItem('focusSel')};
+        lsCustom: localStorage.getItem(pKey('customSel')), lsFocus: localStorage.getItem(pKey('focusSel'))};
       // 今天课表的快照：先后（带阶段）、还要做的、已经做完的，和当时的状态（分新题、复习用）
       const flatPlan = p => p.phases.flatMap(ph => ph.items.map(i => ({id: i.id, key: ph.key, it: i})));
       const daySnap = () => {
@@ -6944,16 +8481,16 @@ async function selfTest() {
         ck('fp-day-kept', dayKept.ok && clearedInDay && dayState() === 'half' && goTxt.textContent === '继续',
           `${dayKept.text}; 做过的普通题不在课表队列里=${clearedInDay} state=${dayState()} go=${goTxt.textContent}`);
         // 半程课表：保存的是「全部」，第一步临时选专注；保存值不变，禁用卡片不能用确认键或回车前进
-        sel.scope = 'all'; localStorage.setItem('customSel', JSON.stringify(sel)); selSaved = true;
+        sel.scope = 'all'; localStorage.setItem(pKey('customSel'), JSON.stringify(sel)); selSaved = true;
         ck('fp-half-open', !eCustom.disabled);
         click(eCustom); await tick(OUT_MS + 60);
         const s1Btns = $$('.pick', picks), allScope = scopeKeys().indexOf('all'), focusScope = scopeKeys().indexOf('focus');
         ck('fp-half-step1', sel.scope === 'focus' && s1Btns[focusScope]?.classList.contains('on') && !s1Btns[focusScope]?.disabled &&
-          s1Btns[allScope]?.disabled && !go.disabled && JSON.parse(localStorage.getItem('customSel')).scope === 'all',
-          `${s1Btns.map(b => `${b.classList.contains('on')}/${b.disabled}`).join(',')} saved=${JSON.parse(localStorage.getItem('customSel')).scope} go=${go.disabled}`);
+          s1Btns[allScope]?.disabled && !go.disabled && JSON.parse(localStorage.getItem(pKey('customSel'))).scope === 'all',
+          `${s1Btns.map(b => `${b.classList.contains('on')}/${b.disabled}`).join(',')} saved=${JSON.parse(localStorage.getItem(pKey('customSel'))).scope} go=${go.disabled}`);
         click(s1Btns[focusScope]); await tick(20);
-        ck('fp-half-focus-not-saved', sel.scope === 'focus' && JSON.parse(localStorage.getItem('customSel')).scope === 'all',
-          `${sel.scope} saved=${JSON.parse(localStorage.getItem('customSel')).scope}`);
+        ck('fp-half-focus-not-saved', sel.scope === 'focus' && JSON.parse(localStorage.getItem(pKey('customSel'))).scope === 'all',
+          `${sel.scope} saved=${JSON.parse(localStorage.getItem(pKey('customSel'))).scope}`);
         sel.scope = 'all'; s1Btns.forEach((b, i) => b.classList.toggle('on', i === allScope)); chrome();
         // 页面的步骤读顶上的步骤号和步骤名（自检里另有一个叫 step 的函数，把页面的 step 变量遮住了，不能直接比它）
         const pageStep = () => `${sNo._v} ${sName._v}`;
@@ -6962,7 +8499,7 @@ async function selfTest() {
         ck('fp-block-disabled-scope', go.disabled && stepBeforeEnter === '1 选范围' && stepAfterEnter === stepBeforeEnter && shown === 'steps' && view === 'steps' && !launching,
           `go.disabled=${go.disabled} 回车前=${stepBeforeEnter} 回车后=${stepAfterEnter} shown=${shown} view=${view} launching=${launching}`);
         click(back); await tick(OUT_MS + 60);
-        ck('fp-fallback-restored', sel.scope === 'all' && JSON.parse(localStorage.getItem('customSel')).scope === 'all', `${sel.scope} ${localStorage.getItem('customSel')}`);
+        ck('fp-fallback-restored', sel.scope === 'all' && JSON.parse(localStorage.getItem(pKey('customSel'))).scope === 'all', `${sel.scope} ${localStorage.getItem(pKey('customSel'))}`);
         // 课表做到一半（上面那组专注已经做掉课表里的一些题）再做一组专注：不经界面，照开始时同一个函数挑全部范围、照这一组的档位写记录。
         // 之前做完的仍然算做完、进度数不倒退（第 4 条），其余三条照样查
         {
@@ -6984,11 +8521,11 @@ async function selfTest() {
         click(eCustom); await tick(OUT_MS + 60);
         const doneCards = $$('.pick', picks), doneAll = scopeKeys().indexOf('all');
         ck('fp-done-saved-scope', doneCards[doneAll]?.classList.contains('on') && !doneCards[doneAll]?.disabled &&
-          !go.disabled && JSON.parse(localStorage.getItem('customSel')).scope === 'all',
+          !go.disabled && JSON.parse(localStorage.getItem(pKey('customSel'))).scope === 'all',
           `${doneCards.map(b => b.classList.contains('on')).join()} ${doneCards[doneAll]?.disabled} ${go.disabled}`);
         click(back); await tick(OUT_MS + 60);
         // localStorage 记住勾选，且过期知识点会被自动清掉
-        const savedFs = JSON.parse(localStorage.getItem('focusSel') || 'null');
+        const savedFs = JSON.parse(localStorage.getItem(pKey('focusSel')) || 'null');
         const dirty = normFocusSel({lessons: [testLesson?.name || '', '不存在的课'], levels: ['不存在的级别'], groups: [testGroup?.name || ''], points: ['不存在的点']});
         cleanFocusSel(dirty);
         ck('fp-storage', !!savedFs && testPoints.every(pid => savedFs.points.includes(pid)) &&
@@ -7000,8 +8537,8 @@ async function selfTest() {
         log = keep.log; pickRecs = keep.pickRecs; extra = keep.extra; dayMin = keep.dayMin;
         summaryFired = keep.summaryFired; answeredThisVisit = keep.answeredThisVisit; mode = keep.mode; group = keep.group;
         sel = keep.sel; focusSel = keep.focusSel; lastFocusRun = keep.lastFocusRun;
-        if (keep.lsCustom === null) localStorage.removeItem('customSel'); else localStorage.setItem('customSel', keep.lsCustom);
-        if (keep.lsFocus === null) localStorage.removeItem('focusSel'); else localStorage.setItem('focusSel', keep.lsFocus);
+        if (keep.lsCustom === null) localStorage.removeItem(pKey('customSel')); else localStorage.setItem(pKey('customSel'), keep.lsCustom);
+        if (keep.lsFocus === null) localStorage.removeItem(pKey('focusSel')); else localStorage.setItem(pKey('focusSel'), keep.lsFocus);
         recompute(); renderHome();
       }
     }
@@ -7254,6 +8791,7 @@ const themeApply = (search, ls, root) => {
   const show = () => {
     const t = root.getAttribute('data-theme') || '';
     $('themeNow').textContent = (THEMES.find(x => x[0] === t) || THEMES[0])[1];
+    btn.setAttribute('aria-label', '主题，' + $('themeNow').textContent);
     $$('[role=option]', menu).forEach(b => b.setAttribute('aria-selected', String(b.dataset.t === t)));
   };
   // 键盘用法（CYR-77 第二轮）：用键盘开的（钮上按回车、空格，点击事件的 detail 是 0）焦点进菜单、落在当前那一项；上下键移动，到头停住不绕回；
@@ -7317,6 +8855,450 @@ const themeApply = (search, ls, root) => {
   });
   document.addEventListener('click', e => { if (!menu.hidden && !e.target.closest('.th-pick')) open(false); });
   show();
+})();
+
+/* ---------- 番茄钟（2026-12-13 CYR-89，CYR-69 第二阶段） ----------
+   可选的专注计时：他点了才开始，不开就是原来的自由学习。和课表、加练、自选的题量互不相干，不碰排程、判分、出题、作答记录、同步。
+   计时全按截止时间算（不数秒）：暂停、继续、刷新、切到后台、关了再开都照截止时间推。休息不算专注；一轮到点算一次完成，
+   手动提前结束只记实际专注的时间、不加完成数。今天的专注时间按本机的日子算，跨过半夜的那一段分摊到两天。
+   设置、计时、每日统计各存一个本机 localStorage 键（pomoSettings、pomoTimer、pomoDaily），只在状态变的时候写，不每秒写；
+   读坏了就重置并在弹窗里说一句，写不进去照常计时、提示刷新会丢。另一个标签页改了，用 storage 事件跟上，不回写。
+   页面上的元素（#pomoOpen、#pomoDialog 和里面那几个）由 index.html 给；旧页面缺哪个就整个不开，原来的一切照旧。 */
+/* POMO-CORE BEGIN（纯逻辑：不碰页面、不读时钟，now 由调用的人给。tests/pomodoro.test.mjs 按这一行和 END 那一行把这一段抠出来测） */
+const PomoCore = (() => {
+  const MIN = 60000, LONG_EVERY = 4, KEEP_DAYS = 40, KEEP_KEYS = 80, MAX_MIN = 120;
+  const PHASES = ['idle', 'work', 'pending', 'short', 'long', 'ready'];
+  const RUN = new Set(['work', 'short', 'long']);
+  const DEF = {work: 25, short: 5, long: 15, immersive: false};
+  const pad = n => String(n).padStart(2, '0');
+  const isObj = x => !!x && typeof x === 'object' && !Array.isArray(x);
+  const num = x => typeof x === 'number' && Number.isFinite(x);
+  // 本机的日子和下一个半夜（默认照本机时区；测试可以换成固定的）
+  const dayOf = ms => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+  const nextMidnight = ms => { const d = new Date(ms); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime(); };
+  const clockOpt = o => ({dayOf: (o && o.dayOf) || dayOf, nextMidnight: (o && o.nextMidnight) || nextMidnight});
+  // 分钟数：1 到 120 的整数。字符串只认前后可带空格的纯数字（「25.5」「1e1」「-3」「」都不算）
+  function validMin(v) {
+    if (typeof v === 'number') return Number.isInteger(v) && v >= 1 && v <= MAX_MIN ? v : null;
+    if (typeof v !== 'string' || !/^\s*\d{1,3}\s*$/.test(v)) return null;
+    const n = parseInt(v, 10);
+    return n >= 1 && n <= MAX_MIN ? n : null;
+  }
+  // 设置：没存过（null）是默认、不算坏；存的不是对象、或某一项不合规矩，那一项用默认并算坏
+  function cleanSettings(raw) {
+    const s = {work: DEF.work, short: DEF.short, long: DEF.long, immersive: false};
+    if (raw === null || raw === undefined) return {settings: s, bad: false};
+    if (!isObj(raw)) return {settings: s, bad: true};
+    let bad = false;
+    for (const k of ['work', 'short', 'long']) {
+      if (!(k in raw)) continue;
+      const v = validMin(raw[k]);
+      if (v === null) bad = true; else s[k] = v;
+    }
+    if ('immersive' in raw && typeof raw.immersive !== 'boolean') bad = true;
+    s.immersive = raw.immersive === true;
+    return {settings: s, bad};
+  }
+  const idle = () => ({v: 1, phase: 'idle', id: '', dur: 0, endAt: 0, left: 0, paused: false, segAt: 0, cycle: 0, doneAt: 0});
+  // 计时：phase 是哪一段；dur 这一段一共多长；endAt 走着时的截止时间（停着时是 0）；left 停着时还剩多少；
+  // segAt 专注正在走的这一小段从什么时候起算（停着、休息时是 0）；cycle 这一趟完成了几轮（结束就归零）；doneAt 专注到点的时刻（只在 pending）
+  function cleanTimer(raw) {
+    if (raw === null || raw === undefined) return {timer: idle(), bad: false};
+    const t = isObj(raw) ? raw : null;
+    const okNum = k => num(t[k]) && t[k] >= 0;
+    if (!t || !PHASES.includes(t.phase) || !['dur', 'endAt', 'left', 'segAt', 'cycle', 'doneAt'].every(okNum) || typeof t.paused !== 'boolean'
+        || typeof t.id !== 'string' || t.id.length > 40 || !Number.isInteger(t.cycle) || t.cycle > 1e6 || t.dur > MAX_MIN * MIN) return {timer: idle(), bad: true};
+    if (t.phase === 'idle') return {timer: idle(), bad: false};
+    const c = {v: 1, phase: t.phase, id: t.id, dur: t.dur, endAt: t.endAt, left: t.left, paused: t.paused, segAt: t.segAt, cycle: t.cycle, doneAt: t.doneAt};
+    let ok = true;
+    if (RUN.has(c.phase)) {
+      ok = c.dur > 0 && (c.paused ? c.left > 0 && c.left <= c.dur && c.endAt === 0 && c.segAt === 0 : c.endAt > 0 && c.left === 0);
+      if (ok && c.phase === 'work') ok = !!c.id && (c.paused || (c.segAt > 0 && c.segAt <= c.endAt));
+      if (ok && c.phase !== 'work') ok = c.segAt === 0;
+    } else if (c.phase === 'pending') ok = c.doneAt > 0 && !c.paused && c.cycle > 0;
+    else if (c.phase === 'ready') ok = !c.paused;
+    return ok ? {timer: c, bad: false} : {timer: idle(), bad: true};
+  }
+  const newId = now => Math.floor(now).toString(36) + Math.random().toString(36).slice(2, 6);
+  const seg = (t, b) => [t.segAt, b, `s:${t.id}:${t.segAt}`];   // 一小段专注：[起, 止, 防重的键]
+  const out = (t, credit = [], round = null) => ({t, credit, round});
+  // 每一下操作返回 {t 新的计时, credit 要记进今天的专注小段, round 这一下完成的那一轮 {id, at}}；这一下做不了返回 null
+  function start(t, s, now, id) {
+    if (t.phase !== 'idle' && t.phase !== 'ready') return null;
+    const dur = s.work * MIN;
+    return out({...idle(), phase: 'work', id: id || newId(now), dur, endAt: now + dur, segAt: now, cycle: t.phase === 'ready' ? t.cycle : 0});
+  }
+  function pause(t, now) {
+    if (!RUN.has(t.phase) || t.paused || now >= t.endAt) return null;   // 已经到点的交给 advance
+    return out({...t, paused: true, left: t.endAt - now, endAt: 0, segAt: 0}, t.phase === 'work' ? [seg(t, now)] : []);
+  }
+  function resume(t, now) {
+    if (!RUN.has(t.phase) || !t.paused) return null;
+    return out({...t, paused: false, endAt: now + t.left, left: 0, segAt: t.phase === 'work' ? now : 0});
+  }
+  // 结束回自由学习：专注正走着的那一段照实记（不超过截止），不加完成数；休息不记。这一趟的轮数归零
+  function stop(t, now) {
+    if (t.phase === 'idle') return null;
+    return out(idle(), t.phase === 'work' && !t.paused ? [seg(t, Math.min(now, t.endAt))] : []);
+  }
+  const restKind = cycle => (cycle > 0 && cycle % LONG_EVERY === 0 ? 'long' : 'short');
+  function beginRest(t, s, now) {
+    if (t.phase !== 'pending') return null;
+    const kind = restKind(t.cycle), dur = s[kind] * MIN;
+    return out({...t, phase: kind, dur, endAt: now + dur, left: 0, paused: false, segAt: 0, doneAt: 0});
+  }
+  function skipRest(t) {
+    if (t.phase !== 'pending' && t.phase !== 'short' && t.phase !== 'long') return null;
+    return out({...t, phase: 'ready', dur: 0, endAt: 0, left: 0, paused: false, segAt: 0, doneAt: 0});
+  }
+  // 时间往前推：到点的往下走，一次可以走好几步（关着页面、切到后台回来时）。
+  // busy：他正在答一道题（或正在打字）：专注到点先停在 pending（「答完休息」），不打断；不忙了才开始休息。
+  // 到点时不忙：休息从专注到点的那一刻起算；先等过答题的：从不忙的这一刻起算。休息完停在 ready，等他点下一轮
+  function advance(t, s, now, busy) {
+    let c = t, credit = [], round = null;
+    if (c.phase === 'work' && !c.paused && now >= c.endAt) {
+      credit = [seg(c, c.endAt)]; round = {id: c.id, at: c.endAt};
+      c = {...c, phase: 'pending', cycle: c.cycle + 1, doneAt: c.endAt, endAt: 0, left: 0, segAt: 0};
+    }
+    if (c.phase === 'pending' && !busy) c = beginRest(c, s, round ? c.doneAt : now).t;
+    if ((c.phase === 'short' || c.phase === 'long') && !c.paused && now >= c.endAt) c = skipRest(c).t;
+    return c === t ? null : out(c, credit, round);
+  }
+  const due = (t, now, busy) => (RUN.has(t.phase) && !t.paused && now >= t.endAt) || (t.phase === 'pending' && !busy);
+  // 每日统计：days[本机日子] = {n 完成轮数, ms 专注毫秒}；keys 记最近记过的小段和轮，同一段、同一轮只记一次（两个标签页同时到点也一样）
+  const emptyDaily = () => ({v: 1, days: {}, keys: []});
+  const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+  function cleanDaily(raw) {
+    if (raw === null || raw === undefined) return {daily: emptyDaily(), bad: false};
+    if (!isObj(raw) || !isObj(raw.days)) return {daily: emptyDaily(), bad: true};
+    let bad = false;
+    const days = {};
+    for (const [d, x] of Object.entries(raw.days)) {
+      if (DAY_RE.test(d) && isObj(x) && Number.isInteger(x.n) && x.n >= 0 && x.n < 1e5 && num(x.ms) && x.ms >= 0 && x.ms <= 86400000 * 1.05) days[d] = {n: x.n, ms: x.ms};
+      else bad = true;
+    }
+    const keys = Array.isArray(raw.keys) ? raw.keys.filter(k => typeof k === 'string' && k.length <= 80) : [];
+    if (!Array.isArray(raw.keys) || keys.length !== raw.keys.length) bad = true;
+    return {daily: {v: 1, days, keys: keys.slice(-KEEP_KEYS)}, bad};
+  }
+  // 把 [a, b) 按本机的半夜切开：[[日子, 毫秒], ...]
+  function splitDays(a, b, o) {
+    const {dayOf: dof, nextMidnight: nm} = clockOpt(o), parts = [];
+    let x = a, guard = 0;
+    while (x < b && guard++ < 400) { const m = Math.min(b, nm(x)); if (!(m > x)) break; parts.push([dof(x), m - x]); x = m; }
+    return parts;
+  }
+  function prune(daily, now, o) {
+    const ds = Object.keys(daily.days).sort(), cut = clockOpt(o).dayOf(now - KEEP_DAYS * 86400000);
+    const days = {};
+    for (const d of ds) if (d >= cut) days[d] = daily.days[d];
+    return {v: 1, days, keys: daily.keys.slice(-KEEP_KEYS)};
+  }
+  // 把一下操作的结果记进每日统计（返回新的一份，不改原来的）；什么都没记就原样返回
+  function apply(daily, eff, now, o) {
+    if (!eff || (!(eff.credit && eff.credit.length) && !eff.round)) return daily;
+    const days = {...daily.days}, keys = daily.keys.slice();
+    const bump = (d, n, ms) => { const e = days[d] || {n: 0, ms: 0}; days[d] = {n: e.n + n, ms: e.ms + ms}; };
+    for (const [a, b, key] of eff.credit || []) {
+      if (!(b > a) || keys.includes(key)) continue;
+      keys.push(key);
+      for (const [d, ms] of splitDays(a, b, o)) bump(d, 0, ms);
+    }
+    if (eff.round && !keys.includes('r:' + eff.round.id)) { keys.push('r:' + eff.round.id); bump(clockOpt(o).dayOf(eff.round.at), 1, 0); }
+    return prune({v: 1, days, keys}, now, o);
+  }
+  // 今天（now 所在的本机日子）的完成数和专注时间：记过的，加上专注正走着的那一段落在今天的部分
+  function today(daily, t, now, o) {
+    const d = clockOpt(o).dayOf(now), base = daily.days[d] || {n: 0, ms: 0};
+    let ms = base.ms;
+    if (t.phase === 'work' && !t.paused && t.segAt) for (const [dd, x] of splitDays(t.segAt, Math.min(now, t.endAt), o)) if (dd === d) ms += x;
+    return {n: base.n, ms};
+  }
+  const clock = ms => { const s = Math.ceil(Math.max(0, ms) / 1000); return `${pad(Math.floor(s / 60))}:${pad(s % 60)}`; };
+  const durText = ms => { const m = Math.floor(Math.max(0, ms) / MIN), h = Math.floor(m / 60); return h ? `${h}小时${pad(m % 60)}分` : `${m} 分钟`; };
+  // 画面要的数：剩多少、进度（0 到 1，从 0 往上涨）、mm:ss
+  function view(t, now) {
+    const run = RUN.has(t.phase);
+    const left = !run ? 0 : t.paused ? t.left : Math.max(0, t.endAt - now);
+    const progress = run ? (t.dur ? Math.min(1, Math.max(0, 1 - left / t.dur)) : 0) : t.phase === 'pending' || t.phase === 'ready' ? 1 : 0;
+    return {phase: t.phase, paused: !!t.paused, left, progress, clock: run ? clock(left) : ''};
+  }
+  // 下一次要刷新画面的时间（毫秒）：走着时对准下一整秒；停着、空闲时不用刷（null）
+  function nextTick(t, now) {
+    if (!RUN.has(t.phase) || t.paused) return null;
+    const left = t.endAt - now;
+    if (left <= 0) return 0;
+    return (left % 1000) || 1000;
+  }
+  // 各个状态下的字和按钮（null 是藏起来）。busy 只影响 pending 的说明
+  function texts(t, busy) {
+    const k = c => ((c % LONG_EVERY) + LONG_EVERY) % LONG_EVERY;
+    const nextNo = k(t.cycle) + 1, doneNo = k(t.cycle - 1) + 1;
+    const base = {label: '番茄钟', title: '番茄钟', hint: '', round: `每 ${LONG_EVERY} 轮长休一次`, start: null, pause: null, skip: null, stop: null, settings: false, clock: false};
+    switch (t.phase) {
+      case 'idle': return {...base, hint: '点开始才计时，自由学习照旧。', start: '开始专注', settings: true};
+      case 'work': return {...base, label: t.paused ? '已暂停' : '专注', title: t.paused ? '已暂停' : '专注中', hint: t.paused ? '计时停着，点继续接着算。' : '到点后答完这一题再休息。',
+        round: `第 ${nextNo} 轮 · 每 ${LONG_EVERY} 轮长休`, pause: t.paused ? '继续' : '暂停', stop: '结束', clock: true};
+      case 'pending': return {...base, label: '答完休息', title: '这一轮完成', hint: busy ? '答完这一题就休息。' : '可以休息了。',
+        round: `第 ${doneNo} 轮完成`, start: '开始休息', skip: '跳过休息', stop: '结束'};
+      case 'short': case 'long': return {...base, label: t.paused ? '已暂停' : t.phase === 'long' ? '长休' : '短休', title: t.phase === 'long' ? '长休' : '短休',
+        hint: t.paused ? '休息停着，点继续接着算。' : t.phase === 'long' ? '走远一点，喝口水。' : '起来走走，看看远处。',
+        round: t.phase === 'long' ? `${LONG_EVERY} 轮完成` : `第 ${doneNo} 轮完成`, pause: t.paused ? '继续' : '暂停', skip: '跳过休息', stop: '结束', clock: true};
+      case 'ready': return {...base, label: '下一轮', title: '休息结束', hint: '准备好了再开始，结束就回自由学习。', round: `接下来第 ${nextNo} 轮`, start: '开始下一轮', stop: '结束', settings: true};
+    }
+    return base;
+  }
+  return {MIN, LONG_EVERY, DEF, PHASES, validMin, cleanSettings, idle, cleanTimer, start, pause, resume, stop, beginRest, skipRest, advance, due, restKind,
+          emptyDaily, cleanDaily, splitDays, apply, today, clock, durText, view, nextTick, texts, dayOf, nextMidnight};
+})();
+/* POMO-CORE END */
+// 页面这一层：读写本机存储、画、接按钮和按键。缺元素或浏览器没有 <dialog> 就整个不开
+(() => {
+  const P = PomoCore;
+  const ids = ['pomoOpen', 'pomoLabel', 'pomoClock', 'pomoDialog', 'pomoClose', 'pomoTitle', 'pomoHint', 'pomoTime', 'pomoRound', 'pomoStats', 'pomoCount', 'pomoDuration',
+               'pomoEstimate', 'pomoStorage', 'pomoOptions', 'pomoSettings', 'pomoWork', 'pomoShort', 'pomoLong', 'pomoImmersive', 'pomoStart', 'pomoPause', 'pomoSkip', 'pomoStop'];
+  const el = {};
+  for (const id of ids) el[id] = $(id);
+  if (ids.some(id => !el[id]) || typeof el.pomoDialog.showModal !== 'function' || typeof el.pomoDialog.close !== 'function') return;
+  const dlg = el.pomoDialog, KEY = {set: 'pomoSettings', timer: 'pomoTimer', daily: 'pomoDaily'};
+  const MIN_IN = {work: el.pomoWork, short: el.pomoShort, long: el.pomoLong};
+  const ANS_GAP = 1200;   // 答完一题以后至少留这么久给他看对错，再打开休息
+  let ls = null;
+  try { ls = window.localStorage; } catch (e) {}
+  let pomoPrefix = '', pomoActive = false;
+  const kOf = k => pomoPrefix + k;
+  let badMsg = '', failMsg = ls ? '' : '本机存不进去，刷新后计时会丢。';
+  // seen：每个键最近一次读到或写成的原文。存的和它一样就是没人动过（自己写不进去时也一样），手上那份才是准的
+  let seen = {};
+  const read = k => {   // {raw, savedAt}：没存过是 null；读坏了 bad；存储用不了 err；same：和上次读到、写成的一样
+    if (!ls) return {raw: null, err: true};
+    const fk = kOf(k);
+    let s;
+    try { s = ls.getItem(fk); } catch (e) { return {raw: null, err: true}; }
+    const same = fk in seen && seen[fk] === s;
+    seen[fk] = s;
+    if (s === null) return {raw: null, same};
+    try {
+      const raw = JSON.parse(s);
+      const savedAt = raw && typeof raw === 'object' && typeof raw.savedAt === 'number' && Number.isFinite(raw.savedAt) ? raw.savedAt : 0;
+      return {raw, savedAt, same};
+    } catch (e) { return {raw: null, bad: true, same}; }
+  };
+  const write = (k, v) => {
+    if (!ls || !pomoActive) return false;
+    const fk = kOf(k);
+    const obj = k === KEY.timer ? {...v, savedAt: Date.now()} : v;
+    const s = JSON.stringify(obj);
+    try { ls.setItem(fk, s); seen[fk] = s; return true; }
+    catch (e) { failMsg = '本机存不进去，刷新后计时会丢。'; return false; }
+  };
+  const load = (k, clean) => { const r = read(k); const c = clean(r.raw); if (r.bad || c.bad) badMsg = '番茄钟的本机记录读不了，已重置。'; return {val: c, broken: !!(r.bad || c.bad), savedAt: r.savedAt || 0}; };
+  let S = P.cleanSettings(null).settings, T = P.idle(), D = P.emptyDaily();
+  // 另一个标签页刚改过：动手之前拿最新的那一份。读不了、读坏了就用手上的
+  const fresh = () => {
+    const b = read(KEY.timer); if (!b.err && !b.bad && !b.same) { const c = P.cleanTimer(b.raw); if (!c.bad) T = c.timer; }
+    const d = read(KEY.daily); if (!d.err && !d.bad && !d.same) { const c = P.cleanDaily(d.raw); if (!c.bad) D = c.daily; }
+  };
+  let ansAt = 0;   // 最近一次答完题的时刻
+  let armed = false;   // 专注到点以后答完了一题：休息就该开始了。之后就算他很快按了「下一题」、下一道题露出来，也不再等它
+  // 他正在忙：做题页上有一道还没答的题，或者光标在页面别处的输入框里（对照表、登录框），或者启动画面正在放，或者刚答完一题还在看对错
+  const typingElse = () => {
+    const a = document.activeElement;
+    return !!a && !dlg.contains(a) && (a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && !/^(button|checkbox|radio|submit|reset|range|color|file|image|hidden)$/i.test(a.type))) && !a.readOnly && !a.disabled;
+  };
+  // 页面在后台（切走了、另一个标签页在前台）也算忙：到点只停在 pending，不在看不见的地方开始休息、弹窗，前台那个标签页答完那一题再提醒
+  const busy = () => launching || document.hidden || (ansAt > 0 && Date.now() - ansAt < ANS_GAP) || (!armed && ((view === 'play' && !!cur && !locked && !dayOver) || typingElse()));
+  const setText = (n, v) => { if (n.textContent !== v) n.textContent = v; };
+  const show = (n, on) => { if (n.hidden === on) n.hidden = !on; };
+  let dlgAt = 0, estimate = '';
+  function paint() {
+    const now = Date.now(), v = P.view(T, now), tx = P.texts(T, T.phase === 'pending' && busy());
+    const pct = `${Math.round(v.progress * 1000) / 10}%`;
+    for (const n of [el.pomoOpen, dlg]) {
+      if (n.dataset.phase !== v.phase) n.dataset.phase = v.phase;
+      if (v.paused) n.setAttribute('data-paused', 'true'); else n.removeAttribute('data-paused');
+      n.style.setProperty('--pomo-progress', pct);
+    }
+    setText(el.pomoLabel, tx.label);
+    setText(el.pomoClock, v.clock); show(el.pomoClock, tx.clock);
+    const imm = S.immersive && v.phase === 'work' && !v.paused && view === 'play';
+    if (document.body.classList.contains('pomo-immersive') !== imm) document.body.classList.toggle('pomo-immersive', imm);
+    if (!dlg.open) return;
+    const idle = v.phase === 'idle';
+    setText(el.pomoTitle, tx.title);
+    setText(el.pomoRound, tx.round);
+    show(el.pomoRound, !idle);
+    setText(el.pomoHint, idle ? `短休 ${S.short} 分钟 · 每 ${P.LONG_EVERY} 轮长休 ${S.long} 分钟` : tx.hint);
+    setText(el.pomoTime, idle ? P.clock(S.work * 60000) : v.clock);
+    show(el.pomoTime, idle || tx.clock);
+    for (const [n, t] of [[el.pomoStart, tx.start], [el.pomoPause, tx.pause], [el.pomoSkip, tx.skip], [el.pomoStop, tx.stop]]) { if (t) setText(n, t); show(n, !!t); }
+    show(el.pomoSettings, tx.settings);
+    if (el.pomoImmersive.checked !== S.immersive) el.pomoImmersive.checked = S.immersive;
+    const td = P.today(D, T, now);
+    setText(el.pomoCount, String(td.n)); setText(el.pomoDuration, P.durText(td.ms)); setText(el.pomoEstimate, estimate);
+    const msg = failMsg || badMsg;
+    setText(el.pomoStorage, msg); show(el.pomoStorage, !!msg);
+  }
+  let tickT = 0;
+  function schedule() {
+    clearTimeout(tickT); tickT = 0;
+    const n = P.nextTick(T, Date.now());
+    if (n !== null) tickT = setTimeout(tick, Math.max(30, n + 15));
+    else if (T.phase === 'pending') tickT = setTimeout(tick, 500);   // 等他答完：半秒看一次忙不忙
+  }
+  function tick() {
+    tickT = 0;
+    if (P.due(T, Date.now(), busy())) commit(null); else { paint(); schedule(); }
+  }
+  // 改计时的唯一入口：先拿最新的一份、把时间推到现在，再做这一下（fn），变了才写；记进每日统计的也在这里
+  function commit(fn) {
+    if (!pomoActive) return null;
+    const now = Date.now(), b0 = busy();
+    fresh();
+    const before = T.phase;
+    const a = P.advance(T, S, now, b0); if (a) T = a.t;
+    const b = fn ? fn(T, now) : null; if (b) T = b.t;
+    if ((T.phase !== 'work' && T.phase !== 'pending') || T.paused) armed = false;
+    if (a || b) {
+      write(KEY.timer, T);
+      const eff = {credit: [].concat(a ? a.credit : [], b ? b.credit : []), round: (a && a.round) || (b && b.round) || null};
+      const D2 = P.apply(D, eff, now);
+      if (D2 !== D) { D = D2; write(KEY.daily, D); }
+    }
+    // 自己走到休息的（到点、或者等他答完）：打开休息的弹窗。答完的那一题的反馈留着，自动下一题停下（按「下一题」或回车再走），不在弹窗底下换题
+    if (a && (a.t.phase === 'short' || a.t.phase === 'long') && (before === 'work' || before === 'pending') && !fn) openRest();
+    paint(); schedule();
+    return b;
+  }
+  function openRest() {
+    if (autoAdv) { clearTimeout(advT); autoAdv = false; }
+    openDlg();
+  }
+  function openDlg() {
+    if (dlg.open) return;
+    for (const [k, n] of Object.entries(MIN_IN)) { n.value = String(S[k]); n.setCustomValidity(''); }
+    let e = '—';
+    try { if (typeof Core.studyTime === 'function') e = `${Math.round(Core.studyTime(log, Core.localDay(new Date())).todayMs / 60000)} 分钟`; } catch (x) {}
+    estimate = e;
+    el.pomoOptions.open = el.pomoStats.open = false;
+    try { dlg.showModal(); } catch (x) { return; }
+    dlg.scrollTop = 0;
+    // 焦点放在弹窗本身，不落在第一个按钮（「关闭」）上：刚答完题顺手按的回车、空格什么都不点；要点按钮用 Tab 移过去
+    dlg.tabIndex = -1;
+    try { dlg.focus({preventScroll: true}); } catch (x) {}
+    dlgAt = Date.now();
+    paint();
+  }
+  // 弹窗开着的时间不算进底下那道没答的题的用时（休息时看着倒计时，不是在答题）。
+  // 按 open 属性被拿掉的那一刻算（MutationObserver 是微任务，紧跟着关上的那一下）：close 事件是排在后面的任务，
+  // 走查里见过它晚到、他已经接着交了下一题（2026-12-13）
+  new MutationObserver(() => {
+    if (dlg.open || !dlgAt) return;
+    const now = Date.now();
+    if (cur && !locked && cur.shownAt) cur.shownAt += now - Math.max(dlgAt, cur.shownAt);
+    dlgAt = 0;
+  }).observe(dlg, {attributes: true, attributeFilter: ['open']});
+  dlg.addEventListener('close', () => {
+    // 关上以后浏览器把焦点还给打开前的元素。用鼠标、手指点开的不留在 #pomoOpen 上：不然接着按回车又把弹窗打开，而不是「下一题」
+    setTimeout(() => { if (!byKey && document.activeElement === el.pomoOpen) el.pomoOpen.blur(); byKey = false; }, 0);
+    paint(); schedule();
+  });
+  let byKey = false;   // 这一次是不是用键盘打开的（点击事件的 detail 是 0）
+  el.pomoOpen.addEventListener('click', e => { byKey = e.detail === 0; commit(null); openDlg(); });
+  el.pomoClose.addEventListener('click', () => dlg.close());
+  // 分钟数：打字时只标对错，改完（change）合规矩才存
+  for (const [k, n] of Object.entries(MIN_IN)) {
+    n.addEventListener('input', () => n.setCustomValidity(P.validMin(n.value) === null ? '填 1 到 120 的整数' : ''));
+    n.addEventListener('change', () => {
+      const v = P.validMin(n.value);
+      n.setCustomValidity(v === null ? '填 1 到 120 的整数' : '');
+      if (v === null || S[k] === v) return;
+      S = {...S, [k]: v}; write(KEY.set, S); paint();
+    });
+  }
+  el.pomoImmersive.addEventListener('change', () => { S = {...S, immersive: !!el.pomoImmersive.checked}; write(KEY.set, S); paint(); });
+  el.pomoStart.addEventListener('click', () => {
+    if (T.phase === 'pending') { commit((t, now) => P.beginRest(t, S, now)); return; }
+    if (T.phase !== 'idle' && T.phase !== 'ready') return;
+    for (const [k, n] of Object.entries(MIN_IN)) {   // 开始前把三个分钟数都核一遍，不合规矩的停在那一格
+      const v = P.validMin(n.value);
+      if (v === null) { el.pomoOptions.open = true; n.setCustomValidity('填 1 到 120 的整数'); n.reportValidity(); return; }
+      n.setCustomValidity('');
+      if (S[k] !== v) S = {...S, [k]: v};
+    }
+    write(KEY.set, S);
+    const r = commit((t, now) => P.start(t, S, now));
+    if (r && T.phase === 'work') dlg.close();   // 开始专注就回到原来的页面接着学
+  });
+  el.pomoPause.addEventListener('click', () => commit((t, now) => (t.paused ? P.resume(t, now) : P.pause(t, now))));
+  el.pomoSkip.addEventListener('click', () => commit(t => P.skipRest(t)));
+  el.pomoStop.addEventListener('click', () => { commit((t, now) => P.stop(t, now)); dlg.close(); });
+  // 弹窗开着时的按键都归弹窗：不答题、不翻页、不返回；Esc 交给 <dialog> 自己关（不拦默认动作）
+  pomoKeys = e => { if (!dlg.open) return false; gesture = true; return true; };
+  pomoAfterAnswer = () => {
+    if (!pomoActive || T.phase === 'idle') return;
+    const now = Date.now();
+    ansAt = now;
+    // 专注还没到点、也不会在看对错的这一会儿里到点：照常，自动下一题也照常。
+    // 快到点（剩的不到 ANS_GAP）也算这一题答完就休息：不然自动下一题先跳过去，到点时又停在下一道没答的题上等
+    if (T.phase !== 'pending' && !(T.phase === 'work' && !T.paused && T.endAt - now <= ANS_GAP)) return;
+    armed = true;
+    if (autoAdv) { clearTimeout(advT); autoAdv = false; }   // 这一题答完就该休息了：别自动换到下一题（「下一题」和回车照常能走）
+    clearTimeout(tickT); tickT = setTimeout(tick, ANS_GAP + 30);
+  };
+  pomoOnView = () => { if (!pomoActive) return; if (T.phase !== 'idle' || document.body.classList.contains('pomo-immersive')) { paint(); if (T.phase === 'pending') { clearTimeout(tickT); tickT = setTimeout(tick, 60); } } };
+  pomoSuspend = () => {
+    pomoActive = false;
+    clearTimeout(tickT); tickT = 0;
+    if (dlg.open) { try { dlg.close(); } catch (e) {} }
+    el.pomoOpen.hidden = true;
+    document.body.classList.remove('pomo-immersive');
+  };
+  pomoBeforeSwitch = () => {
+    if (!pomoActive) return;
+    if (dlg.open) { try { dlg.close(); } catch (e) {} }
+    if ((T.phase === 'work' || T.phase === 'short' || T.phase === 'long') && !T.paused) commit((t, now) => P.pause(t, now));
+    pomoSuspend();
+  };
+  pomoBind = profile => {
+    pomoPrefix = profile && profile.id ? `p.${profile.id}.` : '';
+    pomoActive = true;
+    seen = {};
+    badMsg = '';
+    failMsg = ls ? '' : '本机存不进去，刷新后计时会丢。';
+    const a = load(KEY.set, P.cleanSettings), b = load(KEY.timer, P.cleanTimer), c = load(KEY.daily, P.cleanDaily);
+    S = a.val.settings; T = b.val.timer; D = c.val.daily;
+    if (a.broken) write(KEY.set, S);
+    if (b.broken) write(KEY.timer, T);
+    if (c.broken) write(KEY.daily, D);
+    if (profile && profile.closedAt > 0) {
+      const settled = ProfileCore.settleClosedPomo(T, b.savedAt, profile.closedAt, S, P);
+      if (settled) {
+        T = settled.t;
+        write(KEY.timer, T);
+        const D2 = P.apply(D, settled, profile.closedAt);
+        if (D2 !== D) { D = D2; write(KEY.daily, D); }
+      }
+    }
+    el.pomoOpen.hidden = false;
+    commit(null);
+  };
+  document.addEventListener('visibilitychange', () => { if (pomoActive && !document.hidden && T.phase !== 'idle') tick(); });
+  // 另一个标签页改了同一份档案的番茄钟：跟上它，不回写
+  addEventListener('storage', e => {
+    if (!pomoActive) return;
+    if (e.storageArea && e.storageArea !== ls) return;
+    const fkSet = kOf(KEY.set), fkTimer = kOf(KEY.timer), fkDaily = kOf(KEY.daily);
+    if (e.key !== null && e.key !== fkSet && e.key !== fkTimer && e.key !== fkDaily) return;
+    let raw = null;
+    const get = fk => (e.key === null ? null : e.key === fk ? e.newValue : undefined);
+    const parse = s => { try { return s === null ? null : JSON.parse(s); } catch (x) { return undefined; } };
+    if ((raw = get(fkSet)) !== undefined) { const c = P.cleanSettings(parse(raw)); if (!c.bad) S = c.settings; }
+    if ((raw = get(fkTimer)) !== undefined) { const c = P.cleanTimer(parse(raw)); if (!c.bad) T = c.timer; }
+    if ((raw = get(fkDaily)) !== undefined) { const c = P.cleanDaily(parse(raw)); if (!c.bad) D = c.daily; }
+    if (dlg.open) for (const [k, n] of Object.entries(MIN_IN)) if (document.activeElement !== n) n.value = String(S[k]);
+    paint(); schedule();
+  });
 })();
 
 // 开机中途抛错：把原话写在主界面上，不停在「正在读取」
