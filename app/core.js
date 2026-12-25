@@ -620,6 +620,23 @@
     return rank;
   }
 
+  // 摸底不认得的词重新教（CYR-80，2026-12-13）：cfg.engine.placeRelearn 写 true 才算开，只在摸底开着时起作用。只改今天的课表（buildPlan），
+  // 重算、到期日、forecast、加练、自选、原始记录、同步一律不动。
+  // 「等重新教的摸底题」：今天之前它的正式记录（加练不算）全部带 place、而且全部答错（答过对、或有过一条不带 place 的正式记录就是普通的题）。
+  // 它们不进今天的复习（不再每天直接考），改成新单词排在最前（按摸底的先后），用单词的新题名额，学习时照新题先看讲解、例句再答；
+  // 正式答过一次（不带 place）就是普通的题，之后照常复习。防止饿死：有等着的题、名额 n >= 1 时单词至少 1 个名额；
+  // 每天最多占单词名额的一半（向上取整），剩下的给别的新单词；别的新单词不够时它们补上。
+  const placeRelearnOn = eng => placeOn(eng) && eng.placeRelearn === true;
+  function relearnOf(pl, prefix, before, items) {
+    const bad = new Set();
+    for (const r of prefix) {
+      if (isDrill(r) || !pl.pc.probeIds.has(r.item)) continue;
+      if (!isPlace(r) || r.ok) bad.add(r.item);
+    }
+    const idx = it => { const ws = pl.words.get(pl.pc.word.get(it.id)); return ws ? ws.first.idx : Infinity; };
+    return items.filter(it => pl.pc.probeIds.has(it.id) && before.has(it.id) && !bad.has(it.id)).sort((a, b) => idx(a) - idx(b));
+  }
+
   /* ---------- 熟练度 ---------- */
   const itemMastery = s => (s ? Math.min(1, s.interval / MATURE) : 0);
   function levelOf(m) { let lv = 1; for (let i = 1; i < LEVELS.length; i++) if (m >= LEVELS[i]) lv = i + 1; return lv; }
@@ -698,7 +715,9 @@
     }
     const pri = priorities(items, log, today, eng);   // 开关都关着、或者还没有能用的依据时是 null
 
-    const due = items.filter(i => { const s = before.get(i.id); return s && s.due <= today; });
+    const relearn = pl && placeRelearnOn(eng) ? relearnOf(pl, start.prefix, before, items) : [];   // 摸底不认得、等重新教的摸底题（见 relearnOf）
+    const rlSet = new Set(relearn.map(i => i.id));
+    const due = items.filter(i => { const s = before.get(i.id); return s && s.due !== null && s.due <= today && !rlSet.has(i.id); });
     // 同一个词隔几天（engine.wordGap，见 wordGapOf）：符合条件的单词复习题今天不出，其余的先后和取舍照旧。
     // 只从排先后、取舍的那份（dueP）里去掉；文法同点限量和课表内摸底看的 due 照旧是全部到期的。
     const wg = wordGapOf(eng);
@@ -820,11 +839,13 @@
       const head = pools0.vocab.filter(i => fr(i) !== undefined).sort((a, b) => fr(a) - fr(b));
       if (head.length) pools0.vocab = head.concat(pools0.vocab.filter(i => fr(i) === undefined));
     }
+    if (relearn.length) pools0.vocab = relearn.concat(pools0.vocab);   // 等重新教的摸底题排在单词新题最前
     const share = Object.assign({vocab: 0.3, listening: 0.25}, cfg.share || {});
     // 按名额 n 和各技能池子长度，算每个技能各取几道（不够的让给别的技能）。
     // placePerDay 开着时，只有新单词自身的基础名额（不含 extra、不含别的技能让出来的）填不满时才用未摸词的摸底题补缺口，最多 ppd 道。
     const allocBoth = (pools, n) => {
       const want = {vocab: Math.round(n * share.vocab), listening: Math.round(n * share.listening)};
+      if (n >= 1 && want.vocab < 1 && pools.vocab.some(i => rlSet.has(i.id))) { want.vocab = 1; if (want.listening > 0 && want.listening + 1 > n) want.listening--; }   // 防饿死
       want.grammar = Math.max(0, n - want.vocab - want.listening);
       const take = {}; let left = 0;
       for (const k of SKILLS) { take[k] = Math.min(pools[k].length, want[k]); left += want[k] - take[k]; }
@@ -839,6 +860,14 @@
       return {take, pTake};
     };
     const allocNew = (pools, n) => allocBoth(pools, n).take;
+    // 单词取 v 道：等重新教的最多占一半（向上取整），其余按池子先后；别的不够时等重新教的补满。先后照池子。
+    const vocabTake = (pool, v) => {
+      const rl = pool.filter(i => rlSet.has(i.id)), rest = pool.filter(i => !rlSet.has(i.id));
+      let a = Math.min(rl.length, Math.ceil(v / 2)), b = Math.min(rest.length, v - a);
+      a = Math.min(rl.length, v - b);
+      const pick = new Set(rl.slice(0, a).concat(rest.slice(0, b)).map(i => i.id));
+      return pool.filter(i => pick.has(i.id));
+    };
     // 给 n 个新题名额、复习是 rev 时的新题。sec 是按名额取的新题（含课表内摸底）一共几秒（今天答过、排在名额外的不算）
     const pickNew = (n, rev) => {
       const pools = Object.assign({}, pools0);
@@ -847,7 +876,7 @@
       if (ow) pools.vocab = oneEach(pools.vocab, new Set([...triedWords, ...rev.filter(isV).map(wordKey)]));
       const {take, pTake} = allocBoth(pools, n);
       const fresh = {}, have = new Set();
-      for (const k of SKILLS) { fresh[k] = pools[k].slice(0, take[k]); for (const i of fresh[k]) have.add(i.id); }
+      for (const k of SKILLS) { fresh[k] = k === 'vocab' && rlSet.size ? vocabTake(pools.vocab, take.vocab) : pools[k].slice(0, take[k]); for (const i of fresh[k]) have.add(i.id); }
       const probes = pTake ? probePool.slice(0, pTake) : [];
       const regGot = SKILLS.reduce((s, k) => s + take[k], 0);
       return {pools, fresh, have, probes, n, got: regGot + pTake, regGot, sec: SKILLS.reduce((s, k) => s + take[k] * secOf(k), 0) + pTake * secOf('vocab')};
@@ -884,7 +913,7 @@
       fitMore = Math.max(0, grow(review, res, res.n + cfg.newPerDay, room).regGot - res.regGot);   // 同样的时间里「再来一组」还放得下几道
     }
     const {pools, fresh, have} = res;
-    for (const i of unseen) if (tried.has(i.id) && !have.has(i.id) && fresh[i.skill]) fresh[i.skill].push(i);
+    for (const i of unseen.concat(relearn)) if (tried.has(i.id) && !have.has(i.id) && fresh[i.skill]) fresh[i.skill].push(i);
     const placeItems = res.probes.slice();
     if (ppd && triedPlace.size) {
       const fullProbes = !budget && !(extra > 0) ? res.probes : pickNew(Math.max(0, cfg.newPerDay), cutReview(cfg.reviewCap)).probes;
@@ -952,10 +981,11 @@
     }
     const picked = fresh.vocab.length + fresh.grammar.length + fresh.listening.length;
     // moreNew：「再来一组」还能加进几道新题。oneWord 开着时，可能还有没学过的题，但它们的词今天已经有题了，加不进来，这些不算。
-    let moreNew = ow ? SKILLS.reduce((n, k) => n + pools[k].filter(i => !have.has(i.id) && !tried.has(i.id)).length, 0) : unseen.length - picked;
+    let moreNew = ow ? SKILLS.reduce((n, k) => n + pools[k].filter(i => !have.has(i.id) && !tried.has(i.id)).length, 0) : unseen.length + relearn.length - picked;
     if (budget) moreNew = Math.max(0, Math.min(moreNew, fitMore));
     const out = {phases, total: phases.reduce((n, p) => n + p.items.length, 0), moreNew};
     if (ppd) out.probes = placeItems.map(i => i.id);
+    if (relearn.length) out.relearn = fresh.vocab.filter(i => rlSet.has(i.id)).map(i => i.id);   // 今天课表里重新教的摸底题（app 可据此先给讲解）
     return out;
   }
   const NEW_SHARE = 0.3;   // 给了 minutes 时，新题占的时间
@@ -2252,12 +2282,60 @@
     return {words: pl.pc.probe.size, probed: pl.words.size, known, unknown, lost, other, left: pl.pc.probe.size - pl.words.size};
   }
 
+  /* 学习时长的估算（CYR-69 第一阶段，2026-12-13）：只从现有作答记录推算，不加字段，不存状态，不读时钟，不动排程。
+     log 是原始作答数组（这里自己先过 tidyLog(log, {today})，用 .log，不看 pick）；today 是本地 YYYY-MM-DD。
+     口径：以记录的 d 为日，按整理后的先后，同一天相邻两条作答的 t 相差 0 到 STUDY_GAP 毫秒（两头都算）才把这段差累加；
+       每天第一条、跨日、超过两分钟的都不算，也不另加记录里的 ms。这段时间归后一条：place === 1 记摸底，
+       其次 drill === 1 记加练（含部分自选），其余记其他练习（旧记录分不出课表和自选）。都是估算，不是精确的来源。
+     返回 {todayMs, weekMs, days, weeks}：
+       days：截止今天的近 7 天，从旧到新，每项 {d, totalMs, placeMs, drillMs, otherMs}，totalMs 是三类之和
+       weeks：本周和前三个自然周（周一起），从旧到新，每项 {start, totalMs}，start 是那周的周一；本周只算到今天
+       todayMs 是今天的 totalMs，weekMs 是本周（周一到今天）的 totalMs
+     today 不是合法日期时返回 {todayMs: 0, weekMs: 0, days: [], weeks: []}。不改传进来的数组和对象。 */
+  const STUDY_GAP = 120000;
+  function studyTime(log, today) {
+    if (!isDay(today)) return {todayMs: 0, weekMs: 0, days: [], weeks: []};
+    const clean = tidyLog(log, {today}).log;
+    const perDay = new Map();   // d → {placeMs, drillMs, otherMs}
+    for (let i = 1; i < clean.length; i++) {
+      const a = clean[i - 1], b = clean[i];
+      if (a.d !== b.d) continue;
+      const gap = b.t - a.t;
+      if (!(gap >= 0 && gap <= STUDY_GAP)) continue;
+      let x = perDay.get(b.d);
+      if (!x) perDay.set(b.d, x = {placeMs: 0, drillMs: 0, otherMs: 0});
+      if (b.place === 1) x.placeMs += gap;
+      else if (b.drill === 1) x.drillMs += gap;
+      else x.otherMs += gap;
+    }
+    const dayRow = d => {
+      const x = perDay.get(d) || {placeMs: 0, drillMs: 0, otherMs: 0};
+      return {d, totalMs: x.placeMs + x.drillMs + x.otherMs, placeMs: x.placeMs, drillMs: x.drillMs, otherMs: x.otherMs};
+    };
+    const days = [];
+    for (let i = 6; i >= 0; i--) days.push(dayRow(addDays(today, -i)));
+    const [y, m, dd] = parts(today), wd = new Date(y, m - 1, dd).getDay();   // 0=日..6=六
+    const monday = addDays(today, wd === 0 ? -6 : 1 - wd);
+    const weeks = [];
+    for (let k = 3; k >= 0; k--) {
+      const start = addDays(monday, -7 * k);
+      let totalMs = 0;
+      for (let i = 0; i < 7; i++) {
+        const d = addDays(start, i);
+        if (d > today) break;
+        totalMs += dayRow(d).totalMs;
+      }
+      weeks.push({start, totalMs});
+    }
+    return {todayMs: days[6].totalMs, weekMs: weeks[3].totalMs, days, weeks};
+  }
+
   const ENGINE = {HALF_LIFE, FRESH_WEIGHT, LAPSE_COST, SOFT_COST, PRIOR, MIN_ANSWERS, MIN_REPEAT, WEAK, WATCH, MS_AWAY, MS_CAP, MIN_SPEED};
 
   return {LEARNED_AT, wordStats, wordKey, wordGroups, planValue, planDayFor, planStatus, planReport, rubyParts, rubySplit, furiPlain, showParts, showPlain, whatShowErrs, whatParts: s => showParts(s, WHAT_RE),
           tidyLog, pickLog, INTERVALS, MATURE, LEVELS, localDay, addDays, dayDiff, nextInterval, replay, itemMastery, levelOf, levelProgress,
           pointStats, focusOrder, buildPlan, sessionState, RETRY_MAX, streak, norm, checkAnswer, nearMiss, foldNear, nearRetryOn, kanjiOkOn, seededShuffle, mergePacks, validateContent, checkLearn, LEARN,
           FORMS, FORM_KEYS, conj, makeConjTable, checkConj, normalizeConjAnswer, KANA, KANA_CELLS, pickKana, checkKana, ENGINE, isDrill, drillMode, weakness, activeLessons, buildDrill, drillState, leeches, retention, forecast, dailyStats, progress,
-          isPlace, placeOn, placePerDayOf, placeGap, buildPlacement, placeState, placementStats,
-          newFirstOf, rescueFirstOf, pointCapOf, lateCreditOn, skipStepOn, wordGapOf, knownLastOn, clinicOf, clinicState, clinicBanner, focusPickOn, focusCatalog, buildFocus, focusState, SEC, minutesOf, itemsIn, minutesFor};
+          isPlace, placeOn, placeRelearnOn, placePerDayOf, placeGap, buildPlacement, placeState, placementStats,
+          newFirstOf, rescueFirstOf, pointCapOf, lateCreditOn, skipStepOn, wordGapOf, knownLastOn, clinicOf, clinicState, clinicBanner, focusPickOn, focusCatalog, buildFocus, focusState, SEC, minutesOf, itemsIn, minutesFor, STUDY_GAP, studyTime};
 });

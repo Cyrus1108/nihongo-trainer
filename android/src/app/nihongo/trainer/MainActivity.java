@@ -28,7 +28,6 @@ import android.webkit.WebViewClient;
 import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -53,10 +52,21 @@ public class MainActivity extends Activity {
     static final String TAG = "nihongo";
     static final String HOST = "app.local";
     static final String START = "https://" + HOST + "/index.html";
+    static final int BRIDGE_VERSION = 3;
     static final int BG = 0xFFFBF7FF;   // 页面的底色（app/style.css 的 --bg），状态栏、手势条后面露出来的也是它
     WebView web;
     TextToSpeech tts;
+    ProfileStore store;                 // 默认 null（运行时走 ProfileStore.get(this) 单例；JVM 测试可按模拟设备注入）
     volatile String ttsStatus = "init", ttsWhy = "", ttsEngine = "", ttsVoice = "";
+
+    ProfileStore profileStore() {
+        return store != null ? store : ProfileStore.get(this);
+    }
+
+    void stopTtsSafe() {
+        TextToSpeech t = tts;
+        if (t != null) { try { t.stop(); } catch (Exception e) { } }
+    }
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -74,8 +84,11 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
+        // 内容更新与档案索引：在加载页面前先准备好（清理 .tmp、判定单档/选择页/恢复态）
+        Content.init(this);
+        profileStore();
         web.addJavascriptInterface(new Bridge(this), "Native");
-        web.setWebViewClient(new Local(getAssets()));
+        web.setWebViewClient(new Local(this));
         web.setWebChromeClient(new WebChromeClient() {
             @Override
             public boolean onConsoleMessage(ConsoleMessage m) {
@@ -107,8 +120,6 @@ public class MainActivity extends Activity {
             });
         }
         startTts();
-        // 内容更新：进程开始时把上次下好的那一版换上（只在进程开始时一次，Activity 重建不换，不在他做题时换）
-        Content.init(this);
         // 只有一页。Activity 重建（后台被杀、没列进清单的配置变化）时一律重新加载：restoreState 恢复不了会返回 null、一直白屏
         web.loadUrl(START);
     }
@@ -125,7 +136,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (web != null) web.onResume();
-        Sync.get(this).resumed();   // 打开 App、切回来：离上一轮超过 60 秒就在后台推和拉一轮（没开同步时什么都不做）
+        profileStore().resumed();   // 打开 App、切回来：只唤醒当前已打开档案的同步（恢复态与选择页不发请求）
     }
 
     // 页面里 new Audio() 出来的声音不在 DOM 里，壳拿不到；android.js 在 window.__androidPause 里把放过的都记着、这里一起停
@@ -229,12 +240,20 @@ public class MainActivity extends Activity {
         runOnUiThread(new Runnable() { @Override public void run() { if (web != null) web.evaluateJavascript(js, null); } });
     }
 
-    /** 页面能调的几样（window.Native）。只能读写 App 自己文件夹里的两个文件，只追加，不删不改。 */
+    /**
+     * 页面能调的原生桥（window.Native，shell_version = 3）。
+     * 全部数据读写、同步、登录、退出与档案切换一律经 ProfileStore 按打开凭证（open）路由：
+     * - 只能读写当前档案目录下的 reviews.jsonl 与 flags.jsonl，绝不把 sync.json、refresh/access 令牌或口令交给页面；
+     * - 多档案、选择页或恢复态下，旧版无凭证读写/同步/登录入口一律拒绝，防止跨档案误写或泄露个人记录；
+     * - 单档案且已打开时旧版入口仍安全可用，但登录绝不自动 adopt 访客离线记录。
+     */
     static class Bridge {
         final MainActivity a;
-        final File dir;
+        final ProfileStore store;
         static final Object LOCK = new Object();
-        Bridge(MainActivity a) { this.a = a; this.dir = a.getFilesDir(); }
+
+        Bridge(MainActivity a) { this(a, a.profileStore()); }
+        Bridge(MainActivity a, ProfileStore store) { this.a = a; this.store = store; }
 
         static File file(File dir, String name) {
             if (!"reviews.jsonl".equals(name) && !"flags.jsonl".equals(name)) return null;
@@ -243,38 +262,172 @@ public class MainActivity extends Activity {
 
         static String why(Exception e) { return e.getMessage() != null ? e.getMessage() : e.toString(); }
 
-        @JavascriptInterface
-        public String read(String name) {
-            JSONObject o = new JSONObject();
+        private static String wrapUnexpected(Exception e) {
+            JSONObject wrap = new JSONObject();
             try {
-                File f = file(dir, name);
-                if (f == null) throw new IOException("不认识的文件名 " + name);
-                String text = "";
-                synchronized (LOCK) {
-                    if (f.exists()) {
-                        ByteArrayOutputStream b = new ByteArrayOutputStream();
-                        FileInputStream in = new FileInputStream(f);
-                        try { byte[] buf = new byte[65536]; int n; while ((n = in.read(buf)) > 0) b.write(buf, 0, n); } finally { in.close(); }
-                        text = new String(b.toByteArray(), StandardCharsets.UTF_8);
-                    }
-                }
-                o.put("ok", true);
-                o.put("text", text);
-            } catch (Exception e) {
-                try { o.put("ok", false); o.put("error", why(e)); } catch (Exception x) { }
-            }
-            return o.toString();
+                wrap.put("status", 500);
+                wrap.put("body", new JSONObject().put("ok", false).put("error", why(e)));
+            } catch (Exception x) { }
+            return wrap.toString();
         }
 
-        /** 追加一段（一行或几行，每行带换行）。写完 fsync 才回空字符串；写不进回原因。
+        /* ---- 壳版本与档案化原生接口（CYR-97 第 2 阶段，shell_version = 3） ---- */
+
+        /** 原生桥接接口版本号（与 android/shell_version.txt 一致，供 android.js 判定能力边界）。 */
+        @JavascriptInterface
+        public int bridgeVersion() { return BRIDGE_VERSION; }
+
+        /** 对应 GET /api/profiles：返回 {"status": 200|503, "body": {...}}（不含邮箱、令牌、用户编号）。 */
+        @JavascriptInterface
+        public String profileList() {
+            try { return store.profilesResponse().toString(); }
+            catch (Exception e) { return wrapUnexpected(e); }
+        }
+
+        /** 对应 GET /api/state[?open=] 的原生状态部分：未传 ?open= 传 null，显式传了 ?open= 传非 null 字符串。 */
+        @JavascriptInterface
+        public String profileState(String openToken) {
+            try { return store.stateResponse(openToken).toString(); }
+            catch (Exception e) { return wrapUnexpected(e); }
+        }
+
+        /** 按凭证读取当前档案的 reviews.jsonl 或 flags.jsonl：返回 {"status": 200|400|409|503, "body": {...}}。 */
+        @JavascriptInterface
+        public String profileRead(String openToken, String name) {
+            try { return store.readDataFileResponse(openToken, name).toString(); }
+            catch (Exception e) { return wrapUnexpected(e); }
+        }
+
+        /** 按凭证追加当前档案的 reviews.jsonl 或 flags.jsonl 并触发该档案推送：返回 {"status": 200|400|409|503, "body": {...}}。 */
+        @JavascriptInterface
+        public String profileAppend(String openToken, String name, String text) {
+            try { return store.appendDataFileResponse(openToken, name, text).toString(); }
+            catch (Exception e) { return wrapUnexpected(e); }
+        }
+
+        /** 按凭证补入旧种子：仅 legacy=true 档案允许写入，新档案回 200 {ok:true, added:0, allowed:false} 且不碰磁盘。 */
+        @JavascriptInterface
+        public String profileAppendSeed(String openToken, String name, String text) {
+            try { return store.appendSeedResponse(openToken, name, text).toString(); }
+            catch (Exception e) { return wrapUnexpected(e); }
+        }
+
+        /** 对应 POST /api/profile/open：切换/打开目标档案，返回新 open 凭证与档案列表。 */
+        @JavascriptInterface
+        public String profileOpen(String openToken, String pid) {
+            try {
+                JSONObject r = store.openResponse(pid, openToken);
+                if (r.optInt("status") == 200 && a != null) a.stopTtsSafe();
+                return r.toString();
+            } catch (Exception e) { return wrapUnexpected(e); }
+        }
+
+        /** 对应 POST /api/profile/close：关闭当前档案回到选择页，记录 closedAt，不退出同步。 */
+        @JavascriptInterface
+        public String profileClose(String openToken) {
+            try {
+                JSONObject r = store.closeResponse(openToken);
+                if (r.optInt("status") == 200 && a != null) a.stopTtsSafe();
+                return r.toString();
+            } catch (Exception e) { return wrapUnexpected(e); }
+        }
+
+        /** 对应 POST /api/profile/new：新建空访客档案（不自动打开）。 */
+        @JavascriptInterface
+        public String profileNew(String openToken, String name) {
+            try { return store.newProfileResponse(name, openToken).toString(); }
+            catch (Exception e) { return wrapUnexpected(e); }
+        }
+
+        /** 对应 GET /api/sync[?open=]：未传 ?open= 传 null，显式传了 ?open= 传非 null 字符串。 */
+        @JavascriptInterface
+        public String profileSyncStatus(String openToken) {
+            try { return store.syncStatusResponse(openToken).toString(); }
+            catch (Exception e) { return wrapUnexpected(e); }
+        }
+
+        /** 按凭证发起同步（kind: before / full / push），返回会话绑定的同步票据。 */
+        @JavascriptInterface
+        public String profileSyncStart(String openToken, String kind) {
+            try { return store.syncStartResponse(openToken, kind).toString(); }
+            catch (Exception e) { return wrapUnexpected(e); }
+        }
+
+        /** 按凭证查询会话绑定的同步票据是否完成；跨档案或旧会话票据一律回 409 kind="profile"。 */
+        @JavascriptInterface
+        public String profileSyncDone(String openToken, String ticket) {
+            try { return store.syncDoneResponse(openToken, ticket).toString(); }
+            catch (Exception e) { return wrapUnexpected(e); }
+        }
+
+        /**
+         * 对应 POST /api/sync/login（非阻塞发起）：
+         * choice 可为 null/""（仅空访客或同帐号重登）、"adopt"（明确并入）、"new"（新建独立档案）；
+         * 本地可拒绝的（缺 choice 有访客记录 409、凭证错/多档缺凭证 409、恢复态 409、参数错 400）立即返回错误信封且 0 请求；
+         * 需联网的返回 200 {"ok":true, "ticket":"p_...", "fromOpen":"..."}，由 profileLoginPoll 轮询。
+         */
+        @JavascriptInterface
+        public String profileLoginStart(String openToken, String email, String password, String choice, String name) {
+            try { return store.startLoginEnvelope(openToken, email, password, choice, name).toString(); }
+            catch (Exception e) { return wrapUnexpected(e); }
+        }
+
+        /** 轮询 profileLoginStart 返回的票据，严格核对 openToken 与票据归属，避免跨档案晚到结果串用。 */
+        @JavascriptInterface
+        public String profileLoginPoll(String openToken, String ticket) {
+            try { return store.pollLoginEnvelope(openToken, ticket); }
+            catch (Exception e) {
+                JSONObject env = new JSONObject();
+                try {
+                    env.put("done", true);
+                    env.put("status", 500);
+                    env.put("fromOpen", JSONObject.NULL);
+                    env.put("syncTicket", "0");
+                    env.put("body", new JSONObject().put("ok", false).put("error", why(e)));
+                } catch (Exception x) { }
+                return env.toString();
+            }
+        }
+
+        /** 对应 POST /api/sync/logout：仅清除 refresh 与内存会话，保留 user/authUrl/游标与本机记录。 */
+        @JavascriptInterface
+        public String profileLogout(String openToken) {
+            try { return store.logout(openToken).toString(); }
+            catch (Exception e) { return wrapUnexpected(e); }
+        }
+
+        /* ---- 旧版无凭证兼容入口（仅单档案且已打开时允许；多档案/选择页/恢复态一律拒绝，登录绝不自动 adopt） ---- */
+
+        @JavascriptInterface
+        public String read(String name) {
+            try {
+                JSONObject wrap = store.readDataFileResponse(null, name);
+                int status = wrap.optInt("status", 500);
+                JSONObject body = wrap.optJSONObject("body");
+                if (status == 200 && body != null && body.opt("ok") == Boolean.TRUE) {
+                    JSONObject out = new JSONObject();
+                    out.put("ok", true);
+                    out.put("text", body.optString("text", ""));
+                    return out.toString();
+                }
+                JSONObject err = body != null ? new JSONObject(body.toString()) : new JSONObject();
+                err.put("ok", false);
+                err.put("status", status);
+                if (!err.has("error")) err.put("error", "读不了 " + name);
+                return err.toString();
+            } catch (Exception e) {
+                JSONObject o = new JSONObject();
+                try { o.put("ok", false); o.put("error", why(e)); } catch (Exception x) { }
+                return o.toString();
+            }
+        }
+
+        /** 追加一段（一行或几行，每行带换行）。写完 fsync 才回空字符串；写不进或被档案门禁拒绝回原因。
          *  文件原来不是以换行结尾（上次写到一半），先补一个换行，免得两条并成一行（和 server.py 一样）。 */
         @JavascriptInterface
         public String append(String name, String text) {
             try {
-                File f = file(dir, name);
-                if (f == null) return "不认识的文件名 " + name;
-                synchronized (LOCK) { appendTo(f, text); }
-                if ("reviews.jsonl".equals(name) || "flags.jsonl".equals(name)) Sync.get(a).kick(false);   // 存下以后在后台推，不等（没开同步时什么都不做）
+                store.appendDataFile(null, name, text);
                 return "";
             } catch (Exception e) {
                 Log.w(TAG, "append " + name + " " + e.getClass().getSimpleName());
@@ -348,66 +501,59 @@ public class MainActivity extends Activity {
             }
         }
 
-        /** 页面补种子用：回 {ok, added} 或 {ok:false, error}。 */
+        /** 旧版页面补种子用：仅单档案且 legacy=true 才补；多档案/选择页/恢复态拒绝。 */
         @JavascriptInterface
         public String appendMissing(String name, String text) {
-            JSONObject o = new JSONObject();
             try {
-                File f = file(dir, name);
-                if (f == null) throw new IOException("不认识的文件名 " + name);
-                long[] r = appendMissingLines(f, text == null ? "" : text);
-                o.put("ok", true);
-                o.put("added", r[0]);
+                JSONObject wrap = store.appendSeedResponse(null, name, text);
+                int status = wrap.optInt("status", 500);
+                JSONObject body = wrap.optJSONObject("body");
+                if (status == 200 && body != null && body.opt("ok") == Boolean.TRUE) {
+                    JSONObject out = new JSONObject();
+                    out.put("ok", true);
+                    out.put("added", body.optLong("added", 0L));
+                    return out.toString();
+                }
+                JSONObject err = body != null ? new JSONObject(body.toString()) : new JSONObject();
+                err.put("ok", false);
+                err.put("status", status);
+                if (!err.has("error")) err.put("error", "补种子失败");
+                return err.toString();
             } catch (Exception e) {
+                JSONObject o = new JSONObject();
                 try { o.put("ok", false); o.put("error", why(e)); } catch (Exception x) { }
+                return o.toString();
             }
-            return o.toString();
         }
 
-        /* ---- 同步（Sync.java）。都马上返回：接线拿到号以后自己隔一会儿问一次做完没有，最多等 5 秒 ---- */
+        /* ---- 旧版同步兼容入口（路由至 ProfileStore，绝不再直接调 Sync.get(a)） ---- */
 
-        /** 给页面的同步状态（docs/同步的约定.md 第 10 节），不联网。 */
+        /** 给旧页面的同步状态（docs/同步的约定.md 第 10 节），不联网；多档案/选择页/恢复态不暴露个人状态。 */
         @JavascriptInterface
-        public String syncStatus() { return Sync.get(a).status(); }
+        public String syncStatus() { return store.legacySyncStatus(); }
 
         /** 内容是哪一版、有没有下好等下次打开换上的、要不要重装（Content.java），不联网。 */
         @JavascriptInterface
         public String contentStatus() { return Content.status(); }
 
-        /** kind 是 before（页面要状态）、full（推和拉）、push（只推）。回要等的号，"0" 是不用等。 */
+        /** kind 是 before（页面要状态）、full（推和拉）、push（只推）。回会话绑定票据，"0" 是不用等。 */
         @JavascriptInterface
-        public String syncStart(String kind) {
-            Sync s = Sync.get(a);
-            long t = "before".equals(kind) ? s.before() : s.kick("full".equals(kind));
-            return String.valueOf(t);
-        }
+        public String syncStart(String kind) { return store.legacySyncStart(kind); }
 
         @JavascriptInterface
-        public boolean syncDone(String ticket) {
-            try { return Sync.get(a).isDone(Long.parseLong(ticket)); } catch (Exception e) { return true; }
-        }
+        public boolean syncDone(String ticket) { return store.legacySyncDone(ticket); }
 
-        /** 登录：口令交给工作线程用一次，不存、不写日志。回号。 */
+        /** 旧版登录入口：单档案可用但绝不自动 adopt；多档案/选择页/恢复态本地 0 请求拒绝。回「登录号|同步票据」。 */
         @JavascriptInterface
-        public String syncLogin(String email, String password) { long[] r = Sync.get(a).login(email, password); return r[0] + "|" + r[1]; }   // 「登录的号|那一轮的号」
+        public String syncLogin(String email, String password) { return store.legacySyncLoginStart(email, password); }
 
-        /** 那一次登录：还没结果回空字符串，不然回 {ok, error}。 */
+        /** 旧版登录轮询：还没结果回空字符串，不然回 {ok, error, kind?, need?, elsewhere?}。 */
         @JavascriptInterface
-        public String syncLoginResult(String ticket) {
-            String[] r;
-            try { r = Sync.get(a).loginResult(Long.parseLong(ticket)); } catch (Exception e) { r = new String[]{"", "登录的号不对"}; }
-            if (r == null) return "";
-            JSONObject o = new JSONObject();
-            try { o.put("ok", "ok".equals(r[0])); o.put("error", r.length > 1 ? r[1] : JSONObject.NULL); } catch (Exception e) { }
-            return o.toString();
-        }
+        public String syncLoginResult(String ticket) { return store.legacySyncLoginResult(ticket); }
 
         /** 给核对用：发过几个请求。只有可调试的安装包才回，正式版回 -1。 */
         @JavascriptInterface
-        public long syncHttpCalls() {
-            Sync s = Sync.get(a);
-            return s.debuggable ? s.httpCalls.get() : -1;
-        }
+        public long syncHttpCalls() { return store.httpCallsTotal(); }
 
         @JavascriptInterface
         public String ttsInfo() {
@@ -440,6 +586,7 @@ public class MainActivity extends Activity {
     }
 
     static class Local extends WebViewClient {
+        final MainActivity a;
         final AssetManager assets;
         static final Map<String, String> MIME = new HashMap<>();
         static {
@@ -456,7 +603,7 @@ public class MainActivity extends Activity {
             MIME.put("woff2", "font/woff2");
             MIME.put("txt", "text/plain");
         }
-        Local(AssetManager a) { assets = a; }
+        Local(MainActivity a) { this.a = a; this.assets = a.getAssets(); }
 
         static Map<String, String> headers() {
             Map<String, String> h = new HashMap<>();
@@ -484,10 +631,21 @@ public class MainActivity extends Activity {
             String mime = MIME.containsKey(ext) ? MIME.get(ext) : "application/octet-stream";
             String enc = mime.startsWith("text/") || mime.equals("application/json") || mime.equals("image/svg+xml") ? "utf-8" : null;
             try {
-                // 下载换上的那一版（Content.active）整份用它，不和安装包里的混着用；清单里没有的就是没有。
-                // 只有 seed-log.json（安装包带的电脑记录）一律从安装包读：它是记录、不是内容，发布的那份里是空的
+                // 种子记录（seed-log.json）仅在非恢复态且当前已打开档案为 legacy=true 时才从安装包读；
+                // 恢复态、多档案选择页或新建档案一律回 []，绝不把旧包种子暴露给无关档案
+                if ("/seed-log.json".equals(p)) {
+                    ProfileStore ps = a.profileStore();
+                    ProfileStore.ProfileSession cur = ps.isRecovery() ? null : ps.current();
+                    if (!ProfileStore.canAcceptSeed(cur)) {
+                        return new WebResourceResponse("application/json", "utf-8", 200, "OK", headers(),
+                            new ByteArrayInputStream("[]".getBytes(StandardCharsets.UTF_8)));
+                    }
+                    InputStream in = assets.open("www" + p, AssetManager.ACCESS_STREAMING);
+                    return new WebResourceResponse(mime, enc, 200, "OK", headers(), in);
+                }
+                // 下载换上的那一版（Content.active）整份用它，不和安装包里的混着用；清单里没有的就是没有
                 java.util.Map<String, java.io.File> act = Content.active;
-                if (act != null && !p.equals("/seed-log.json")) {
+                if (act != null) {
                     java.io.File f = act.get(p.substring(1));
                     if (f == null) { Log.w(TAG, "missing " + p); return fail(404, "Not Found"); }
                     return new WebResourceResponse(mime, enc, 200, "OK", headers(), new FileInputStream(f));

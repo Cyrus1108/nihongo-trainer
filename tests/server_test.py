@@ -488,8 +488,8 @@ class Svc:
     def now(self):
         return self.req("POST", "/api/sync/now", {})[1]["sync"]
 
-    def login(self, email, password):
-        return self.req("POST", "/api/sync/login", {"email": email, "password": password})[1]
+    def login(self, email, password, **extra):
+        return self.req("POST", "/api/sync/login", {"email": email, "password": password, **extra})[1]
 
     def answer(self, item, d=None, t=None, ok=True):
         rec = {"t": t or now_ms(), "d": d or time.strftime("%Y-%m-%d"), "item": item, "ok": ok, "ans": "x", "ms": 1500}
@@ -1874,6 +1874,359 @@ def real_progress_tests(check):
         tmp.cleanup()
 
 
+def identity_tests(check):
+    """CYR-91：同一个进度文件夹上不许悄悄换成另一个帐号同步（多人使用检查的第一处修补，不是完整的多人隔离）。
+    一律对着 tests/fake_supabase.py 的本机假后端、临时文件夹，两三个编的帐号。"""
+    import os
+    import queue
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from fake_supabase import FakeSupabase
+    EA, PA = "id-a.fake@example.com", "fake-PASS-id-a-4410"
+    EB, PB = "id-b.fake@example.com", "fake-PASS-id-b-8826"
+    EC, PC = "id-c.fake@example.com", "fake-PASS-id-c-1337"
+    fake, fake2 = FakeSupabase(), FakeSupabase()
+    ua, ub, uc = fake.add_user(EA, PA), fake.add_user(EB, PB), fake.add_user(EC, PC)
+    fake2.add_user(EA, PA)
+    tmp = tempfile.TemporaryDirectory()
+    root = Path(tmp.name)
+    svcs, syncs, shown = [], [], []
+    today = time.strftime("%Y-%m-%d")
+
+    def items(table, uid):
+        return {r["rec"]["item"] for r in fake.visible(table, uid)}
+
+    def local(d, name):
+        p = Path(d) / name
+        return {json.loads(x)["item"] for x in p.read_bytes().split(b"\n") if x.strip()} if p.exists() else set()
+
+    def svc(name, cfg=None):
+        d = root / name
+        d.mkdir()
+        (d / "sync.json").write_text(json.dumps(cfg or {"url": fake.url, "key": fake.key}), encoding="utf-8")
+        s = Svc(d)
+        svcs.append(s)
+        return s
+
+    def flag(s, item):
+        assert s.req("POST", "/api/flag", {"t": now_ms(), "d": today, "item": item, "kind": "audio", "ans": "x"})[0] == 200
+
+    def inproc(name, cfg):
+        d = root / name
+        d.mkdir()
+        (d / "sync.json").write_text(json.dumps(cfg), encoding="utf-8")
+        sy = server.Sync(d, test_mode=True)
+        sy.out = queue.Queue()
+        syncs.append(sy)
+        return d, sy
+
+    def sj(d):
+        return json.loads((Path(d) / "sync.json").read_text(encoding="utf-8"))
+
+    def write_rec(d, item):
+        with (Path(d) / "reviews.jsonl").open("ab") as fh:
+            fh.write(server.encode_line({"t": now_ms(), "d": today, "item": item, "ok": True}))
+
+    def session_raw(uid, user=True):
+        with fake.lock:
+            out = fake.session_for(uid)
+        if user is not True:
+            out["user"] = user
+        return json.dumps(out).encode("utf-8")
+
+    try:
+        # ---- 一、真的服务走一遍：A 的文件夹上用 B 登录 ----
+        a = svc("A")
+        good_a = a.login(EA, PA)
+        a.answer("A-rev-1")
+        flag(a, "A-flag-1")
+        st_a0 = a.now()
+        b = svc("B")   # B 自己的文件夹，全新：第一次登录照常
+        good_b = b.login(EB, PB)
+        b.answer("B-rev-1")
+        flag(b, "B-flag-1")
+        st_b0 = b.now()
+        check("身份（CYR-91）：A、B 各在自己全新的文件夹第一次登录照常，作答和标记各自推到自己名下",
+              good_a["ok"] and good_b["ok"] and st_a0["error"] is None and st_b0["error"] is None
+              and items("sync_reviews", ua) == {"A-rev-1"} and items("sync_flags", ua) == {"A-flag-1"}
+              and items("sync_reviews", ub) == {"B-rev-1"} and items("sync_flags", ub) == {"B-flag-1"})
+        before = (a.data / "sync.json").read_bytes()
+        n_auth = fake.count("POST", "/auth/v1/token?grant_type=password")
+        swap = a.login(EB, PB)
+        shown.append(json.dumps(swap, ensure_ascii=False))
+        check(f"身份（CYR-91）：A 的文件夹上用 B 登录：不收下，说「已经和另一个帐号绑在一起」，sync.json 一个字节不变，状态还是 A 登录着（{swap.get('error')}）",
+              swap["ok"] is False and "已经和另一个帐号绑在一起" in (swap.get("error") or "")
+              and fake.count("POST", "/auth/v1/token?grant_type=password") == n_auth + 1
+              and (a.data / "sync.json").read_bytes() == before and swap["sync"]["login"] and swap["sync"]["email"] == EA)
+        a.answer("A-rev-2")
+        flag(a, "A-flag-2")
+        st_a1 = a.now()
+        b.answer("B-rev-2")
+        st_b1 = b.now()
+        check("身份（CYR-91）：拒绝以后 A 照常同步，新答的推到 A 名下；A 的作答和标记一条都没进 B 名下",
+              st_a1["error"] is None and {"A-rev-1", "A-rev-2"} <= items("sync_reviews", ua) and {"A-flag-1", "A-flag-2"} <= items("sync_flags", ua)
+              and not any(i.startswith("A-") for i in items("sync_reviews", ub) | items("sync_flags", ub)))
+        check("身份（CYR-91）：B 名下已有的作答和标记一条都没进 A 的文件夹和 A 名下；B 的文件夹里也没有 A 的",
+              st_b1["error"] is None and not any(i.startswith("B-") for i in local(a.data, "reviews.jsonl") | local(a.data, "flags.jsonl"))
+              and not any(i.startswith("B-") for i in items("sync_reviews", ua) | items("sync_flags", ua))
+              and not any(i.startswith("A-") for i in local(b.data, "reviews.jsonl") | local(b.data, "flags.jsonl")))
+        cur0 = sj(a.data)["cursor"]
+        again = a.login(EA, PA)
+        st_a2 = a.now()
+        cfg_a = sj(a.data)
+        size = (a.data / "reviews.jsonl").stat().st_size
+        check("身份（CYR-91）：A 在自己的文件夹上重新登录照常：user 还是 A、游标的 bound 不变、推的游标没有归零，之后同步照常、后端不多重复的行",
+              again["ok"] and cfg_a["user"] == ua and cfg_a["cursor"]["bound"] == cur0["bound"] == f"{fake.url}|{ua}"
+              and cfg_a["cursor"]["reviews"]["push"] == size and st_a2["error"] is None
+              and len(fake.visible("sync_reviews", ua)) == len(items("sync_reviews", ua)))
+        out_a = a.stop()
+        shown.append(out_a)
+        check("身份（CYR-91）：服务窗口里印了「这次登录没有收下」，没有印口令和令牌",
+              "这次登录没有收下" in out_a and PB not in out_a and PA not in out_a and not any(t in out_a for t in fake.issued))
+
+        # 一直只在本机用的文件夹第一次登录：照旧，本机原有的记录推到这个帐号名下
+        c = svc("C-offline")
+        c.answer("C-off-1")
+        good_c = c.login(EC, PC, choice="adopt")   # CYR-95：访客档案里已有记录，第一次登录要明说并进这个帐号
+        st_c = c.now()
+        check("身份（CYR-91）：一直只在本机用（没有任何绑定线索）的文件夹第一次登录照旧，原有的记录推到这个帐号名下",
+              good_c["ok"] and st_c["error"] is None and items("sync_reviews", uc) == {"C-off-1"})
+        for s in (b, c):
+            shown.append(s.stop())
+
+        # ---- 二、回应里的 user.id 缺了、空白、格式不对：哪种情况都不收 ----
+        for tag, bad in (("缺了", None), ("空白", {"id": "   "}), ("格式不对", {"id": "not-a-uuid"}), ("不是字符串", {"id": 12})):
+            d, sy = inproc(f"nouser-{len(syncs)}", {"url": fake.url, "key": fake.key})
+            real_auth = sy.auth
+
+            def auth(cfg, grant, body, real_auth=real_auth, bad=bad):
+                code, raw, h = real_auth(cfg, grant, body)
+                j = json.loads(raw)
+                if bad is None:
+                    j.pop("user", None)
+                else:
+                    j["user"] = bad
+                return code, json.dumps(j).encode("utf-8"), h
+            sy.auth = auth
+            said = sy.login(EA, PA)
+            cfg = sj(d)
+            check(f"身份（CYR-91）：全新文件夹、登录回应里 user.id {tag}：不收下，sync.json 里没有令牌、没有 user、没有邮箱（{said}）",
+                  said and "认的帐号编号" in said and "refresh" not in cfg and "user" not in cfg and "email" not in cfg)
+        d, sy = inproc("nouser-renew", {"url": fake.url, "key": fake.key})
+        assert sy.login(EA, PA) is None
+        write_rec(d, "nr-1")
+        cfg0 = sj(d)
+        real_auth = sy.auth
+
+        def auth_strip(cfg, grant, body):
+            code, raw, h = real_auth(cfg, grant, body)
+            j = json.loads(raw)
+            j.pop("user", None)
+            return code, json.dumps(j).encode("utf-8"), h
+        sy.auth = auth_strip
+        fake.expire_access()
+        n_ref = fake.count("POST", "/auth/v1/token?grant_type=refresh_token")
+        with sy.lock:
+            sy.run(True)
+        st = sy.status()
+        check(f"身份（CYR-91）：续期回应里没有 user.id：不收下、不再拿旧令牌续第二次、这一轮一行都不推，sync.json 不变（{st['error']}）",
+              st["kind"] == "identity" and fake.count("POST", "/auth/v1/token?grant_type=refresh_token") == n_ref + 1
+              and "nr-1" not in items("sync_reviews", ua) and sj(d) == cfg0)
+
+        # ---- 三、续期回来的是别的帐号（不该发生，模拟）：不收下，原来的令牌、user、游标都不动 ----
+        d, sy = inproc("renew-swap", {"url": fake.url, "key": fake.key})
+        assert sy.login(EA, PA) is None
+        sy.now()
+        write_rec(d, "rs-1")
+        cfg0 = sj(d)
+        real_auth = sy.auth
+
+        def auth_swap(cfg, grant, body):
+            code, raw, h = real_auth(cfg, grant, body)
+            if grant == "refresh_token":
+                j = json.loads(raw)
+                j["user"] = {"id": ub}
+                raw = json.dumps(j).encode("utf-8")
+            return code, raw, h
+        sy.auth = auth_swap
+        fake.expire_access()
+        with sy.lock:
+            sy.run(True)
+        st = sy.status()
+        check(f"身份（CYR-91）：续期回来的帐号不是绑着的那个：不收下，状态写明原因，sync.json 不变，这一条不推到任何人名下（{st['error']}）",
+              st["kind"] == "identity" and "不是同一个" in st["error"] and sj(d) == cfg0
+              and "rs-1" not in items("sync_reviews", ua) | items("sync_reviews", ub))
+
+        # ---- 四、迟到的续期回应：是别的帐号的不收，是原来的照收 ----
+        d, sy = inproc("late", {"url": fake.url, "key": fake.key})
+        assert sy.login(EA, PA) is None
+        cfg = sj(d)
+        dead = threading.Thread(target=lambda: None)
+        dead.start(); dead.join()
+        sy.late = {"t": dead, "box": {"r": (200, session_raw(ub), {})}, "url": fake.url, "old": cfg["refresh"]}
+        sy.adopt_late(cfg)
+        same = sj(d) == cfg and cfg.get("user") == ua
+        sy.late = {"t": dead, "box": {"r": (200, session_raw(ua), {})}, "url": fake.url, "old": cfg["refresh"]}
+        rt0 = cfg["refresh"]
+        sy.adopt_late(cfg)
+        check("身份（CYR-91）：迟到的续期回应是别的帐号的：不收下，sync.json 不变；是原来那个帐号的：照收（对照）",
+              same and sj(d)["refresh"] != rt0 and sj(d)["user"] == ua)
+
+        # ---- 五、sync.json 里记的帐号前后对不上：不登录、不同步、游标不归零 ----
+        d, sy = inproc("conflict", {"url": fake.url, "key": fake.key})
+        assert sy.login(EA, PA) is None
+        sy.now()
+        cfg = sj(d)
+        cfg["cursor"]["bound"] = f"{fake.url}|{ub}"   # 游标说是 B，user 说是 A
+        (d / "sync.json").write_text(json.dumps(cfg), encoding="utf-8")
+        write_rec(d, "cf-1")
+        n0 = fake.count()
+        with sy.lock:
+            sy.run(True)
+        st = sy.status()
+        said_a, said_b = sy.login(EA, PA), sy.login(EB, PB)
+        check(f"身份（CYR-91）：user 和游标记的帐号对不上：这一轮一个请求都不发、游标不归零，A、B 登录都不收下，sync.json 不变（{st['error']}）",
+              st["kind"] == "identity" and fake.count() == n0 + 2 and sj(d) == cfg
+              and said_a and "前后对不上" in said_a and said_b and "前后对不上" in said_b and "cf-1" not in items("sync_reviews", ua) | items("sync_reviews", ub))
+
+        # ---- 六、游标里有东西、bound 缺了或读不懂，又没有 user：不当成全新的 ----
+        for tag, cur in (("bound 缺了", {"reviews": {"push": 10, "tail": "", "pull": 3}}), ("bound 读不懂", {"bound": "乱写", "reviews": {"push": 10, "tail": "", "pull": 3}}),
+                         ("bound 的 user 是空的", {"bound": f"{fake.url}|"}), ("bound 的 user 格式不对", {"bound": f"{fake.url}|bogus"})):
+            d, sy = inproc(f"cur-{len(syncs)}", {"url": fake.url, "key": fake.key, "cursor": cur})
+            write_rec(d, "cur-1")
+            cfg0 = sj(d)
+            said = sy.login(EB, PB)
+            check(f"身份（CYR-91）：没有 user、游标{tag}：用密码登录不收下，sync.json 不变（{said}）",
+                  said is not None and sj(d) == cfg0 and "refresh" not in sj(d))
+
+        # ---- 七、旧的 sync.json：拿着续期令牌、没记下 user：推之前先拿这个令牌续一次，认出是谁再推 ----
+        d, sy = inproc("old-rt", {"url": fake.url, "key": fake.key})
+        assert sy.login(EA, PA) is None
+        cfg = sj(d)
+        cfg.pop("user"); cfg.pop("cursor", None)
+        (d / "sync.json").write_text(json.dumps(cfg), encoding="utf-8")
+        sy.access = None
+        write_rec(d, "old-1")
+        said_b = sy.login(EB, PB)
+        unchanged = sj(d) == cfg
+        order = []
+        real_http = sy.http
+
+        def spy(method, url, *a, **kw):
+            order.append(("auth" if "/auth/v1/" in url else method) + (" refresh" if "refresh_token" in url else ""))
+            return real_http(method, url, *a, **kw)
+        sy.http = spy
+        with sy.lock:
+            sy.run(True)
+        st, cfg1 = sy.status(), sj(d)
+        check(f"身份（CYR-91）：旧的 sync.json 只有续期令牌、没有 user：用别的帐号密码登录不收下；同步那一轮先续期认出是 A（第一个请求是续期），再推到 A 名下（{order[:2]}）",
+              said_b is not None and "没记下是哪个帐号" in said_b and unchanged and order and order[0] == "auth refresh"
+              and st["error"] is None and cfg1["user"] == ua and "old-1" in items("sync_reviews", ua) and "old-1" not in items("sync_reviews", ub))
+        check("身份（CYR-91）：补记了 user 以后，A 用密码重新登录照常、B 照样不收下",
+              sy.login(EA, PA) is None and "绑在一起" in (sy.login(EB, PB) or ""))
+        d, sy = inproc("old-rt-dead", {"url": fake.url, "key": fake.key, "refresh": "rt-gone-long-ago", "authUrl": fake.url})
+        write_rec(d, "dead-1")
+        with sy.lock:
+            sy.run(True)
+        st = sy.status()
+        check(f"身份（CYR-91）：只有续期令牌、令牌已经作废：续不成，一行都不推，要重新登录（{st['error']}）",
+              st["needLogin"] and "dead-1" not in items("sync_reviews", ua) | items("sync_reviews", ub) | items("sync_reviews", uc))
+        # 令牌作废被清掉以后只剩 relogin、authUrl（没有 user、没有游标）：仍算归属不明，B 不能接手；重启、重新读盘也一样（CYR-91 最后复核）
+        with (d / "flags.jsonl").open("ab") as fh:
+            fh.write(server.encode_line({"t": now_ms(), "d": today, "item": "dead-flag-1", "kind": "audio", "ans": "x"}))
+        cfg_dead = sj(d)
+        said_dead = sy.login(EB, PB)
+        with sy.lock:
+            sy.run(True)
+        os.close(sy.lockfh); sy.lockfh = None
+        sy2 = server.Sync(d, test_mode=True)   # 重启：新的一份，从盘上重新读
+        sy2.out = queue.Queue()
+        syncs.append(sy2)
+        said_dead2 = sy2.login(EB, PB)
+        with sy2.lock:
+            sy2.run(True)
+        os.close(sy2.lockfh); sy2.lockfh = None
+        sd = Svc(d)   # 再起一个真的服务（别的进程）读这个文件夹
+        svcs.append(sd)
+        said_dead3 = sd.login(EB, PB)
+        st_dead3 = sd.now()
+        shown.append(json.dumps([said_dead3, st_dead3], ensure_ascii=False))
+        shown.append(sd.stop())
+        b_all = items("sync_reviews", ub) | items("sync_flags", ub)
+        check(f"身份（CYR-91）：续期令牌作废、只剩 relogin 和 authUrl：B 用密码登录不收下；重启（重新读盘）后、另起一个服务再登录也不收下；"
+              f"sync.json 不变，B 名下没有这里的作答和标记（{said_dead}｜{said_dead3.get('error')}）",
+              "refresh" not in cfg_dead and cfg_dead.get("relogin") and "user" not in cfg_dead and "cursor" not in cfg_dead
+              and said_dead and "没记下是哪个帐号" in said_dead and said_dead2 and "没记下是哪个帐号" in said_dead2
+              and said_dead3["ok"] is False and "没记下是哪个帐号" in (said_dead3.get("error") or "") and not st_dead3["login"]
+              and sj(d) == cfg_dead and not ({"dead-1", "dead-flag-1"} & b_all)
+              and not ({"dead-1", "dead-flag-1"} & (items("sync_reviews", ua) | items("sync_flags", ua) | items("sync_reviews", uc) | items("sync_flags", uc))))
+        d, sy = inproc("relogin-known", {"url": fake.url, "key": fake.key})   # 已经记下 user、令牌作废要重新登录：原来的人照常重登，B 不行
+        assert sy.login(EA, PA) is None
+        cfg = sj(d)
+        cfg.pop("refresh"); cfg["relogin"] = "Invalid Refresh Token: Refresh Token Not Found"
+        (d / "sync.json").write_text(json.dumps(cfg), encoding="utf-8")
+        said_rb, said_ra = sy.login(EB, PB), sy.login(EA, PA)
+        check("身份（CYR-91）：记着 user、令牌作废要重新登录：B 不收下，A 重新登录照常（relogin 清掉、user 不变）",
+              said_rb and "绑在一起" in said_rb and said_ra is None and "relogin" not in sj(d) and sj(d)["user"] == ua and sj(d).get("refresh"))
+        nb = svc("B-fresh-2")   # 对照：B 在全新的文件夹登录照常
+        good_nb = nb.login(EB, PB)
+        nb.answer("B-fresh-1")
+        st_nb = nb.now()
+        shown.append(nb.stop())
+        check("身份（CYR-91）：（对照）B 在另一个全新的文件夹登录照常，新答的推到 B 名下，拉下来的也没有那份归属不明的记录",
+              good_nb["ok"] and st_nb["error"] is None and "B-fresh-1" in items("sync_reviews", ub)
+              and not ({"dead-1", "dead-flag-1"} & (local(nb.data, "reviews.jsonl") | local(nb.data, "flags.jsonl"))))
+
+        # ---- 八、sync.json 改指别的项目：那边同一个邮箱也不收下（项目地址是身份的一部分） ----
+        d, sy = inproc("moved", {"url": fake.url, "key": fake.key})
+        assert sy.login(EA, PA) is None
+        sy.now()
+        cfg = sj(d)
+        cfg["url"] = fake2.url
+        (d / "sync.json").write_text(json.dumps(cfg), encoding="utf-8")
+        with sy.lock:
+            sy.run(True)   # 地址改过了：续期令牌清掉、要重新登录（原来就有的闸）
+        cfg_m = sj(d)
+        said = sy.login(EA, PA)
+        check(f"身份（CYR-91）：sync.json 改指别的项目，在那边用同一个邮箱登录：不收下，那边只收到这一次登录、没有数据请求，user、authUrl 不变（{said}）",
+              said and "另一个同步项目" in said and fake2.count("POST", "/auth/v1/") == 1 and fake2.count("GET", "/rest/") + fake2.count("POST", "/rest/") == 0
+              and sj(d) == cfg_m and cfg_m["user"] == ua and cfg_m["authUrl"] == fake.url)
+
+        # ---- 九、几种绑定状态（纯函数） ----
+        U = fake.url
+        bo = server.Sync.bound_of
+        check("身份（CYR-91）：bound_of 认得出全新、认得出是谁、对不上、没记下是谁几种",
+              bo({"url": U})[0] == "none" and bo({"url": U, "cursor": {}})[0] == "none"
+              and bo({"url": U, "user": ua, "authUrl": U}) == ("known", U, ua)
+              and bo({"url": U, "user": ua}) == ("known", U, ua)
+              and bo({"url": U, "cursor": {"bound": f"{U}|{ua}"}}) == ("known", U, ua)
+              and bo({"url": U, "user": ua, "authUrl": U, "cursor": {"bound": f"{U}|{ub}"}})[0] == "conflict"
+              and bo({"url": U, "user": "  "})[0] == "conflict" and bo({"url": U, "user": 5})[0] == "conflict"
+              and bo({"url": U, "refresh": "rt-x"})[0] == "unknown" and bo({"url": U, "cursor": "乱写"})[0] == "unknown"
+              and bo({"url": U, "relogin": "要重新登录"})[0] == "unknown" and bo({"url": U, "authUrl": U})[0] == "unknown"
+              and bo({"url": U, "email": EA})[0] == "unknown" and bo({"url": U, "email": EA, "user": ua, "relogin": "x"}) == ("known", U, ua)
+              and not server.user_id_ok(" " + ua) and not server.user_id_ok("") and server.user_id_ok(ua.upper()))
+    finally:
+        for s in svcs:
+            try:
+                if s.p.poll() is None:
+                    shown.append(s.stop())
+            except Exception:
+                pass
+        for sy in syncs:
+            if sy.lockfh is not None:
+                os.close(sy.lockfh)
+            while sy.out is not None:
+                try:
+                    shown.append(sy.out.get_nowait())
+                except queue.Empty:
+                    break
+        fake.stop(); fake2.stop()
+        tmp.cleanup()
+    text = "\n".join(shown)
+    check("身份（CYR-91）：给出去的回话、状态、窗口输出里没有口令和令牌",
+          not any(p in text for p in (PA, PB, PC)) and not any(t in text for t in fake.issued + fake2.issued))
+
+
 def publish_gate_tests(check):
     """发布之前查的四样（代码审查 C1-sync-2）：拿临时建的 git 仓库试前三样，拿临时造的页面试第四样。不碰真的主文件夹。"""
     import os
@@ -2392,6 +2745,27 @@ def backup_b4_tests(check):
               and "没问题" not in err and "对不上" not in err and "可能" not in err
               and (dest / "reviews-2026-11-14.jsonl").read_bytes() == log.read_bytes() and (dest / "reviews-2026-11-13.jsonl").read_bytes() == b"\0" * 16
               and bk.status["last"] == "2026-11-14")
+
+        # CYR-68：最新一份读得了、只是和记录对不上（记录在那之后被改过），第二新的对得上：不说「坏了」，说对不上，照常备份
+        prog, dest = base / "p2b", base / "b2b"
+        prog.mkdir(); dest.mkdir()
+        log = prog / "reviews.jsonl"
+        log.write_bytes(b'{"a":1}\n{"a":9}\n{"a":3}\n')
+        (dest / "reviews-2026-11-12.jsonl").write_bytes(b'{"a":1}\n')
+        (dest / "reviews-2026-11-13.jsonl").write_bytes(b'{"a":1}\n{"a":2}\n')
+        bk = server.Backup(prog, dest)
+        bk.ensure("2026-11-14")
+        err = bk.status["error"] or ""
+        check(f"备份（CYR-68）：最新一份读得了、只是和记录对不上：说「和现在的记录对不上」，不说「坏了」，今天照常备份，那份不删（{err}）",
+              "最新一份备份（reviews-2026-11-13.jsonl）和现在的记录对不上" in err and "坏了" not in err
+              and "记录和再前一份备份（reviews-2026-11-12.jsonl）对得上。" in err
+              and (dest / "reviews-2026-11-14.jsonl").read_bytes() == log.read_bytes()
+              and (dest / "reviews-2026-11-13.jsonl").read_bytes() == b'{"a":1}\n{"a":2}\n')
+        (dest / "x.jsonl").write_bytes(b'{"a":1}\n{"a"\n')
+        (dest / "y.jsonl").write_bytes(b"\xff\xfe")
+        check("备份（CYR-68）：unparsable 认得出零、乱码、不是 JSON 的行，正常的 JSONL 不算",
+              server.unparsable(base / "b2" / "reviews-2026-11-13.jsonl") and server.unparsable(dest / "x.jsonl")
+              and server.unparsable(dest / "y.jsonl") and not server.unparsable(dest / "reviews-2026-11-13.jsonl"))
 
         # 坏的正好是今天的文件名：先改名留着，再做今天的；改了名的不算进备份
         prog, dest = base / "p3", base / "b3"
@@ -3573,6 +3947,7 @@ def main():
     sync_tests(check)
     sync_stuck_tests(check)
     sync_r6_tests(check)
+    identity_tests(check)
     publish_gate_tests(check)
     build_tests(check)
     publish_tests(check)

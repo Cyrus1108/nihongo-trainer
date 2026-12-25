@@ -5,6 +5,8 @@ import android.content.pm.ApplicationInfo;
 import android.os.SystemClock;
 import android.util.Log;
 
+import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
@@ -25,6 +27,9 @@ import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -46,6 +51,7 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * 手机这一头的同步（docs/同步的约定.md，第 12.1 节是这里的做法）。照电脑上 server.py 的 Sync 再做一遍。
@@ -53,6 +59,8 @@ import java.util.concurrent.atomic.AtomicLong;
  * 后端的地址和公开密钥在安装包的 assets/sync-config.json（构建时写进去，页面读不到）；没有这个文件就什么都不做，状态只报 {"on": false}。
  * 续期令牌、游标在 App 私有的 files/sync.json；访问令牌只在内存里；口令只在登录那一下用。三样都不写日志、不进状态。
  * 闸（都在唯一发请求的 http() 之前）：可调试的安装包只连本机（10.0.2.2、127.0.0.1、localhost）；正式版只用 https。
+ * 帐号归属（CYR-94，规则在 Identity.java，和 server.py 的 CYR-91 一样）：已经绑了一个帐号的记录不收另一个帐号的登录、续期；
+ * 记的帐号前后对不上就不发请求；旧配置没记下帐号时推之前先续期认人。拒绝时什么都不改，状态 kind 是 "identity"。
  */
 final class Sync {
     static final String TAG = "nihongo";
@@ -68,6 +76,179 @@ final class Sync {
     static final Set<String> LOCAL = new HashSet<>(Arrays.asList("10.0.2.2", "127.0.0.1", "localhost"));
     static final String NAME = "sync.json";
 
+    /** 跨档案绑定查重回调（由 ProfileStore 注入，在 PROFILE_LOCK 内调用）：
+     *  命中已绑定该 (url, user) 的另一档案返回其编号；其他档案 sync.json 存在但无法读取或解析时抛 SyncErr 保守拒绝；无碰撞返回 null。 */
+    interface Elsewhere {
+        String find(String url, String user) throws SyncErr;
+    }
+
+    /** 严格读取单个 sync.json 的区分结果：明确不存在（真正无配置访客）vs 可解析 JSON vs 存在但不可读/损坏。 */
+    static final class SyncFileCheck {
+        final boolean missing;
+        final JSONObject json;
+        final String err;
+
+        private SyncFileCheck(boolean missing, JSONObject json, String err) {
+            this.missing = missing;
+            this.json = json;
+            this.err = err;
+        }
+
+        static SyncFileCheck missing() { return new SyncFileCheck(true, null, null); }
+        static SyncFileCheck ok(JSONObject json) { return new SyncFileCheck(false, json, null); }
+        static SyncFileCheck unreadable(String err) { return new SyncFileCheck(false, null, err != null ? err : "读不了"); }
+    }
+
+    /** 安装包只读同步配置（assets/sync-config.json），设备内所有档案共享。 */
+    static final class Config {
+        final boolean debuggable;
+        final String url, key, build, host, scheme, cfgErr;
+
+        Config(boolean debuggable, String url, String key, String build, String host, String scheme, String cfgErr) {
+            this.debuggable = debuggable;
+            this.url = url;
+            this.key = key;
+            this.build = build;
+            this.host = host;
+            this.scheme = scheme;
+            this.cfgErr = cfgErr;
+        }
+
+        boolean on() { return url != null; }
+    }
+
+    /** 结构化登录结果（供 ProfileStore 与第 2 阶段 Bridge 映射为 /api/sync/login 状态码与 JSON，同时兼容旧 String[] 接口）。 */
+    static final class LoginResult {
+        final boolean ok;
+        final int httpStatus;
+        final String kind;
+        final String need;
+        final String elsewhere;
+        final String error;
+        final String created;
+        final Boolean switched;
+        final JSONObject profile;
+        final String open;
+        final String syncStatusJson;
+        final JSONArray profiles;
+        final JSONObject recovery;
+        final String gone;
+        final String note;
+        final long syncTicket;
+
+        LoginResult(boolean ok, int httpStatus, String kind, String need, String elsewhere, String error,
+                    String created, Boolean switched, JSONObject profile, String open, String syncStatusJson,
+                    JSONArray profiles, JSONObject recovery, String gone, String note, long syncTicket) {
+            this.ok = ok;
+            this.httpStatus = httpStatus;
+            this.kind = kind;
+            this.need = need;
+            this.elsewhere = elsewhere;
+            this.error = error;
+            this.created = created;
+            this.switched = switched;
+            this.profile = profile;
+            this.open = open;
+            this.syncStatusJson = syncStatusJson;
+            this.profiles = profiles;
+            this.recovery = recovery;
+            this.gone = gone;
+            this.note = note;
+            this.syncTicket = syncTicket;
+        }
+
+        static LoginResult ok() {
+            return new LoginResult(true, 200, null, null, null, null, null, null, null, null, null, null, null, null, null, 0L);
+        }
+
+        static LoginResult okNew(String created, boolean switched, JSONObject profile, String open,
+                                 String syncStatusJson, JSONArray profiles, long syncTicket) {
+            return new LoginResult(true, 200, null, null, null, null, created, switched, profile, open, syncStatusJson, profiles, null, null, null, syncTicket);
+        }
+
+        static LoginResult needChoice(String syncStatusJson) {
+            return new LoginResult(false, 409, "choice", "choice", null, ProfileStore.GUEST_CHOICE_ERR,
+                null, null, null, null, syncStatusJson, null, null, null, null, 0L);
+        }
+
+        static LoginResult identityFail(String error, String elsewhere) {
+            return new LoginResult(false, 200, "identity", null, elsewhere, error,
+                null, null, null, null, null, null, null, null, null, 0L);
+        }
+
+        static LoginResult fail(int httpStatus, String kind, String need, String error) {
+            return new LoginResult(false, httpStatus, kind, need, null, error,
+                null, null, null, null, null, null, null, null, null, 0L);
+        }
+
+        static LoginResult profileClosed() {
+            return fail(409, "profile", null, "档案已经切换或关掉了，这次没有登录");
+        }
+
+        static LoginResult fromProfileErr(ProfileStore.ProfileErr e) {
+            JSONObject rec = e.body != null ? e.body.optJSONObject("recovery") : null;
+            return new LoginResult(false, e.httpStatus, e.kind, e.need, null, e.getMessage(),
+                null, null, null, null, null, null, rec, e.gone, null, 0L);
+        }
+
+        LoginResult withSyncStatus(String statusJson) {
+            return new LoginResult(ok, httpStatus, kind, need, elsewhere, error, created, switched, profile, open,
+                statusJson, profiles, recovery, gone, note, syncTicket);
+        }
+
+        LoginResult withSyncTicket(long ticket) {
+            return new LoginResult(ok, httpStatus, kind, need, elsewhere, error, created, switched, profile, open,
+                syncStatusJson, profiles, recovery, gone, note, ticket);
+        }
+
+        LoginResult withNewProfile(String newCreated, boolean newSwitched, JSONObject newProfile, String newOpen,
+                                   String newSyncStatus, JSONArray newProfiles) {
+            return new LoginResult(ok, httpStatus, kind, need, elsewhere, error, newCreated, newSwitched, newProfile, newOpen,
+                newSyncStatus, newProfiles, recovery, gone, note, syncTicket);
+        }
+
+        LoginResult withNote(String newNote) {
+            return new LoginResult(ok, httpStatus, kind, need, elsewhere, error, created, switched, profile, open,
+                syncStatusJson, profiles, recovery, gone, newNote, syncTicket);
+        }
+
+        /** 兼容旧版 MainActivity.Bridge.syncLoginResult 的 String[] 形态。 */
+        String[] toLegacyArray() {
+            return ok ? new String[]{"ok"} : new String[]{"", error != null ? error : "登录失败"};
+        }
+
+        /** 对应电脑端 /api/sync/login 的响应 JSON 正文。 */
+        JSONObject toBodyJson() {
+            JSONObject o = new JSONObject();
+            try {
+                o.put("ok", ok);
+                o.put("error", error == null ? JSONObject.NULL : error);
+                if (kind != null) o.put("kind", kind);
+                if (need != null) o.put("need", need);
+                if (elsewhere != null) o.put("elsewhere", elsewhere);
+                if (created != null) o.put("created", created);
+                if (switched != null) o.put("switched", switched.booleanValue());
+                if (profile != null) o.put("profile", profile);
+                if (open != null) o.put("open", open);
+                if (syncStatusJson != null) o.put("sync", new JSONObject(syncStatusJson));
+                if (profiles != null) o.put("profiles", profiles);
+                if (recovery != null) o.put("recovery", recovery);
+                if (gone != null) o.put("gone", gone);
+                if (note != null) o.put("note", note);
+            } catch (JSONException e) { }
+            return o;
+        }
+
+        JSONObject toEnvelopeJson() {
+            JSONObject wrap = new JSONObject();
+            try {
+                wrap.put("status", httpStatus);
+                wrap.put("body", toBodyJson());
+            } catch (JSONException e) { }
+            return wrap;
+        }
+    }
+
     private static Sync one;
 
     static synchronized Sync get(Context c) {
@@ -76,19 +257,24 @@ final class Sync {
     }
 
     final File dir, file, tmp;
+    final String profileId;
+    final Elsewhere elsewhere;
     final boolean debuggable;
     final String url, key, build, host, scheme, cfgErr;   // url 为 null：安装包里没有同步设置，不同步
     final AtomicLong httpCalls = new AtomicLong();          // 发过几个请求（给核对用：测试版指着外面时必须一直是 0）
 
     // 排轮次（拿着 this）
-    private String want;                 // null、"push"、"full"
+    private String want;                 // null、"push"、"full"、"login"
+    private boolean closed;              // 切走档案后为 true：屏蔽后续 kick/before/resumed，在途轮次只写原 dir
     private long queued = 1, done = 0;   // 下一轮的号、做完的最后一轮的号
     private long fullTicket = 0;         // 排着或正在做的那一轮推和拉的号
     private long lastFull = 0;           // 上一轮推和拉开始的时间（elapsedRealtime），0 是还没有
     private Thread worker;
-    private String loginEmail, loginPass;
+    private String loginEmail, loginPass, loginChoice;
+    private boolean loginAllowClosed;
     private long loginId, loginSeq;
-    private final Map<Long, String[]> loginResults = new HashMap<>();   // 按登录自己的号
+    private final Map<Long, String[]> loginResults = new HashMap<>();      // 按登录自己的号（兼容旧接口）
+    private final Map<Long, LoginResult> loginOutcomes = new HashMap<>();  // 结构化结果（CYR-97）
 
     // 给页面看的（拿着 st）
     private final Object st = new Object();
@@ -97,10 +283,13 @@ final class Sync {
     private int pushed, pulled, badPush, badPull;
     private String error, kind;
 
-    // 只在工作线程里碰
+    // 串行化本档案的同步轮次与退出同步（最外层锁：workLock -> PROFILE_LOCK -> Bridge.LOCK -> fileLock）
+    private final ReentrantLock workLock = new ReentrantLock();
+
+    // 只在持有 workLock 时碰
     private String access;
     private long accessUntil;
-    private String[] live;               // 续期换来的新令牌没存进 sync.json：{url, 文件里那个旧的, 新的}
+    private String[] live;               // 续期换来的新令牌没存进 sync.json：{url, 文件里那个旧的, 新的}。CYR-94：只在盘上已经记着这个帐号时才有
     private String fileRt;
     private volatile String saveErr;
     private volatile boolean liveOn;
@@ -111,12 +300,8 @@ final class Sync {
         @Override public Thread newThread(Runnable r) { Thread t = new Thread(r, "sync-timeout"); t.setDaemon(true); return t; }
     });
 
-    private Sync(Context c) {
-        dir = c.getFilesDir();
-        file = new File(dir, NAME);
-        tmp = new File(dir, NAME + ".tmp");
-        debuggable = (c.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
-        tmp.delete();   // 上次写到一半被杀留下的，里面可能有令牌。一个 App 只有一个进程，不会删到别人正在写的
+    static Config readAppConfig(Context c) {
+        boolean dbg = (c.getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
         String u = null, k = null, b = null, h = null, sc = null, err = null;
         boolean have = false;
         try {
@@ -147,7 +332,28 @@ final class Sync {
             u = u == null ? "" : u;
         }
         if (err != null && u == null) u = "";
-        url = u; key = k; build = b == null ? "" : b; host = h; scheme = sc; cfgErr = err;
+        return new Config(dbg, u, k, b == null ? "" : b, h, sc, err);
+    }
+
+    private Sync(Context c) {
+        this(c, c.getFilesDir(), null, null);
+    }
+
+    Sync(Context c, File dir, String profileId, Elsewhere elsewhere) {
+        this.dir = dir;
+        this.file = new File(dir, NAME);
+        this.tmp = new File(dir, NAME + ".tmp");
+        this.profileId = profileId;
+        this.elsewhere = elsewhere;
+        if (tmp.isFile()) tmp.delete();   // 上次写到一半被杀留下的，里面可能有令牌；只删普通文件
+        Config cfg = readAppConfig(c);
+        this.debuggable = cfg.debuggable;
+        this.url = cfg.url;
+        this.key = cfg.key;
+        this.build = cfg.build;
+        this.host = cfg.host;
+        this.scheme = cfg.scheme;
+        this.cfgErr = cfg.cfgErr;
         if (key != null) secrets.add(key);
     }
 
@@ -164,15 +370,44 @@ final class Sync {
         return null;
     }
 
-    /* ---------- 排一轮、等一轮（给接线用，都马上返回） ---------- */
+    /* ---------- 排一轮、等一轮、切走与重开（给接线与 ProfileStore 用，都马上返回） ---------- */
 
-    synchronized long kick(boolean full) {
-        if (!on()) return 0;
+    /** 切走档案：清掉排着还没开始的轮次并屏蔽后续 kick/before/resumed；不等正在路上的那一轮（它只写自己的 dir）。 */
+    synchronized void close() {
+        closed = true;
+        want = null;
+        if (loginEmail != null && !loginAllowClosed) {
+            LoginResult closedRes = LoginResult.profileClosed();
+            loginOutcomes.put(loginId, closedRes);
+            loginResults.put(loginId, closedRes.toLegacyArray());
+            loginEmail = null;
+            loginPass = null;
+            loginChoice = null;
+        }
+        notifyAll();
+    }
+
+    /** 重新打开档案：允许后续 kick/before/resumed。 */
+    synchronized void reopen() {
+        closed = false;
+    }
+
+    synchronized boolean isClosed() { return closed; }
+
+    synchronized long currentFullTicket() { return fullTicket; }
+
+    private void ensureWorkerLocked() {
         if (worker == null) {
-            worker = new Thread(new Runnable() { @Override public void run() { loop(); } }, "sync");
+            String tname = profileId != null ? "sync-" + profileId : "sync";
+            worker = new Thread(new Runnable() { @Override public void run() { loop(); } }, tname);
             worker.setDaemon(true);
             worker.start();
         }
+    }
+
+    synchronized long kick(boolean full) {
+        if (!on() || closed) return 0;
+        ensureWorkerLocked();
         want = full || "full".equals(want) ? "full" : "push";
         long t = queued;
         if (full) fullTicket = t;
@@ -182,7 +417,7 @@ final class Sync {
 
     /** 页面要状态：有一轮推和拉排着或正在做，等它；不然离上一轮开始超过 60 秒，排一轮。返回要等的号，0 是不用等。 */
     synchronized long before() {
-        if (!on()) return 0;
+        if (!on() || closed) return 0;
         if (fullTicket > done) return fullTicket;
         if (lastFull == 0 || SystemClock.elapsedRealtime() - lastFull >= EVERY_MS) return kick(true);
         return 0;
@@ -190,55 +425,117 @@ final class Sync {
 
     /** 切回 App（也包括刚打开）：离上一轮超过 60 秒，在后台推和拉一轮，不等。 */
     synchronized void resumed() {
-        if (on() && fullTicket <= done && (lastFull == 0 || SystemClock.elapsedRealtime() - lastFull >= EVERY_MS)) kick(true);
+        if (on() && !closed && fullTicket <= done && (lastFull == 0 || SystemClock.elapsedRealtime() - lastFull >= EVERY_MS)) kick(true);
     }
 
     synchronized boolean isDone(long t) { return done >= t; }
 
-    /** 登录：排进下一轮，这一轮先登录再推和拉。口令只放到工作线程拿走为止。
-     *  回 {这一次登录自己的号, 那一轮的号}。每次登录一个号：还没轮到就被后一次顶掉的，马上给它一个结果（说被后一次取代了），不让它一直等。 */
+    /** 原生旧登录入口（兼容现有 MainActivity）：绝不默认 adopt，未绑定且有访客离线记录时在本地 0 请求拒绝。 */
     synchronized long[] login(String email, String password) {
-        if (!on()) return new long[]{0, 0};
-        if (loginEmail != null && !loginResults.containsKey(loginId))
-            loginResults.put(loginId, new String[]{"", "又点了一次登录，这一次不算，看后一次的结果"});
+        return login(email, password, null);
+    }
+
+    /** 带明确 choice 的登录入口（choice 为 null/"" 或 "adopt"；"new" 由 ProfileStore 统筹）。 */
+    synchronized long[] login(String email, String password, String choice) {
+        return enqueueLogin(email, password, choice, false);
+    }
+
+    synchronized long[] enqueueLogin(String email, String password, String choice, boolean allowWhileClosed) {
+        if (!on()) {
+            long lid = ++loginSeq;
+            LoginResult r = LoginResult.fail(200, "config", null, "安装包没有开启同步");
+            loginOutcomes.put(lid, r);
+            loginResults.put(lid, r.toLegacyArray());
+            return new long[]{lid, 0};
+        }
+        if (closed && !allowWhileClosed) {
+            long lid = ++loginSeq;
+            LoginResult r = LoginResult.profileClosed();
+            loginOutcomes.put(lid, r);
+            loginResults.put(lid, r.toLegacyArray());
+            return new long[]{lid, 0};
+        }
+        if (loginEmail != null && !loginResults.containsKey(loginId)) {
+            LoginResult sup = LoginResult.fail(200, "login", null, "又点了一次登录，这一次不算，看后一次的结果");
+            loginOutcomes.put(loginId, sup);
+            loginResults.put(loginId, sup.toLegacyArray());
+        }
+        ensureWorkerLocked();
         loginId = ++loginSeq;
         loginEmail = email;
         loginPass = password;
-        long t = kick(true);
+        loginChoice = choice;
+        loginAllowClosed = allowWhileClosed;
+        want = allowWhileClosed ? "login" : "full";
+        long t = queued;
+        if (!allowWhileClosed) fullTicket = t;
+        notifyAll();
         return new long[]{loginId, t};
     }
 
-    /** 那一次登录（按登录自己的号）的结果：还没有回 null，成了回 {"ok"}，不成回 {"", 原因}。 */
+    /** 同步等待一次登录完成（绝不在调用方持有 PROFILE_LOCK 时调用）。 */
+    LoginResult loginBlocking(String email, String password, String choice, boolean allowWhileClosed, boolean waitFullRound) {
+        long[] r = enqueueLogin(email, password, choice, allowWhileClosed);
+        long lid = r[0], ticket = r[1];
+        synchronized (this) {
+            while (!loginOutcomes.containsKey(lid) || (waitFullRound && ticket > 0 && done < ticket && !closed)) {
+                try { wait(); } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return LoginResult.fail(200, "net", null, "等待登录时被打断");
+                }
+            }
+            return loginOutcomes.get(lid).withSyncTicket(ticket);
+        }
+    }
+
+    /** 那一次登录（按登录自己的号）的结果：还没有回 null，成了回 {"ok"}，不成回 {"", 原因}（兼容旧接口）。 */
     synchronized String[] loginResult(long id) { return loginResults.get(id); }
+
+    /** 那一次登录的结构化结果（CYR-97，供第 2 阶段 Bridge 映射 409 need=choice / elsewhere / save 等）。 */
+    synchronized LoginResult loginResultDetail(long id) { return loginOutcomes.get(id); }
 
     private void loop() {
         while (true) {
-            boolean full;
+            boolean full, loginOnly;
             long id, lid = 0;
-            String em = null, pw = null;
+            String em = null, pw = null, ch = null;
             synchronized (this) {
                 while (want == null) { try { wait(); } catch (InterruptedException e) { return; } }
+                loginOnly = "login".equals(want);
                 full = "full".equals(want);
                 want = null;
                 id = queued++;
                 if (full) lastFull = SystemClock.elapsedRealtime();
                 if (loginEmail != null) {   // 排着的登录一律在这一轮做（它的号一定是这一轮或更早的）
-                    em = loginEmail; pw = loginPass; lid = loginId;
-                    loginEmail = null; loginPass = null;
+                    em = loginEmail; pw = loginPass; ch = loginChoice; lid = loginId;
+                    loginEmail = null; loginPass = null; loginChoice = null; loginAllowClosed = false;
                 }
             }
+            workLock.lock();
             try {
                 if (em != null) {
-                    String err = doLogin(em, pw);
+                    LoginResult lr = doLogin(em, pw, ch);
                     pw = null;
-                    synchronized (this) { loginResults.put(lid, err == null ? new String[]{"ok"} : new String[]{"", err}); }
+                    synchronized (this) {
+                        loginOutcomes.put(lid, lr);
+                        loginResults.put(lid, lr.toLegacyArray());
+                        notifyAll();
+                    }
                 }
-                run(full);
+                if (!loginOnly && !isClosed()) run(full);
             } catch (Throwable e) {   // 没料到的错也只写进状态
                 setErr("同步出了没料到的错：" + e.getClass().getSimpleName(), "net", null);
                 Log.w(TAG, "sync unexpected " + e.getClass().getSimpleName());
-                synchronized (this) { if (em != null && !loginResults.containsKey(lid)) loginResults.put(lid, new String[]{"", "登录时出了没料到的错：" + e.getClass().getSimpleName()}); }
+                synchronized (this) {
+                    if (em != null && !loginOutcomes.containsKey(lid)) {
+                        LoginResult err = LoginResult.fail(200, "net", null, "登录时出了没料到的错：" + e.getClass().getSimpleName());
+                        loginOutcomes.put(lid, err);
+                        loginResults.put(lid, err.toLegacyArray());
+                        notifyAll();
+                    }
+                }
             } finally {
+                workLock.unlock();
                 synchronized (st) { busy = false; }
                 synchronized (this) { done = id; notifyAll(); }
             }
@@ -272,6 +569,7 @@ final class Sync {
             String[] g = gate();
             if (g != null) { o.put("error", g[1]); o.put("kind", g[0]); if ("config".equals(g[0])) o.put("login", false); }
             else if (needLogin && o.isNull("error")) { o.put("error", scrub(loc.optString("relogin"))); o.put("kind", "login"); }
+            o.put("bound", boundOf(loc).state);   // 这份记录绑着谁（none、known、unknown、conflict），不带帐号编号和邮箱
         } catch (Exception e) {
             return "{\"on\": true, \"login\": false, \"error\": \"同步的状态读不了\", \"kind\": \"config\"}";
         }
@@ -300,7 +598,7 @@ final class Sync {
     /** 读不了（坏了）时当作没登录，并写明要重新登录。 */
     JSONObject readLocal(boolean forWork) {
         synchronized (fileLock) {
-            if (!file.exists()) return new JSONObject();
+            if (!file.exists() && !Files.isSymbolicLink(file.toPath())) return new JSONObject();
             try {
                 JSONObject o = new JSONObject(utf8(readAll(new FileInputStream(file), 1 << 20)));
                 Object r = o.opt("refresh");
@@ -315,18 +613,60 @@ final class Sync {
         }
     }
 
+    /** 供 ProfileStore 查重或列档案用：严格区分「缺文件」「可解析」「存在但不可读/损坏」，不改本实例状态或 secrets。 */
+    SyncFileCheck readLocalChecked() {
+        synchronized (fileLock) {
+            return readSyncFileChecked(file);
+        }
+    }
+
+    static SyncFileCheck readSyncFileChecked(File f) {
+        if (!f.exists() && !Files.isSymbolicLink(f.toPath())) return SyncFileCheck.missing();
+        if (!f.isFile()) return SyncFileCheck.unreadable("不是普通文件");
+        try {
+            JSONObject o = new JSONObject(utf8(readAll(new FileInputStream(f), 1 << 20)));
+            Object r = o.opt("refresh");
+            if (r != null && !(r instanceof String)) o.remove("refresh");
+            return SyncFileCheck.ok(o);
+        } catch (Exception e) {
+            return SyncFileCheck.unreadable(why(e));
+        }
+    }
+
+    /** 兼容旧调用：严格读 sync.json，不存在或坏了返回 null，不改本实例状态或 secrets。 */
+    JSONObject readLocalStrictOrNull() {
+        return readLocalChecked().json;
+    }
+
+    static JSONObject readSyncFileStrictOrNull(File f) {
+        return readSyncFileChecked(f).json;
+    }
+
+    /** 原子覆盖替换文件：安卓上优先 renameTo（POSIX rename(2)），Windows 覆盖同名文件回退到 Files.move(REPLACE_EXISTING)。 */
+    static void replaceFile(File src, File dst) throws IOException {
+        if (dst.isDirectory()) throw new IOException("改名没成");
+        if (src.renameTo(dst)) return;
+        try {
+            Files.move(src.toPath(), dst.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (AtomicMoveNotSupportedException e) {
+            Files.move(src.toPath(), dst.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException e) {
+            throw new IOException("改名没成");
+        }
+    }
+
     /** 先写临时文件、fsync、再改名。写不进返回 false，原因记在 saveErr。 */
     boolean save(JSONObject o) {
         synchronized (fileLock) {
             try {
                 FileOutputStream out = new FileOutputStream(tmp);
                 try { out.write(o.toString(1).getBytes(StandardCharsets.UTF_8)); out.flush(); out.getFD().sync(); } finally { out.close(); }
-                if (!tmp.renameTo(file)) throw new IOException("改名没成");
+                replaceFile(tmp, file);
                 saveErr = null;
                 return true;
             } catch (Exception e) {
                 saveErr = "App 的同步记录写不进（" + why(e) + "）";
-                tmp.delete();
+                if (tmp.isFile()) tmp.delete();
                 return false;
             }
         }
@@ -355,8 +695,34 @@ final class Sync {
             save(loc);
             return new String[]{"login", "要重新登录（" + loc.optString("relogin") + "）"};
         }
+        if ((!loc.optString("refresh").isEmpty() || live != null) && Identity.CONFLICT.equals(boundOf(loc).state))
+            return new String[]{"identity", Identity.CONFLICT_STOP};   // CYR-94：记的帐号前后对不上，一个请求都不发（游标、令牌都不动）
         return null;
     }
+
+    /** sync.json 里认帐号用的几样，交给 Identity（JSON 的 null 当作没有；游标是对象就浅拷成 Map）。 */
+    static Map<String, Object> idView(JSONObject loc) {
+        Map<String, Object> m = new HashMap<>();
+        for (String k : new String[]{"user", "authUrl", "refresh", "relogin", "email", "cursor"}) {
+            Object v = loc.opt(k);
+            if (v == null || v == JSONObject.NULL) continue;
+            if (v instanceof JSONObject) {
+                Map<String, Object> c = new LinkedHashMap<>();
+                JSONObject j = (JSONObject) v;
+                for (java.util.Iterator<String> it = j.keys(); it.hasNext(); ) {
+                    String ck = it.next();
+                    Object cv = j.opt(ck);
+                    c.put(ck, cv == JSONObject.NULL ? null : cv);
+                }
+                v = c;
+            }
+            m.put(k, v);
+        }
+        return m;
+    }
+
+    /** 认帐号只看盘上的 sync.json（第一次绑定存不下来时不留内存会话，见 takeSession，所以内存里没有要另算的线索）。 */
+    Identity.Bound boundOf(JSONObject loc) { return Identity.of(url, idView(loc)); }
 
     private void setLive(String[] v) { live = v; liveOn = v != null; }
 
@@ -368,6 +734,12 @@ final class Sync {
         synchronized (st) { busy = true; }
         int[] n = new int[4];   // pushed, pulled, badPush, badPull
         try {
+            if (Identity.UNKNOWN.equals(boundOf(loc).state)) {
+                // CYR-94：拿着续期令牌却没记下是哪个帐号（旧的 sync.json）：推、拉之前先拿存着的这个令牌续一次，
+                // 后端说出是谁、记进 sync.json 以后才往下做；续不成或者还是认不出，这一轮一行都不推
+                token(loc, true);
+                if (!Identity.KNOWN.equals(boundOf(loc).state)) throw new SyncErr("identity", Identity.UNKNOWN_STOP);
+            }
             JSONObject cur = cursor(loc);
             for (String[] t : TABLES) push(loc, cur.getJSONObject(t[0]), t[1], t[2], n);
             if (full) for (String[] t : TABLES) pull(loc, cur.getJSONObject(t[0]), t[1], t[2], n);
@@ -452,7 +824,9 @@ final class Sync {
 
     static final class SyncErr extends Exception {
         final String kind;
-        SyncErr(String kind, String msg) { super(msg); this.kind = kind; }
+        final String elsewhere;
+        SyncErr(String kind, String msg) { this(kind, msg, null); }
+        SyncErr(String kind, String msg, String elsewhere) { super(msg); this.kind = kind; this.elsewhere = elsewhere; }
     }
 
     static final class Resp {
@@ -511,8 +885,17 @@ final class Sync {
         return http("POST", url + "/auth/v1/token?grant_type=" + grant, h, Json.dumps(body));
     }
 
-    /** 登录、续期成功的回应：新的续期令牌先写回，访问令牌只放内存。写不进时新令牌留在内存里用。 */
-    private Map<?, ?> takeSession(JSONObject loc, byte[] raw) throws SyncErr {
+    private Map<?, ?> takeSession(JSONObject loc, byte[] raw, boolean password, String email) throws SyncErr {
+        return takeSession(loc, raw, password, email, false);
+    }
+
+    /** 登录、续期成功的回应：新的续期令牌先写回，访问令牌只放内存。写不进时新令牌留在内存里用。
+     *  CYR-94：回来的帐号和这份记录绑着的不是同一个（Identity.refusal）：什么都不改（令牌、邮箱、user、游标、relogin、内存里的访问令牌和 live 都照旧），抛 SyncErr("identity")。
+     *  CYR-97：首次绑定（was != "known"）在 PROFILE_LOCK 内原子完成跨档案 elsewhere 查重、空访客二次核对（requireEmptyGuest 时再拿 Bridge.LOCK 复查 hasGuestData）与 sync.json 落盘；
+     *  绝不在持有 PROFILE_LOCK 或 Bridge.LOCK 时等待网络。
+     *  sync.json 写不进时：盘上已经记着这个帐号的，新令牌先留在内存里用（live），之后每一轮再试着写回；
+     *  盘上还没有可靠的绑定（第一次登录、旧配置补记帐号）的，完整退回 loc、清空 access 与 live，抛 SyncErr("save")。 */
+    private Map<?, ?> takeSession(JSONObject loc, byte[] raw, boolean password, String email, boolean requireEmptyGuest) throws SyncErr {
         Map<?, ?> j;
         String at, rt;
         double exp = 3600;
@@ -527,18 +910,65 @@ final class Sync {
         } catch (Exception e) {
             throw new SyncErr("net", "登录接口回的内容读不懂");
         }
-        secrets.add(at); secrets.add(rt);
+        secrets.add(at); secrets.add(rt);   // 不收下的也遮掉：万一出现在后端的原话里
+        Object u = j.get("user");
+        Object uid = u instanceof Map ? ((Map<?, ?>) u).get("id") : null;
+        String why = Identity.refusal(url, idView(loc), uid, password);
+        if (why != null) throw new SyncErr("identity", why);
+        String wasState = Identity.of(url, idView(loc)).state;
+        boolean persisted = Identity.KNOWN.equals(wasState);
+        if (persisted) {
+            return commitSession(loc, j, at, rt, exp, (String) uid, password, email, true);
+        }
+        synchronized (ProfileStore.PROFILE_LOCK) {
+            if (elsewhere != null) {
+                String other = elsewhere.find(url, (String) uid);
+                if (other != null) throw new SyncErr("identity", ProfileStore.ELSEWHERE_ERR, other);
+            }
+            if (Identity.NONE.equals(wasState) && requireEmptyGuest) {
+                synchronized (MainActivity.Bridge.LOCK) {
+                    if (ProfileStore.hasGuestData(dir)) {
+                        throw new SyncErr("choice", ProfileStore.GUEST_CHOICE_ERR);
+                    }
+                    return commitSession(loc, j, at, rt, exp, (String) uid, password, email, false);
+                }
+            }
+            return commitSession(loc, j, at, rt, exp, (String) uid, password, email, false);
+        }
+    }
+
+    private Map<?, ?> commitSession(JSONObject loc, Map<?, ?> j, String at, String rt, double exp,
+                                    String uid, boolean password, String email, boolean persisted) throws SyncErr {
+        Object[] was = new Object[SESSION_KEYS.length];
+        for (int i = 0; i < SESSION_KEYS.length; i++) was[i] = loc.opt(SESSION_KEYS[i]);
         try {
-            Object u = j.get("user");
-            if (u instanceof Map && ((Map<?, ?>) u).get("id") instanceof String && !((String) ((Map<?, ?>) u).get("id")).isEmpty()) loc.put("user", ((Map<?, ?>) u).get("id"));
+            if (email != null) loc.put("email", email);
+            loc.put("user", uid);
             loc.put("refresh", rt);
             loc.put("authUrl", url);
             loc.remove("relogin");
-        } catch (Exception e) { throw new SyncErr("net", "登录接口回的内容读不懂"); }
+        } catch (Exception e) { restore(loc, was); throw new SyncErr("net", "登录接口回的内容读不懂"); }
+        if (save(loc)) setLive(null);
+        else if (persisted) setLive(new String[]{url, fileRt, rt});
+        else {
+            // CYR-94：第一次绑定存不下来：这次登录（续期）不算数。本轮改的邮箱、令牌、user 都退回去，
+            // 内存里也不留这个会话，这一轮不推不拉，下一轮也不会悄悄用上它（盘上照旧没有绑定）
+            restore(loc, was);
+            access = null;
+            setLive(null);
+            throw new SyncErr("save", (password ? "登录没有完成：" : "确认帐号的续期没有完成：") + (saveErr != null ? saveErr : "App 的同步记录写不进") + "，确认不了这台手机绑着哪个帐号，这次没有生效，没有推也没有拉。本机照常离线做题，记录都还在；能写进以后再登录一次");
+        }
         access = at;
         accessUntil = SystemClock.elapsedRealtime() + (long) (exp * 1000);
-        if (save(loc)) setLive(null); else setLive(new String[]{url, fileRt, rt});
         return j;
+    }
+
+    static final String[] SESSION_KEYS = {"email", "user", "refresh", "authUrl", "relogin"};
+
+    private static void restore(JSONObject loc, Object[] was) {
+        for (int i = 0; i < SESSION_KEYS.length; i++) {
+            try { if (was[i] == null) loc.remove(SESSION_KEYS[i]); else loc.put(SESSION_KEYS[i], was[i]); } catch (Exception e) { loc.remove(SESSION_KEYS[i]); }
+        }
     }
 
     private String token(JSONObject loc, boolean force) throws Exception {
@@ -552,9 +982,9 @@ final class Sync {
                 Map<String, Object> b = new LinkedHashMap<>();
                 b.put("refresh_token", rt);
                 r = auth("refresh_token", b);
-                if (r.code >= 200 && r.code < 300) { takeSession(loc, r.body); return access; }
+                if (r.code >= 200 && r.code < 300) { takeSession(loc, r.body, false, null); return access; }
             } catch (SyncErr e) {   // 发出去以后连不上、回应读不懂：后端可能已经换了令牌，马上用同一个旧的再试一次（10 秒的宽限之内）
-                if (attempt == 0 && "net".equals(e.kind)) continue;
+                if (attempt == 0 && "net".equals(e.kind)) continue;   // 帐号对不上（identity）不是连不上：不再拿旧令牌续第二次
                 throw e;
             }
             break;
@@ -682,7 +1112,7 @@ final class Sync {
         }
     }
 
-    private static boolean isSpace(byte b) { return b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == 0x0b || b == 0x0c; }
+    static boolean isSpace(byte b) { return b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == 0x0b || b == 0x0c; }
 
     /** 推的游标挪到 off，记下它前面最多 32 个字节。 */
     private static void movePush(JSONObject c, File f, long off) throws Exception {
@@ -767,36 +1197,106 @@ final class Sync {
         return null;
     }
 
-    /* ---------- 登录 ---------- */
+    /* ---------- 登录与退出同步 ---------- */
 
-    private String doLogin(String email, String password) {
+    /**
+     * 退出同步（CYR-97）：只从 sync.json 删掉 refresh 并清掉内存会话（access/live），
+     * 保留 user/authUrl/email/游标与本机记录文件，使原绑定维持不变（仅原帐号可重新登录）。
+     * 从未登录过的访客（bound == "none"）不写 sync.json。成功返回 null，否则返回原因。
+     */
+    String logout() {
+        if (!on()) return "没开同步";
+        boolean locked;
+        try {
+            locked = workLock.tryLock(3L * WAIT_MS, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return "等待同步结束时被打断，没有退出";
+        }
+        if (!locked) return "正在同步，等一下再退出";
+        try {
+            synchronized (this) {
+                want = null;
+                if (loginEmail != null) {
+                    LoginResult r = LoginResult.fail(200, "login", null, "已退出同步，排队的登录取消");
+                    loginOutcomes.put(loginId, r);
+                    loginResults.put(loginId, r.toLegacyArray());
+                    loginEmail = null;
+                    loginPass = null;
+                    loginChoice = null;
+                    loginAllowClosed = false;
+                    notifyAll();
+                }
+            }
+            JSONObject loc = readLocal(true);
+            String state = boundOf(loc).state;
+            // 从未登录过（none）的不写 relogin，免得把访客变成归属不明
+            if (!Identity.NONE.equals(state) && (loc.has("refresh") || loc.optString("relogin").isEmpty())) {
+                loc.remove("refresh");
+                try { loc.put("relogin", "已经退出同步，要接着同步请用原来的帐号重新登录"); } catch (JSONException e) { }
+                if (!save(loc)) {
+                    return (saveErr != null ? saveErr : "App 的同步记录写不进") + "，没有退出";
+                }
+            }
+            access = null;
+            accessUntil = 0L;
+            setLive(null);
+            synchronized (st) { error = null; kind = null; }
+            return null;
+        } finally {
+            workLock.unlock();
+        }
+    }
+
+    private LoginResult doLogin(String email, String password, String choice) {
         secrets.add(password);
         try {
             String[] g = gate();
-            if (g != null) return g[1];
+            if (g != null) return LoginResult.fail(200, g[0], null, g[1]);
+            String ch = (choice == null || choice.isEmpty()) ? null : choice;
+            if (ch != null && !"adopt".equals(ch)) {
+                if ("new".equals(ch)) return LoginResult.fail(409, "choice", "choice", "新建档案登录请通过档案管理入口发起");
+                return LoginResult.fail(400, "choice", null, "不认识的登录选项：" + ch);
+            }
             JSONObject loc = readLocal(true);
             fileRt = loc.optString("refresh", null);
+            Identity.Bound b = boundOf(loc);
+            boolean requireEmptyGuest = !"adopt".equals(ch) && Identity.NONE.equals(b.state);
+            // CYR-97：未绑定访客已有作答或标记（含坏行/不可读）且未明确选 adopt 时，先本地拒绝（0 次鉴权和数据请求）
+            if (requireEmptyGuest && ProfileStore.hasGuestData(dir)) {
+                return LoginResult.needChoice(null);
+            }
             Resp r;
             try {
-                Map<String, Object> b = new LinkedHashMap<>();
-                b.put("email", email);
-                b.put("password", password);
-                r = auth("password", b);
-            } catch (SyncErr e) { return scrub(e.getMessage()); }
+                Map<String, Object> body = new LinkedHashMap<>();
+                body.put("email", email);
+                body.put("password", password);
+                r = auth("password", body);
+            } catch (SyncErr e) { return LoginResult.fail(200, e.kind, null, scrub(e.getMessage())); }
             if (r.code >= 200 && r.code < 300) {
-                try {
-                    loc.put("email", email);
-                    takeSession(loc, r.body);
-                } catch (SyncErr e) { return scrub(e.getMessage()); }
-                catch (Exception e) { return "登录以后存不下来（" + e.getClass().getSimpleName() + "）"; }
+                try {   // 邮箱、令牌、user 都在 takeSession 核对过帐号与访客二次检查后才改：对不上就什么都不动
+                    takeSession(loc, r.body, true, email, requireEmptyGuest);
+                } catch (SyncErr e) {
+                    if ("choice".equals(e.kind)) {
+                        Log.i(TAG, "sync login refused: choice (toctou)");
+                        return LoginResult.needChoice(null);
+                    }
+                    if ("identity".equals(e.kind)) {
+                        Log.i(TAG, "sync login refused: identity");
+                        return LoginResult.identityFail(scrub(e.getMessage()), e.elsewhere);
+                    }
+                    return LoginResult.fail(200, e.kind, null, scrub(e.getMessage()));
+                } catch (Exception e) {
+                    return LoginResult.fail(200, "save", null, "登录以后存不下来（" + e.getClass().getSimpleName() + "）");
+                }
                 synchronized (st) { error = null; kind = null; }
-                return null;
+                return LoginResult.ok();
             }
             String ec = bodyCode(r.body);
-            if ("invalid_credentials".equals(ec) || "invalid_grant".equals(ec)) return "邮箱或口令不对";
-            if ("email_not_confirmed".equals(ec)) return "这个邮箱还没确认";
+            if ("invalid_credentials".equals(ec) || "invalid_grant".equals(ec)) return LoginResult.fail(200, "login", null, "邮箱或口令不对");
+            if ("email_not_confirmed".equals(ec)) return LoginResult.fail(200, "login", null, "这个邮箱还没确认");
             String m = bodyMsg(r.body);
-            return scrub("登录不上：后端回了 " + r.code + (m.isEmpty() ? "" : "（" + m + "）"));
+            return LoginResult.fail(200, "net", null, scrub("登录不上：后端回了 " + r.code + (m.isEmpty() ? "" : "（" + m + "）")));
         } finally {
             secrets.remove(password);
         }

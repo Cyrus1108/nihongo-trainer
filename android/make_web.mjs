@@ -1,11 +1,12 @@
 // 做出装进安卓 App 的那一份页面：同一份 app/ 的页面、content/ 的题库和 app/audio/ 的录音，加上 android/web/android.js 这层接线。
 // 照 tools/build_phone.mjs 的办法，但接线换成 App 自己的文件和安卓的语音，不连网。不带 content-private/ 和いろどり的录音。
-// 用法：node android/make_web.mjs --out <输出文件夹> [--log <作答记录的副本>] [--test 1]
-//   --log   带进安装包的「电脑上的记录」（seed-log.json，按文件里的先后）。不给就是空的。不要直接指向 progress/ 里的文件，先拷一份
+// 用法：node android/make_web.mjs --out <输出文件夹> [--test 1 [--test-seed <合成的记录>]]
+// 只允许测试版带合成记录，默认种子为空。
 //   --test  测试版：state.json 里 testMode 为真，页面的 ?selftest、?fakevoice 才起作用（自检会往 App 的记录里写一整天的假作答，只装在模拟器里）
 // 只读项目里的文件，只写输出文件夹（要么不存在，要么是空的，要么是上一次自己做出来的）。
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, rmdirSync, writeFileSync, copyFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, statSync, unlinkSync, rmdirSync, writeFileSync, copyFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import os from 'node:os';
 import path from 'node:path';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -13,8 +14,13 @@ const root = path.resolve(here, '..');
 const fail = m => { console.error(m); process.exit(1); };   // 要在第一次用它之前定义（const 在定义之前用会抛错、印一整段调用栈）
 const args = process.argv.slice(2), opt = {};
 for (let i = 0; i < args.length; i++) { const k = args[i].replace(/^--/, ''); if (args[i + 1] !== undefined && !args[i + 1].startsWith('--')) opt[k] = args[++i]; else opt[k] = '1'; }
-for (const k of Object.keys(opt)) if (!['out', 'log', 'test'].includes(k)) fail(`不认识的参数 --${k}`);
-if (!opt.out) { console.error('用法：node android/make_web.mjs --out <输出文件夹> [--log <作答记录的副本>] [--test 1]'); process.exit(2); }
+const usage = '用法：node android/make_web.mjs --out <输出文件夹> [--test 1 [--test-seed <合成的记录>]]';
+if ('log' in opt) { console.error('--log 不再收：公用的包不带个人记录（seed-log.json 一律是 []），记录靠同步。本机测试要种子，用 --test 1 --test-seed <合成的记录>\n' + usage); process.exit(2); }
+for (const k of Object.keys(opt)) if (!['out', 'test', 'test-seed'].includes(k)) { console.error(`不认识的参数 --${k}\n${usage}`); process.exit(2); }
+if (!opt.out || opt.out === '1') { console.error(usage); process.exit(2); }
+const test = opt.test !== undefined && opt.test !== '0' && opt.test !== 'false';
+if (opt['test-seed'] !== undefined && !test) { console.error('--test-seed 只给测试版（--test 1）用：正式的包和发布的内容不带记录'); process.exit(2); }
+if (opt['test-seed'] === '1' && !existsSync('1')) { console.error('--test-seed 后面要给一个文件'); process.exit(2); }
 const out = path.resolve(opt.out);
 if (out === root || root.startsWith(out + path.sep) || out.startsWith(path.join(root, 'app')) || out.startsWith(path.join(root, 'content'))) { console.error('输出文件夹不能是项目本身或它的 app、content'); process.exit(2); }
 const read = f => readFileSync(path.join(root, f), 'utf8').replace(/\r\n/g, '\n');
@@ -92,14 +98,43 @@ for (const [id, v] of Object.entries(clipIndex)) {
   if (v && typeof v.file === 'string' && typeof v.text === 'string' && /^[\w.-]+\.mp3$/.test(v.file) && existsSync(path.join(root, 'app/audio/items', v.file))) clips[id] = {file: 'audio/items/' + v.file, text: v.text};
 }
 const state = {config, packs, clips, accepts: ['plays', 'slow', 'drill', 'place']};
-if (opt.test) state.testMode = true;
+if (test) state.testMode = true;
 
-/* ---------- 电脑上的记录（做安装包那一刻的副本，按文件里的先后） ---------- */
+/* ---------- 种子记录：默认是空的；只有测试版给了 --test-seed 才带一份合成的 ---------- */
+// 真的进度文件夹：主文件夹的 progress/，和服务记在 real-progress.txt 里的（server.py 的 REAL_RECORD，环境变量只给测试用）
+const realDirs = () => {
+  const dirs = [path.join(root, 'progress')];
+  // 独立工作树也要保护主仓库，首次启动前可能还没有进度位置记录。
+  const git = path.join(root, '.git');
+  if (existsSync(git) && statSync(git).isFile()) {
+    const link = /^gitdir: (.+)$/.exec(readFileSync(git, 'utf8').trim());
+    if (!link) fail('无法确认主仓库位置，拒绝读取测试种子');
+    const admin = path.resolve(root, link[1]);
+    if (path.basename(path.dirname(admin)) === 'worktrees') {
+      dirs.push(path.resolve(admin, '../../..', 'progress'));
+    }
+  }
+  const rec = process.env.NIHONGO_REAL_RECORD || path.join(os.homedir(), '.nihongo-trainer', 'real-progress.txt');
+  try { for (const l of readFileSync(rec, 'utf8').split(/\r?\n/)) if (l.trim()) dirs.push(l.trim()); } catch (e) { }
+  return dirs;
+};
+const norm = f => { let r; try { r = realpathSync.native(f); } catch (e) { r = path.resolve(f); } return process.platform === 'win32' ? r.toLowerCase() : r; };
 const seed = [];
-let bad = 0;
-if (opt.log) for (const line of readFileSync(path.resolve(opt.log), 'utf8').split(/\r?\n/)) {
-  if (!line.trim()) continue;
-  try { const r = JSON.parse(line); if (r && typeof r.item === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(String(r.d)) && typeof r.t === 'number') seed.push(r); else bad++; } catch (e) { bad++; }
+if (opt['test-seed'] !== undefined) {
+  const file = path.resolve(opt['test-seed']), nf = norm(file);
+  const real = realDirs().find(d => { const nd = norm(d); return nf === nd || nf.startsWith(nd.replace(/[\\/]+$/, '') + path.sep); });
+  if (real) fail(`--test-seed 的文件在真的进度文件夹里（${real}），不读。测试只用合成的记录`);
+  let text;
+  try { text = readFileSync(file, 'utf8'); } catch (e) { fail(`--test-seed 的文件读不了（${e.code || e.message}）`); }
+  let n = 0;
+  for (const line of text.replace(/^\uFEFF/, '').split(/\r?\n/)) {
+    n++;
+    if (!line.trim()) continue;
+    let r = null;
+    try { r = JSON.parse(line); } catch (e) { }
+    if (!r || typeof r !== 'object' || Array.isArray(r) || typeof r.item !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(String(r.d)) || typeof r.t !== 'number') fail(`--test-seed 的第 ${n} 行不是一条记录（要有 item、d、t），没做`);
+    seed.push(r);
+  }
 }
 
 /* ---------- 写出去 ---------- */
@@ -145,5 +180,26 @@ const copyTree = rel => {
 };
 copyTree('assets');
 
+/* ---------- 写完读回来查：种子、配置、本机的路径（只看构建参数不算数） ---------- */
+{
+  let back = null, st = null;
+  try { back = JSON.parse(readFileSync(path.join(out, 'seed-log.json'), 'utf8')); } catch (e) { }
+  if (!Array.isArray(back)) fail('写出去的 seed-log.json 读不回来，或者不是一列记录');
+  if (opt['test-seed'] === undefined && back.length) fail(`写出去的 seed-log.json 里有 ${back.length} 条记录，不是空的`);
+  if (back.length !== seed.length) fail('写出去的 seed-log.json 和要写的条数不一样');
+  try { st = JSON.parse(readFileSync(path.join(out, 'state.json'), 'utf8')); } catch (e) { }
+  if (!st || typeof st !== 'object' || !st.config) fail('写出去的 state.json 读不回来');
+  const extra = Object.keys(st.config).filter(k => !KEEP_CFG.includes(k));
+  if (extra.length) fail(`state.json 的配置里有白名单以外的：${extra.join('、')}`);
+  if (!!st.testMode !== test) fail('state.json 的 testMode 和要做的版本对不上');
+  // config.json 里没带的几项（本机的路径之类），值一个都不许出现在页面和 state.json 里（原样的和 JSON 转义过的都查）
+  const leftVals = [];
+  (function walk(v) { if (typeof v === 'string') { if (v.length >= 8) leftVals.push(v); } else if (v && typeof v === 'object') Object.values(v).forEach(walk); })(cfgLeft.map(k => cfgAll[k]));
+  const texts = ['index.html', 'state.json'].map(f => readFileSync(path.join(out, f), 'utf8'));
+  const leaked = leftVals.filter(v => texts.some(t => t.includes(v) || t.includes(JSON.stringify(v).slice(1, -1))));
+  if (leaked.length) fail(`配置里没带的值出现在做出来的页面或 state.json 里（${leaked.length} 个，值不打印）`);
+  if (texts.some(t => /[A-Za-z]:[\\/]+Users[\\/]/i.test(t))) fail('做出来的页面或 state.json 里有本机用户文件夹的路径（X:\\Users\\…）');
+}
+
 const kb = f => Math.round(readFileSync(path.join(out, f)).length / 1024);
-console.log(`页面 ${kb('index.html')} KB，题库和配置 ${kb('state.json')} KB（${packs.length} 个题库，${packs.reduce((s, p) => s + (p.items || []).length, 0)} 道题），带进去的电脑记录 ${seed.length} 条${bad ? `（另有 ${bad} 行读不了，没带）` : ''}，录音 ${n} 个${na ? `，素材 ${na} 个` : ''}${opt.test ? '，测试版' : ''}。配置没带的：${cfgLeft.join('、') || '无'}。输出在 ${out}`);
+console.log(`页面 ${kb('index.html')} KB，题库和配置 ${kb('state.json')} KB（${packs.length} 个题库，${packs.reduce((s, p) => s + (p.items || []).length, 0)} 道题），${seed.length ? `合成的测试种子 ${seed.length} 条` : '种子记录是空的'}，录音 ${n} 个${na ? `，素材 ${na} 个` : ''}${test ? '，测试版' : ''}。配置没带的：${cfgLeft.join('、') || '无'}。输出在 ${out}`);
